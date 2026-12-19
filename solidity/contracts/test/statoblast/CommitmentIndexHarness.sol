@@ -188,7 +188,7 @@ contract CommitmentIndexHarness {
 		index.clearLiquidation(id);
 	}
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
+		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
 	}
 	function credit(uint256 amountRawCollateral) external {
 		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);

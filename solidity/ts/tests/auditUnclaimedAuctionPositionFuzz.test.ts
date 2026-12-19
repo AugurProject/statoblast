@@ -242,7 +242,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				} else if (choice === 5 && !forked && !owners.some(holder => holder.takenOver)) {
 					// Distress every winner, wait out the takeover reward ramp, and let a keeper take over one bidder.
 					await setPrice(10n * UNIT)
-					await getAnvilWindowEthereum().advanceTime(3601n)
+					await getAnvilWindowEthereum().advanceTime(7201n)
 					const holder = bid.owner
 					const principal = lotsOf(holder) * repPerLot
 					// The keeper takes over at most this bid's commitment at its own 100% target, so it funds that requirement.

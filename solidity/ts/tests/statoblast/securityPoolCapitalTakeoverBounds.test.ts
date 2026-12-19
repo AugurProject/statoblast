@@ -18,7 +18,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		if (receiverCommitment !== 0n) await fixture.authorize(1, receiverCommitment)
 		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [100n * E + receiverCommitment] }))
 		await fixture.price(2n * E)
-		await fixture.getAnvilWindowEthereum().advanceTime(3601n)
+		await fixture.getAnvilWindowEthereum().advanceTime(7201n)
 		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 		return { source, bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n } }
 	}
@@ -33,14 +33,14 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const queued = await fixture.position(source)
 		expect(queued.batch).not.toBe(0n)
 		await fixture.price(2n * E)
-		await fixture.getAnvilWindowEthereum().advanceTime(3601n)
+		await fixture.getAnvilWindowEthereum().advanceTime(7201n)
 		const buyer = fixture.client(1)
 		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, 50n * E, 0n, 0n)))
 		expect(await fixture.position(receiver)).toMatchObject({ rep: (5525n * E) / 10n, commitment: 150n * E, batch: 0n, targetCommitment: 0n })
 		expect(await fixture.position(source)).toMatchObject({ rep: (525n * E) / 10n, commitment: 50n * E, batch: queued.batch })
 	})
 
-	test.each([true, false])('#2072 only a complete fill applies the cut before assigning the receiver batch (complete %s)', async complete => {
+	test.each([25n, 45n, 100n])('#2072 the proportional cut determines the receiver batch for a request of %s', async requested => {
 		await fixture.fundOwners()
 		await fixture.deposit(0, 105n * E)
 		await fixture.deposit(1, 500n * E)
@@ -53,20 +53,20 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		// Spare capacity appears, but nobody executes the queued reduction before the adverse price.
 		await setDemand(75n * E)
 		await fixture.price(2n * E)
-		await fixture.getAnvilWindowEthereum().advanceTime(3601n)
+		const started = (await fixture.client().getBlock()).timestamp
+		await fixture.getAnvilWindowEthereum().setTime(started + 3599n)
 		const buyer = fixture.client(1)
-		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, complete ? 100n * E : 25n * E, 0n, 500n * E)))
+		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, requested * E, 0n, 500n * E)))
 		const receiver = await fixture.position((await fixture.owner(1)).positionId)
 		const remaining = await fixture.position(source)
-		expect(remaining).toMatchObject({ batch: 0n, targetCommitment: 0n })
-		if (complete) {
-			expect(receiver.batch).toBe(0n)
-			expect(receiver.commitment + remaining.commitment).toBe(75n * E)
-			expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
-		} else {
-			expect(receiver).toMatchObject({ commitment: 25n * E, batch: queuedBatch, targetCommitment: 5n * E })
-			expect(remaining.commitment).toBe(75n * E)
-		}
+		// At one hour a full repair transfers 50 and removes 25. The 25-unit
+		// fill cuts 12.5, leaving 7.5 queued. The 45-unit fill clears all 20.
+		const filled = requested < 50n ? requested * E : 50n * E
+		expect(remaining).toMatchObject({ batch: 0n, targetCommitment: 0n, commitment: 100n * E - filled - filled / 2n })
+		expect(receiver.commitment).toBe(filled)
+		if (requested === 25n) expect(receiver).toMatchObject({ batch: queuedBatch, targetCommitment: (35n * E) / 2n })
+		else expect(receiver).toMatchObject({ batch: 0n, targetCommitment: 0n })
+		if (filled === 50n * E) expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
 	})
 
 	test('the removed unbounded selector cannot acquire a position', async () => {

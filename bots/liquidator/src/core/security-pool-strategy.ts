@@ -102,7 +102,7 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 	const source = securityPoolUnbackedRemovalOutcome(observation, position)
 	if (source.minimumBlocked) return reject('Backing covers demand and the remainder is below the minimum')
 	if (source.healthy) return reject('Removing unbacked commitment restores target health without a takeover')
-	// A full cut may clear the source queue. A partial inherits the original batch.
+	// The cut applied by this fill can clear a queued reduction before transfer.
 	const batchReason = (batch: bigint) => {
 		if (receiver === undefined && batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
 		if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== batch) return reject('Receiver and target reduction batches differ')

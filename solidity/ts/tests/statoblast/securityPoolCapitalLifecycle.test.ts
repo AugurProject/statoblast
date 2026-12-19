@@ -235,7 +235,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			await action(
 				'takeover transfers queued reduction and inherited residual intent',
 				async () => writeContractAndWait(fixture.client(2), async () => fixture.client(2).sendTransaction(await takeoverRequest(fixture.client(2), fixture.capital.address, aliceId, 50n * U, 0n, 500n * U))),

@@ -415,6 +415,23 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
 	}
 
+	struct TakeoverLeg {
+		uint96 positionId;
+		TakeoverRequest request;
+	}
+
+	/// @notice Acquire up to eight positions with one fee checkpoint. Every
+	/// leg uses the preceding fills' state and the caller's own signed bounds.
+	/// A failed leg reverts the entire bundle, including any free cuts.
+	function takeOverBatch(TakeoverLeg[] calldata legs) external nonReentrant {
+		require(legs.length != 0 && legs.length <= 8, 'Invalid takeover batch size');
+		_prepareOpenOperation();
+		for (uint256 i; i < legs.length; i++) {
+			TakeoverLeg calldata leg = legs[i];
+			_takeOver(msg.sender, EpochPolicy.Exact, leg.positionId, leg.request);
+		}
+	}
+
 	function takeOverRepairAuctionBid(uint256 bidId, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
 		_prepareOpenOperation();
 		uint96 id = _claimRepairAuctionBid(bidId);

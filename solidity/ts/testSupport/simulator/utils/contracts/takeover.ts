@@ -8,21 +8,19 @@ export async function takeoverRequest(client: WriteClient, underwriterLedger: Ad
 	const capital = { abi: capitalArtifact.abi, address: underwriterLedger }
 	const [owner, epoch, index] = await Promise.all([client.readContract({ ...capital, functionName: 'ownerAccount', args: [client.account.address] }), client.readContract({ ...capital, functionName: 'acceptedPriceEpoch' }), client.readContract({ ...capital, functionName: 'commitmentIndex' })])
 	const commitments = { abi: indexArtifact.abi, address: index }
-	const [position, liquidationTerms, [, totalCommitmentRawCollateral], demandRawCollateral, securityMultiplierBps, minimumCommitmentRawCollateral, liquidationElapsed, takeoverRewardPaidAttoRep] = await Promise.all([
+	const [position, liquidationTerms, [, totalCommitmentRawCollateral], demandRawCollateral, securityMultiplierBps, minimumCommitmentRawCollateral] = await Promise.all([
 		client.readContract({ ...commitments, functionName: 'accountOf', args: [positionId] }),
 		client.readContract({ ...commitments, functionName: 'liquidationTerms', args: [positionId] }),
 		client.readContract({ ...capital, functionName: 'totals' }),
 		client.readContract({ ...capital, functionName: 'demandRawCollateral' }),
 		client.readContract({ ...capital, functionName: 'securityMultiplierBps' }),
 		client.readContract({ ...capital, functionName: 'minimumCommitmentRawCollateral' }),
-		client.readContract({ ...capital, functionName: 'liquidationElapsed', args: [positionId] }),
-		client.readContract({ ...capital, functionName: 'takeoverRewardPaidAttoRep', args: [positionId] }),
 	])
-	const [triggerPrice, conservativePrice] = liquidationTerms
-	// Only a complete repair can fulfil the pending reduction before the batch check.
+	const [triggerPrice, conservativePrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep] = liquidationTerms
+	// Even a partial fill can fulfil the pending reduction before the batch check.
 	let expectedSourceBatch = position.batch
 	if (triggerPrice !== 0n) {
-		const source = securityPoolTakeoverSource({ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep })
+		const source = securityPoolTakeoverSource({ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } }, { ...position, liquidationTerms: [triggerPrice, conservativePrice, spare], liquidationElapsed, takeoverRewardPaidAttoRep })
 		expectedSourceBatch = securityPoolTakeoverFill(source, commitment, minimumCommitmentRawCollateral).batch
 	}
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({

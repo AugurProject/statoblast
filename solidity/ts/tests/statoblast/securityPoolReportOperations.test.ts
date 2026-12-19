@@ -36,7 +36,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		}
 		await fixture.mint(BigInt(targets) * 100n * unit)
 		if (targets === 2) await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
-		await fixture.base.mockWindow.advanceTime(3601n)
+		await fixture.base.mockWindow.advanceTime(targets === 2 ? 7201n : 3601n)
 		const sponsor = fixture.other()
 		await fixture.deposit(3000n * unit, sponsor)
 		const address = await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })

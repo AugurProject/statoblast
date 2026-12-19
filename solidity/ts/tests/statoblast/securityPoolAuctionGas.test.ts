@@ -312,13 +312,13 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)
 		const conservativePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
 		const securityMultiplierBps = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
-		const liquidationElapsed = await owner.readContract({ ...capital, functionName: 'liquidationElapsed', args: [auctionPosition[1]] })
+		const [trigger, repairPrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep] = liquidationTerms
 		expect(liquidationElapsed).toBeGreaterThanOrEqual(7200n)
 		const repair = securityPoolTakeoverSource(
 			{ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral: totalCommitment, demandRawCollateral: demand, economics: { minimumCommitmentRawCollateral: unit } },
-			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, batch: 0n, targetCommitment: 0n, liquidationElapsed, liquidationTerms },
+			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, batch: 0n, targetCommitment: 0n, liquidationElapsed, takeoverRewardPaidAttoRep, liquidationTerms: [trigger, repairPrice, spare] },
 		)
-		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [winnerCommitment - liquidationTerms[2], 10_000n] })
+		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [winnerCommitment - spare, 10_000n] })
 		const capped = 2n * (required - winnerPosition.principal)
 		expect(repair.maximumTakeoverReward).toBeGreaterThan(0n)
 		expect(repair.maximumTakeoverReward).toBe(capped < winnerPosition.principal ? capped : winnerPosition.principal)

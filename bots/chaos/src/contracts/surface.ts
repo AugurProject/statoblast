@@ -172,6 +172,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolUnderwriterLedger', 'setHealthTarget', 'selectable', 'statoblast.capital.set-health'),
 	entry('SecurityPoolUnderwriterLedger', 'reduceDemandTo', 'role-restricted', undefined, 'Only the pool or fork authority can release fork demand.'),
 	entry('SecurityPoolUnderwriterLedger', 'takeOverRepairAuctionBid', 'excluded-dangerous', undefined, 'Unclaimed winning bid liquidation uses the dedicated liquidator bid discovery and bounded receiver quote.'),
+	entry('SecurityPoolUnderwriterLedger', 'takeOverBatch', 'excluded-dangerous', undefined, 'Bundled takeovers require a keeper to simulate cumulative receiver exposure and reward limits.'),
 	entry('SecurityPoolUnderwriterLedger', 'takeOverWithBounds', 'excluded-dangerous', undefined, 'Receiver recapitalization requires the dedicated liquidator quote, inventory budget, and profit policy rather than randomized commitments.'),
 	entry('SecurityPoolUnderwriterLedger', 'withdrawPrincipal', 'selectable', 'statoblast.capital.withdraw'),
 	entry('SecurityPoolUnderwriterOperationsDelegate', 'acceptPrice', 'excluded-dangerous', undefined, 'This storage-coupled module must execute through its canonical host rather than against isolated delegate storage.'),

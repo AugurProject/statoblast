@@ -68,13 +68,13 @@ export const suggestLimit = 'Use suggested REP limit'
 export const startedPoint = 'Started'
 export const nowPoint = 'Now'
 export const fullRewardPoint = 'Full reward by'
-export const formatRewardGrowth = (duration: string) => `The reward grows toward the initial REP shortfall in the first hour, then toward the full pledge by ${duration}. Each quote pays at most twice the current REP shortfall. A severe shortage can still cost the owner the entire pledge.`
+export const formatRewardGrowth = (duration: string) => `Over ${duration}, the reward grows linearly toward twice the current REP shortfall, limited by the pledged REP. A severe shortage can still cost the owner the entire pledge.`
 export const formatDataAge = (age: string) => `as of ${age} ago`
 export const formatUtcTime = (time: string) => `${time} UTC`
 export const takeoverOnly = 'Takeover only'
 export const limits = 'Your limits'
 export const limitsHint = 'The takeover is cancelled if it falls outside these limits. Leave the minimum blank to require the quoted reward. Fees can lower it before confirmation.'
-export const fillHint = 'A full takeover can also remove unbacked commitment. A partial takeover leaves that reduction for later.'
+export const fillHint = 'Taking on half the quoted amount halves both the reward and the reduction in unbacked commitment.'
 export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`

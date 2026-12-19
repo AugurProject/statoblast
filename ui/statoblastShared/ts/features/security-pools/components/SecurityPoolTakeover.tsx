@@ -50,13 +50,11 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const { number: blockNumber } = await client.getBlock()
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms }, liquidationElapsed, takeoverRewardPaidAttoRep] = await Promise.all([
+		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
 			readTakeoverTerms(client, snapshot, positionId, blockNumber),
-			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationElapsed', args: [positionId], blockNumber }),
-			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'takeoverRewardPaidAttoRep', args: [positionId], blockNumber }),
 		])
 		// A covering report ends the auction. A change in backing or demand can
 		// also switch between a paid transfer and a standalone removal.
@@ -190,7 +188,7 @@ export function SecurityPoolTakeover({
 		displayedSnapshot !== undefined && preview !== undefined && displayedSnapshot.conservativePrice > 0n && displayedSnapshot.liquidationPrice > 0n && displayedSnapshot.securityMultiplierBps > 0n
 			? securityPoolTakeoverSource(
 					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed },
+					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed },
 				)
 			: undefined
 	const source = fresh === undefined ? undefined : displayedSource
@@ -292,14 +290,14 @@ export function SecurityPoolTakeover({
 			? displayedSource
 			: securityPoolTakeoverSource(
 					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: liveElapsed },
+					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: liveElapsed },
 				)
 	const laterTakeover =
 		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || duration === undefined
 			? undefined
 			: securityPoolTakeoverSource(
 					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare, preview.firstHourAttoRep], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: duration },
+					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: duration },
 				)
 	const rewardProgress = getVisualRatio({ value: liveTakeover?.maximumTakeoverReward, maxValue: laterTakeover?.maximumTakeoverReward })
 	const receiver = displayedSnapshot?.positions.find(position => position.id === displayedSnapshot.ownerAccount.positionId)

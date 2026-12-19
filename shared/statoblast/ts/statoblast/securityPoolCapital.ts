@@ -13,7 +13,7 @@ function minimumHealthMessage() {
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
-		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 firstHourAttoRep)',
+		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint248)',
@@ -40,6 +40,7 @@ const abi = [
 		'function tryExecuteReduction(uint96 id)',
 		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
+		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) request)[] legs)',
 		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 	]),
 ]
@@ -75,7 +76,7 @@ type SecurityPoolCapitalPosition = {
 	maxHealthyPrice: bigint
 	releasedRep: bigint
 	feesRawCollateral: bigint
-	liquidationTerms?: readonly [bigint, bigint, bigint, bigint] | undefined
+	liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
@@ -222,12 +223,13 @@ export function buildSecurityPoolCapitalTryExecuteReductionRequest(parameters: C
 export function buildSecurityPoolCapitalClaimEarningsRequest(parameters: CapitalRequest & { recipient?: Address }) {
 	return request(parameters, 'claimEarnings', [decodeAddress(parameters.recipient ?? parameters.owner, 'Recipient')])
 }
-/** Bind an automated acquisition to its quoted price epoch, owner policy and final exposure. */
-export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: CapitalRequest & { positionId: bigint; commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; bounds: SecurityPoolTakeoverBounds }) {
+type TakeoverLeg = { positionId: bigint; commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; bounds: SecurityPoolTakeoverBounds }
+
+function takeoverArguments(parameters: TakeoverLeg) {
 	const bounds = parameters.bounds
 	const expectedTargetHealthFactorBps = decodeUint(bounds.expectedTargetHealthFactorBps, 'Expected health target')
 	if (expectedTargetHealthFactorBps < minimumSecurityPoolHealthFactorBps) throw new Error(minimumHealthMessage())
-	return request(parameters, 'takeOverWithBounds', [
+	return [
 		positive(parameters.positionId, 'Position ID', 96),
 		positive(parameters.commitment, 'Takeover commitment'),
 		decodeUint(parameters.minimumTakeoverReward, 'Minimum takeover reward'),
@@ -239,10 +241,25 @@ export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: Ca
 			decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID'),
 			decodeUint(bounds.expectedSourceBatch, 'Expected reduction batch ID', 96),
 		],
-	])
+	] as const
 }
 
-/** Apply the position's reserved repair or release an unusable allowance without acquiring any commitment. */
+/** Bind an automated acquisition to its quoted price epoch, owner policy and final exposure. */
+export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: CapitalRequest & TakeoverLeg) {
+	return request(parameters, 'takeOverWithBounds', takeoverArguments(parameters))
+}
+
+/** Simulate the full transaction before signing. Each leg runs against the prior leg's updated state. */
+export function buildSecurityPoolCapitalTakeOverBatchRequest(parameters: CapitalRequest & { legs: readonly TakeoverLeg[] }) {
+	if (parameters.legs.length === 0 || parameters.legs.length > 8) throw new Error('A takeover batch requires one to eight positions.')
+	const legs = parameters.legs.map(leg => {
+		const [id, ...terms] = takeoverArguments(leg)
+		return [id, terms]
+	})
+	return request(parameters, 'takeOverBatch', [legs])
+}
+
+/** Apply a fully restorative cut without acquiring any commitment. */
 export function buildSecurityPoolCapitalSettleFreeCutRequest(parameters: CapitalRequest & { positionId: bigint }) {
 	return request(parameters, 'settleFreeCut', [positive(parameters.positionId, 'Position ID', 96)])
 }
@@ -374,8 +391,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			const liquidationStarted = decodeUint(started, 'Liquidation start', 48)
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, firstHour] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'firstHourAttoRep'], 'Invalid liquidation terms')
-				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment'), decodeUint(firstHour, 'First-hour reward')]
+				const [trigger, repair, spare] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep'], 'Invalid liquidation terms')
+				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 			}
 			positions.push({
 				id: account.positionId,

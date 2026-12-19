@@ -195,7 +195,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				expect(owner).toMatchObject({ positionId: 0n, freeAttoRep: 100n * E, targetHealthFactorBps: 15_000n })
 				expect(source.maxHealthyPrice).toBeLessThan(price)
 				expect(started).toBeGreaterThan(0n)
-				expect((await buyer.getBlock()).timestamp - started).toBeGreaterThanOrEqual(3600n)
+				expect((await buyer.getBlock()).timestamp - started).toBeGreaterThanOrEqual(7200n)
 				const request = {
 					...fixture.capital,
 					functionName: 'takeOverWithBounds',

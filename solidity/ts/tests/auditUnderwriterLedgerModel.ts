@@ -71,7 +71,6 @@ export type ModelPosition = {
 	repClaimed: boolean
 	distress: bigint | undefined
 	triggerPrice?: bigint
-	firstHour?: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	feesRawCollateral: bigint
 	dust: bigint
@@ -287,7 +286,6 @@ const settle = (m: Model, o: number) => {
 const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	delete p.triggerPrice
-	delete p.firstHour
 	delete p.takeoverRewardPaidAttoRep
 }
 const reinsert = (p: ModelPosition) => {
@@ -506,7 +504,7 @@ export type Operation =
 	| { c: 'export'; o: number }
 	| { c: 'releaseBacking' }
 
-export type TakeoverResult = { removalOnly: boolean; full: boolean; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
+export type TakeoverResult = { removalOnly: boolean; cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	if (started(m, id) === 0n) fail('Adverse observation missing')
 	const source = positionOf(m, id)
@@ -521,7 +519,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	if (removed !== 0n && quoted <= support(m, source)) {
 		applyRemoval(m, source, removed)
 		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
-		return { removalOnly: true, full: false, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
+		return { removalOnly: true, cut: removed, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
 	}
 	requireModel(source.owner !== o, 'Cannot take over own position')
 	requireModel(start !== 0n, 'Adverse observation missing')
@@ -530,9 +528,10 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const pledge = source.rep + takeoverRewardPaidAttoRep
 	// A minimum-sized residual can enlarge the transfer but cannot enlarge the reward.
 	const shortfall = min(source.rep, requiredRep(source.k - allowance(m, source), m.cons, BPS) - source.rep)
-	const firstHour = source.firstHour ?? shortfall
-	const vestedTakeoverReward = (firstHour * min(elapsed, HOUR)) / HOUR + ((pledge - firstHour) * min(max(0n, elapsed - HOUR), HOUR)) / HOUR
-	const unpaidTakeoverReward = min(2n * shortfall, max(0n, vestedTakeoverReward - takeoverRewardPaidAttoRep))
+	const age = min(elapsed, 2n * HOUR)
+	const vestedPledge = (pledge * age) / (2n * HOUR)
+	// The outstanding gap is already net of the work done by previous fills.
+	const unpaidTakeoverReward = min((shortfall * age) / HOUR, max(0n, vestedPledge - takeoverRewardPaidAttoRep))
 	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / m.cons
 	let fullK = quoted - min(quoted, supported)
 	if (quoted - fullK < MINC) fullK = quoted
@@ -541,9 +540,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	if (quoted - k !== 0n && quoted - k < MINC) k = quoted - min(quoted, MINC)
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
 	const takeoverReward = (unpaidTakeoverReward * k) / fullK
-	// Only the entire quoted repair earns the free cut. A partial takes
-	// the same reward but moves commitment from the original batch.
-	if (k === fullK) applyRemoval(m, source, removed)
+	// Spare is consumed at the same fraction as the reward, rounded down.
+	const cut = (removed * k) / fullK
+	applyRemoval(m, source, cut)
 	const debit = k === source.k ? source.rep : takeoverReward
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)
@@ -571,7 +570,6 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(existingRep + received <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit')
 		requireModel(existingK + k <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit')
 	}
-	source.firstHour = firstHour
 	source.takeoverRewardPaidAttoRep = takeoverRewardPaidAttoRep + takeoverReward
 	source.rep = remainingRep
 	source.k = remainingK
@@ -603,7 +601,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
 	m.totalFree += debit - takeoverReward
-	return { removalOnly: false, full: k === fullK, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
+	return { removalOnly: false, cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
 /** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
 const materialize = (m: Model, bidId: bigint, caller: number) => {
@@ -1132,7 +1130,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		},
 	},
 	{
-		name: 'a partial transfer keeps the source batch and leaves the free cut for a complete repair',
+		name: 'a partial transfer keeps the source batch when its share of the cut is less than the queued reduction',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1143,13 +1141,13 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 				{ c: 'deposit', o: 2, amount: 50n * MINC },
 				{ c: 'demand', value: 15n * MINC },
 				{ c: 'price', price: 2n * WAD, until },
-				// The hypothetical 5-unit cut would clear the 4-unit request.
+				// A full 5-unit cut would clear the 4-unit request. The partial cut leaves it queued.
 				{ c: 'commit', o: 0, value: 16n * MINC },
 				{ c: 'time', dt: HOUR / 2n },
 				{ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
 				{ c: 'syncDemand', value: 14n * MINC },
 				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'takeover', o: 2, id: 1n, k: 18n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
+				{ c: 'takeover', o: 2, id: 1n, k: 16n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
 			]
 		},
 	},

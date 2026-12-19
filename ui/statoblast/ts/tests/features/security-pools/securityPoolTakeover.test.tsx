@@ -22,8 +22,6 @@ function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot) {
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
-	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	return reader
 }
@@ -57,9 +55,8 @@ test('the liquidation timeline and position comparison reflect the selected take
 	const snapshot = { ...base, ownerAccount: { ...base.ownerAccount, freeAttoRep: 2n * unit } }
 	const reader = installTakeoverReader(snapshot)
 	// The original trigger was higher. The health meter uses the current pair of prices.
-	reader.setRead('liquidationTerms', [3n * unit, snapshot.conservativePrice, 0n, 0n], index)
+	reader.setRead('liquidationTerms', [3n * unit, snapshot.conservativePrice, 0n, 900n, 0n], index)
 	reader.setRead('liquidationStarted', 9_500n, capital)
-	reader.setRead('liquidationElapsed', 900n, capital)
 	const view = await renderIntoDocument(<SecurityPoolTakeover positionId={2n} model={{ snapshot }} wallet={snapshot.owner} actions={idleActions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.querySelector('.statoblast-liquidation-reward')?.textContent).toContain('Takeover reward'))
@@ -126,7 +123,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
-	reader.setRead('liquidationElapsed', 900n, capital)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
 	const requests: SecurityPoolTransaction[] = []
 	const actions = {
 		ownerReason: undefined,
@@ -157,7 +154,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	const rows = request.readReviewRows?.()
 	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 1.5 REP if taken over' })
 	expect(rows).toContainEqual({ label: 'Additional commitment', value: '0 WETH → up to 10 WETH' })
-	reader.setRead('liquidationElapsed', 1800n, capital)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 1800n, 0n], index)
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual(rows)
 	reader.setRead('isPriceValid', false, capital)
@@ -174,13 +171,13 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	await request.validateBeforeSubmit?.()
 	// A full free repair is a different action, even when the source batch is unchanged.
 	reader.setRead('demandRawCollateral', 10n * unit, capital)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 2n * unit, 0n], index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 2n * unit, 1800n, 0n], index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 3n * unit, 0n], index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 3n * unit, 1800n, 0n], index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	await expect(request.refreshReviewData?.()).rejects.toThrow(changedSinceReview)
 	reader.setRead('liquidationStarted', 0n, capital)
-	reader.setRead('liquidationTerms', [0n, 0n, 0n, 0n], index)
+	reader.setRead('liquidationTerms', [0n, 0n, 0n, 0n, 0n], index)
 	await expect(request.refreshReviewData?.()).rejects.toThrow(changedSinceReview)
 	await fill(fields[0], '3')
 	await openTypedPosition(view)
@@ -192,9 +189,8 @@ test('a bidder can review a lower positive reward limit as the checkpointed allo
 	const snapshot = capitalSnapshot({ demandRawCollateral: 20n * unit })
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
-	reader.setRead('liquidationElapsed', 7200n, capital)
 	reader.setRead('demandRawCollateral', 18n * unit)
-	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, 2n * unit, 0n])
+	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, 2n * unit, 7200n, 0n])
 	const requests: SecurityPoolTransaction[] = []
 	const view = await renderTakeover(snapshot, {
 		...idleActions,
@@ -218,10 +214,10 @@ test('a bidder can review a lower positive reward limit as the checkpointed allo
 	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
 	expect(decoded.args[2]).toBe(3n * unit)
 	reader.setRead('demandRawCollateral', 18n * unit - 1n)
-	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, 2n * unit + 1n, 0n])
+	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, 2n * unit + 1n, 7200n, 0n])
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 3 REP if taken over' })
-	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, (25n * unit) / 10n, 0n])
+	reader.setRead('liquidationTerms', [2n * unit, 2n * unit, (25n * unit) / 10n, 7200n, 0n])
 	reader.setRead('demandRawCollateral', (175n * unit) / 10n)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 })
@@ -231,8 +227,7 @@ test('a partial takeover keeps the queued batch even when a full repair would cl
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit, batch: 3n }))
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 2n * unit, 0n], index)
-	reader.setRead('liquidationElapsed', 3600n, capital)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 2n * unit, 3600n, 0n], index)
 	const requests: SecurityPoolTransaction[] = []
 	const view = await renderTakeover(snapshot, {
 		...idleActions,
@@ -255,7 +250,7 @@ test('a partial takeover keeps the queued batch even when a full repair would cl
 	await request.validateBeforeSubmit?.()
 	expect(await request.refreshReviewData?.()).toBe(request.data)
 	// At a lower elapsed time the same request would be a full repair, in a different batch.
-	reader.setRead('liquidationElapsed', 0n, capital)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 2n * unit, 0n, 0n], index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	await expect(request.refreshReviewData?.()).rejects.toThrow(changedSinceReview)
 	await fill(fields[1], '10')
@@ -273,7 +268,7 @@ test.each([
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit, 0n], index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit, 0n, 0n], index)
 	const requests: SecurityPoolTransaction[] = []
 	const view = await renderTakeover(snapshot, {
 		...idleActions,
@@ -316,8 +311,6 @@ test.each([
 	reader.setRead('accountOf', { owner: own ? snapshot.owner : getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
-	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	const requests: SecurityPoolTransaction[] = []
 	const actions = {
@@ -431,8 +424,6 @@ test('a position the unused commitment cannot restore keeps the takeover and dis
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
-	reader.setRead('takeoverRewardPaidAttoRep', 0n, capital)
-	reader.setRead('liquidationElapsed', 0n, capital)
 	reader.install()
 	const actions = { ownerReason: undefined, scope: [], busy: undefined, runSecurityPoolAction: async () => undefined }
 	const view = await renderIntoDocument(<SecurityPoolTakeover model={{ snapshot }} actions={actions} />)
@@ -452,7 +443,7 @@ test('opening another target clears the bounds typed for the previous position b
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	snapshot.ownerPrincipalAttoRep = 40n * unit
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
-	installTakeoverReader(snapshot).setRead('liquidationElapsed', 900n, capital)
+	installTakeoverReader(snapshot).setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
 	const view = await renderTakeover(snapshot, idleActions)
 	const button = action(view, 'Take over position')
 	if (button === undefined) throw new Error('Missing takeover button')
@@ -479,7 +470,7 @@ test('opening another target clears the bounds typed for the previous position b
 
 test('bounds outlive a snapshot reload and a first target, and clear when an ID is retyped as another', async () => {
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
-	installTakeoverReader(snapshot).setRead('liquidationElapsed', 900n, capital)
+	installTakeoverReader(snapshot).setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
 	const view = await renderTakeover(snapshot, idleActions)
 	const fields = Array.from(view.container.querySelectorAll('input'))
 	const bounds = () => fields.slice(1).map(field => field.value)
@@ -553,7 +544,7 @@ test('covered demand prevents a paid transfer or a cut below the position minimu
 	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit })
 	const snapshot = { ...base, economics: { ...base.economics, minimumCommitmentRawCollateral: 10n * unit } }
 	const reader = installTakeoverReader(snapshot)
-	reader.setRead('liquidationTerms', [2n * unit, 3n * unit, 10n * unit, 0n], index)
+	reader.setRead('liquidationTerms', [2n * unit, 3n * unit, 10n * unit, 0n, 0n], index)
 	const view = await renderTakeover(snapshot, idleActions)
 	await fill(view.container.querySelector('input') ?? undefined, '2')
 	await openTypedPosition(view)

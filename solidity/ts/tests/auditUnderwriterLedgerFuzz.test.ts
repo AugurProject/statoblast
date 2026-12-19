@@ -836,14 +836,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			add(
 				index,
 				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
-				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), firstHour: word(data, 3) }),
-			),
-		)
-		const rewardPaid = ids.map(id =>
-			add(
-				index,
-				cached(`index.paid.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] })),
-				first,
+				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), elapsed: word(data, 3), paid: word(data, 4) }),
 			),
 		)
 		const stored = addresses.map(address =>
@@ -892,8 +885,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			triggers: terms.map(decode => decode().trigger),
 			repairPrices: terms.map(decode => decode().price),
 			shares: terms.map(decode => decode().spare),
-			firstHour: terms.map(decode => decode().firstHour),
-			rewardPaid: rewardPaid.map(decode => decode()),
+			elapsed: terms.map(decode => decode().elapsed),
+			rewardPaid: terms.map(decode => decode().paid),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -990,11 +983,12 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 			// The stored key must be the exact threshold of the stored principal and commitment.
 			check(`${tag}.key`, account.maxHealthyPrice, maxHealthyPrice(account.rep, account.commitment))
 		}
-		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], started(m, p.id))
+		const start = started(m, p.id)
+		check(`LIQUIDATION[${p.id}].started`, a.startedAt[Number(p.id) - 1], start)
+		check(`LIQUIDATION[${p.id}].elapsed`, a.elapsed[Number(p.id) - 1], start === 0n ? 0n : a.timestamp - start)
 		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], allowance(m, p))
 		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], inTree(p) ? (p.triggerPrice ?? 0n) : 0n)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.distress !== undefined ? m.cons : 0n)
-		check(`LIQUIDATION[${p.id}].firstHour`, a.firstHour[Number(p.id) - 1], inTree(p) ? (p.firstHour ?? 0n) : 0n)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], inTree(p) ? (p.takeoverRewardPaidAttoRep ?? 0n) : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral
@@ -1178,7 +1172,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 	// A paid transfer replaces backing at the current price. Even a combined
 	// bid claim may lose at most the final per-leaf conversion rounding.
 	if (paid !== undefined && before.conservative === after.conservative) {
-		if (!paid.full && before.indexTotals[1] !== after.indexTotals[1]) issues.push('TAKEOVER.partial: a partial transfer consumed shared spare')
+		if (before.indexTotals[1] - after.indexTotals[1] !== paid.cut) issues.push('TAKEOVER.cut: commitment removed differs from the funded share of the quoted cut')
 		let partialLeaves = 0n
 		for (const [offset, account] of after.accounts.entries()) {
 			if (account.commitment === 0n || account.maxHealthyPrice >= after.conservative) continue
@@ -1196,7 +1190,11 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			const spare = before.shares[Number(op.id) - 1]
 			if (spare !== undefined && before.conservative === after.conservative) {
 				const shortfall = max(0n, requiredRep(source.commitment - spare, before.conservative, BPS) - source.rep)
-				if (paid.takeoverReward > 2n * shortfall) issues.push(`TAKEOVER.repairCap: ${paid.takeoverReward} exceeds twice the current shortfall ${shortfall}`)
+				const duration = 2n * HOUR
+				const age = min(duration, after.timestamp - (before.startedAt[Number(op.id) - 1] ?? after.timestamp))
+				const previous = before.rewardPaid[Number(op.id) - 1] ?? 0n
+				if (paid.takeoverReward * duration > 2n * shortfall * age) issues.push(`TAKEOVER.repairCap: ${paid.takeoverReward} exceeds the vested share of twice the shortfall ${shortfall}`)
+				if (paid.takeoverReward > 0n && (paid.takeoverReward + previous) * duration > (source.rep + previous) * age) issues.push('TAKEOVER.pledgeCap: cumulative payments exceed the vested share of the pledge')
 			}
 		}
 	}

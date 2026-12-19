@@ -144,7 +144,7 @@ export {
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
 /** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolCapitalSettleFreeCutRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */

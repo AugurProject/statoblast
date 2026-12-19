@@ -41,6 +41,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 node;
 		bool releasedRepClaimed;
 		uint64 lastRestoredHealthyEpoch;
+		uint64 pinnedEpoch;
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
@@ -325,39 +326,48 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	/// @dev Assign whole subtrees at their original weights. This need not
-	/// push earlier fees since no position or aggregate changes here.
+	/// @dev A checkpoint fixes two exact fee rates, one per backing unit in
+	/// the prefix and one per committed unit in the suffix. Credit differences
+	/// of cumulative floors so the final subtree receives all rounding dust.
+	/// Persist only token amounts. Later reports cannot reprice earlier fees.
+	struct FeeIndex {
+		uint256 fees;
+		uint256 weight;
+		uint256 processed;
+		uint256 credited;
+	}
+
+	function _creditSubtree(Node storage node, FeeIndex memory index, Weight weight) private {
+		if (index.fees == 0) return;
+		index.processed += weight == Weight.Backing ? node.backingUnits : node.commitment;
+		uint256 accrued = Math.mulDiv(index.fees, index.processed, index.weight);
+		_addFees(node, accrued - index.credited, weight);
+		index.credited = accrued;
+	}
+
 	function _creditBatch(uint256 cursor, uint256 price, Coverage memory batch, uint256 prefixFees, uint256 suffixFees) private {
-		while (prefixFees != 0 || suffixFees != 0) {
+		FeeIndex memory prefix = FeeIndex(prefixFees, batch.units, 0, 0);
+		FeeIndex memory suffix = FeeIndex(suffixFees, batch.fullBacking, 0, 0);
+		while (true) {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
-				_addFees(node, suffixFees, Weight.Commitment);
-				return;
+				_creditSubtree(node, suffix, Weight.Commitment);
+				break;
 			}
 			if (node.highestMaxHealthyPrice < price) {
-				_addFees(node, prefixFees, Weight.Backing);
-				return;
+				_creditSubtree(node, prefix, Weight.Backing);
+				break;
 			}
 			Node storage right = nodes[node.right];
 			if (right.lowestMaxHealthyPrice < price) {
-				Node storage left = nodes[node.left];
-				if (prefixFees != 0) {
-					uint256 fees = Math.mulDiv(prefixFees, left.backingUnits, batch.units);
-					_addFees(left, fees, Weight.Backing);
-					batch.units -= left.backingUnits;
-					prefixFees -= fees;
-				}
+				_creditSubtree(nodes[node.left], prefix, Weight.Backing);
 				cursor = node.right;
 			} else {
-				if (suffixFees != 0) {
-					uint256 fees = Math.mulDiv(suffixFees, right.commitment, batch.fullBacking);
-					_addFees(right, fees, Weight.Commitment);
-					batch.fullBacking -= right.commitment;
-					suffixFees -= fees;
-				}
+				_creditSubtree(right, suffix, Weight.Commitment);
 				cursor = node.left;
 			}
 		}
+		require(prefix.credited == prefixFees && suffix.credited == suffixFees, 'Fee allocation mismatch');
 	}
 
 	function _addFees(Node storage node, uint256 fees, Weight weight) private {

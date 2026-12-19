@@ -120,16 +120,14 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			materialize,
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id] },
-			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationElapsed', args: [id] },
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
-	const terms = merged[5]
-	if (!Array.isArray(terms) || terms.length !== 4) throw new Error('Invalid liquidation terms')
+	const terms = merged[3]
+	if (!Array.isArray(terms) || terms.length !== 5) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const batch = uint(account['batch'])
@@ -142,10 +140,10 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
 		targetCommitment: uint(account['targetCommitment']),
-		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2]), uint(terms[3])],
+		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(merged[2]),
-		liquidationElapsed: uint(merged[4]),
-		takeoverRewardPaidAttoRep: uint(merged[3]),
+		liquidationElapsed: uint(terms[3]),
+		takeoverRewardPaidAttoRep: uint(terms[4]),
 		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
 		stalledReduction: false,
 	}

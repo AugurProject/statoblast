@@ -906,8 +906,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const unbacked = await create(0n, 40n * unit, unit)
 		const backed = await create(105n * unit, 100n * unit, unit)
 		const args = [unbacked, 2n * unit, 10_500n, 10n * unit, 0n, 0n, false] as const
-		const { result } = await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args, account: harness })
-		expect(result).toMatchObject({ removed: 40n * unit, freedRep: 0n })
+		const quote = async (maximumCut: bigint) => (await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args: [...args, maximumCut], account: harness })).result
+		expect(await quote(12n * unit)).toMatchObject({ removed: 12n * unit, freedRep: 0n })
+		expect(await quote(40n * unit)).toMatchObject({ removed: 40n * unit, freedRep: 0n })
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args }))
 		expect(await account(unbacked)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect(await account(backed)).toMatchObject({ rep: 105n * unit, commitment: 100n * unit })

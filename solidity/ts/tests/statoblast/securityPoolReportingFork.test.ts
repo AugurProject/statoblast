@@ -86,7 +86,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
 		// Holding fees released demand before reporting. The quote uses that
-		// spare commitment to price the reward, but a partial fill defers the cut.
+		// spare commitment to price the reward and cuts the same fraction as the fill.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const outstanding = before[1] - (total - demand)
@@ -103,7 +103,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(before[1] - 100n * unit)
+		expect(after[1]).toBe(before[1] - 100n * unit - ((total - demand) * 100n * unit) / full)
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await escrow()).toBe(originalEscrow)
@@ -150,7 +150,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const keeperWallet = await getERC20Balance(owner, token, owner.account.address)
 		expect(before[1]).toBe(200n * unit)
 		// Holding fees released demand before reporting. The quote uses that
-		// spare commitment to price the reward, but a partial fill defers the cut.
+		// spare commitment to price the reward and cuts the same fraction as the fill.
 		const [, total] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const outstanding = before[1] - (total - demand)
@@ -167,7 +167,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		await writeContractAndWait(owner, async () => owner.sendTransaction(await takeoverRequest(owner, capital.address, target.positionId, 100n * unit, 0n, 0n)))
 		const after = await readOwnerCollateral(owner, capital.address, reporter.account.address)
 		expect(after[0]).toBe(before[0] - reward)
-		expect(after[1]).toBe(before[1] - 100n * unit)
+		expect(after[1]).toBe(before[1] - 100n * unit - ((total - demand) * 100n * unit) / full)
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(keeperPrincipal + reward)
 		expect(await getERC20Balance(owner, token, owner.account.address)).toBe(keeperWallet)
 		expect(await deposits()).toEqual(local)

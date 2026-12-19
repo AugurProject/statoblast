@@ -4,7 +4,7 @@ import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/st
 
 const BPS_SECONDS_PER_YEAR = 10_000n * 31_536_000n
 
-/** Quote the unpaid cut that applies only if the takeover completes the repair. */
+/** Quote the full unpaid cut before scaling it to the funded fill. */
 export function securityPoolUnbackedRemovalOutcome(observation: SecurityPoolObservation, position: SecurityPoolPosition) {
 	return securityPoolTakeoverSource(observation.snapshot, position)
 }
@@ -36,19 +36,19 @@ function demandAfterHoldingFees({ snapshot, holdingFees }: SecurityPoolObservati
 function afterFees(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, demand: bigint): SecurityPoolPosition {
 	const terms = position.liquidationTerms
 	if (terms === undefined || terms[0] === 0n || demand === snapshot.demandRawCollateral) return position
-	const [trigger, price, allowance, firstHour = 0n] = terms
+	const [trigger, price, allowance] = terms
 	const supported = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / price
 	if (supported >= position.commitment) return position
 	const deficit = position.commitment - supported
 	const total = snapshot.totalCommitmentRawCollateral
 	const backed = snapshot.healthyCommitmentRawCollateral
 	const share = backed >= demand ? deficit : (deficit * (total - demand)) / (total - backed)
-	return { ...position, liquidationTerms: [trigger, price, share > allowance ? share : allowance, firstHour] }
+	return { ...position, liquidationTerms: [trigger, price, share > allowance ? share : allowance] }
 }
 
 /**
  * Holding fees lower demand while a transaction is pending. A larger cut shrinks the
- * first-hour budget and the cap on unpaid rewards. Use the projected allowance at
+ * live shortfall that limits the reward. Use the projected allowance at
  * the current timestamp to bound the reward from below, even for complete fills.
  * A partial also needs to fit the smaller commitment and survive the drop in its
  * reward share when a full repair starts requiring the entire source.
@@ -65,6 +65,7 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 	const crossing = wholeCommitmentRepairDelay(snapshot, position, seconds)
 	const afterCrossing = crossing === undefined ? stored : securityPoolSourceAfter(snapshot, position, crossing)
 	const crossingFloor = crossing === undefined ? stored.maximumTakeoverReward : securityPoolSourceAfter(projectedSnapshot, projectedPosition, crossing).maximumTakeoverReward
+	const latest = securityPoolSourceAfter(snapshot, position, seconds)
 	const richest = [projected, securityPoolSourceAfter(projectedSnapshot, projectedPosition, seconds)]
 	if (crossing !== undefined && crossing > 0n) richest.push(securityPoolSourceAfter(projectedSnapshot, projectedPosition, crossing - 1n))
 	return (requested: bigint) => {
@@ -74,6 +75,9 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 		if (projected.healthy || projected.minimumBlocked || (current.commitment === stored.maximumTakeoverCommitment && projected.batch !== current.batch)) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
 		if (current.commitment === stored.maximumTakeoverCommitment) return { ...current, takeoverReward: projected.maximumTakeoverReward < current.takeoverReward ? projected.maximumTakeoverReward : current.takeoverReward, highestTakeoverReward: current.takeoverReward }
 		const partial = current.commitment <= largestPartial ? current : securityPoolTakeoverFill(stored, largestPartial, minimum)
+		// Fees grow the cut while vesting grows the full repair. Check both
+		// extremes before signing a batch for a fixed-size partial.
+		if (position.targetCommitment !== 0n && [projected, latest].some(source => securityPoolTakeoverFill(source, partial.commitment, minimum).batch !== partial.batch)) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
 		const rewardFrom = (source: typeof stored) => securityPoolTakeoverFill(source, partial.commitment, minimum).takeoverReward
 		const later = rewardFrom({ ...afterCrossing, maximumTakeoverReward: crossingFloor })
 		const floor = rewardFrom({ ...stored, maximumTakeoverReward: projected.maximumTakeoverReward })

@@ -359,8 +359,10 @@ for (const annualFeeBps of [100n, 1_000n])
 			await executeSecurityPoolTakeover(wallet, settings, initialRuntimeState(false, buyer.account.address, 1), createRpcEndpointPool(['https://unused.example']), first, 1n, async () => true, { refresh, submit })
 			const settled = await observe()
 			expect(settled.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
-			expect(settled.snapshot.totalCommitmentRawCollateral).toBe(first.snapshot.totalCommitmentRawCollateral)
-			expect(settled.positions.find(position => position.id === target.id)?.commitment).toBe(target.commitment - plan.commitment)
+			const removed = first.snapshot.totalCommitmentRawCollateral - settled.snapshot.totalCommitmentRawCollateral
+			expect(removed).toBeGreaterThan(0n)
+			expect(removed).toBeLessThan(first.snapshot.totalCommitmentRawCollateral - settled.snapshot.demandRawCollateral)
+			expect(settled.positions.find(position => position.id === target.id)?.commitment).toBe(target.commitment - plan.commitment - removed)
 		})
 	})
 
@@ -370,12 +372,12 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
 		const buyer = fixture.other()
 		await fixture.prepare(6n * E, (25n * E) / 10n)
-		await fixture.mint((24n * E) / 10n)
+		await fixture.mint((245n * E) / 100n)
 		// Enough principal to restore the source, but not to take its whole commitment.
 		await fixture.deposit(5n * E, buyer)
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
-		await fixture.base.mockWindow.advanceTime(5_200n)
+		await fixture.base.mockWindow.advanceTime(7_200n)
 		const settings = securityPoolSettings()
 		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
 		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
@@ -393,7 +395,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
-		expect(plan).toMatchObject({ commitment: (14n * E) / 10n, ownFunding: 0n })
+		expect(plan).toMatchObject({ commitment: (145n * E) / 100n, ownFunding: 0n })
 		await writeContractAndWait(buyer, () =>
 			buyer.writeContract({
 				abi: securityPoolUnderwriterLedgerAbi,
@@ -412,8 +414,9 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		const source = after.positions.find(position => position.id === 1n)
 		if (source === undefined) throw new Error('Missing source position')
 		expect(after.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
-		// The paid partial defers the 0.1 cut, leaving 1.1 committed.
-		expect(source.commitment).toBe((11n * E) / 10n)
+		// This partial removes the same fraction of the available 0.05 as it fills of the 2.45 repair.
+		const cut = ((E / 20n) * plan.commitment) / ((245n * E) / 100n)
+		expect(source.commitment).toBe(target.commitment - plan.commitment - cut)
 		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(observation.snapshot.conservativePrice)
 	})
 })

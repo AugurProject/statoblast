@@ -36,6 +36,16 @@ library SecurityPoolPriceHistory {
 		}
 	}
 
+	/// @dev Read the same leaves used for range searches. Epoch zero is the
+	/// empty pre-import history and has no price.
+	function triggerPrice(History storage history, uint64 epoch) internal view returns (uint256) {
+		return history.highest[FIRST_LEAF + epoch - 1];
+	}
+
+	function repairPrice(History storage history, uint64 epoch) internal view returns (uint256) {
+		return epoch == 0 ? 0 : history.lowest[FIRST_LEAF + epoch - 1];
+	}
+
 	/// @notice Last epoch through `latestEpoch` whose conservative price is at most `threshold`, or zero.
 	function latestAtOrBelow(History storage history, uint64 latestEpoch, uint256 threshold) internal view returns (uint64) {
 		uint256 end = latestEpoch;

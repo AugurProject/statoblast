@@ -54,6 +54,15 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(await started(id)).toBe(0n)
 	})
 
+	test('a one-unit shortage rounds the linear reward down only after scaling the doubled shortfall', async () => {
+		const { id, required } = await underwater(100n * E, 150n * E + 1n, 2n * E)
+		await fixture.getAnvilWindowEthereum().setTime((await started(id)) + 5399n)
+		const receiver = fixture.client(alice)
+		await writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, fixture.capital.address, id, 100n * E, 4n, 0n)))
+		// 3 attoREP shortfall × 2 × 5400 / 7200 = 4.5, rounded down to 4.
+		expect(required - (await fixture.position(id)).rep).toBe(4n)
+	})
+
 	test('a minimum-sized position cannot lose its pledge when backing covers demand', async () => {
 		const { id, required } = await underwater(MINIMUM, 0n, 2n * E)
 		await fixture.deposit(keeper, 100n * E)

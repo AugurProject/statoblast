@@ -70,17 +70,13 @@ library SecurityPoolCapitalMath {
 		return requiredRepOf(commitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR) - rep;
 	}
 
-	/// @dev Restore earlier payouts to the reward basis before applying elapsed
-	/// time. Repeated takeovers can collect only the unpaid part of that total.
-	function vestedRewardRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 firstHour) internal pure returns (uint256) {
-		if (elapsed >= LIQUIDATION_AUCTION_DURATION) return remainingRep;
-		uint256 vested;
-		if (elapsed <= 1 hours) {
-			vested = Math.mulDiv(firstHour, elapsed, 1 hours);
-		} else {
-			vested = firstHour + Math.mulDiv(remainingRep + paid - firstHour, elapsed - 1 hours, 1 hours);
-		}
-		return vested > paid ? vested - paid : 0;
+	/// @dev Vest both ceilings linearly. Only the original pledge includes prior
+	/// payments. The live shortfall already excludes the work of earlier fills.
+	function vestedRewardRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 shortfall) internal pure returns (uint256) {
+		uint256 duration = LIQUIDATION_AUCTION_DURATION;
+		uint256 age = Math.min(elapsed, duration);
+		uint256 vested = Math.mulDiv(remainingRep + paid, age, duration);
+		return Math.min(Math.saturatingSub(vested, paid), Math.mulDiv(2 * shortfall, age, duration));
 	}
 
 	struct TakeoverTerms {
@@ -93,9 +89,9 @@ library SecurityPoolCapitalMath {
 	/// commitment. A partial takeover pays only its pro-rata reward. Closing the
 	/// position also releases the source owner's remaining REP, so the debit can
 	/// exceed the reward.
-	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 unpaidTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit, bool complete) {
+	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 unpaidTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit, uint256 fullCommitment) {
 		uint256 supported = repBackedAmount(principalAttoRep - unpaidTakeoverReward, terms.multiplierBps, terms.conservativePrice);
-		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
+		fullCommitment = outstanding - Math.min(outstanding, supported);
 		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
 		require(fullCommitment != 0, 'Position does not need takeover');
 
@@ -104,7 +100,6 @@ library SecurityPoolCapitalMath {
 		require(commitment != 0, 'Takeover commitment below minimum');
 		takeoverReward = Math.mulDiv(unpaidTakeoverReward, commitment, fullCommitment);
 
-		complete = commitment == fullCommitment;
 		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
 	}
 }
