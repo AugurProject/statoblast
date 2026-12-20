@@ -380,3 +380,31 @@ test('public scenarios omit personal guidance and available REP can cover the su
 	await waitFor(() => expect(personal.textContent).toContain(copy.stressIncrease(false)))
 	expect(personal.textContent).not.toContain(copy.stressIncrease(true))
 })
+
+test('reserve facts distinguish sale capacity, show the owner tradeoff and disappear on price expiry', async () => {
+	const base = capitalSnapshot()
+	const snapshot = capitalSnapshot({
+		securityMultiplierBps: 10_000n,
+		reservePrice: 4n * unit,
+		ownerPrincipalAttoRep: 60n * unit,
+		positions: base.positions.map(position => ({ ...position, rep: 60n * unit, maxHealthyPrice: 6n * unit })),
+		reserveActiveRawCollateral: 14n * unit,
+		availableMintCapacityRawCollateral: 4n * unit,
+	})
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	const text = () => view.container.textContent?.replaceAll('\u00a0', ' ')
+	expect(text()).toContain(copy.reserveIncrease('5 WETH'))
+	expect(text()).toContain(copy.reserveTradeoff('50', '60'))
+	expect(text()).toContain(copy.reserveCapacity)
+	const useSuggestion = [...view.container.querySelectorAll('button')].find(button => button.textContent === copy.useSuggestedTotal)
+	if (!useSuggestion) throw new Error('Missing reserve suggestion')
+	await act(() => useSuggestion.click())
+	expect(text()).toContain(copy.reserveWithdrawal)
+	expect(text()).toContain(copy.increaseCommitment)
+	await act(() => render(<Harness snapshot={snapshot} positionMode='other' />, view.container))
+	expect(text()).not.toContain(copy.useSuggestedTotal)
+	await act(() => render(<Harness snapshot={{ ...snapshot, priceValid: false }} />, view.container))
+	expect(text()).toContain(copy.reserveStale)
+	expect(text()).not.toContain(copy.reserveCapacity)
+	expect(text()).not.toContain(copy.useSuggestedTotal)
+})

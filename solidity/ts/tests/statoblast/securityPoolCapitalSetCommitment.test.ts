@@ -54,7 +54,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		ledger = deployment.ledger
 		index = deployment.index
 		await fundCapitalOwners(alice, deployment, [alice, bob, carol], 10_000n * E)
-		await price(E)
+		await price((3n * E) / 5n)
 		await setBaselineSnapshot()
 	})
 
@@ -90,7 +90,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		// Settlement neither adds backing nor gives Bob priority.
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(healthyBefore)
-		await demand(150n * E)
+		await demand(125n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [bobId] }))
 		expect((await position(bobId)).commitment).toBe(0n)
 		expect(await healthy()).toBe(150n * E)

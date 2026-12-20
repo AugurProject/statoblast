@@ -9,7 +9,7 @@ const boundedAbi = parseAbi([
 ])
 
 describe('Statoblast: takeover owner consent bounds', () => {
-	const fixture = useCapitalTestFixture()
+	const fixture = useCapitalTestFixture((3n * E) / 5n)
 	const prepare = async (receiverCommitment = 0n) => {
 		await fixture.fundOwners()
 		await fixture.deposit(0, 105n * E)

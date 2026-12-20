@@ -22,7 +22,7 @@ export const approving = 'Approving REP…'
 export const repAmount = 'REP amount'
 export const withdraw = 'Withdraw REP'
 export const withdrawing = 'Withdrawing REP…'
-export const withdrawHint = 'Withdraw surplus while keeping your health target. A current REP price is required for active commitments.'
+export const withdrawHint = 'A current REP price, your health target and the pool reserve limit how much pledged REP you can withdraw.'
 export const authorize = 'Authorize commitment'
 export const authorizing = 'Authorizing commitment…'
 export const health = 'Your health target (%)'
@@ -78,7 +78,7 @@ export const reductionPreviewStatus = {
 	'demand-exceeds-healthy': 'Capacity in use exceeds available backing',
 	'earlier-requests': 'Capacity reserved for earlier reductions',
 	liquidating: 'Liquidation in progress',
-	'insufficient-spare': 'Waiting for free capacity',
+	'insufficient-spare': 'The pool needs enough backing at both the current and reserve prices to release this reduction.',
 	ready: 'Enough free capacity now',
 }
 export const reductionWaits = 'The reduction waits for free capacity in queue order.'
@@ -160,6 +160,19 @@ export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce 
 export const lockedReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove. The queue cannot release REP during liquidation.'
 export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'
 
+export const reserveRule = 'New sales and exits must keep demand backed if REP falls 40% or returns to a worse recent price. Queued exits reduce capacity for new sales.'
+export const reserveStale = 'New sales pause until the pool has a current REP price.'
+export const reservePrice = (symbol: string) => `Reserve price (REP per ${symbol})`
+export const reserveBacking = 'Backing at reserve price'
+export const reserveRetained = 'After queued exits'
+export const reserveCapacity = 'Available for new sales'
+export const reserveIncrease = (amount: string) => `Your pledged REP can back ${amount} more at the reserve price`
+export const reserveTradeoff = (before: string, after: string) => {
+	const share = before === after ? `Your estimated share of future fees stays near ${before}% at the current price.` : `Your estimated share of future fees rises from ${before}% to ${after}% at the current price.`
+	return `${share} A higher commitment leaves less room for REP to fall before liquidation.`
+}
+export const smallWithdrawal = '< 0.0001 REP'
+export const reserveWithdrawal = 'The withdrawal estimate keeps your full commitment backed at the reserve price. Pool demand and queued exits may allow more.'
 export const stressTitle = 'What if REP falls?'
 export const stressPriceRequired = 'Refresh the pool with a current REP price to compare scenarios.'
 export const stressLoading = 'Checking pool backing…'

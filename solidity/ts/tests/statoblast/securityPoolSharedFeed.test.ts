@@ -257,8 +257,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect((await loadOpenOracleEventState(owner, reportId)).latest.game.currentAmount1).toBe(minimum)
 	})
 
-	test('only accepted prices change purchase capacity across questions', async () => {
-		await fixture.prepare(300n * unit, 100n * unit)
+	test('pending reports leave capacity unchanged and accepted prices share the recent high across questions', async () => {
+		await fixture.prepare(400n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const coordinator = await feed()
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
@@ -274,17 +274,21 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		// Only current REP backing contributes capacity. A
-		// pending recovery cannot make the unsupported part saleable.
+		// The 2x multiplier leaves 200 REP of backing units. The pending recovery cannot restore capacity.
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		const adversePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const reserve = (5n * adversePrice + 2n) / 3n
 		const afterAdverse = await capacity()
-		expect(afterAdverse).toBeGreaterThan(46n * unit)
-		expect(afterAdverse).toBeLessThan(47n * unit)
+		expect(afterAdverse).toBe((200n * unit * unit) / reserve - (await demand()))
 		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		const recovered = await capacity()
-		expect(recovered).toBeGreaterThan(0n)
-		expect(recovered).toBeGreaterThanOrEqual(99n * unit)
-		expect(recovered).toBeLessThan(100n * unit)
+		// The outgoing adverse price still limits sales even after a favorable report.
+		expect(await capacity()).toBe((200n * unit * unit) / adversePrice - (await demand()))
+		await fixture.base.mockWindow.advanceTime(4n * 3_600n)
+		expect(await capacity()).toBe(0n)
+		await fixture.refreshPrice()
+		expect(await capacity()).toBe(100n * unit - (await demand()))
 	})
 
 	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {
@@ -567,7 +571,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
-		await fixture.mint(unit)
+		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await expect(fixture.authorize(300n * unit)).rejects.toThrow('Capital price stale')
 	})
 

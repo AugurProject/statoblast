@@ -152,7 +152,7 @@
 								<th scope="row">Buy complete sets</th>
 								<td>Blocked</td>
 								<td>Within remaining capacity</td>
-								<td>Within remaining capacity at the last accepted price</td>
+								<td>Blocked</td>
 							</tr>
 							<tr>
 								<th scope="row">Increase commitment, raise a live health target or withdraw pledged REP</th>
@@ -181,7 +181,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>New purchases can use the backed part of active commitments immediately, without waiting for <a href="./liquidations.html#rule">individual repairs</a>. A queued position contributes only the amount its owner plans to keep, and only if the whole position is backed. The pool caps this sum at total measured backing and subtracts existing demand. Returning complete sets reduces demand. If REP falls after expiry, purchases can increase demand before a new report reveals the shortfall.</p>
+				<p>For new purchases, the pool asks how much demand it could still back if REP lost value. It uses a <a href="../reference/contracts/securitypoolfactory.html#reserve-price">reserve price</a> that assumes at least a 40% fall in the collateral value of REP from the latest conservative valuation. Only backing above existing demand is available. A queued position contributes only the amount its owner plans to keep, and only if the whole commitment is backed at that price. Returning complete sets reduces demand.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">
@@ -193,7 +193,7 @@
 				<p>The creator chooses the admission policy. Registering a question consumes no capacity.</p>
 				<p id="question-admission-after-fork">When the origin universe forks, admissions close permanently. Children inherit registered questions. Adding a new question in an unforked child requires a new pool.</p>
 				<p id="security-pool-residual-rep">Reporters stake their own REP separately. The game burns <a href="./escalation-game.html#ordinary-surplus">ordinary dispute surplus</a> as it accrues.</p>
-				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. A commitment reduction that cannot finish immediately joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. Exits must preserve backing for demand and respect earlier requests.</p>
+				<p id="security-pool-withdrawal">With a fresh price, owners can withdraw pledged surplus REP if healthy commitment covers demand and the remaining backing meets their target. A commitment reduction that cannot finish immediately joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>. An exit that reduces backing at the reserve price must also leave enough for demand and respect earlier requests.</p>
 				<p id="security-pool-shared-forks">Each owner can make <a href="../reference/contracts/questionforker.html#branch-choices">one irreversible branch choice</a> for the whole commitment and deposit. Settlement collateral follows the commitment that chose each branch, <a href="./collateral-repair-auctions.html#carried-collateral">up to a limit</a>. The rest stays locked in the parent. Extra REP earns no extra collateral.</p>
 				<p>In each child, the pool can sell unchosen backing in a <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auction</a> and burns unsold REP. If an owner misses the <a href="../reference/glossary.html#branch-choice-cutoff">cutoff</a>, every child treats that owner’s committed REP as unchosen. Claims share any remaining shortfall proportionally. Already finalized questions still redeem in the parent.</p>
 			</section>

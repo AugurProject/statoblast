@@ -1,6 +1,6 @@
 import { capital, newPriceRequired } from '../../../copy/securityPoolTransactions.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
-import { minimumSecurityPoolHealthFactorBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolBackingOpportunity, minimumSecurityPoolHealthFactorBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
@@ -20,6 +20,33 @@ export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapital
 	const value = (backing * 10_000n) / snapshot.securityMultiplierBps
 	const capacity = (value * 10n ** 18n) / price
 	return capacity < 1n << 256n ? capacity : (1n << 256n) - 1n
+}
+
+// A current shortage takes priority. Otherwise use only REP already pledged to this position.
+export function capitalOpportunity(snapshot: SecurityPoolCapitalSnapshot) {
+	const shortage = securityPoolBackingOpportunity(snapshot)
+	if (shortage !== undefined) return { kind: 'shortage' as const, ...shortage }
+	const { ownerAccount, ownerCommitmentRawCollateral: current, reservePrice, healthyCommitmentRawCollateral: healthy } = snapshot
+	if (!snapshot.priceValid || snapshot.conservativePrice <= 0n || snapshot.ownerConservativePrice <= 0n || reservePrice <= 0n || snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return undefined
+	if (healthy < snapshot.demandRawCollateral || current <= 0n || healthy < current) return undefined
+	const position = snapshot.positions.find(item => item.id === ownerAccount.positionId)
+	if (!position || position.owner !== snapshot.owner || position.commitment !== current || position.batch !== 0n || position.liquidationStarted !== 0n || position.maxHealthyPrice < snapshot.conservativePrice) return undefined
+	const pledged = { ...snapshot, ownerPrincipalAttoRep: position.rep }
+	const stressLimit = maximumSecurityPoolCommitment(pledged, minimumSecurityPoolHealthFactorBps, reservePrice)
+	const targetLimit = maximumSecurityPoolCommitment(pledged, ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
+	if (stressLimit === undefined || targetLimit === undefined) return undefined
+	const suggestedCommitmentRawCollateral = stressLimit < targetLimit ? stressLimit : targetLimit
+	if (suggestedCommitmentRawCollateral <= current || suggestedCommitmentRawCollateral < snapshot.economics.minimumCommitmentRawCollateral) return undefined
+	const increase = suggestedCommitmentRawCollateral - current
+	const requiresFundedReport = snapshot.totalCommitmentRawCollateral + increase > snapshot.oracleExposureLimitRawCollateral
+	return {
+		kind: 'reserve' as const,
+		suggestedCommitmentRawCollateral,
+		requiresFundedReport,
+		increase,
+		feeShareBeforeBps: (current * 10_000n) / healthy,
+		feeShareAfterBps: (suggestedCommitmentRawCollateral * 10_000n) / (healthy + increase),
+	}
 }
 
 export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, health: bigint | undefined, additionalRep = 0n) {

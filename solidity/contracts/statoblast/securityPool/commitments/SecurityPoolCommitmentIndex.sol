@@ -36,6 +36,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	bool public importsOpen;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
+	uint64 private reserveBucket;
+	uint256 private currentHigh;
+	uint256 private previousHigh;
+	uint256 public reservePrice;
+	uint256 private constant RESERVE_WINDOW = 2 hours;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	// The range tree owns the price pair. Only timestamps need a separate lookup.
@@ -230,15 +235,31 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Price observations and liquidation auctions
 
-	/// @notice Record the price and the start of a new shortage. No spare is withheld
-	/// from the pool. Purchases and exits are limited by actual REP backing.
+	/// @notice Record the price and the start of a new shortage. The reserve
+	/// constrains sales and releases only. Repairs still use the ordinary price.
 	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral) external onlyUnderwriterLedger operational {
+		_updateReserve(conservativePrice);
 		uint64 epoch = ++latestObservationEpoch;
 		observedAt[epoch] = CheckedCast.toUint48(block.timestamp);
 		liquidationPrices.record(epoch, liquidationPrice, conservativePrice);
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
 		if (healthyCommitment(conservativePrice) < demandRawCollateral && healthyCommitment(liquidationPrices.repairPrice(epoch - 1)) >= demandRawCollateral) shortageStart = epoch;
+	}
+
+	/// @dev REP per collateral rises as REP weakens. Round the 40% downside test up.
+	/// Carry the outgoing quote into the new bucket, even after a reporting gap.
+	/// Only a fresh report can retire an old high. No clock-driven capacity jumps.
+	function _updateReserve(uint256 price) private {
+		uint64 bucket = uint64(block.timestamp / RESERVE_WINDOW);
+		if (bucket != reserveBucket) {
+			previousHigh = bucket == reserveBucket + 1 ? currentHigh : 0;
+			currentHigh = 0;
+			reserveBucket = bucket;
+		}
+		currentHigh = Math.max(currentHigh, Math.max(price, liquidationPrices.repairPrice(latestObservationEpoch)));
+		uint256 stressed = price > (type(uint256).max / 5) * 3 ? type(uint256).max : Math.mulDiv(price, 5, 3, Math.Rounding.Ceil);
+		reservePrice = Math.max(stressed, Math.max(previousHigh, currentHigh));
 	}
 
 	function _pin(uint96 id, uint64 epoch) private {
@@ -505,6 +526,50 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		bool smallExit = account.targetCommitment == 0 && loss < minimumPosition && result.healthyCommitment >= demand;
 		result.status = smallExit || _distressObservation(id) == 0 ? _reductionStatus(result, demand, loss) : ReductionStatus.Liquidating;
+		if (result.status == ReductionStatus.Ready && demand != 0 && reservePrice > conservativePrice) {
+			uint256 supported = Math.min(account.commitment, CapitalMath.repBackedAmount(account.rep, backingMultiplierBps, reservePrice));
+			if (supported > account.targetCommitment && Math.saturatingSub(healthyCommitment(reservePrice), demand + result.queuedAheadCommitment) < supported - account.targetCommitment) result.status = ReductionStatus.InsufficientSpare;
+		}
+	}
+
+	/// @notice Minimum pledged REP that preserves the reserve and outstanding exit priority.
+	/// @dev The lens can preview an immediately executable reduction by passing its target.
+	/// Remove the old leaf from the aggregate, then invert the same conservative rounding
+	/// used by _backed, including the extra member if withdrawal crosses the health boundary.
+	function reservePrincipal(uint96 id, uint256 commitment, uint256 demand) external view returns (uint256) {
+		uint256 price = reservePrice;
+		if (demand == 0 || commitment == 0 || price == 0) return 0;
+		Node storage leaf = nodes[positions[id].node];
+		Coverage memory group = _poolCoverage(price);
+		uint256 queued = reservedByOrderTree[REDUCTION_TREE_ROOT];
+		if (leaf.commitment != commitment) {
+			queued -= reservedReduction[id];
+			group.total -= leaf.commitment - commitment;
+		}
+		if (leaf.lowestMaxHealthyPrice >= price) {
+			group.fullBacking -= leaf.commitment;
+		} else {
+			group.units -= leaf.backingUnits;
+			--group.members;
+		}
+		bool full = CapitalMath.maximumHealthyPriceOf(leaf.rep, commitment, backingMultiplierBps) >= price;
+		if (full) {
+			group.fullBacking += commitment;
+		} else {
+			group.units += leaf.backingUnits;
+			++group.members;
+		}
+		uint256 required = Math.min(_backed(group, price), demand + queued);
+		if (full) {
+			group.fullBacking -= commitment;
+			++group.members;
+		} else {
+			group.units -= leaf.backingUnits;
+		}
+		if (required <= group.fullBacking) return 0;
+		uint256 units = Math.saturatingSub(Math.mulDiv(required - group.fullBacking + group.members - 1, price, 1e18, Math.Rounding.Ceil), group.units);
+		if (full) units = Math.min(units, Math.mulDiv(commitment, price, 1e18, Math.Rounding.Ceil));
+		return Math.mulDiv(units, backingMultiplierBps, 10_000, Math.Rounding.Ceil);
 	}
 
 	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private view returns (ReductionStatus) {

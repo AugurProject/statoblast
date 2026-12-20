@@ -55,6 +55,7 @@ import {
 	positionOf,
 	priceValid,
 	requiredRep,
+	reservePrice,
 	tryExecuteReduction,
 	started,
 	targetOf,
@@ -142,10 +143,11 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	if (ownerOf(m, o).free === 0n && random.chance(0.6)) return { c: 'deposit', o, amount: randomAmount(random, 19, 20) }
 	const distressed = live(m).filter(p => started(m, p.id) !== 0n && p.owner !== o && (p.id !== m.auctionPositionId || random.chance(0.1)))
 	// Without a distressed position, usually move the price against the pool instead.
-	// A paid takeover requires a pool shortage. Fill demand to the healthy capacity first.
+	// A paid takeover requires a pool shortage. Fill demand to the reserve limit first.
 	if (distressed.length === 0 && random.chance(0.85)) {
 		if (m.accepted === 0n || !priceValid(m)) return generatePrice(m, random)
-		if (m.demand < eligible(m, m.cons)) return { c: 'demand', value: eligible(m, m.cons) }
+		const capacity = eligibleActive(m, reservePrice(m))
+		if (m.demand < capacity) return { c: 'demand', value: capacity }
 		return { c: 'price', price: (m.accepted * BigInt(1050 + random.int(1500))) / 1000n, until: m.now + 1n + random.pick([HOUR, 3n * DAY, 30n * DAY]) }
 	}
 	const candidates = distressed.length !== 0 && random.chance(0.9) ? distressed : m.positions
@@ -255,7 +257,7 @@ const generateWithdraw = (m: Model, random: Random, o: number, owners: number): 
 	return { c: 'withdraw', o, amount, to }
 }
 const generateDemand = (m: Model, random: Random): Operation => {
-	const capacity = eligible(m, m.cons)
+	const capacity = eligibleActive(m, reservePrice(m))
 	const mode = random.int(12)
 	if (mode < 1) return { c: 'demand', value: max(m.demand, (capacity * BigInt(1 + random.int(1000))) / 1000n) }
 	if (mode < 3) return { c: 'demand', value: max(m.demand, (capacity * BigInt(900 + random.int(101))) / 1000n) }
@@ -289,7 +291,7 @@ const bootstrap = (m: Model, random: Random, owners: number, position: number): 
 		if (ceiling < MINC || (p !== undefined && p.batch !== 0n) || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
 		return { c: 'commit', o: position, value: max(MINC, (ceiling * BigInt(300 + random.int(701))) / 1000n) }
 	}
-	const capacity = eligibleActive(m, m.cons)
+	const capacity = eligibleActive(m, reservePrice(m))
 	return { c: 'demand', value: max(m.demand, random.chance(0.5) ? capacity : (capacity * BigInt(900 + random.int(101))) / 1000n) }
 }
 type Plan = { next: ((m: Model) => Operation) | undefined }
@@ -466,6 +468,7 @@ const KNOWN_REVERTS = [
 	'Position requires additional backing',
 	'Receiver commitment below minimum',
 	'Security pool backing insufficient',
+	'Reserve backing insufficient',
 	'Capital universe inactive',
 	'Capital price stale',
 	'Invalid capital deposit',
@@ -718,7 +721,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const holder = ownerAddress(0)
 		const account = await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [1n] })
 		const owner = await client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'ownerAccount', args: [holder] })
-		const sample = await read(1, 1, 0n)
+		const sample = await read(1, 1, 0n, 0n)
 		const decodedAccount = sample.accounts[0]
 		const decodedOwner = sample.stored[0]
 		if (decodedAccount === undefined || decodedOwner === undefined) throw new Error('Decoding sample missing')
@@ -729,7 +732,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		expect(sample.repBalances[0]).toBe(await client.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] }))
 	}
 	/** The complete observable state in one aggregate call. */
-	const read = async (count: number, positions: number, conservative: bigint) => {
+	const read = async (count: number, positions: number, conservative: bigint, stress: bigint) => {
 		const capitalAbi = capitalArtifact.abi
 		const indexAbi = indexArtifact.abi
 		const feesAbi = streamsArtifact.abi
@@ -746,7 +749,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			}
 		}
 		const first = (data: string) => word(data, 0)
-		const capitalScalar = (functionName: 'acceptedPrice' | 'conservativePrice' | 'liquidationPrice' | 'acceptedPriceEpoch' | 'demandRawCollateral' | 'totalFreeAttoRep' | 'pendingCreditAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
+		const capitalScalar = (functionName: 'acceptedPrice' | 'conservativePrice' | 'reservePrice' | 'liquidationPrice' | 'acceptedPriceEpoch' | 'demandRawCollateral' | 'totalFreeAttoRep' | 'pendingCreditAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
 			add(
 				ledger,
 				cached(`capital.${functionName}`, () => encodeFunctionData({ abi: capitalAbi, functionName })),
@@ -773,6 +776,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			)
 		const accepted = capitalScalar('acceptedPrice')
 		const conservativePrice = capitalScalar('conservativePrice')
+		const reserve = capitalScalar('reservePrice')
 		const liquidation = capitalScalar('liquidationPrice')
 		const epoch = capitalScalar('acceptedPriceEpoch')
 		const demand = capitalScalar('demandRawCollateral')
@@ -802,6 +806,16 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const healthyCommitmentForNewDemand = add(
 			index,
 			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [conservative] })),
+			first,
+		)
+		const stressedBacking = add(
+			index,
+			cached(`index.eligible.${stress}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [stress] })),
+			first,
+		)
+		const stressedActive = add(
+			index,
+			cached(`index.eligibleActive.${stress}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [stress] })),
 			first,
 		)
 		const outstandingRawCollateral = feeScalar('outstandingRawCollateral')
@@ -861,6 +875,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		return {
 			accepted: accepted(),
 			conservative: conservativePrice(),
+			reserve: reserve(),
 			liquidation: liquidation(),
 			epoch: epoch(),
 			validUntil: validUntil(),
@@ -871,6 +886,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			nextBatch: nextBatch(),
 			lastPositionId: lastPositionId(),
 			healthyCommitment: healthyCommitment(),
+			stressedBacking: stressedBacking(),
+			stressedActive: stressedActive(),
 			healthyCommitmentForNewDemand: healthyCommitmentForNewDemand(),
 			outstandingRawCollateral: outstandingRawCollateral(),
 			pendingBurn: pendingBurn(),
@@ -928,6 +945,9 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	check('PRICE.epoch', a.epoch, m.epoch)
 	check('PRICE.validUntil', a.validUntil, m.validUntil)
 	check('DEMAND', a.demand, m.demand)
+	check('PRICE.reserve', a.reserve, reservePrice(m))
+	check('RESERVE.backing', a.stressedBacking, eligible(m, a.reserve))
+	check('RESERVE.active', a.stressedActive, eligibleActive(m, a.reserve))
 	check('AUCTION.id', a.auctionId, m.auctionPositionId)
 	check('AUCTION.lots', a.lots, m.auctionPositionLots)
 	check('AUCTION.commitmentPerLot', a.commitmentPerLot, m.commitmentPerLot)
@@ -1096,6 +1116,11 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
+	if (op.c === 'demand' && after.demand > before.demand && (after.timestamp >= after.validUntil || after.demand > after.stressedActive)) issues.push(`RESERVE.sale: demand ${after.demand} exceeds fresh capacity`)
+	if (op.c === 'withdraw' || op.c === 'commit' || op.c === 'tryExecuteReduction') {
+		const floor = min(before.stressedBacking, before.demand)
+		if (after.stressedBacking < floor) issues.push(`RESERVE.exit: ${op.c} left stressed backing ${after.stressedBacking} below ${floor}`)
+	}
 	// Checkpoints and reports never alter commitments. An explicit cut or reduction
 	// can only affect the specified position, even when it cannot be settled.
 	if (op.c === 'checkpoint' || op.c === 'price' || op.c === 'price2' || op.c === 'demand' || op.c === 'syncDemand' || op.c === 'settleFreeCut' || op.c === 'tryExecuteReduction') {
@@ -1233,7 +1258,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 	beforeAll(async () => {
 		await driver.deploy()
 		genesis = await driver.latestTimestamp()
-		const initial = await driver.read(0, 0, 0n)
+		const initial = await driver.read(0, 0, 0n, 0n)
 		genesisReleasedThrough = initial.releasedThrough
 		genesisSupply = initial.supply
 		await node.setBaselineSnapshot()
@@ -1251,7 +1276,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const scenario = createScenario(random, steps, genesis)
 		const owners = scenario.owners
 		let m = newModel(genesis, genesisReleasedThrough, driver.wallet, genesisSupply)
-		let snapshot = await driver.read(owners, 0, 0n)
+		let snapshot = await driver.read(owners, 0, 0n, 0n)
 		const trace: Operation[] = []
 		const plan: Plan = { next: undefined }
 		const total = fixed === undefined ? scenario.setup.length + scenario.steps : fixed.length
@@ -1348,7 +1373,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				m = structuredClone(m)
 				m.now = await driver.latestTimestamp()
 			}
-			const after = await driver.read(owners, m.positions.length, m.cons)
+			const after = await driver.read(owners, m.positions.length, m.cons, reservePrice(m))
 			if (op.c === 'claim' && succeeded) {
 				// Payouts are fed back from the chain: the model checks each owner's lifetime total.
 				const owner = ownerOf(m, op.o)

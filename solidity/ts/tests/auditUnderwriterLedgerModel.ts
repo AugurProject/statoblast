@@ -80,6 +80,7 @@ export type Model = {
 	now: bigint
 	accepted: bigint
 	cons: bigint
+	observations: { time: bigint; price: bigint }[]
 	liq: bigint
 	epoch: bigint
 	harnessEpoch: bigint
@@ -121,6 +122,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	now,
 	accepted: 0n,
 	cons: 0n,
+	observations: [],
 	liq: 0n,
 	epoch: 0n,
 	harnessEpoch: 0n,
@@ -205,6 +207,20 @@ export const eligibleActive = (m: Model, price: bigint) => {
 	const retained = live(m).reduce((sum, p) => sum + (p.batch !== 0n && p.price >= price ? p.remaining : 0n), 0n)
 	return min(active + retained, eligible(m, price))
 }
+// Only price acceptance rolls the window. Scan report history independently of the on-chain bucket storage.
+export const reserveFromHistory = (history: Model['observations']) => {
+	const current = history.at(-1)
+	if (current === undefined) return 0n
+	const bucket = (time: bigint) => time / (2n * HOUR)
+	let worst = min(MAX_UINT, ceilDiv(5n * current.price, 3n))
+	for (const report of history.toReversed()) {
+		worst = max(worst, report.price)
+		// The last quote before the window was still live at its first report.
+		if (bucket(report.time) + 1n < bucket(current.time)) break
+	}
+	return worst
+}
+export const reservePrice = (m: Model) => reserveFromHistory(m.observations)
 export const totalCommitment = (m: Model) => live(m).reduce((sum, p) => sum + p.k, 0n)
 export const totalRep = (m: Model) => live(m).reduce((sum, p) => sum + p.rep, 0n)
 export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
@@ -342,6 +358,9 @@ const previewReduction = (m: Model, id: bigint): Preview => {
 	if (spare < ahead) return { status: 'EarlierRequests', reduction }
 	const loss = max(0n, backed - p.remaining)
 	if (spare - ahead < loss || totalCommitment(m) - m.demand - ahead < reduction) return { status: 'InsufficientSpare', reduction }
+	const stress = reservePrice(m)
+	const stressedLoss = max(0n, min(p.k, (units(p) * WAD) / stress) - p.remaining)
+	if (m.demand !== 0n && stressedLoss > max(0n, eligible(m, stress) - m.demand - ahead)) return { status: 'InsufficientSpare', reduction }
 	return { status: 'Ready', reduction }
 }
 const reduceOne = (m: Model, id: bigint): Reduction => {
@@ -427,6 +446,7 @@ const applyRemoval = (m: Model, p: ModelPosition, removed: bigint) => {
 	if (remaining === 0n || p.price >= m.cons) clear(p)
 }
 const observe = (m: Model, wasCovered = false) => {
+	m.observations.push({ time: m.now, price: m.cons })
 	const backed = eligible(m, m.cons)
 	const newShortage = wasCovered && backed < m.demand
 	for (const p of live(m)) {
@@ -453,6 +473,25 @@ const settleFreeCut = (m: Model, id: bigint) => {
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
 export const virtualBid = (m: Model, o: number) => Object.values(m.bids).find(bid => m.auctionPositionId !== 0n && !bid.claimed && bid.owner === o && bid.lots !== 0n)
+// Independently search the remaining REP range, recomputing the entire pool after
+// each hypothetical withdrawal. A ready partial reduction settles before withdrawal.
+const reservePrincipal = (m: Model, position: ModelPosition, commitment: bigint) => {
+	if (m.demand === 0n || commitment === 0n) return 0n
+	const stress = reservePrice(m)
+	const peers = live(m).filter(p => p !== position)
+	const pending = commitment === position.k && position.batch !== 0n ? position.k - position.remaining : 0n
+	const queued = peers.reduce((sum, p) => sum + (p.batch === 0n ? 0n : p.k - p.remaining), pending)
+	const backing = (rep: bigint) => capacity(m, [...peers, { ...position, rep, k: commitment, price: maxHealthyPrice(rep, commitment) }], stress)
+	const floor = min(backing(position.rep), m.demand + queued)
+	let low = 0n
+	let high = position.rep
+	while (low < high) {
+		const mid = (low + high) / 2n
+		if (backing(mid) < floor) low = mid + 1n
+		else high = mid
+	}
+	return low
+}
 export const collateral = (m: Model, o: number) => {
 	const owner = ownerOf(m, o)
 	const p = findPosition(m, owner.positionId)
@@ -462,11 +501,11 @@ export const collateral = (m: Model, o: number) => {
 	const pledged = p !== undefined && inTree(p) ? p.rep : 0n
 	const principal = withdrawable + pledged
 	const commitment = p !== undefined && inTree(p) ? p.k : 0n
-	if (commitment === 0n) return { principal, commitment, withdrawable: principal }
+	if (p === undefined || commitment === 0n) return { principal, commitment, withdrawable: principal }
 	if (m.importing || m.frozen || owner.forkChoiceExported || m.forkTime !== 0n || !priceValid(m) || eligible(m, m.cons) < m.demand) return { principal, commitment, withdrawable }
-	const withdrawalCommitment = p !== undefined && inTree(p) && p.batch !== 0n && previewReduction(m, p.id).status === 'Ready' ? commitment - p.k + p.remaining : commitment
-	if (p?.distress !== undefined && withdrawalCommitment !== 0n) return { principal, commitment, withdrawable }
-	const required = requiredRep(withdrawalCommitment, m.cons, targetOf(owner))
+	const withdrawalCommitment = p.batch !== 0n && previewReduction(m, p.id).status === 'Ready' ? commitment - p.k + p.remaining : commitment
+	if (p.distress !== undefined && withdrawalCommitment !== 0n) return { principal, commitment, withdrawable }
+	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), reservePrincipal(m, p, withdrawalCommitment))
 	if (pledged > required) withdrawable += pledged - required
 	return { principal, commitment, withdrawable }
 }
@@ -751,7 +790,8 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			checkpoint(m)
 			if (op.value > m.demand) {
 				tryExecuteReduction(m, 0n)
-				requireModel(m.accepted !== 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
+				requireFresh(m)
+				requireModel(op.value <= eligibleActive(m, reservePrice(m)), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
 			return undefined
@@ -814,6 +854,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(eligible(m, m.cons) >= m.demand, 'Security pool backing insufficient')
 				const p = positionOf(m, owner.positionId)
 				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, targetOf(owner)), 'Owner collateral too low')
+				requireModel(p.rep - pledged >= reservePrincipal(m, p, p.k), 'Reserve backing insufficient')
 				requireModel(p.distress === undefined, 'Liquidation active')
 				const price = maxHealthyPrice(p.rep - pledged, p.k)
 				indexReplace(m, p.id, p.rep - pledged, p.k, price)
@@ -983,15 +1024,45 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 	}
 }
 
+// A sale here uses a stressed price of exactly one WAD, so takeover cases can sell up to the
+// full amount backed by the original pledge before moving to the specified adverse price.
+const salePrice = (3n * WAD) / 5n
+
 // Fixed model inputs cover price and queue transitions the random generator rarely combines.
 export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint) => Operation[] }[] = [
+	{
+		name: 'a transient adverse report restricts sales and withdrawals until two accepted bucket transitions',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			return [
+				{ c: 'price', price: WAD, until },
+				{ c: 'deposit', o: 0, amount: requiredRep(10n * WAD, WAD, 12_000n) },
+				{ c: 'commit', o: 0, value: 10n * WAD },
+				{ c: 'demand', value: 7n * WAD },
+				{ c: 'price2', first: 3n * WAD, second: WAD, until },
+				// The next report itself advances one second.
+				{ c: 'time', dt: 2n * HOUR - 1n },
+				{ c: 'price', price: WAD, until },
+				{ c: 'time', dt: 2n * HOUR },
+				// Wall time alone cannot release the old peak.
+				{ c: 'demand', value: 7n * WAD + 1n },
+				{ c: 'withdraw', o: 0, to: 0, amount: WAD / 10n },
+				{ c: 'price', price: WAD, until },
+				{ c: 'demand', value: 7n * WAD + 1n },
+				{ c: 'withdraw', o: 0, to: 0, amount: WAD / 10n },
+				{ c: 'commit', o: 0, value: 7n * WAD },
+				{ c: 'syncDemand', value: 7n * WAD },
+				{ c: 'tryExecuteReduction', o: 0, id: 1n },
+			]
+		},
+	},
 	{
 		name: 'a complete repair uses subminimum spare and caps a fully vested reward at twice the remaining shortfall',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			const cap = (945n * MINC) / 1000n
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 10n * MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1013,7 +1084,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 			const commitment = (3n * MINC) / 2n
 			const cap = (21n * MINC) / 100n
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(commitment, WAD, BPS) },
 				{ c: 'commit', o: 0, value: commitment },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1073,7 +1144,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 10n * MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1095,7 +1166,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 			const until = genesis + 30n * DAY
 			const principal = requiredRep(MINC, WAD, BPS)
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: principal },
 				{ c: 'commit', o: 0, value: MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1114,7 +1185,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 10n * MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1134,7 +1205,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 20n * MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
@@ -1156,7 +1227,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 20n * MINC },
 				{ c: 'deposit', o: 1, amount: requiredRep(20n * MINC, WAD, BPS) },
@@ -1177,7 +1248,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 		},
 	},
 	{
-		name: 'active pledges back new demand at each observation price',
+		name: 'active pledges back new demand at the reserve price',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1187,7 +1258,7 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 				{ c: 'deposit', o: 1, amount: requiredRep(12n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 1, value: 12n * MINC },
 				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'demand', value: 8n * MINC },
+				{ c: 'demand', value: 6n * MINC },
 				{ c: 'checkpoint', o: 0 },
 				{ c: 'settleFreeCut', o: 0, id: 2n },
 				{ c: 'price2', first: 2n * WAD, second: 3n * WAD, until },
@@ -1251,12 +1322,13 @@ export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint)
 			// A 5% price rise leaves owner 0 about half the economic minimum short. Demand leaves one minimum of
 			// spare that a cut could use, and keeps the queued exit from executing immediately.
 			return [
-				{ c: 'price', price: WAD, until },
+				{ c: 'price', price: salePrice, until },
 				{ c: 'deposit', o: 0, amount: requiredRep(commitment, WAD, 10_000n) },
 				{ c: 'commit', o: 0, value: commitment },
 				{ c: 'deposit', o: 1, amount: 2n * requiredRep(100n * MINC, WAD, 10_000n) },
 				{ c: 'commit', o: 1, value: 100n * MINC },
 				{ c: 'demand', value: 109n * MINC },
+				{ c: 'price', price: WAD, until },
 				{ c: 'price', price: (WAD * 105n) / 100n, until },
 				{ c: 'commit', o: 0, value: 0n },
 			]

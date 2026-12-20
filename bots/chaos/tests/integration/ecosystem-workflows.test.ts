@@ -494,6 +494,8 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			const redeemedShares = scan.snapshot.wallet.shares.find(shares => shares.universeId === '0')
 			expect(redeemedShares).toMatchObject({ invalid: '0', no: '0', yes: '0' })
 
+			// Two router mints share the 0.006 WETH backed under the reserve stress.
+			settings.strategy.maximumEthPerOperationAttoEth = ONE_TOKEN / 200n
 			await execute('trading.pair.create')
 			const uninitializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())
 			expect(uninitializedPair?.status).toBe(5)

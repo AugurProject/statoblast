@@ -273,6 +273,7 @@ describe('direct takeover against a holding-fee security pool', () => {
 		const source = fixture.owner()
 		const buyer = fixture.other()
 		await fixture.prepare(300n * E, 100n * E)
+		await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 		await fixture.mint(90n * E)
 		await fixture.deposit(900n * E, buyer)
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
@@ -332,6 +333,7 @@ for (const annualFeeBps of [100n, 1_000n])
 		test('the signed amount remains valid when included at the end of its window (#2030)', async () => {
 			const buyer = fixture.other()
 			await fixture.prepare(220n * E, 100n * E)
+			await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 			await fixture.mint(95n * E)
 			// Enough principal for a partial, but not for the full repair.
 			await fixture.deposit(100n * E, buyer)
@@ -387,6 +389,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
 		const buyer = fixture.other()
 		await fixture.prepare(6n * E, (25n * E) / 10n)
+		await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 		await fixture.mint((245n * E) / 100n)
 		// Enough principal to restore the source, but not to take its whole commitment.
 		await fixture.deposit(5n * E, buyer)

@@ -4,7 +4,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 describe('Bounded takeover bundles', () => {
-	const f = useCapitalTestFixture()
+	const f = useCapitalTestFixture((3n * E) / 5n)
 	const prepare = async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)

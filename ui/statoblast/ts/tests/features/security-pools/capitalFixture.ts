@@ -29,6 +29,9 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		repToken: token,
 		acceptedPrice: 2n * unit,
 		conservativePrice: 2n * unit,
+		reservePrice: (10n * unit + 2n) / 3n,
+		reserveBackingRawCollateral: 18n * unit,
+		reserveActiveRawCollateral: 18n * unit,
 		liquidationPrice: 2n * unit,
 		ownerConservativePrice: 2n * unit,
 		oracleExposureLimitRawCollateral: 100n * unit,
@@ -114,7 +117,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return token
 		case 'additionalMintCapacityRawCollateral':
 		case 'availableMintCapacity':
-			return 20n
+			return mode === 'stale' ? 0n : 20n
 		case 'snapshotQuestion':
 			return { outcomeSupplyAttoShares: 100n, questionCash: 60n, poolTime: 123n }
 		default:

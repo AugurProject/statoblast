@@ -54,7 +54,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		ledger = deployment.ledger
 		index = deployment.index
 		await fundCapitalOwners(alice, deployment, [alice, bob, keeper], 10_000n * E)
-		await price(E)
+		await price((3n * E) / 5n)
 		await setBaselineSnapshot()
 	})
 
@@ -88,7 +88,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {
 		await deposit(alice, 158n * E)
 		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
+		await demand(50n * E)
 		await price((3n * E) / 2n)
 		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([158n * E, 100n * E, E / 2n])
 		await withdraw(alice, E / 2n)
@@ -101,7 +101,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 	test('partial reduction retains all principal as backing for the remaining owner commitment', async () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)
-		await demand(75n * E)
+		await demand(40n * E)
 		await authorize(alice, 75n * E)
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 75n * E, releasedRep: 0n })
 		await price(2n * E)
@@ -283,7 +283,8 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await deposit(alice, 147n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setHealthTarget', args: [12_000n] }))
 		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
+		await price(E)
+		await demand(60n * E)
 		await withdraw(alice, 21n * E)
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
 		expect((await account(alice)).targetHealthFactorBps).toBe(12_000n)

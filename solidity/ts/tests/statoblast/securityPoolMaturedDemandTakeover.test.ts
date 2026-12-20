@@ -37,9 +37,28 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 	}
 	const bounds = (epoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n })
 
+	test('an exit attempt releases matured demand even before a fresh price report', async () => {
+		const admin = fixture.owner()
+		const reporter = e2e.account(3)
+		const universe = fixture.base.genesisUniverse
+		await fixture.prepare(2_000n * unit, 100n * unit)
+		const capital = capitalAt(fixture.underwriterLedger)
+		await fixture.mint(90n * unit, fixture.base.questionId)
+		const owner = await principalOf(capital, admin)
+		await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+		await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n * DAY)
+		const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		expect(await demand()).toBeGreaterThan(0n)
+		await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'tryExecuteReduction', args: [owner.positionId] }))
+		expect(await demand()).toBe(0n)
+		expect((await principalOf(capital, admin)).commitment).toBe(100n * unit)
+	})
+
 	for (const { price, secondCash, laterCash, maturedQuestions } of [
-		{ price: (16n * unit) / 10n, secondCash: 90n * unit, laterCash: 0n, maturedQuestions: 1 },
-		{ price: (12n * unit) / 10n, secondCash: 99n * unit, laterCash: 18n * unit, maturedQuestions: 2 },
+		{ price: (32n * unit) / 10n, secondCash: 90n * unit, laterCash: 0n, maturedQuestions: 1 },
+		{ price: (24n * unit) / 10n, secondCash: 99n * unit, laterCash: 18n * unit, maturedQuestions: 2 },
 	])
 		test(`#2078 ${maturedQuestions} resolved question(s) cannot cost a provider its pledge at price ${price}`, async () => {
 			const universe = fixture.base.genesisUniverse
@@ -55,7 +74,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			for (const to of [victim, keeper]) await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 1_000n * unit] }))
 			await fixture.prepare(2_000n * unit, 100n * unit)
 			const capital = capitalAt(fixture.underwriterLedger)
-			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 10_000n] })
+			// A 2x pledge clears the initial reserve. The later prices leave 1/1.6 or 1/1.2 of the commitment backed.
+			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] })
 			await fixture.deposit(pledged, victim)
 			await fixture.authorize(100n * unit, victim)
 			await fixture.deposit(1_000n * unit, keeper)

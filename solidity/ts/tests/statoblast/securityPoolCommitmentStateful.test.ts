@@ -1,3 +1,4 @@
+import { reserveFromHistory } from '../auditUnderwriterLedgerModel'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact, test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as harnessArtifact } from '../../types/contractArtifact'
@@ -47,6 +48,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			let lastOrder = 0n
 			let price = 5n
 			let feePrice = 0n
+			const history: { price: bigint; time: bigint }[] = []
 			let principal = 0n
 			let fundedEth = 0n
 			let unassigned = 0n
@@ -82,6 +84,14 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				const smallExit = target.remaining === 0n && target.price < price && eligible >= demand
 				return !smallExit && target.lastReport > target.price
 			}
+			const reserveAllows = (demand: bigint, ahead: bigint, reduction: bigint) => {
+				const stress = reserveFromHistory(history)
+				if (demand === 0n || stress <= price) return true
+				// With the harness's tiny synthetic prices every pledge individually
+				// supports its entire commitment, but only eligible keys count in the pool.
+				const eligible = live().filter(entry => entry.price >= stress)
+				return sum(eligible, entry => entry.commitment) >= demand + ahead + reduction
+			}
 			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
 				if (target !== undefined) promote()
@@ -94,7 +104,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (!liquidating(target, demand, eligible) && available >= ahead + (target.price >= price ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
+					if (reserveAllows(demand, ahead, reduction) && !liquidating(target, demand, eligible) && available >= ahead + (target.price >= price ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
 					return
 				}
 			}
@@ -134,6 +144,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						for (const entry of live()) entry.lastReport = price
 						trace.push(`${step}:price(${price})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
+						history.push({ price, time: (await client.getBlock()).timestamp })
 					} else if (operation === 2 || operation === 3) {
 						const entry = pick(live().filter(entry => entry.batch === 0n))
 						if (entry !== undefined) {
@@ -168,7 +179,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							if (liquidating(target, demand, eligible)) status = 6n
 							else if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
-							else if ((target.price >= price && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
+							else if (!reserveAllows(demand, ahead, reduction) || (target.price >= price && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
 							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({
 								status,
 								healthyCommitment: eligible,

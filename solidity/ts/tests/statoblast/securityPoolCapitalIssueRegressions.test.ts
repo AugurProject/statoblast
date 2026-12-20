@@ -4,7 +4,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 describe('capital issue regressions', () => {
-	const f = useCapitalTestFixture()
+	const f = useCapitalTestFixture((3n * E) / 5n)
 	for (const pledged of [false, true]) {
 		test(`#1738 rejects capital self-recipient with pledged=${pledged}`, async () => {
 			await f.fundOwners()

@@ -95,16 +95,20 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
 	}
 
-	/// @notice Unused active commitment at the last accepted conservative price.
+	/// @notice Unused active commitment at the reserve price while the accepted price is fresh.
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
-		if (importing || !_hasAcceptedPrice() || zoltar().getForkTime(universeId()) != 0) return 0;
+		if (importing || !isPriceValid() || zoltar().getForkTime(universeId()) != 0) return 0;
 		return _remainingActiveCapacity();
 	}
 
+	function reservePrice() public view returns (uint256) {
+		return commitmentIndex.reservePrice();
+	}
+
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(conservativePrice);
+		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(reservePrice());
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
 	}
 
@@ -252,7 +256,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _tryExecuteOwnerReduction(uint96 id) private {
-		_prepareOpenOperation();
+		_requireOpen();
+		// An exiter can release all mature demand in one aggregate checkpoint.
+		// Execution still requires a fresh price, even if demand has reached zero.
+		_checkpoint(MaturedClaims.Reserve);
 		// The unclaimed auction position must be claimed bid by bid, never reduced as an owner's position.
 		require(id == 0 || id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
 		_tryExecuteReduction(id);
@@ -269,12 +276,13 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
-	/// increase consumes active capacity at the last accepted price.
+	/// increase consumes active capacity at the fresh reserve price.
 	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();
 		if (newDemandRawCollateral > demandRawCollateral) {
-			require(_hasAcceptedPrice() && newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
+			_requireFreshPrice();
+			require(newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
 		}
 		demandRawCollateral = newDemandRawCollateral;
 	}

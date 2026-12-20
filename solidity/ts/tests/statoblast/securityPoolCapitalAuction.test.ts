@@ -179,7 +179,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totals' })).commitment).toBe(2n * LOT)
 		expect((await owner(caller.account.address)).feesRawCollateral).toBe(0n)
 		// A demand drop now permits the queued exit.
-		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [LOT] }))
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [LOT / 2n] }))
 		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
 		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [secondId] }))
 		expect(await position(secondId)).toMatchObject({ commitment: 0n, releasedRep: REP })

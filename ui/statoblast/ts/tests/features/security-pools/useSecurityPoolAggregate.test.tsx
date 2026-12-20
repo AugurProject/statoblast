@@ -645,3 +645,44 @@ test('suggested commitment preserves the report and REP funding gates', async ()
 	expect(hook.state().authorizeReason).toContain('saved health target')
 	expect(requests).toHaveLength(0)
 })
+
+test('reserve growth uses pledged REP only, respects the saved target and rechecks the proposal before signing', async () => {
+	const base = capitalSnapshot()
+	const snapshot = capitalSnapshot({
+		securityMultiplierBps: 10_000n,
+		reservePrice: 4n * unit,
+		ownerPrincipalAttoRep: 80n * unit,
+		ownerAccount: { ...base.ownerAccount, freeAttoRep: 20n * unit },
+		positions: base.positions.map(position => ({ ...position, rep: 60n * unit, maxHealthyPrice: 6n * unit })),
+	})
+	const { hook, requests, transport } = await setup(snapshot)
+	expect(hook.state().opportunity).toMatchObject({ kind: 'reserve', increase: 5n * unit, feeShareBeforeBps: 5000n, feeShareAfterBps: 6000n })
+	expect(hook.state().commitmentAmount).toBe('10')
+	await act(() => hook.state().useSuggestedCommitment())
+	expect(hook.state().commitmentAmount).toBe('15')
+	expect(requests).toHaveLength(0)
+	await act(() => hook.state().authorize())
+	const transaction = requests[0]
+	if (!transaction?.validateBeforeSubmit) throw new Error('Missing preflight')
+	expect(decodeFunctionData({ abi, data: transaction.data })).toEqual({ functionName: 'setCommitment', args: [15n * unit] })
+	await transaction.validateBeforeSubmit()
+	transport.setSnapshot({ ...snapshot, reservePrice: 5n * unit })
+	await expect(transaction.validateBeforeSubmit()).rejects.toThrow('backing needs changed')
+	await hook.setProps({ snapshot: { ...snapshot, ownerAccount: { ...snapshot.ownerAccount, targetHealthFactorBps: 25_000n }, oracleExposureLimitRawCollateral: 20n * unit } })
+	expect(hook.state().opportunity).toMatchObject({ suggestedCommitmentRawCollateral: 12n * unit, requiresFundedReport: true })
+	expect(hook.state().authorizeReason).toContain('backing needs changed')
+	await act(() => hook.state().useSuggestedCommitment())
+	expect(hook.state().authorizeReason).toContain('price report')
+	for (const change of [
+		{ priceValid: false },
+		{ frozen: true },
+		{ importing: true },
+		{ forkTime: 1n },
+		{ reservePrice: 6n * unit },
+		{ positions: [] },
+		...[{ batch: 1n }, { liquidationStarted: 1n }, { maxHealthyPrice: unit }].map(update => ({ positions: snapshot.positions.map(position => ({ ...position, ...update })) })),
+	]) {
+		await hook.setProps({ snapshot: { ...snapshot, ...change } })
+		expect(hook.state().opportunity).toBeUndefined()
+	}
+})

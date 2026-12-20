@@ -246,7 +246,7 @@ abstract contract SecurityPoolCommitmentTree {
 
 	/// @dev The sum of n individual floors is at least the floor of their sum
 	/// minus n - 1 raw collateral units, irrespective of the cut budget.
-	function _backed(Coverage memory group, uint256 price) private pure returns (uint256) {
+	function _backed(Coverage memory group, uint256 price) internal pure returns (uint256) {
 		if (group.members == 0) return group.fullBacking;
 		uint256 support = Math.saturatingSub(Math.mulDiv(group.units, 1e18, price), group.members - 1);
 		return group.fullBacking + Math.min(group.total - group.fullBacking, support);
@@ -444,11 +444,13 @@ abstract contract SecurityPoolCommitmentTree {
 	/// @notice Existing demand counts the covered portion of each live
 	/// commitment. Round once so joining the queue cannot change the result.
 	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
-		Coverage memory group;
+		return _backed(_poolCoverage(conservativePrice), conservativePrice);
+	}
+
+	function _poolCoverage(uint256 conservativePrice) internal view returns (Coverage memory group) {
 		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
 		_coverage(_currentRoot(), conservativePrice, group);
 		_coverage(roots[nextBatch], conservativePrice, group);
-		return _backed(group, conservativePrice);
 	}
 
 	/// @notice Queued positions can back new purchases only to the extent

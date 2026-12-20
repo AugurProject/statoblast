@@ -24,7 +24,7 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 		feePrincipalRawCollateral: 100n,
 		settlementRawCollateral: 60n,
 		shareTokenSupplyAttoShares: 100n,
-		mintingCapacityRawCollateral: 80n,
+		mintingCapacityRawCollateral: mode === 'stale' ? 60n : 80n,
 		totalPoolHeldAttoRep: 300n,
 		totalUnderwritingLimitRawCollateral: 200n,
 		healthyUnderwritingLimitRawCollateral: 120n,

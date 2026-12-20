@@ -202,6 +202,10 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					alice.commitment = 100n * U
 				},
 			)
+			// A fresh lower report after two buckets retires the adverse quote.
+			await ethereum.advanceTime(14_400n)
+			price = (3n * E) / 5n
+			await action('renew before selling full capacity', () => fixture.price(price))
 			await action('demand 300', () => demand(300n * U))
 			await action(
 				'fund ETH fees',
@@ -257,6 +261,9 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					price = E
 				},
 			)
+			await ethereum.advanceTime(14_400n)
+			price = (3n * E) / 5n
+			await action('renew after recovery to restore reserve cover', () => fixture.price(price))
 			await action('demand release leaves requests for their owners', () => demand(150n * U))
 			const keeperId = (await fixture.owner(2)).positionId
 			await action(
@@ -284,7 +291,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			await action('freeze parent', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [forkTime] })))
 			const child = await fixture.deploy()
 			const childHarness = { abi: harnessArtifact.abi, address: child.address }
-			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [E, Number(forkTime + 1_000_000n)] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [price, Number(forkTime + 1_000_000n)] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'beginImport' }))
 			const current = await sender.readContract({ ...fixture.commitments, functionName: 'currentBatch' })
 			for (let i = 0; i < expected.length; i++) {

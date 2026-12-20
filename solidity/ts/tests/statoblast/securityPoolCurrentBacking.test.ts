@@ -3,7 +3,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 describe('Statoblast: currently backed commitment', () => {
-	const f = useCapitalTestFixture()
+	const f = useCapitalTestFixture((3n * E) / 5n)
 	const backed = (price: bigint) => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [price] })
 	const credit = async (amount: bigint) => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'fundFees', value: amount }))

@@ -4,7 +4,13 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 describe('Statoblast: linear liquidation auction', () => {
-	const f = useCapitalTestFixture()
+	const f = useCapitalTestFixture((3n * E) / 5n)
+	const recoverReserve = async () => {
+		// The prior high is retained until a fresh report after both reserve windows.
+		await f.price((3n * E) / 5n)
+		await f.getAnvilWindowEthereum().advanceTime(14_401n)
+		await f.price((3n * E) / 5n)
+	}
 	const prepare = async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
@@ -46,11 +52,11 @@ describe('Statoblast: linear liquidation auction', () => {
 			await f.authorize(owner, 100n * E)
 		}
 		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
-		await demand(140n * E)
+		await demand(80n * E)
 		await f.price(2n * E)
 		const capacity = () => f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })
 		expect(await capacity()).toBeGreaterThan(9n * E)
-		await demand(149n * E)
+		await demand(89n * E)
 		await expect(demand(200n * E + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		await checkpoint()
 		await writeContractAndWait(f.client(3), () => f.client(3).writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [0n] }))
@@ -144,7 +150,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [minimum] }))
 		await f.price(2n * E)
 		await f.authorize(1, 0n)
-		await f.price(E)
+		await recoverReserve()
 		await writeContractAndWait(f.client(1), () => f.client(1).writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [exit] }))
 		expect((await f.position(exit)).commitment).toBe(0n)
 		expect((await f.position(source)).commitment).toBe(minimum)
@@ -205,7 +211,7 @@ describe('Statoblast: linear liquidation auction', () => {
 	test('a partial funded fill cannot spend the full cut before a repeat report', async () => {
 		const source = await prepare()
 		await f.deposit(1, 105n * E)
-		await f.price(E)
+		await recoverReserve()
 		const second = await f.authorize(1, 100n * E)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [150n * E] }))
 		await f.price(2n * E)
@@ -245,7 +251,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(shares.reduce((sum, amount) => sum + amount, 0n)).toBeLessThanOrEqual(85n * E)
 	})
 
-	test('a partially recovered pool sells only current backing and settlement preserves it', async () => {
+	test('a partially recovered pool sells only stressed backing and settlement preserves it', async () => {
 		await f.fundOwners()
 		await f.deposit(0, (1575n * E) / 10n)
 		await f.deposit(1, 105n * E)
@@ -253,14 +259,14 @@ describe('Statoblast: linear liquidation auction', () => {
 		const other = await f.authorize(1, 100n * E)
 		await f.price(2n * E)
 		await f.price((15n * E) / 10n)
-		const limit = 100n * E + (200n * E) / 3n
+		const limit = 100n * E - 1n
 		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
 		await expect(demand(limit + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		await demand(limit)
 		await settle(id)
 		expect((await f.position(id)).commitment).toBe(100n * E)
 		await settle(other)
-		expect((await f.position(other)).commitment).toBe(limit - 100n * E)
+		expect((await f.position(other)).commitment).toBe((200n * E) / 3n)
 		await expect(demand(limit + 1n)).rejects.toThrow('Healthy commitment insufficient')
 	})
 
@@ -272,7 +278,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		const id = await f.authorize(0, 100n * E)
 		const other = await f.authorize(1, 100n * E)
 		const exit = await f.authorize(2, 100n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [125n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [95n * E] }))
 		await f.price(2n * E)
 		await f.price((15n * E) / 10n)
 		await f.authorize(2, 0n)
@@ -294,7 +300,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.price(2n * E)
 		await f.authorize(1, 0n)
 		expect((await f.position(exit)).commitment).toBe(100n * E)
-		await f.price(E)
+		await recoverReserve()
 		await demand(40n * E)
 		await expect(demand(100n * E + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		await demand(100n * E)
@@ -314,7 +320,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		const demand = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [amount] }))
 		await demand(100n * E)
 		await f.price(2n * E)
-		await f.price(E)
+		await recoverReserve()
 		await expect(demand(200n * E + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		await demand(200n * E)
 		expect((await f.position(id)).commitment).toBe(100n * E)
@@ -345,7 +351,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.price(E)
 		await f.authorize(1, 100n * E)
 		await f.authorize(1, 0n)
-		await f.deposit(3, 210n * E)
+		await f.deposit(3, 315n * E)
 		await f.authorize(3, 200n * E)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [source] }))
 		expect((await f.position(source)).commitment).toBe(0n)
@@ -580,7 +586,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await expect(take(source, 25n * E, 0n)).rejects.toThrow('Adverse observation missing')
 		await settle(source)
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
-		expect(await f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })).toBe(50n * E)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })).toBe(0n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
 	})

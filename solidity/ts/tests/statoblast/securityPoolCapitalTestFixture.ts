@@ -14,7 +14,7 @@ import { deployCapitalTestComponents } from './securityPoolCapitalTestComponents
 
 export const capitalUnit = 10n ** 18n
 
-export function useCapitalTestFixture() {
+export function useCapitalTestFixture(initialPrice = capitalUnit) {
 	const node = useIsolatedAnvilNode()
 	let clients: WriteClient[] = []
 	let harness: Address
@@ -53,7 +53,7 @@ export function useCapitalTestFixture() {
 		ledger = deployed.ledger
 		index = deployed.index
 		token = deployed.token
-		await price(capitalUnit)
+		await price(initialPrice)
 		await node.setBaselineSnapshot()
 	})
 	const fundOwners = async () => {
