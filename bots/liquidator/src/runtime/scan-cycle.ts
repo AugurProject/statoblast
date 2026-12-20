@@ -5,7 +5,7 @@ import { shouldStopAfterSuccessfulCycle } from '#core/cycle-control'
 import { recheckStartupConnectivity } from './startup-connectivity.ts'
 import { validateApprovedUniverseSelection } from '@zoltar/bot-shared/monitoring/universe-policy'
 import { FinalizedTakeoverExpired, OperatorStopping, TransactionAwaitingCanonicalFinality } from '#execution/execution-safety'
-import { availableExecutionObservations, liquidationExecutionSnapshotObservation } from '#monitoring/execution-quorum'
+import { agreedScanPools, availableExecutionObservations, liquidationExecutionSnapshotObservation } from '#monitoring/execution-quorum'
 import { canonicalBlockHash, chainFor } from '#monitoring/operator-chain'
 import { scanSecurityPoolContext } from '#monitoring/security-pool-context'
 import { recordActivity, saveDurableState } from '#state/operator-state'
@@ -50,7 +50,7 @@ export async function scanExecutionSnapshot(runtime: Pick<LiquidatorRuntime, 'cl
 	const selected = available[0]
 	if (selected === undefined) throw new Error('Liquidation execution snapshot is unavailable')
 	runtime.client = selected.client
-	return selected.scan
+	return { ...selected.scan, securityPools: agreedScanPools(available) }
 }
 
 const ONCE_MODE_UNCONFIGURED = 'One-cycle mode requires a saved chain and RPC endpoints; configure them before running with runtime.once'

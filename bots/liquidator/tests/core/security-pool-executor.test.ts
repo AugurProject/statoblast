@@ -254,3 +254,34 @@ test('final refresh rejects a block replacement during action-specific reads', a
 	})
 	await expect(refreshSecurityPoolExecution(f.wallet, f.settings, f.state.securityPoolScopes, f.pool, f.observation, 1n, [{ endpoint: 'https://rpc.example', client }])).rejects.toThrow('snapshot was replaced')
 })
+
+test('final refresh needs unanimous future fees but always checks current state and allowance', async () => {
+	const f = fixture()
+	f.settings.connectivity.rpcQuorum = 2
+	const { timestamp, demandRawCollateral: demand } = f.observation.snapshot
+	const reader = (endpoint: string, income?: bigint, allowance = 0n) => {
+		const start = timestamp + 720n
+		const scheduledDemand =
+			income === undefined
+				? undefined
+				: new Map([
+						[start, demand],
+						[start + 31_536_000n, demand - income],
+					])
+		return { endpoint, client: securityPoolClient({ allowance, scheduledDemand }).client }
+	}
+	const refresh = (...readers: ReturnType<typeof reader>[]) => refreshSecurityPoolExecution(f.wallet, f.settings, f.state.securityPoolScopes, f.pool, f.observation, 1n, readers)
+	const a = reader('a', 5n)
+	const b = reader('b', 5n)
+	const missing = reader('c')
+	expect((await refresh(a, b)).observation.holdingFees.projection?.scheduledRawCollateral).toBe(5n)
+	for (const readers of [
+		[a, missing],
+		[missing, a],
+		[a, b, missing],
+		[a, reader('b', 6n)],
+	]) {
+		expect((await refresh(...readers)).observation.holdingFees.projection).toBeUndefined()
+	}
+	await expect(refresh(a, reader('b', undefined, 1n))).rejects.toThrow('RPC disagreement')
+})
