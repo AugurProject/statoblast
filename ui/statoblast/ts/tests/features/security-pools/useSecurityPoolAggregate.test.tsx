@@ -188,7 +188,7 @@ test('target-sized reduction sends a fixed residual without silently saving an u
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [7_142_857_142_857_142_857n] })
 	expect(request.reviewDescription).toContain('saved health target stays unchanged')
 	expect(request.reviewDescription).toContain('change or cancel the queued reduction')
-	expect(request.reviewDescription).toContain('Your full current commitment stays active and can be liquidated until the reduction is released.')
+	expect(request.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(request.reviewDescription).toContain('Reducing lowers your share of future fees.')
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Commitment when reduction completes', value: '10 → 7.142857142857142857 WETH' }])
@@ -210,6 +210,7 @@ test('the reduction review states the immediate removal for a position underwate
 	await act(() => hook.state().reduceCommitment(1n))
 	// 30 REP at a 10,500 bps multiplier and a liquidation price of 4 backs 7.142857… WETH, shown rounded down.
 	expect(requests[0]?.reviewDescription).toContain('Your REP covers only 7.1428 WETH at the current price. The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.')
+	expect(requests[0]?.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 })
 test.each(['0', '5'])('the reduction review queues target %s when the uncovered deficit is below the minimum removal', async remaining => {
 	const snapshot = underwaterSnapshot()
@@ -533,6 +534,23 @@ const liquidating = (priceValid = true, rep = 20n * unit) => {
 		positions: base.positions.map(position => ({ ...position, rep, maxHealthyPrice: (((rep * 10_000n) / 10_500n) * unit) / (10n * unit), liquidationStarted: 1n, liquidationTerms: [base.liquidationPrice, base.conservativePrice, 0n] as const })),
 	})
 }
+
+test.each(['0', '5'])('the liquidation reduction review explains REP release for a target of %s', async target => {
+	const snapshot = liquidating(true, unit)
+	const { hook, requests } = await setup({ ...snapshot, economics: { ...snapshot.economics, minimumCommitmentRawCollateral: unit } })
+	await act(() => hook.state().setCommitmentAmount(target))
+	await act(() => hook.state().reduceCommitment(1n))
+	const description = requests[0]?.reviewDescription
+	if (target === '0') {
+		expect(description).toContain('when your full exit completes')
+		expect(description).toContain('backs less than the pool minimum')
+		expect(description).toContain('earlier exits')
+	} else {
+		expect(description).toContain('REP stays pledged')
+		expect(description).not.toContain('full exit')
+	}
+	expect(description).not.toContain('cannot release REP during liquidation')
+})
 
 test('a fresh full deposit can restore a liquidating position', async () => {
 	const { hook } = await setup(liquidating())

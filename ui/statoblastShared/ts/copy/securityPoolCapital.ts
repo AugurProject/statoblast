@@ -36,7 +36,7 @@ export const olderPriceReport = 'Use an older funded price report'
 export const setCommitment = 'Set commitment'
 export const increaseCommitment = 'Increase commitment'
 export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
-export const reductionLiquidationRisk = 'Your full current commitment stays active and can be liquidated until the reduction is released.'
+export const reductionLiquidationRisk = 'Any commitment awaiting release stays active and can be liquidated.'
 const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
 export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
 export const smallCommitmentRisk = 'Below twice the minimum commitment, a small reduction may have to wait in the queue. A severe shortage can still put your entire REP pledge at risk.'
@@ -90,7 +90,7 @@ export const reductionWithImmediateRemoval = (covered: string, keepsCoveredCommi
 export const removeUncoveredAtOnce = (safeCommitment: string) => `To remove it all at once, choose ${safeCommitment} or less. That needs enough free capacity.`
 export const reductionJustBelowCovered = (covered: string) => `Your REP covers only ${covered} at the current price. Your new commitment is just below that, so some or all of the uncovered part may wait in queue.`
 export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, queue: string) => {
-	const consequence = releasesPledgedRep ? 'Reducing to zero releases its pledged REP.' : 'REP stays pledged to the remaining commitment.'
+	const consequence = releasesPledgedRep ? 'Your remaining pledged REP is released when your full exit completes.' : 'REP stays pledged to the remaining commitment.'
 	return `Position ${positionId}. ${consequence} ${queue} You can’t change or cancel the queued reduction. Your saved health target stays unchanged. ${reductionTradeoff}`
 }
 export const releaseReductionReview = (owner: string) => `Release the commitment reduction for ${owner}. Earlier reductions keep their place in queue. Free capacity can change before confirmation. An attempt may spend gas without reducing commitment.`
@@ -157,7 +157,8 @@ export const commitmentBelowHealthTarget = 'Collateral is below your saved healt
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
-export const lockedReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove. The queue cannot release REP during liquidation.'
+export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
+export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand, earlier exits and the reserve.'
 export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'
 
 export const reserveRule = `New sales and exits must keep demand backed if REP falls ${formatUnits(securityPoolReserveDropBps, 2)}% or returns to a worse recent price. Queued exits reduce capacity for new sales.`

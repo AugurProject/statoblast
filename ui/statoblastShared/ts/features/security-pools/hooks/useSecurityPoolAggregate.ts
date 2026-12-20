@@ -48,7 +48,7 @@ const proofAbi = [
 
 /** Describe what a reduction can remove at once and the portion that can still queue. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
-	if (position !== undefined && position.liquidationStarted !== 0n) return capitalCopy.lockedReduction
+	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
 	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
 	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits

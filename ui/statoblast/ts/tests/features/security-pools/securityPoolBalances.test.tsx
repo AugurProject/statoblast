@@ -41,7 +41,7 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 	expect(text).not.toContain('Liquidation threshold')
 	expect(text.includes('covers all')).toBe(coversAll)
 	expect(text).toContain('Current and queued commitment')
-	expect(text).toContain('Your full current commitment stays active and can be liquidated until the reduction is released.')
+	expect(text).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(text).not.toContain('future fees')
 	const labels = { retry: copy.retryRelease, ready: 'Release reduction (keep 6 WETH)', 'insufficient-spare': copy.waitingForFreeCapacity }
 	const label = labels[state]
@@ -79,7 +79,7 @@ test('Capital starts with the saved target and commitment and lists only the pla
 	expect(actions()).toEqual([copy.requestReduction])
 	await update(copy.newCommitment, '6')
 	expect(actions()).toEqual([copy.requestReduction])
-	expect(plan?.textContent).toContain('can be liquidated until the reduction is released')
+	expect(plan?.textContent).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(plan?.textContent).toContain('future fees')
 	await update(copy.newCommitment, '10')
 	await update(copy.health, '130')
