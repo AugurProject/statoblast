@@ -1,6 +1,7 @@
+import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
 import { loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
-import { loadSecurityPoolCheckpoint, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
+import { loadSecurityPoolCheckpoint, projectHoldingFees, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
 import { authenticateSecurityPoolAuction, loadSecurityPoolAuctionPosition, securityPoolAuctionPage, type SecurityPoolAuctionTarget, type SecurityPoolTarget } from './security-pool-auction.ts'
 import type { OperatorSettings } from '#config/settings'
@@ -212,6 +213,11 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		reductionObservations.set(position.id, progress)
 	}
 	page.nextScope.reductionObservations = [...reductionObservations.values()].slice(-256)
+	const horizon = settings.securityPoolPolicy.takeoverIncomeHorizonSeconds
+	if (horizon > 0 && snapshot.economics.annualFeeBps > 0n && snapshot.demandRawCollateral - holdingFees.accruedRawCollateral > snapshot.healthyCommitmentRawCollateral && positions.some(position => position.liquidationStarted > 0n)) {
+		const projection = await projectHoldingFees(client, snapshot, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
+		if (projection) holdingFees.projection = projection
+	}
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
 	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
 	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)

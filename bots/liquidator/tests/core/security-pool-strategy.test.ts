@@ -336,6 +336,7 @@ test('a growing auction can fill the previously reviewed commitment without enla
 
 test('a funded full repair reserves bounded growth while a tight principal cap prevents that reservation', () => {
 	const observation = securityPoolObservation()
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: unit }
 	const settings = securityPoolSettings()
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing takeover target')
@@ -411,6 +412,7 @@ test('#1911 a full repair that grows past wallet or commitment limits cannot be 
 
 test('#1920 after a partial repair, fund past finality when the only supported fill is unprofitable dust', () => {
 	const observation = securityPoolObservation()
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: unit }
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
 	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationTerms: [unit, (11n * unit) / 10n, 0n], takeoverRewardPaidAttoRep: 10n * unit })

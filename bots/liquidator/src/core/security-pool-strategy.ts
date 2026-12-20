@@ -21,6 +21,10 @@ const TAKEOVER_WINDOW_BLOCKS = DEFAULT_TRANSACTION_VALIDITY_BLOCKS + 2n
 // and signing one minute before the final inclusion-window check.
 const REPAIR_PLANNING_SECONDS = 60n
 
+// Include both possible funding prerequisites and signing time before
+// counting any future earnings, even when the quote is already funded.
+export const projectedIncomeDelaySeconds = (TAKEOVER_WINDOW_BLOCKS + 2n * PREREQUISITE_BLOCKS) * SIGNED_TRANSACTION_SLOT_SECONDS + REPAIR_PLANNING_SECONDS
+
 function takeoverWindowBlocks(funding: bigint, allowance: bigint | undefined) {
 	let blocks = TAKEOVER_WINDOW_BLOCKS
 	if (funding > 0n) blocks += PREREQUISITE_BLOCKS
@@ -131,9 +135,10 @@ export function prefundedBatchLegs(observation: SecurityPoolObservation, positio
 // Approximate the pool's post-fill backing by replacing the source contribution
 // and adding the fully funded transfer. Pooled floor rounding can differ by dust.
 // Uncovered demand burns fees, so one backed unit earns at most the annual rate.
-function projectedFeeIncome(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, source: ReturnType<typeof securityPoolTakeoverSource>, fill: ReturnType<typeof securityPoolTakeoverFill>, seconds: number) {
-	const demand = snapshot.demandRawCollateral
-	if (seconds === 0 || demand === 0n || snapshot.economics.annualFeeBps === 0n) return 0n
+function projectedFeeIncome({ snapshot, holdingFees }: SecurityPoolObservation, position: SecurityPoolPosition, source: ReturnType<typeof securityPoolTakeoverSource>, fill: ReturnType<typeof securityPoolTakeoverFill>, seconds: number) {
+	const demand = snapshot.demandRawCollateral - holdingFees.accruedRawCollateral
+	const schedule = holdingFees.projection
+	if (schedule?.horizonSeconds !== seconds || schedule.scheduledRawCollateral <= 0n || seconds === 0 || demand === 0n || snapshot.economics.annualFeeBps === 0n) return 0n
 	const backed = (rep: bigint, commitment: bigint) => {
 		const support = (((rep * BPS) / snapshot.securityMultiplierBps) * UNIT) / source.conservativePrice
 		return support < commitment ? support : commitment
@@ -141,7 +146,8 @@ function projectedFeeIncome(snapshot: SecurityPoolObservation['snapshot'], posit
 	const previous = backed(position.rep, position.commitment)
 	const retained = backed(position.rep - fill.takeoverReward, fill.remainingCommitment)
 	const after = snapshot.healthyCommitmentRawCollateral - previous + retained + fill.commitment
-	const fees = (demand * snapshot.economics.annualFeeBps * BigInt(seconds)) / (BPS * 31_536_000n)
+	const ceiling = (demand * snapshot.economics.annualFeeBps * BigInt(seconds)) / (BPS * 31_536_000n)
+	const fees = schedule.scheduledRawCollateral < ceiling ? schedule.scheduledRawCollateral : ceiling
 	const income = (weight: bigint, coverage: bigint) => (fees * weight) / (coverage > demand ? coverage : demand)
 	// A minimum-sized takeover can push backing past demand and dilute the
 	// receiver's existing income. Count only the increase from this trade.
@@ -194,7 +200,7 @@ function evaluateTakeover(
 	// Price each candidate at its quoted reward and today's fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * (mode === 'batch' ? 1n : 3n)
 	const netReward = (fill: ReturnType<typeof quote>) => {
-		const projectedIncome = mode === 'batch' ? 0n : projectedFeeIncome(snapshot, position, source, fill, policy.takeoverIncomeHorizonSeconds)
+		const projectedIncome = mode === 'batch' ? 0n : projectedFeeIncome(observation, position, source, fill, policy.takeoverIncomeHorizonSeconds)
 		return (fill.takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)

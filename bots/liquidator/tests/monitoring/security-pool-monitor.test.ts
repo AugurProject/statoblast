@@ -263,11 +263,26 @@ test('refuses automatic gas-profit estimates for non-WETH collateral', async () 
 
 test('#1643 projects passive claimable earnings at the pinned execution block', async () => {
 	const f = securityPoolClient()
+	f.settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 0
 	f.values['projected:ownerAccount'] = { ...f.observation.snapshot.ownerAccount, feesRawCollateral: 10n ** 18n }
 	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
 	expect(result.snapshot.ownerAccount.feesRawCollateral).toBe(0n)
 	expect(result.snapshot.accruedFeesRawCollateral).toBe(10n ** 18n)
 	expect(f.reads.filter(read => read.functionName === 'checkpoint')).toHaveLength(1)
+	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
+})
+
+test('opt-in projections start after funding and exclude fees accrued before the keeper joins', async () => {
+	const f = securityPoolClient()
+	f.settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 3600
+	const { timestamp, demandRawCollateral } = f.observation.snapshot
+	f.values['scheduledDemand'] = new Map([
+		[timestamp + 720n, demandRawCollateral - 20n],
+		[timestamp + 4320n, demandRawCollateral - 25n],
+	])
+	const result = await loadSecurityPoolObservation(f.client, f.settings, f.observation.snapshot.owner, f.observation.nextScope, 123n)
+	expect(result.holdingFees.projection).toEqual({ horizonSeconds: 3600, scheduledRawCollateral: 5n })
+	expect(f.reads.filter(read => read.functionName === 'checkpoint')).toHaveLength(3)
 	expect(f.reads.every(read => read.blockNumber === 123n)).toBe(true)
 })
 

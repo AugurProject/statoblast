@@ -188,7 +188,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	const client = new Proxy(network, {
 		get(target, property) {
 			if (property === 'multicall')
-				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean }) => {
+				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean; timestampOverride?: bigint }) => {
 					if (parameters.allowFailure || parameters.blockNumber !== snapshot.blockNumber) throw new Error('Expected pinned required multicall')
 					let checkpointed = false
 					return parameters.contracts.map(call => {
@@ -196,6 +196,10 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 						if (call.functionName === 'checkpoint') {
 							checkpointed = true
 							return undefined
+						}
+						if (parameters.timestampOverride !== undefined && values['scheduledDemand'] instanceof Map) {
+							if (call.functionName === 'getCurrentBlockTimestamp') return parameters.timestampOverride
+							if (call.functionName === 'demandRawCollateral' && checkpointed) return values['scheduledDemand'].get(parameters.timestampOverride)
 						}
 						if (call.functionName === 'feeTimestamp') {
 							const projected = values['projected:feeTimestamp']

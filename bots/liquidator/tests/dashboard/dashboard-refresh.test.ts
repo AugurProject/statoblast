@@ -1287,7 +1287,7 @@ describe('liquidator go-live settings', () => {
 		const form = page.window.document.getElementById('strategy-form')
 		const input = form?.querySelector('[name="takeoverIncomeHorizonSeconds"]')
 		if (!(form instanceof page.window.HTMLFormElement) || !(input instanceof page.window.HTMLInputElement)) throw new Error('Missing takeover income horizon field')
-		expect(input.value).toBe('0')
+		expect([input.value, input.closest('label')?.textContent]).toEqual(['0', expect.stringContaining('0 excludes future fees')])
 		input.value = '86400'
 		form.dispatchEvent(new page.window.Event('submit', { bubbles: true, cancelable: true }))
 		let review = page.window.document.querySelector('.operator-confirm-dialog')

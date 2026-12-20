@@ -354,12 +354,33 @@ test('a single restorative fill must still restore through the inclusion window 
 	})
 })
 
+test('a configured rate cannot justify a takeover without scheduled holding fees', () => {
+	const { snapshot, observation, settings } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing target')
+	snapshot.economics.annualFeeBps = 100n
+	observation.holdingFees = { accruedRawCollateral: 0n, elapsedSeconds: 86400n }
+	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	const base = quote()
+	if (!base) throw new Error('Missing reward-only plan')
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = base.netRewardAttoEth + 1n
+	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
+	expect(quote()).toBeUndefined()
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: 0n }
+	expect(quote()).toBeUndefined()
+	observation.holdingFees.projection.scheduledRawCollateral = snapshot.demandRawCollateral / 200n
+	expect(quote()?.netRewardAttoEth).toBe(base.netRewardAttoEth + base.commitment / 200n)
+	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 3600
+	expect(quote()).toBeUndefined()
+})
+
 test('single projected fees use the backed share after repair, including the uncovered demand burn', () => {
 	const { snapshot, observation, settings } = smallPositions()
 	const target = observation.positions[0]
 	if (!target) throw new Error('Missing target')
 	snapshot.economics.annualFeeBps = 100n
 	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: snapshot.demandRawCollateral / 100n }
 	const before = quote()
 	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
 	const after = quote()
@@ -381,6 +402,7 @@ test('a minimum-sized repair that leaves excess backing discounts dilution of ex
 	snapshot.demandRawCollateral = (39n * unit) / 10n
 	snapshot.economics.annualFeeBps = 100n
 	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: snapshot.demandRawCollateral / 100n }
 	const before = quote()
 	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
 	const after = quote()
