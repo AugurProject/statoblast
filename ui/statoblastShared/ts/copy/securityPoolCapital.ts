@@ -1,5 +1,5 @@
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolReserveDropBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 export const withdrawableRep = 'Withdrawable REP'
 export const principalRep = 'Your REP deposited'
@@ -160,7 +160,7 @@ export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce 
 export const lockedReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove. The queue cannot release REP during liquidation.'
 export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'
 
-export const reserveRule = 'New sales and exits must keep demand backed if REP falls 40% or returns to a worse recent price. Queued exits reduce capacity for new sales.'
+export const reserveRule = `New sales and exits must keep demand backed if REP falls ${formatUnits(securityPoolReserveDropBps, 2)}% or returns to a worse recent price. Queued exits reduce capacity for new sales.`
 export const reserveStale = 'New sales pause until the pool has a current REP price.'
 export const reservePrice = (symbol: string) => `Reserve price (REP per ${symbol})`
 export const reserveBacking = 'Backing at reserve price'

@@ -195,6 +195,8 @@ describe('Statoblast: central question fees and vested capital earnings', () => 
 		await fixture.base.mockWindow.advanceTime(100n)
 		await checkpoint()
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })).toBeLessThan(demand)
+		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await fixture.refreshPrice()
 		await fixture.mint(unit)
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })).toBeGreaterThan(demand)
 	})

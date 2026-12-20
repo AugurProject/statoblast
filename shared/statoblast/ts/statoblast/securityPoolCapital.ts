@@ -5,6 +5,7 @@ import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import { decodeAddress, decodeBool, decodeFields, decodeUint } from './securityPoolDecoding.js'
 
 export const minimumSecurityPoolHealthFactorBps = 10_000n
+export const securityPoolReserveDropBps = 4_000n
 
 function minimumHealthMessage() {
 	return `Health target must be at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`

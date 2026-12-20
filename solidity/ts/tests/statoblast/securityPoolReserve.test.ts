@@ -1,3 +1,4 @@
+import { securityPoolReserveDropBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -5,7 +6,8 @@ import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTe
 
 describe('Statoblast: underwriting reserve', () => {
 	const f = useCapitalTestFixture()
-	const price = (p: bigint) => (p * 5n + 2n) / 3n
+	const retainedBps = 10_000n - securityPoolReserveDropBps
+	const price = (p: bigint) => (p * 10_000n + retainedBps - 1n) / retainedBps
 	const backing = (p: bigint) => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [p] })
 	const available = () => f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })
 	const demand = (d: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [d] }))
@@ -20,6 +22,8 @@ describe('Statoblast: underwriting reserve', () => {
 	}
 	test('sales preserve a 40% downside buffer and queued exits stay ahead', async () => {
 		const limit = await setup()
+		expect(securityPoolReserveDropBps).toBe(4_000n)
+		expect(await reserve()).toBe(price(E))
 		expect(await available()).toBe(limit)
 		await expect(demand(limit + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		await demand(limit)
