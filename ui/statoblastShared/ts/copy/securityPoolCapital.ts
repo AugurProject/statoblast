@@ -159,3 +159,24 @@ export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
 export const lockedReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove. The queue cannot release REP during liquidation.'
 export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'
+
+export const stressTitle = 'What if REP falls?'
+export const stressPriceRequired = 'Refresh the pool with a current REP price to compare scenarios.'
+export const stressLoading = 'Checking pool backing…'
+export const stressUnavailable = 'Could not load the price scenarios. Your commitment form is still available.'
+export const stressDrop = 'REP price drop'
+export const stressPercent = (amount: number) => `${amount}%`
+export const stressAssumption = (symbol: string, block: bigint) => `Choose a drop in the value of REP against ${symbol}. Demand and positions stay fixed at block ${block}.`
+export const stressUpdating = 'Updating scenarios for the latest block…'
+export const stressDemand = 'Demand'
+export const stressBacking = 'Backing after drop'
+export const stressGap = 'Uncovered demand'
+export const stressHeadroom = 'Spare after queued reductions'
+export const stressLimits = 'Price reports and available cash can limit purchases further.'
+export const stressCovered = 'Backing would cover current demand at this price. Individual positions could still enter liquidation.'
+export const stressPlan = (drop: number) => `One way to cover the gap after a ${drop}% drop`
+export const stressExtraRep = 'Additional REP to deposit'
+export const stressTotal = 'Your total commitment'
+export const stressDeposit = 'Add REP to your existing position without changing your commitment. Extra REP alone earns no extra fees while fully backed.'
+export const stressIncrease = (deposit: boolean) => (deposit ? 'Deposit the extra REP, then enter the total commitment below. More backed commitment can earn a larger share of fees.' : 'Your deposited REP is enough for the total commitment below. More backed commitment can earn a larger share of fees.')
+export const stressRisk = 'These estimates do not change your position. Pledged REP is at risk. Withdrawing surplus REP or increasing demand can undo this protection.'

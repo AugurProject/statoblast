@@ -50,6 +50,8 @@ export function securityPoolTakeoverSource(
 	if (maximumTakeoverCommitment !== 0n && commitment - maximumTakeoverCommitment < minimum) maximumTakeoverCommitment = commitment
 	return {
 		removed,
+		conservativePrice,
+		securityMultiplierBps: snapshot.securityMultiplierBps,
 		originalBatch: position.batch,
 		originalTargetCommitment: position.targetCommitment,
 		maximumTakeoverCommitment,
@@ -84,4 +86,35 @@ export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolT
 		targetCommitment: fulfilled ? 0n : source.originalTargetCommitment,
 		remainingCommitment: beforeTransfer - commitment,
 	}
+}
+
+// A larger vested payout can leave the owner short even if the transfer still
+// clears the receiver's minimum reward. Check the actual rounded transfer.
+export function securityPoolFillRestoresSource(source: ReturnType<typeof securityPoolTakeoverSource>, fill: ReturnType<typeof securityPoolTakeoverFill>, minimum: bigint) {
+	const units = ((source.rep - fill.takeoverReward) * 10_000n) / source.securityMultiplierBps
+	return fill.remainingCommitment > 0n && fill.remainingCommitment >= minimum && fill.remainingCommitment <= (units * 10n ** 18n) / source.conservativePrice
+}
+
+/**
+ * Find a smaller paid transfer that restores the source instead of closing it.
+ * The upper bound must itself restore a legal remainder. Each retained candidate
+ * is checked with both integer floors, so rounding can skip a smaller solution
+ * but cannot produce an underbacked quote. Receiver limits are checked separately.
+ */
+export function securityPoolRestorativeFill(source: ReturnType<typeof securityPoolTakeoverSource>, minimum: bigint) {
+	if (minimum <= 0n || source.maximumTakeoverCommitment !== source.commitment || source.commitment <= minimum || source.maximumTakeoverReward === 0n) return undefined
+	const candidate = (requested: bigint) => {
+		const fill = securityPoolTakeoverFill(source, requested, minimum)
+		return securityPoolFillRestoresSource(source, fill, minimum) ? fill : undefined
+	}
+	let best = candidate(source.commitment - minimum)
+	if (best === undefined) return undefined
+	let low = 1n
+	while (low < best.commitment) {
+		const middle: bigint = (low + best.commitment) / 2n
+		const smaller = candidate(middle)
+		if (smaller === undefined) low = middle + 1n
+		else best = smaller
+	}
+	return best.takeoverReward > 0n ? best : undefined
 }

@@ -11,6 +11,8 @@ import {
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
+	loadSecurityPoolStress,
+	securityPoolPreventiveOpportunity,
 	securityPoolBackingOpportunity,
 	type SecurityPoolReadClient,
 } from './securityPool.js'
@@ -359,3 +361,34 @@ for (const rejectedRead of ['annualFeeBps', 'minimumOutcomeExchangeRate', 'accep
 		expect({ output: output.trim(), errors: errors.trim(), exitCode }).toEqual({ output: 'RPC failed', errors: '', exitCode: 0 })
 	})
 }
+
+test('stress reads use the same block, round REP per collateral upwards and preserve the queue bound', async () => {
+	const { client, calls } = fixture({ healthyCommitment: 35n, healthyCommitmentForNewDemand: 28n })
+	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+	expect(calls.some(call => call.functionName === 'healthyCommitment')).toBe(false)
+	const scenarios = await loadSecurityPoolStress(client, snapshot)
+	expect(scenarios.map(row => row.price)).toEqual([5n, 6n, 8n, 12n])
+	expect(scenarios[1]).toEqual({ dropPercent: 50, price: 6n, backingRawCollateral: 35n, retainedRawCollateral: 28n, shortageRawCollateral: 5n })
+	expect(calls.slice(-8).every(call => call.address === index && call.blockNumber === 42n)).toBe(true)
+	await expect(loadSecurityPoolStress(client, { ...snapshot, priceValid: false })).rejects.toThrow('fresh price')
+	await expect(loadSecurityPoolStress(client, { ...snapshot, chainId: 2 })).rejects.toThrow('Chain changed')
+	await expect(loadSecurityPoolStress(fixture({ healthyCommitment: 20n, healthyCommitmentForNewDemand: 25n }).client, snapshot)).rejects.toThrow('Inconsistent')
+})
+
+test('preventive guidance sizes the owner contribution, counting idle REP only on commitment growth', async () => {
+	const unit = 10n ** 18n
+	const { client } = fixture({ conservativePrice: unit, ownerConservativePrice: unit, securityMultiplierBps: 10000n, acceptedExposureLimitRawCollateral: 63n })
+	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+	const primary = snapshot.positions[0]
+	if (!primary) throw new Error('Missing primary')
+	const active = { ...primary, maxHealthyPrice: (15n * unit) / 10n, rep: 30n }
+	const funded = { ...snapshot, positions: [active], ownerPrincipalAttoRep: 32n }
+	const row = { dropPercent: 50, price: 2n * unit, backingRawCollateral: 35n, shortageRawCollateral: 5n, retainedRawCollateral: 28n }
+	expect(securityPoolPreventiveOpportunity(funded, row)).toEqual({ depositOnly: true, additionalAttoRep: 10n, suggestedCommitmentRawCollateral: 20n, requiresFundedReport: false })
+	const larger = { ...row, shortageRawCollateral: 10n, backingRawCollateral: 30n }
+	expect(securityPoolPreventiveOpportunity(funded, larger)).toEqual({ depositOnly: false, additionalAttoRep: 18n, suggestedCommitmentRawCollateral: 25n, requiresFundedReport: true })
+	expect(securityPoolPreventiveOpportunity({ ...funded, ownerAccount: { ...funded.ownerAccount, targetHealthFactorBps: 30000n } }, larger)?.additionalAttoRep).toBe(43n)
+	for (const change of [{ positions: [] }, { positions: [{ ...active, batch: 1n }] }, { positions: [{ ...active, liquidationStarted: 1n }] }, { healthyCommitmentRawCollateral: 39n }, { frozen: true }, { priceValid: false }]) expect(securityPoolPreventiveOpportunity({ ...funded, ...change }, row)).toBeUndefined()
+	const newcomer = { ...funded, ownerAccount: { ...funded.ownerAccount, positionId: 0n }, positions: [], ownerCommitmentRawCollateral: 0n, ownerPrincipalAttoRep: 0n, economics: { ...funded.economics, minimumCommitmentRawCollateral: 8n } }
+	expect(securityPoolPreventiveOpportunity(newcomer, row)).toEqual({ depositOnly: false, additionalAttoRep: 12n, suggestedCommitmentRawCollateral: 8n, requiresFundedReport: true })
+})

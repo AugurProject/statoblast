@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { decodeFunctionData, getAddress } from '@zoltar/core-shared/evm/ethereum'
+import { decodeFunctionData, getAddress, parseUnits } from '@zoltar/core-shared/evm/ethereum'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
@@ -638,4 +638,91 @@ test.each([true, false])('only a new receiver inherits the first queued position
 	expect(action(view, 'Remove #2')).toBeDefined()
 	expect(action(view, 'Add to batch')?.disabled).toBe(newcomer)
 	if (newcomer) expect(view.container.textContent).toContain('different reduction queues')
+})
+
+test.each([false, true])('a smaller takeover only prefills the amount and respects the receiver minimum (new owner=%s)', async newcomer => {
+	const snapshot = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 7_200n, demandRawCollateral: 18n * unit })
+	if (newcomer) {
+		snapshot.ownerAccount.positionId = 0n
+		snapshot.positions = []
+		snapshot.ownerAccount.freeAttoRep = 10n * unit
+	}
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: (315n * unit) / 100n, commitment: 2n * unit, maxHealthyPrice: (3n * unit) / 2n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, unit / 5n, 7200n, 0n], index)
+	const requests: SecurityPoolTransaction[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			requests.push(await build())
+		},
+	})
+	const fields = Array.from(view.container.querySelectorAll('input'))
+	await fill(fields[0], '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(action(view, 'Use smaller amount')?.disabled).toBe(newcomer))
+	expect(view.container.textContent).toContain('Compare takeover amounts')
+	expect(view.container.textContent).toContain('0.450000 REP')
+	expect(view.container.textContent).toContain('1.260000 REP')
+	await act(() => action(view, 'Use full amount')?.click())
+	expect(fields[1]?.value).toBe('1.8')
+	expect(requests).toHaveLength(0)
+	if (newcomer) {
+		expect(view.container.textContent).toContain('Your resulting commitment would be below the security pool minimum.')
+		return
+	}
+	for (const [offset, value] of ['0', '35', '11', '0.5'].entries()) await fill(fields[offset + 2], value)
+	await act(() => action(view, 'Use smaller amount')?.click())
+	const amount = parseUnits(fields[1]?.value ?? '', 18)
+	expect(amount).toBeGreaterThan((642n * unit) / 1000n)
+	expect(amount).toBeLessThan((643n * unit) / 1000n)
+	expect(fields.slice(2, 6).map(field => field.value)).toEqual(['0', '35', '11', '0.5'])
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
+	expect(view.container.textContent).toContain('The minimum must be positive')
+	await fill(fields[5], '0.4')
+	expect(action(view, 'Add to batch')?.disabled).toBe(false)
+	expect(requests).toHaveLength(0)
+	await act(() => action(view, 'Take over position')?.click())
+	const request = requests[0]
+	if (!request) throw new Error('Missing takeover request')
+	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
+	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
+	expect(decoded.args.slice(0, 4)).toEqual([2n, amount, (4n * unit) / 10n, 0n])
+	await request.validateBeforeSubmit?.()
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, unit / 5n, 900n, 0n], index)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+})
+
+test('vesting can invalidate a smaller repair even while its minimum reward clears', async () => {
+	const snapshot = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 7_200n, demandRawCollateral: 18n * unit })
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: (315n * unit) / 100n, commitment: 2n * unit, maxHealthyPrice: (3n * unit) / 2n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, unit / 5n, 6600n, 0n], index)
+	const requests: SecurityPoolTransaction[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			requests.push(await build())
+		},
+	})
+	const fields = Array.from(view.container.querySelectorAll('input'))
+	await fill(fields[0], '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(action(view, 'Use smaller amount')?.disabled).toBe(false))
+	for (const [offset, value] of ['0', '35', '11', '0.1'].entries()) await fill(fields[offset + 2], value)
+	await act(() => action(view, 'Use smaller amount')?.click())
+	await act(() => action(view, 'Take over position')?.click())
+	await fill(fields[1], '0.3')
+	await act(() => action(view, 'Take over position')?.click())
+	const [repair, partial] = requests
+	if (!repair || !partial) throw new Error('Missing repair or manual fill')
+	await repair.validateBeforeSubmit?.()
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, unit / 5n, 6612n, 0n], index)
+	await repair.validateBeforeSubmit?.()
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, unit / 5n, 7200n, 0n], index)
+	// The larger REP payment leaves the reviewed remainder under-backed. A manual
+	// fill that never restored the position still has its ordinary signed bounds.
+	await partial.validateBeforeSubmit?.()
+	await expect(repair.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+	await expect(repair.refreshReviewData?.()).rejects.toThrow(changedSinceReview)
 })

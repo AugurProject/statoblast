@@ -13,6 +13,7 @@ import { TokenApprovalControl } from '@zoltar/ui-core-shared/components/TokenApp
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { ActionLauncherButton } from '@zoltar/ui-core-shared/components/ActionLauncherButton.js'
 import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from './SecurityPoolControls.js'
+import { SecurityPoolStressPanel } from './SecurityPoolStress.js'
 import { SecurityPoolReductionPreview } from './SecurityPoolReductionPreview.js'
 import type { useSecurityPoolAggregate } from '../hooks/useSecurityPoolAggregate.js'
 import { maximumSecurityPoolCommitment, requiredSecurityPoolCollateral } from '../lib/capital.js'
@@ -35,10 +36,19 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 		)
 	const fieldsLoading = model.loading && snapshot === undefined
 	const capitalId = useId()
+	const stress = snapshot !== undefined && !snapshot.frozen && !snapshot.importing && snapshot.forkTime === 0n && (
+		<SecurityPoolStressPanel
+			key={`${snapshot.chainId}:${snapshot.securityPool}:${snapshot.universeId}:${snapshot.underwriterLedger}:${snapshot.owner}`}
+			snapshot={snapshot}
+			own={positionMode === 'own' && model.pendingReduction === undefined && snapshot.admission.mode !== 'custom'}
+			current={snapshot.priceValid && !priceDeadlineChecking && !model.showingPreviousSnapshot}
+		/>
+	)
 	if (positionMode === 'none') {
 		return (
 			<SectionBlock title={pageCopy.poolTabLabels.capital}>
 				<UserMessage detail={pageCopy.connectToSeePosition} />
+				{stress}
 			</SectionBlock>
 		)
 	}
@@ -221,6 +231,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						actions={<ActionLauncherButton tone='secondary' idleLabel={copy.useSuggestedTotal} pendingLabel={copy.useSuggestedTotal} availability={{ disabled, reason: disabled ? disabledReason : undefined }} onClick={model.useSuggestedCommitment} />}
 					/>
 				)}
+				{stress}
 				{snapshot !== undefined && queuedReduction !== undefined && (
 					<div>
 						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} />

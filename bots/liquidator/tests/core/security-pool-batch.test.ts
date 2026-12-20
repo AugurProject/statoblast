@@ -216,3 +216,146 @@ test('mixed reduction batches require an existing active receiver, while a queue
 	second.batch = 1n
 	expect(plan()?.legs.map(leg => leg.expectedSourceBatch)).toEqual([1n, 1n])
 })
+
+/** After the shock a two-minimum position backs 1.5. A whole repair takes
+ * 1.8 and pays 0.6. A smaller fill can leave the original owner healthy. */
+function smallPositions() {
+	const fixtureState = fixture()
+	const { observation, snapshot } = fixtureState
+	snapshot.securityMultiplierBps = 10_000n
+	snapshot.ownerAccount.positionId = 3n
+	snapshot.ownerAccount.freeAttoRep = 0n
+	snapshot.ownerCommitmentRawCollateral = unit
+	snapshot.ownerPrincipalAttoRep = (45n * unit) / 10n
+	snapshot.positions = [{ id: 3n, owner: snapshot.owner, batch: 0n, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: snapshot.ownerPrincipalAttoRep, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
+	snapshot.totalCommitmentRawCollateral = 5n * unit
+	snapshot.healthyCommitmentRawCollateral = 4n * unit
+	snapshot.demandRawCollateral = (46n * unit) / 10n
+	for (const position of observation.positions) {
+		position.rep = (15n * unit) / 10n
+		position.commitment = 2n * unit
+		position.liquidationTerms = [unit, unit, unit / 5n]
+	}
+	return fixtureState
+}
+
+test('a prefunded restorative partial uses the remaining batch headroom after a full fill', () => {
+	const { plan, snapshot, settings } = smallPositions()
+	const batch = plan()
+	expect(batch?.legs.map(leg => leg.commitment)).toEqual([(18n * unit) / 10n, 642857142857142857n])
+	// Reserve up to ten attoREP for the effect of earlier rounding. The
+	// smaller signed floor must still cover cumulative funding and profit.
+	expect(batch?.legs[1]?.minimumTakeoverReward).toBe(214285714285714275n)
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = 814285714285714276n - settings.strategy.maximumGasCostAttoEth
+	expect(plan()).toBeUndefined()
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = 0n
+	const previous = snapshot.ownerPrincipalAttoRep
+	snapshot.ownerPrincipalAttoRep = 4350000000000000001n
+	expect(plan()).toBeUndefined()
+	snapshot.ownerPrincipalAttoRep = previous
+	expect(batch?.legs[1]?.ownFunding).toBe(0n)
+	snapshot.ownerPrincipalAttoRep = 5n * unit
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (35n * unit) / 10n
+	expect(plan()?.legs).toHaveLength(2)
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (34n * unit) / 10n
+	expect(plan()).toBeUndefined()
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = 5n * unit
+	settings.strategy.maximumGasCostAttoEth = unit / 2n
+	expect(plan()).toBeUndefined()
+})
+
+test('single repairs preserve a viable whole quote, then fit a restorative partial within exposure limits', () => {
+	const { observation, snapshot, settings } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing target')
+	const single = (requested?: bigint) => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true, requested).plan
+	expect(single()?.commitment).toBe((18n * unit) / 10n)
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (17n * unit) / 10n
+	const partial = single()
+	expect(partial?.commitment).toBe(642857142857142857n)
+	expect(single(partial?.commitment)).toEqual(partial)
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = unit / 4n
+	expect(single()).toBeUndefined()
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = 1n
+	snapshot.positions = []
+	snapshot.ownerCommitmentRawCollateral = 0n
+	snapshot.ownerAccount.positionId = 0n
+	expect(single()).toBeUndefined()
+})
+
+test('a capital-constrained single prefers repairing the source over spending all available principal', () => {
+	const { snapshot, observation, settings } = smallPositions()
+	const target = observation.positions[0]
+	const receiver = snapshot.positions[0]
+	if (!target || !receiver) throw new Error('Missing fixture')
+	receiver.rep = snapshot.ownerPrincipalAttoRep = (25n * unit) / 10n
+	const single = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	expect(single()).toMatchObject({ commitment: 642857142857142857n, ownFunding: 0n })
+	// The cheaper choice misses this profit floor. Keep the larger funded alternative.
+	settings.securityPoolPolicy.minimumNetRewardAttoEth = unit / 4n
+	expect(single()?.commitment).toBe((8n * unit) / 10n)
+})
+
+test('an automatic batch cannot string together smaller repairs at the same spare fraction', () => {
+	const { plan, snapshot, settings, observation } = smallPositions()
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (26n * unit) / 10n
+	expect(plan()).toBeUndefined()
+	// A smaller full repair can follow the same scan, but has to execute first
+	// even when its reward is lower than the restorative partial.
+	const last = observation.positions[1]
+	if (!last) throw new Error('Missing target')
+	last.rep = (194n * unit) / 100n
+	last.liquidationTerms = [unit, unit, (24n * unit) / 1000n]
+	snapshot.healthyCommitmentRawCollateral = (444n * unit) / 100n
+	snapshot.demandRawCollateral = (4776n * unit) / 1000n
+	expect(plan()?.legs.map(leg => leg.positionId)).toEqual([2n, 1n])
+})
+
+test('a fitted single allows for reward growth and revalidates the signed amount through inclusion', () => {
+	const { snapshot, observation, settings } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing fixture')
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (17n * unit) / 10n
+	target.liquidationElapsed = 6900n
+	const single = (amount?: bigint) => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true, amount).plan
+	const planned = single()
+	if (!planned) throw new Error('Missing fitted plan')
+	expect(planned.commitment).toBe(642857142857142857n)
+	for (let elapsed = 6900n; elapsed <= 7224n; elapsed += 12n) {
+		target.liquidationElapsed = elapsed
+		const refreshed = single(planned.commitment)
+		if (!refreshed) throw new Error('Signed amount rejected')
+		expect(refreshed.commitment).toBe(planned.commitment)
+		expect(refreshed.minimumTakeoverReward).toBeGreaterThanOrEqual(planned.minimumTakeoverReward)
+		expect(target.rep - refreshed.minimumTakeoverReward).toBeGreaterThanOrEqual(target.commitment - planned.commitment - planned.commitment / 9n)
+	}
+})
+
+test('batch preflight rechecks the original restorative amount as rewards vest, without sliding its sizing window', async () => {
+	const { snapshot, observation, settings, state, wallet, readPool, plan } = smallPositions()
+	const target = observation.positions[1]
+	if (!target) throw new Error('Missing target')
+	target.liquidationElapsed = 6500n
+	const original = plan()?.legs[1]
+	if (!original) throw new Error('Missing restorative leg')
+	expect(original.commitment).toBeLessThan(unit)
+	await executeSecurityPoolBatch(wallet, settings, state, readPool, observation, [1n, 2n], async () => true, {
+		refresh: async () => ({ observation, totalPrincipal: snapshot.ownerPrincipalAttoRep, allowance: 0n }),
+		submit: async (_wallet, _settings, _state, _pool, call) => {
+			const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })
+			if (decoded.functionName !== 'takeOverBatch') throw new Error('Expected batch')
+			expect(decoded.args[0][1]?.request).toMatchObject({ commitment: original.commitment, minimumReward: original.minimumTakeoverReward })
+			target.liquidationElapsed = 6512n
+			expect(plan()?.legs[1]?.commitment).toBeGreaterThan(original.commitment)
+			await call.preSubmit?.()
+			// A later increase in the required amount beyond the original
+			// horizon leaves an unhealthy remainder. The old call must expire.
+			target.liquidationElapsed = 7200n
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
+			target.liquidationElapsed = 6512n
+			settings.securityPoolPolicy.maximumCommitmentRawCollateral = 3n * unit
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
+			return '0x01'
+		},
+	})
+})

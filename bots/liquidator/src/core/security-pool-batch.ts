@@ -1,16 +1,15 @@
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
-import { prefundedBatchLeg, requiredPrincipal, type SecurityPoolTakeover } from './security-pool-strategy.ts'
+import { prefundedBatchLegs, requiredPrincipal, type SecurityPoolTakeover } from './security-pool-strategy.ts'
 
 /** Screen the authenticated WETH scan before filtering singles. Reserve the largest commitment
  * and principal through inclusion but count only the signed reward floors toward funding.
  * Earlier fills can change later quotes. The exact ordered calldata must also pass simulation. */
-export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean) {
+export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, pinnedRepair?: SecurityPoolTakeover) {
 	const { snapshot } = observation
 	if (observation.positions.length < 2 || !marketAllowed || totalPrincipal === undefined || observation.acceptedPriceEpoch === 0n) return undefined
 	const candidates = observation.positions
-		.map(position => prefundedBatchLeg(observation, position, settings, totalPrincipal, marketAllowed))
-		.filter(candidate => candidate !== undefined)
+		.flatMap(position => prefundedBatchLegs(observation, position, settings, totalPrincipal, marketAllowed, pinnedRepair?.positionId === position.id ? pinnedRepair : undefined))
 		.sort((a, b) => {
 			if (a.plan.minimumTakeoverReward === b.plan.minimumTakeoverReward) return 0
 			return a.plan.minimumTakeoverReward > b.plan.minimumTakeoverReward ? -1 : 1
@@ -19,7 +18,9 @@ export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, 
 	let commitment = 0n
 	let reserved = 0n
 	let reward = 0n
-	for (const { plan, reservedReward } of candidates) {
+	let partial: SecurityPoolTakeover | undefined
+	for (const { plan, reservedReward, size } of candidates) {
+		if (size === 'restore' && partial !== undefined) continue
 		if (legs.some(leg => leg.positionId === plan.positionId)) continue
 		const nextCommitment = commitment + (plan.requestedCommitment ?? plan.commitment)
 		if (snapshot.ownerCommitmentRawCollateral + nextCommitment > plan.maximumOwnerCommitment) continue
@@ -28,6 +29,7 @@ export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, 
 		commitment = nextCommitment
 		reserved += reservedReward
 		reward += plan.minimumTakeoverReward
+		if (size === 'restore') partial = plan
 		legs.push(plan)
 		if (legs.length === 8) break
 	}
@@ -38,9 +40,17 @@ export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, 
 	while (legs.length >= 2) {
 		const last = legs.at(-1)
 		if (last === undefined || value(reward) < gasBudget + settings.securityPoolPolicy.minimumNetRewardAttoEth) return undefined
-		if (value(last.minimumTakeoverReward * BigInt(legs.length)) >= gasBudget) return { legs, reward, netRewardAttoEth: value(reward) - gasBudget }
+		if (value(last.minimumTakeoverReward * BigInt(legs.length)) >= gasBudget) {
+			// A smaller restorative transfer can increase the spare fraction
+			// substantially. No later quote may depend on the old fraction.
+			if (partial !== undefined) {
+				legs.splice(legs.indexOf(partial), 1)
+				legs.push(partial)
+			}
+			return { legs, reward, netRewardAttoEth: value(reward) - gasBudget, restorative: partial }
+		}
 		reward -= last.minimumTakeoverReward
-		legs.pop()
+		if (legs.pop() === partial) partial = undefined
 	}
 	return undefined
 }

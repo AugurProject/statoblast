@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolTakeoverSource, securityPoolRestorativeFill, buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
@@ -24,6 +24,47 @@ describe('Bounded takeover bundles', () => {
 		const hash = await writeContractAndWait(sender, () => sender.sendTransaction(buildSecurityPoolCapitalTakeOverBatchRequest(parameters)))
 		return (await sender.waitForTransactionReceipt({ hash })).gasUsed
 	}
+	test.each([false, true])('a smaller SDK quote restores a twice-minimum position on chain (after a full leg=%s)', async bundled => {
+		await f.fundOwners()
+		const minimum = await f.client().readContract({ ...f.capital, functionName: 'minimumCommitmentRawCollateral' })
+		await f.deposit(0, (315n * minimum) / 100n)
+		const positionId = await f.authorize(0, 2n * minimum)
+		await f.deposit(1, 40n * minimum)
+		const receiver = await f.authorize(1, minimum)
+		const extra = bundled ? 20n * minimum : 0n
+		if (bundled) await f.deposit(2, (315n * extra) / 200n)
+		const first = bundled ? await f.authorize(2, extra) : 0n
+		const demandRawCollateral = minimum + ((2n * minimum + extra) * 9n) / 10n
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [demandRawCollateral] }))
+		await f.price(2n * E)
+		await f.getAnvilWindowEthereum().advanceTime(7200n)
+		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [positionId] })
+		const [trigger, price, spare, liquidationElapsed] = await terms()
+		const source = securityPoolTakeoverSource(
+			{ conservativePrice: price, securityMultiplierBps: 10500n, totalCommitmentRawCollateral: 3n * minimum + extra, demandRawCollateral, economics: { minimumCommitmentRawCollateral: minimum } },
+			{ ...(await f.position(positionId)), liquidationTerms: [trigger, price, spare], liquidationElapsed },
+		)
+		expect(source.maximumTakeoverCommitment).toBe(source.commitment)
+		const smaller = securityPoolRestorativeFill(source, minimum)
+		if (!smaller) throw new Error('Expected a smaller repair')
+		const sender = f.client(1)
+		const epoch = await sender.readContract({ ...f.capital, functionName: 'acceptedPriceEpoch' })
+		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n }
+		const account = { owner: sender.account.address, underwriterLedger: f.capital.address }
+		// The first repair changes the rounded allowance for the second source.
+		// Only the batch needs a small margin below the standalone quote.
+		const minimumTakeoverReward = bundled ? smaller.takeoverReward - 10n : smaller.takeoverReward
+		const leg = { positionId, commitment: smaller.commitment, minimumTakeoverReward, maximumOwnAttoRep: 0n, bounds }
+		const request = bundled ? buildSecurityPoolCapitalTakeOverBatchRequest({ ...account, legs: [{ ...leg, positionId: first, commitment: extra, minimumTakeoverReward: 1n }, leg] }) : buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...account, ...leg })
+		await writeContractAndWait(sender, () => sender.sendTransaction(request))
+		expect((await terms())[0]).toBe(0n)
+		expect((await f.position(positionId)).maxHealthyPrice).toBeGreaterThanOrEqual(price)
+		expect((await f.position(positionId)).commitment).toBeGreaterThanOrEqual(minimum)
+		expect(smaller.remainingCommitment).toBeGreaterThanOrEqual(minimum)
+		expect((await f.position(receiver)).rep).toBeGreaterThanOrEqual(40n * minimum + minimumTakeoverReward)
+		if (bundled) expect((await f.position(first)).maxHealthyPrice).toBeGreaterThanOrEqual(price)
+	})
+
 	test('the SDK and ledger reject empty or oversized bundles', async () => {
 		const parameters = await prepare()
 		for (const legs of [

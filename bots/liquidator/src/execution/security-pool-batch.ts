@@ -1,4 +1,5 @@
 import { securityPoolTakeoverBatch } from '#core/security-pool-batch'
+import type { SecurityPoolTakeover } from '#core/security-pool-strategy'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import type { RuntimeState } from '#state/operator-state'
@@ -23,14 +24,14 @@ export async function executeSecurityPoolBatch(
 	const expectedEpoch = target.acceptedPriceEpoch
 	const expectedPrice = target.snapshot.ownerConservativePrice
 	const underwriterLedger = target.snapshot.underwriterLedger
-	const refresh = async () => {
+	const refresh = async (pinnedRepair?: SecurityPoolTakeover) => {
 		const { observation, totalPrincipal } = await execution.refresh(wallet, settings, state.securityPoolScopes, pool, target, ids)
-		const batch = securityPoolTakeoverBatch(observation, settings, totalPrincipal, await priceAllowed(observation))
+		const batch = securityPoolTakeoverBatch(observation, settings, totalPrincipal, await priceAllowed(observation), pinnedRepair)
 		if (batch === undefined || batch.legs.length !== ids.length || batch.legs.some((leg, index) => leg.positionId !== ids[index])) throw new SecurityPoolOpportunityExpired('Security pool batch composition changed')
 		if (observation.acceptedPriceEpoch !== expectedEpoch || observation.snapshot.ownerConservativePrice !== expectedPrice || observation.snapshot.underwriterLedger !== underwriterLedger) throw new SecurityPoolOpportunityExpired('Security pool batch ledger, price or epoch changed')
-		return batch.legs
+		return batch
 	}
-	const plans = await refresh()
+	const { legs: plans, restorative } = await refresh()
 	const owner = wallet.account.address
 	const request = buildSecurityPoolCapitalTakeOverBatchRequest({
 		owner,
@@ -51,7 +52,7 @@ export async function executeSecurityPoolBatch(
 		})),
 	})
 	const preSubmit = async () => {
-		const latest = await refresh()
+		const { legs: latest } = await refresh(restorative)
 		for (const [index, original] of plans.entries()) {
 			const current = latest[index]
 			if (current === undefined) throw new SecurityPoolOpportunityExpired('Missing batch leg')

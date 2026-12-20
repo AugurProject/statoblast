@@ -106,3 +106,12 @@ export const batchFeeChanged = 'The network fee increased. Review the batch agai
 export const batchGasLimit = (gas: bigint, price: string, cost: string) => `${cost} ETH · ${gas} gas at ${price} ETH per unit`
 export const batchSelect = 'Open an eligible position and enter its takeover limits above.'
 export const batchEmpty = 'Add two or more positions to review a batch.'
+
+export const compareAmounts = 'Compare takeover amounts'
+export const repairChanged = 'This amount no longer restores backing. Review the current quote or enter a new amount.'
+export const smallerRepairHint = 'At this quote, the smaller transfer would leave the owner’s remaining commitment fully backed. Prices, timing and earlier batch steps can change the outcome.'
+export const smallerAmount = 'Smaller takeover'
+export const fullAmount = 'Full takeover'
+export const useSmaller = 'Use smaller amount'
+export const useFull = 'Use full amount'
+export const estimatedReward = 'Estimated reward'

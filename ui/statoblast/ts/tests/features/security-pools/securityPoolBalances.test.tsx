@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { render } from 'preact'
+import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { act } from 'preact/test-utils'
 import { useLayoutEffect } from 'preact/hooks'
 import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
@@ -10,11 +11,13 @@ import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transac
 import { SecurityPoolAggregatePanel } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolAggregatePanel.js'
 import { useSecurityPoolAggregate } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolAggregate.js'
 import * as copy from '@zoltar/ui-statoblast-shared/copy/securityPoolCapital.js'
-import { capitalSnapshot, owner, unit } from './capitalFixture.js'
-const lifecycle = installDomTestLifecycle()
-function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt }: { snapshot?: ReturnType<typeof capitalSnapshot>; lastFailedAction?: string; displayedAt?: number }) {
+import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
+import { capitalClient } from './capitalClient.js'
+import { capitalSnapshot, index, owner, unit } from './capitalFixture.js'
+const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
+function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt, positionMode = 'own' }: { positionMode?: 'none' | 'own' | 'other'; snapshot?: ReturnType<typeof capitalSnapshot>; lastFailedAction?: string; displayedAt?: number }) {
 	const model = useSecurityPoolAggregate({ snapshot, loading: false, error: undefined, displayedAt, refresh: async () => undefined }, { ownerReason: undefined, runSecurityPoolAction: async () => undefined }, owner)
-	return <SecurityPoolAggregatePanel model={model} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
+	return <SecurityPoolAggregatePanel model={model} positionMode={positionMode} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
 }
 
 test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
@@ -262,4 +265,118 @@ test('a new owner sees the pool gap and can preview the minimum total in the col
 	await act(() => suggestion.click())
 	expect([...(section?.querySelectorAll('input') ?? [])].find(field => field.labels?.[0]?.textContent === copy.newCommitment)?.value).toBe('1')
 	expect([...(section?.querySelectorAll('button') ?? [])].find(button => button.textContent === copy.setCommitment)?.disabled).toBe(true)
+})
+
+async function openStressPanel(container: HTMLElement) {
+	const disclosure = [...container.querySelectorAll('details')].find(item => item.querySelector('summary')?.textContent === copy.stressTitle)
+	if (!disclosure) throw new Error('Missing stress scenarios')
+	await act(() => {
+		disclosure.open = true
+		disclosure.dispatchEvent(new Event('toggle'))
+	})
+	return disclosure
+}
+
+test('Capital reads scenarios only on demand and distinguishes preventive REP deposits from additional commitments', async () => {
+	const snapshot = capitalSnapshot({ demandRawCollateral: 16n * unit, oracleExposureLimitRawCollateral: 20n * unit })
+	const transport = capitalClient(snapshot)
+	const stressedBacking = ([price]: readonly bigint[]) => {
+		if (price === 8n * unit) return 7n * unit
+		if (price === 4n * unit) return 14n * unit
+		return 20n * unit
+	}
+	transport.setRead('healthyCommitment', stressedBacking, index)
+	transport.setRead('healthyCommitmentForNewDemand', (args: readonly bigint[]) => stressedBacking(args) - 2n * unit, index)
+	transport.install()
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	expect(transport.reads).toHaveLength(0)
+	const draft = () => [...view.container.querySelectorAll('input')].map(field => field.value)
+	const before = draft()
+	const panel = await openStressPanel(view.container)
+	const text = () => panel.textContent?.replaceAll('\u00a0', ' ')
+	const choose = async (label: string) => {
+		const button = [...panel.querySelectorAll('button')].find(item => item.textContent === label)
+		if (!button) throw new Error('Missing scenario')
+		await act(() => button.click())
+		expect(button.getAttribute('aria-pressed')).toBe('true')
+	}
+	await waitFor(() => expect(text()).toContain(copy.stressDeposit))
+	expect(text()).toContain('2.00 WETH')
+	expect(text()).toContain('10 WETH')
+	expect(text()).not.toContain(copy.largerReportRequired)
+	await choose('75%')
+	expect(text()).toContain(copy.stressIncrease(true))
+	expect(text()).toContain(copy.largerReportRequired)
+	await choose('30%')
+	expect(text()).toContain(copy.stressCovered)
+	expect(text()).toContain('2.00 WETH')
+	expect(text()).not.toContain(copy.stressExtraRep)
+	expect(transport.reads).toHaveLength(8)
+	expect(transport.reads.every(read => read.blockNumber === snapshot.blockNumber)).toBe(true)
+	expect(draft()).toEqual(before)
+	await act(() => render(<Harness snapshot={{ ...snapshot, priceValid: false }} />, view.container))
+	expect(text()).toContain(copy.stressPriceRequired)
+	expect(text()).not.toContain(copy.stressCovered)
+})
+
+test('failed stress reads are isolated from the commitment form and retry against the latest snapshot', async () => {
+	const snapshot = capitalSnapshot()
+	const transport = capitalClient(snapshot)
+	transport.setRead('healthyCommitment', 12n * unit, index)
+	transport.setRead('healthyCommitmentForNewDemand', 13n * unit, index)
+	transport.install()
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	const panel = await openStressPanel(view.container)
+	await waitFor(() => expect(panel.textContent).toContain(copy.stressUnavailable))
+	expect([...view.container.querySelectorAll('input')].find(field => field.labels?.[0]?.textContent === copy.newCommitment)?.disabled).toBe(false)
+	transport.setRead('healthyCommitmentForNewDemand', 10n * unit, index)
+	await act(() => panel.querySelector('button')?.click())
+	await waitFor(() => expect(panel.textContent).toContain(copy.stressCovered))
+	const latest = { ...snapshot, blockNumber: 11n }
+	transport.setSnapshot(latest)
+	const delayed = createDeferred<bigint>()
+	transport.setRead('healthyCommitment', delayed.promise, index)
+	transport.setRead('healthyCommitmentForNewDemand', 8n * unit, index)
+	await act(() => render(<Harness snapshot={latest} />, view.container))
+	await waitFor(() => expect(transport.reads.at(-1)?.blockNumber).toBe(11n))
+	expect(panel.textContent).toContain('block 10')
+	expect(panel.textContent).not.toContain(copy.stressCovered)
+	expect(panel.querySelector('[aria-live="polite"]')?.textContent).toContain('Updating')
+	await act(() => delayed.resolve(9n * unit))
+	await waitFor(() => expect(panel.textContent).toContain(copy.stressDeposit))
+	expect(panel.textContent).toContain('block 11')
+	const newer = { ...latest, blockNumber: 12n }
+	transport.setSnapshot(newer)
+	transport.setRead('healthyCommitment', 7n * unit, index)
+	await act(() => render(<Harness snapshot={newer} />, view.container))
+	await waitFor(() => expect(panel.textContent).toContain(copy.stressUnavailable))
+	expect(panel.textContent).toContain('block 11')
+	expect(panel.textContent).not.toContain(copy.stressDeposit)
+	transport.setRead('healthyCommitment', 9n * unit, index)
+	await act(() => panel.querySelector('button')?.click())
+	await waitFor(() => expect(panel.textContent).toContain('block 12'))
+	expect(panel.textContent).toContain(copy.stressDeposit)
+	await act(() => {
+		panel.open = false
+		panel.dispatchEvent(new Event('toggle'))
+	})
+	await act(() => render(<Harness snapshot={{ ...newer, blockNumber: 13n }} />, view.container))
+	expect(transport.reads.at(-1)?.blockNumber).toBe(12n)
+})
+
+test('public scenarios omit personal guidance and available REP can cover the suggested increase without another deposit', async () => {
+	const base = capitalSnapshot()
+	const snapshot = capitalSnapshot({ demandRawCollateral: 17n * unit, ownerPrincipalAttoRep: 75n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 45n * unit } })
+	const transport = capitalClient(snapshot)
+	transport.setRead('healthyCommitment', 12n * unit, index)
+	transport.setRead('healthyCommitmentForNewDemand', 11n * unit, index)
+	transport.install()
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} positionMode='none' />))
+	const panel = await openStressPanel(view.container)
+	await waitFor(() => expect(panel.textContent).toContain(copy.stressGap))
+	expect(panel.textContent).not.toContain(copy.stressPlan(50))
+	await act(() => render(<Harness snapshot={snapshot} />, view.container))
+	const personal = await openStressPanel(view.container)
+	await waitFor(() => expect(personal.textContent).toContain(copy.stressIncrease(false)))
+	expect(personal.textContent).not.toContain(copy.stressIncrease(true))
 })

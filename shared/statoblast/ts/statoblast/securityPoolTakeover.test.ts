@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
+import { securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolRestorativeFill } from './securityPoolTakeover.js'
 
 const unit = 10n ** 18n
 const snapshot = { conservativePrice: (12n * unit) / 10n, securityMultiplierBps: 10_500n, totalCommitmentRawCollateral: 101n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } }
@@ -123,4 +123,20 @@ test('a complete takeover can trim a sub-minimum cut to leave exactly the minimu
 	expect(securityPoolTakeoverSource(pool, { ...target, liquidationElapsed: 3600n }).maximumTakeoverReward).toBe(2n)
 	expect(quote).toMatchObject({ removed: 5n, commitment: 10n, maximumTakeoverReward: 4n, maximumTakeoverCommitment: 10n })
 	expect(securityPoolTakeoverFill(quote, 10n, 10n)).toMatchObject({ removed: 5n, commitment: 10n, remainingCommitment: 0n })
+})
+
+test('a smaller transfer leaves a backed owner above the minimum with less REP pledged by the receiver', () => {
+	const source = securityPoolTakeoverSource({ ...snapshot, conservativePrice: 2n * unit }, { ...position, commitment: 2n * unit, rep: (315n * unit) / 100n, liquidationTerms: [2n * unit, 2n * unit, unit / 5n], liquidationElapsed: 7200n })
+	const full = securityPoolTakeoverFill(source, 2n * unit, unit)
+	expect(full.remainingCommitment).toBe(0n)
+	const smaller = securityPoolRestorativeFill(source, unit)
+	if (!smaller) throw new Error('Expected an alternative to closing the position')
+	expect(smaller.commitment).toBeGreaterThan((642n * unit) / 1000n)
+	expect(smaller.commitment).toBeLessThan((643n * unit) / 1000n)
+	expect(smaller.remainingCommitment).toBeGreaterThanOrEqual(unit)
+	expect(((source.rep - smaller.takeoverReward) * 10000n) / 10500n / 2n).toBeGreaterThanOrEqual(smaller.remainingCommitment)
+	expect(smaller.commitment * 21n - smaller.takeoverReward * 10n).toBeLessThan(full.commitment * 21n - full.takeoverReward * 10n)
+	expect(securityPoolRestorativeFill(source, 2n * unit)).toBeUndefined()
+	expect(securityPoolRestorativeFill({ ...source, maximumTakeoverReward: 0n }, unit)).toBeUndefined()
+	expect(securityPoolRestorativeFill({ ...source, maximumTakeoverCommitment: unit }, unit)).toBeUndefined()
 })

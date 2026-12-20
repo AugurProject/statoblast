@@ -410,7 +410,11 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
-		expect(plan).toMatchObject({ commitment: (145n * E) / 100n, ownFunding: 0n })
+		// The old largest affordable partial took 1.45. Just over 1.05 restores
+		// the source with the same prefunded principal, allowing for integer floors.
+		expect(plan.ownFunding).toBe(0n)
+		expect(plan.commitment).toBeGreaterThanOrEqual((105n * E) / 100n)
+		expect(plan.commitment).toBeLessThanOrEqual((105n * E) / 100n + 10n)
 		await writeContractAndWait(buyer, () =>
 			buyer.writeContract({
 				abi: securityPoolUnderwriterLedgerAbi,
