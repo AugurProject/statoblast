@@ -84,6 +84,25 @@ describe('Statoblast: underwriting reserve', () => {
 		expect((await collateral())[2]).toBe(0n)
 		expect(await backing(price(E))).toBeGreaterThanOrEqual(limit - 10n * E)
 	})
+	test('a ready reduction can move a partially backed position to full reserve coverage before withdrawal', async () => {
+		await f.fundOwners()
+		await f.deposit(0, 210n * E)
+		await f.authorize(0, 100n * E)
+		await demand(100n * E)
+		await f.authorize(0, 80n * E)
+		await demand(70n * E)
+		await f.price((5n * E) / 4n)
+		const stressed = await reserve()
+		expect((await f.position(1n)).commitment).toBe(100n * E)
+		expect(await backing(stressed)).toBeLessThan(100n * E)
+		expect(await backing(stressed)).toBeGreaterThan(80n * E)
+		const amount = (await readOwnerCollateral(f.client(), f.capital.address, f.client().account.address))[2]
+		await expect(withdraw(amount + 1n)).rejects.toThrow('Reserve backing insufficient')
+		await withdraw(amount)
+		expect((await f.position(1n)).commitment).toBe(80n * E)
+		expect(await backing(stressed)).toBe(70n * E)
+	})
+
 	test('a stress-neutral partial reduction remains executable below the reserve target', async () => {
 		await setup()
 		await demand(250n * E)

@@ -534,30 +534,26 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Minimum pledged REP that preserves the reserve and outstanding exit priority.
 	/// @dev The lens can preview an immediately executable reduction by passing its target.
-	/// Remove the old leaf from the aggregate, then invert the same conservative rounding
-	/// used by _backed, including the extra member if withdrawal crosses the health boundary.
+	/// A reduction can only improve coverage. Adjust the aggregate for the preview,
+	/// then invert _backed including the extra partial member if withdrawal changes coverage.
 	function reservePrincipal(uint96 id, uint256 commitment, uint256 demand) external view returns (uint256) {
 		uint256 price = reservePrice;
 		if (demand == 0 || commitment == 0 || price == 0) return 0;
 		Node storage leaf = nodes[positions[id].node];
 		Coverage memory group = _poolCoverage(price);
 		uint256 queued = reservedByOrderTree[REDUCTION_TREE_ROOT];
+		bool full = leaf.lowestMaxHealthyPrice >= price;
 		if (leaf.commitment != commitment) {
 			queued -= reservedReduction[id];
 			group.total -= leaf.commitment - commitment;
-		}
-		if (leaf.lowestMaxHealthyPrice >= price) {
-			group.fullBacking -= leaf.commitment;
-		} else {
-			group.units -= leaf.backingUnits;
-			--group.members;
-		}
-		bool full = CapitalMath.maximumHealthyPriceOf(leaf.rep, commitment, backingMultiplierBps) >= price;
-		if (full) {
-			group.fullBacking += commitment;
-		} else {
-			group.units += leaf.backingUnits;
-			++group.members;
+			if (full) {
+				group.fullBacking -= leaf.commitment - commitment;
+			} else if (CapitalMath.maximumHealthyPriceOf(leaf.rep, commitment, backingMultiplierBps) >= price) {
+				group.units -= leaf.backingUnits;
+				--group.members;
+				group.fullBacking += commitment;
+				full = true;
+			}
 		}
 		uint256 required = Math.min(_backed(group, price), demand + queued);
 		if (full) {
