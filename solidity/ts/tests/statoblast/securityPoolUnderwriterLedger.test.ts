@@ -193,6 +193,27 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 1_000n * E)))).rejects.toThrow('Adverse observation missing')
 	})
 
+	test.each([false, true])('fee burn uses pool-wide backing whether one provider queues or not (queued %s)', async queued => {
+		await deposit(alice, 105n * E)
+		await deposit(bob, 105n * E)
+		const a = await authorize(alice, 100n * E)
+		const b = await authorize(bob, 100n * E)
+		const fees = 150n * E
+		await sellBeforeDecline(fees)
+		if (queued) await setCommitment(alice, 0n)
+		expect((await position(a)).batch !== (await position(b)).batch).toBe(queued)
+		await price(2n * E)
+		const backing = await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [2n * E] })
+		expect(backing).toBe(100n * E - 1n)
+		// Fees equal demand, so every raw unit of uncovered demand burns exactly one fee unit.
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: fees }))
+		await getAnvilWindowEthereum().advanceTime(86_401n)
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
+		const burn = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })
+		expect(burn).toBe(fees - backing)
+		expect((await position(a)).feesRawCollateral + (await position(b)).feesRawCollateral + burn).toBe(fees)
+	})
+
 	test('only uncovered demand burns fees and each backed unit earns the same rate', async () => {
 		await deposit(alice, 105n * E)
 		const aliceId = await authorize(alice, 100n * E)

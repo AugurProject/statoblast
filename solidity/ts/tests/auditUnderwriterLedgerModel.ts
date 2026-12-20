@@ -190,16 +190,18 @@ const batches = (m: Model) => (m.currentBatch === 0n ? [0n, m.nextBatch] : [0n, 
 const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 	let covered = 0n
 	let partial = 0n
+	let partialCommitment = 0n
 	let count = 0n
 	for (const p of members) {
 		if (p.price >= price) covered += p.k
 		else {
 			partial += units(p)
+			partialCommitment += p.k
 			count += lotsOf(m, p)
 		}
 	}
 	// Converting the pooled REP units once can add less than one raw unit per rounding.
-	return covered + (count === 0n ? 0n : max(0n, (partial * WAD) / price - (count - 1n)))
+	return covered + (count === 0n ? 0n : min(partialCommitment, max(0n, (partial * WAD) / price - (count - 1n))))
 }
 export const eligible = (m: Model, price: bigint) => capacity(m, live(m), price)
 export const eligibleActive = (m: Model, price: bigint) => {
@@ -256,7 +258,8 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
 	let share = batches(m).reduce((sum, batch) => sum + capacity(m, batchMembers(m, batch), m.cons), 0n)
-	let earned = share === 0n ? 0n : (eth * share) / max(share, m.demand)
+	const backing = eligible(m, m.cons)
+	let earned = backing === 0n ? 0n : (eth * backing) / max(backing, m.demand)
 	m.unassignedRawCollateral += eth - earned
 	for (const batch of batches(m)) {
 		const weight = capacity(m, batchMembers(m, batch), m.cons)

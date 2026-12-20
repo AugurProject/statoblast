@@ -87,7 +87,8 @@ const coverage = (positions: Position[], price: bigint) => {
 	const full = positions.filter(p => p.price >= price).reduce((sum, p) => sum + p.k, 0n)
 	const short = positions.filter(p => p.price < price)
 	const units = short.reduce((sum, p) => sum + unitsOf(p), 0n)
-	const partial = short.length === 0 ? 0n : max(0n, (units * WAD) / price - BigInt(short.length - 1))
+	const commitment = short.reduce((sum, p) => sum + p.k, 0n)
+	const partial = short.length === 0 ? 0n : min(commitment, max(0n, (units * WAD) / price - BigInt(short.length - 1)))
 	return { covered: full + partial, full, partial, units }
 }
 const eligible = (m: Model, price: bigint) => coverage(live(m), price).covered
@@ -208,7 +209,7 @@ const credit = (m: Model, eth: bigint) => {
 	})
 	const share = batches.reduce((sum, batch) => sum + batch.covered, 0n)
 	// The index harness reports zero demand. Any positive backing earns the entire credit.
-	const earned = share === 0n ? 0n : eth
+	const earned = eligible(m, price) === 0n ? 0n : eth
 	m.unassignedRawCollateral += eth - earned
 	// Model fractional credits directly per member, independent of AVL
 	// shape, deferred pushes, and the ordering of price/batch partitions.
@@ -833,6 +834,22 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		}
 		return current
 	}
+
+	test('zero pooled backing burns all fees even when one batch retains one raw unit', async () => {
+		baseline = ''
+		const trace: Operation[] = [
+			{ c: 'create', rep: 2n, k: 10n, price: WAD / 10n },
+			{ c: 'create', rep: 1n, k: 10n, price: 0n },
+			{ c: 'request', id: 2n, remaining: 0n, minimum: 1n },
+			{ c: 'observe', first: WAD, second: undefined },
+			{ c: 'credit', eth: 10n },
+		]
+		const outcome = await run(3, trace.length, trace)
+		expect(outcome.failure).toBeUndefined()
+		const result = await read(2, [WAD], [])
+		expect(result.eligible).toEqual([0n])
+		expect(result.tallies[2]).toBe(10n)
+	})
 
 	test('extreme prices still credit support to the last raw collateral unit (seed 3)', async () => {
 		baseline = ''

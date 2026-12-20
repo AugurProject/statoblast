@@ -303,17 +303,23 @@ abstract contract SecurityPoolCommitmentTree {
 	function _creditEligible(uint256 amountRawCollateral, uint256 demand, uint256 price) internal returns (uint256 unassignedRawCollateral) {
 		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
 		Coverage[3] memory batches;
+		Coverage memory pool;
 		uint256[3] memory backing;
 		uint256 remaining;
 		for (uint256 i; i < 3; i++) {
 			_coverage(batchRoots[i], price, batches[i]);
+			pool.total += batches[i].total;
+			pool.fullBacking += batches[i].fullBacking;
+			pool.units += batches[i].units;
+			pool.members += batches[i].members;
 			backing[i] = _backed(batches[i], price);
 			remaining += backing[i];
 		}
-		// Removing unsupported commitment changes neither the fee weights
-		// nor the denominator. Only uncovered demand causes a fee burn.
-		if (remaining == 0) return amountRawCollateral;
-		uint256 earned = Math.mulDiv(amountRawCollateral, remaining, Math.max(remaining, demand));
+		// Apply the same rounding as healthyCommitment before splitting fees.
+		// Separately rounded batch weights only divide the earned amount.
+		uint256 covered = _backed(pool, price);
+		if (covered == 0) return amountRawCollateral;
+		uint256 earned = Math.mulDiv(amountRawCollateral, covered, Math.max(covered, demand));
 		unassignedRawCollateral = amountRawCollateral - earned;
 		for (uint256 i; i < 3; i++) {
 			uint256 backed = backing[i];
