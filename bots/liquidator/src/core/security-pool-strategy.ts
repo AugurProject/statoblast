@@ -17,6 +17,9 @@ const SIGNED_TRANSACTION_SLOT_SECONDS = 12n
 const PREREQUISITE_BLOCKS = PRIVATE_INTENT_FINALITY_BLOCKS + 2n
 // A takeover is planned shortly before signing, so allow two more slots than the signed transaction's validity.
 const TAKEOVER_WINDOW_BLOCKS = DEFAULT_TRANSACTION_VALIDITY_BLOCKS + 2n
+// Smaller repairs target the first amount that restores backing. Give planning
+// and signing one minute before the final inclusion-window check.
+const REPAIR_PLANNING_SECONDS = 60n
 
 function takeoverWindowBlocks(funding: bigint, allowance: bigint | undefined) {
 	let blocks = TAKEOVER_WINDOW_BLOCKS
@@ -91,13 +94,23 @@ export type SecurityPoolTakeover = {
 }
 
 /** Evaluate the actual transfer against the price, demand and remaining backing in this observation. */
-export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint, allowance?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
-	const result = evaluateTakeover(observation, position, settings, totalPrincipal, marketAllowed, { mode: 'single', requestedCommitment, allowance })
+export function securityPoolTakeoverPlan(
+	observation: SecurityPoolObservation,
+	position: SecurityPoolPosition,
+	settings: OperatorSettings,
+	totalPrincipal: bigint | undefined,
+	marketAllowed: boolean,
+	request?: bigint | { restore: bigint },
+	allowance?: bigint,
+): { reason: string; plan?: SecurityPoolTakeover; repair?: { restore: bigint } } {
+	const repair = typeof request === 'object' ? request : undefined
+	const requestedCommitment = typeof request === 'bigint' ? request : repair?.restore
+	const result = evaluateTakeover(observation, position, settings, totalPrincipal, marketAllowed, { mode: 'single', requestedCommitment, allowance, size: repair ? 'restore' : 'full' })
 	// Keep a viable prefunded full quote. Before asking for more REP or taking
 	// the largest affordable partial, try restoring the source with less capital.
 	if (requestedCommitment === undefined && observation.snapshot.ownerPrincipalAttoRep > 0n && (result.plan === undefined || result.plan.ownFunding > 0n || result.partial)) {
 		const alternative = evaluateTakeover(observation, position, settings, totalPrincipal, marketAllowed, { mode: 'single', allowance, size: 'restore' })
-		if (alternative.plan !== undefined) return { reason: alternative.reason, plan: alternative.plan }
+		if (alternative.plan !== undefined) return { reason: alternative.reason, plan: alternative.plan, repair: { restore: alternative.plan.commitment } }
 	}
 	return result.plan === undefined ? { reason: result.reason } : { reason: result.reason, plan: result.plan }
 }
@@ -113,6 +126,27 @@ export function prefundedBatchLegs(observation: SecurityPoolObservation, positio
 		if (result.plan !== undefined && result.plan.minimumTakeoverReward > 0n) legs.push({ plan: result.plan, reservedReward: result.reservedReward, size })
 	}
 	return legs
+}
+
+// Approximate the pool's post-fill backing by replacing the source contribution
+// and adding the fully funded transfer. Pooled floor rounding can differ by dust.
+// Uncovered demand burns fees, so one backed unit earns at most the annual rate.
+function projectedFeeIncome(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, source: ReturnType<typeof securityPoolTakeoverSource>, fill: ReturnType<typeof securityPoolTakeoverFill>, seconds: number) {
+	const demand = snapshot.demandRawCollateral
+	if (seconds === 0 || demand === 0n || snapshot.economics.annualFeeBps === 0n) return 0n
+	const backed = (rep: bigint, commitment: bigint) => {
+		const support = (((rep * BPS) / snapshot.securityMultiplierBps) * UNIT) / source.conservativePrice
+		return support < commitment ? support : commitment
+	}
+	const previous = backed(position.rep, position.commitment)
+	const retained = backed(position.rep - fill.takeoverReward, fill.remainingCommitment)
+	const after = snapshot.healthyCommitmentRawCollateral - previous + retained + fill.commitment
+	const fees = (demand * snapshot.economics.annualFeeBps * BigInt(seconds)) / (BPS * 31_536_000n)
+	const income = (weight: bigint, coverage: bigint) => (fees * weight) / (coverage > demand ? coverage : demand)
+	// A minimum-sized takeover can push backing past demand and dilute the
+	// receiver's existing income. Count only the increase from this trade.
+	const current = snapshot.ownerCommitmentRawCollateral
+	return income(current + fill.commitment, after) - income(current, snapshot.healthyCommitmentRawCollateral)
 }
 
 function evaluateTakeover(
@@ -142,9 +176,10 @@ function evaluateTakeover(
 		if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== batch) return reject('Receiver and target reduction batches differ')
 		return undefined
 	}
-	// Continue reserving batch exposure and rewards through the inclusion
-	// window, even while revalidating an already sized restorative leg.
-	const horizon = requestedCommitment === undefined || mode === 'batch' ? takeoverWindowBlocks(0n, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS : 0n
+	// Recheck the original amount without adding the planning margin again.
+	const planningBlocks = requestedCommitment === undefined || mode === 'batch' ? TAKEOVER_WINDOW_BLOCKS : 0n
+	const repairWindow = DEFAULT_TRANSACTION_VALIDITY_BLOCKS * SIGNED_TRANSACTION_SLOT_SECONDS + (requestedCommitment === undefined ? REPAIR_PLANNING_SECONDS : 0n)
+	const horizon = size === 'restore' ? repairWindow : planningBlocks * SIGNED_TRANSACTION_SLOT_SECONDS
 	if (size === 'restore' && requestedCommitment === undefined) {
 		const minimum = snapshot.economics.minimumCommitmentRawCollateral
 		const now = securityPoolRestorativeFill(source, minimum)
@@ -158,19 +193,20 @@ function evaluateTakeover(
 	const quote = securityPoolStableFill(observation, position, horizon)
 	// Price each candidate at its quoted reward and today's fee rate. Projected income cannot pay for gas.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * (mode === 'batch' ? 1n : 3n)
-	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS
-	const netReward = ({ commitment, takeoverReward, removed }: ReturnType<typeof quote>) => {
-		const projectedIncome = mode === 'batch' ? 0n : (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - removed) / 31_536_000n
-		return (takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
+	const netReward = (fill: ReturnType<typeof quote>) => {
+		const projectedIncome = mode === 'batch' ? 0n : projectedFeeIncome(snapshot, position, source, fill, policy.takeoverIncomeHorizonSeconds)
+		return (fill.takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
 	if (size === 'restore') {
 		if (fill.commitment !== requestedCommitment || fill.takeoverReward === 0n) return reject('No stable restorative transfer')
-		// Check the actual debit at this block, not just the signed reward floor.
-		// A fresh sizing horizon could otherwise change the request every block.
+		// A larger vested payout leaves less REP behind. A reward floor alone
+		// does not guarantee that the remaining commitment is backed.
 		const minimum = snapshot.economics.minimumCommitmentRawCollateral
-		const actual = securityPoolTakeoverFill(source, fill.commitment, minimum)
-		if (!securityPoolFillRestoresSource(source, actual, minimum)) return reject('Transfer no longer restores the source')
+		for (const at of [source, securityPoolSourceAfter(snapshot, position, horizon)]) {
+			const actual = securityPoolTakeoverFill(at, fill.commitment, minimum)
+			if (actual.commitment !== fill.commitment || !securityPoolFillRestoresSource(at, actual, minimum)) return reject('Transfer no longer restores the source')
+		}
 		if (mode === 'batch') {
 			const floor = pinnedReward ?? (fill.takeoverReward > BATCH_REPAIR_ROUNDING_ATTO_REP ? fill.takeoverReward - BATCH_REPAIR_ROUNDING_ATTO_REP : 1n)
 			if (floor > fill.takeoverReward) return reject('Restorative reward fell below the signed floor')

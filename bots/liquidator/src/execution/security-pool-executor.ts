@@ -58,14 +58,14 @@ export async function executeSecurityPoolTakeover(
 ) {
 	if (!settings.securityPoolPolicy.allowFundedTakeovers || !settings.runtime.execute) throw new Error('Funded security pool automation is disabled')
 	if (state.pendingTransactions.length !== 0) throw new Error('Pending recovery blocks security pool exposure changes')
-	const refresh = async (requestedCommitment?: bigint) => {
+	const refresh = async (request?: bigint | { restore: bigint }) => {
 		const current = await execution.refresh(wallet, settings, state.securityPoolScopes, pool, target, positionId)
 		const position = current.observation.positions.find(position => sameSecurityPoolTarget(securityPoolTarget(position), positionId))
 		if (position === undefined) throw new SecurityPoolOpportunityExpired('Security pool target position is missing')
 		const marketAllowed = await priceAllowed(current.observation)
-		const result = securityPoolTakeoverPlan(current.observation, position, settings, current.totalPrincipal, marketAllowed, requestedCommitment, current.allowance)
+		const result = securityPoolTakeoverPlan(current.observation, position, settings, current.totalPrincipal, marketAllowed, request, current.allowance)
 		if (result.plan === undefined) throw new SecurityPoolOpportunityExpired(result.reason)
-		return { ...current, plan: result.plan }
+		return { ...current, plan: result.plan, repair: result.repair }
 	}
 	const current = await refresh()
 	const { observation, plan } = current
@@ -100,7 +100,7 @@ export async function executeSecurityPoolTakeover(
 		label = typeof positionId === 'bigint' ? `Take over security pool position ${positionId}` : `Take over auction bid ${positionId.bidId} bidder ${positionId.bidder} position`
 	}
 	const preSubmit = async () => {
-		const latest = await refresh(action === 'takeover' && plan.requestedCommitment === undefined ? plan.commitment : undefined)
+		const latest = await refresh(action === 'takeover' && plan.requestedCommitment === undefined ? (current.repair ?? plan.commitment) : undefined)
 		assertSecurityPoolPlanStillAllowed(plan, latest.plan, action)
 		if (latest.observation.acceptedPriceEpoch !== expectedAcceptedPriceEpoch) throw new SecurityPoolOpportunityExpired('Security pool accepted price epoch changed before signing')
 	}

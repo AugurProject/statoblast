@@ -1,5 +1,5 @@
 import { parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import type { SecurityPoolCapitalSnapshot } from './securityPoolCapital.js'
+import { securityPoolReserveDropBps, type SecurityPoolCapitalSnapshot } from './securityPoolCapital.js'
 import { decodeUint } from './securityPoolDecoding.js'
 import type { SecurityPoolReadClient } from './securityPoolRead.js'
 
@@ -26,7 +26,7 @@ export async function loadSecurityPoolStress(client: SecurityPoolReadClient, sna
 	const { blockNumber, commitmentIndex: address, conservativePrice } = snapshot
 	if (!snapshot.priceValid || conservativePrice <= 0n || snapshot.forkTime !== 0n || snapshot.importing || snapshot.frozen) throw new Error('A fresh price in an open pool is required.')
 	const scenarios = await Promise.all(
-		[30, 50, 60, 75].map(async dropPercent => {
+		[30, Number(securityPoolReserveDropBps / 100n), 50, 60, 75].map(async dropPercent => {
 			const price = priceAfterDrop(conservativePrice, dropPercent)
 			const read = (functionName: string) => client.readContract({ address, abi, functionName, args: [price], blockNumber })
 			const [full, retained] = await Promise.all([read('healthyCommitment'), read('healthyCommitmentForNewDemand')])

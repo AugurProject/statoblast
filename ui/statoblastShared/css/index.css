@@ -1201,6 +1201,13 @@
 	background: var(--surface-inset);
 }
 
+@media (max-width: 40rem) {
+	.view-tabs.statoblast-stress-drops .view-tab {
+		padding-inline: var(--space-1);
+		min-inline-size: 2.75rem;
+	}
+}
+
 .statoblast-capital-layout {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.4fr);

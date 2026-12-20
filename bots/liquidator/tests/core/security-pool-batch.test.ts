@@ -6,7 +6,7 @@ import { chainFor } from '#monitoring/operator-chain'
 import { securityPoolTakeoverBatch } from '#core/security-pool-batch'
 import { securityPoolTakeoverPlan } from '#core/security-pool-strategy'
 import { executeSecurityPoolBatch } from '#execution/security-pool-batch'
-import { SecurityPoolOpportunityExpired } from '#execution/security-pool-executor'
+import { executeSecurityPoolTakeover, SecurityPoolOpportunityExpired } from '#execution/security-pool-executor'
 import { executeSecurityPoolAutomation } from '../../src/runtime/scan-execution.ts'
 import { securityPoolScanMetrics, securityPoolViews } from '#state/security-pool-view'
 import { initialRuntimeState } from '#state/operator-state'
@@ -331,6 +331,65 @@ test('a fitted single allows for reward growth and revalidates the signed amount
 	}
 })
 
+test('a single restorative fill must still restore through the inclusion window at preflight', async () => {
+	const { snapshot, observation, settings, state, wallet, readPool } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing target')
+	target.liquidationElapsed = 6500n
+	settings.securityPoolPolicy.maximumCommitmentRawCollateral = (17n * unit) / 10n
+	await executeSecurityPoolTakeover(wallet, settings, state, readPool, observation, target.id, async () => true, {
+		refresh: async () => ({ observation, totalPrincipal: snapshot.ownerPrincipalAttoRep, allowance: 0n }),
+		submit: async (_wallet, _settings, _state, _pool, call) => {
+			target.liquidationElapsed = 6512n
+			await call.preSubmit?.()
+			target.liquidationElapsed = 6536n
+			await call.preSubmit?.()
+			// Still backed now, but no longer through the full inclusion window.
+			target.liquidationElapsed = 6572n
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
+			target.liquidationElapsed = 6900n
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
+			return '0x01'
+		},
+	})
+})
+
+test('single projected fees use the backed share after repair, including the uncovered demand burn', () => {
+	const { snapshot, observation, settings } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing target')
+	snapshot.economics.annualFeeBps = 100n
+	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	const before = quote()
+	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
+	const after = quote()
+	if (!before || !after) throw new Error('Missing single plan')
+	// Demand still exceeds backing. One backed unit earns the full 1% annual rate.
+	expect(after.netRewardAttoEth - before.netRewardAttoEth).toBe(after.commitment / 100n)
+})
+
+test('a minimum-sized repair that leaves excess backing discounts dilution of existing income', () => {
+	const { snapshot, observation, settings } = smallPositions()
+	const target = observation.positions[0]
+	if (!target) throw new Error('Missing target')
+	const other = observation.positions[1]
+	if (!other) throw new Error('Missing second position')
+	other.rep = 2n * unit
+	target.rep = (8n * unit) / 10n
+	target.liquidationTerms = [unit, unit, (11n * unit) / 10n]
+	snapshot.healthyCommitmentRawCollateral = (38n * unit) / 10n
+	snapshot.demandRawCollateral = (39n * unit) / 10n
+	snapshot.economics.annualFeeBps = 100n
+	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
+	const before = quote()
+	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
+	const after = quote()
+	if (!before || !after) throw new Error('Missing minimum-sized repair')
+	expect(after.commitment).toBe(unit)
+	// The keeper earned 0.01 before. Afterwards it earns half of 0.039.
+	expect(after.netRewardAttoEth - before.netRewardAttoEth).toBe((95n * unit) / 10_000n)
+})
+
 test('batch preflight rechecks the original restorative amount as rewards vest, without sliding its sizing window', async () => {
 	const { snapshot, observation, settings, state, wallet, readPool, plan } = smallPositions()
 	const target = observation.positions[1]
@@ -348,8 +407,11 @@ test('batch preflight rechecks the original restorative amount as rewards vest, 
 			target.liquidationElapsed = 6512n
 			expect(plan()?.legs[1]?.commitment).toBeGreaterThan(original.commitment)
 			await call.preSubmit?.()
-			// A later increase in the required amount beyond the original
-			// horizon leaves an unhealthy remainder. The old call must expire.
+			target.liquidationElapsed = 6536n
+			await call.preSubmit?.()
+			// Still backed now, but no longer through the full inclusion window.
+			target.liquidationElapsed = 6572n
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
 			target.liquidationElapsed = 7200n
 			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
 			target.liquidationElapsed = 6512n

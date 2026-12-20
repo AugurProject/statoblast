@@ -83,7 +83,7 @@ function StressResults({ snapshot: latest, own, drop, setDrop }: StressProps & {
 			<p className='detail'>{copy.stressAssumption(symbol, snapshot.blockNumber)}</p>
 			{failed && failure}
 			{outdated && !failed && <UserMessage announcement='polite' detail={copy.stressUpdating} />}
-			<ViewTabs ariaLabel={copy.stressDrop} variant='segmented' value={drop} onChange={setDrop} options={results.map(row => ({ value: String(row.dropPercent), label: copy.stressPercent(row.dropPercent) }))} />
+			<ViewTabs className='statoblast-stress-drops' ariaLabel={copy.stressDrop} variant='segmented' value={drop} onChange={setDrop} options={results.map(row => ({ value: String(row.dropPercent), label: copy.stressPercent(row.dropPercent) }))} />
 			<MetricGrid>
 				<MetricField label={copy.stressDemand}>{collateral(demand)}</MetricField>
 				<MetricField label={copy.stressBacking}>{collateral(scenario.backingRawCollateral)}</MetricField>
