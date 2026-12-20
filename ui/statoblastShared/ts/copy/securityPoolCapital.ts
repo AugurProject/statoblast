@@ -43,6 +43,12 @@ export const smallCommitmentRisk = 'Below twice the minimum commitment, a small 
 export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
 export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
 export const afterReduction = 'After reduction'
+export const backingShortage = (amount: string) => `The pool needs ${amount} more backing`
+export const backingSummary = (backed: string, demand: string) => `REP backs ${backed} of ${demand} in use. You risk your REP for a share of any future fees. Queued exits may still have to wait.`
+export const suggestedTotal = (amount: string, minimum: boolean) => (minimum ? `The minimum brings your total to ${amount}.` : `Suggested total commitment is ${amount}.`)
+export const useSuggestedTotal = 'Use suggested total'
+export const largerReportRequired = 'The current price report cannot cover this increase. Use a funded report or get a new price.'
+export const backingChanged = 'The pool’s backing needs changed. Edit the commitment or choose the latest suggestion.'
 export const currentCommitmentPreset = 'Current'
 export const howTargetWorks = 'How the target works'
 export const queuedCommitmentLock = 'This commitment is locked until its reduction clears.'

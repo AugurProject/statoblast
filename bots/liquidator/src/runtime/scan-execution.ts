@@ -2,6 +2,8 @@ import { executePendingSecurityPoolReport } from '#execution/security-pool-repor
 import { totalManagedPrincipalAttoRep } from '#core/security-pool-exposure'
 import { executeUnusedSecurityPoolFunding, unusedSecurityPoolFunding } from '#execution/security-pool-unused-funding'
 import { executeSecurityPoolInstruction } from '#execution/security-pool-instructions'
+import { securityPoolTakeoverBatch } from '#core/security-pool-batch'
+import { executeSecurityPoolBatch } from '#execution/security-pool-batch'
 import { securityPoolTakeoverPlan } from '#core/security-pool-strategy'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired, executeSecurityPoolTakeover } from '#execution/security-pool-executor'
 import type { SecurityPoolInstruction } from '#config/security-pool-instructions'
@@ -71,6 +73,7 @@ export async function executeSecurityPoolAutomation(
 	state: RuntimeState,
 	priceAllowsExecution: (observation: SecurityPoolObservation) => Promise<boolean>,
 	execution = { pendingReport: executePendingSecurityPoolReport, earnings: executeSecurityPoolEarnings, takeover: executeSecurityPoolTakeover, unusedFunding: executeUnusedSecurityPoolFunding },
+	executeBatch = executeSecurityPoolBatch,
 ) {
 	const activeWallet = runtime.wallet
 	if (activeWallet === undefined) throw new Error('Live execution requires an active signer')
@@ -99,8 +102,26 @@ export async function executeSecurityPoolAutomation(
 					recordActivity(state, { kind: 'fees', status: 'info', message: error.message })
 				}
 			}
+			const marketAllowed = marketPriceAllowsExecution(price, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
+			const batch = securityPoolTakeoverBatch(securityPool, runtime.settings, totalPrincipal, marketAllowed)
+			if (batch !== undefined) {
+				try {
+					await executeBatch(
+						activeWallet,
+						runtime.settings,
+						state,
+						runtime.readPool,
+						securityPool,
+						batch.legs.map(leg => leg.positionId),
+						priceAllowed,
+					)
+					return true
+				} catch (error) {
+					if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error
+					recordActivity(state, { kind: 'liquidation', status: 'info', message: error.message })
+				}
+			}
 			for (const position of securityPool.positions) {
-				const marketAllowed = marketPriceAllowsExecution(price, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
 				const { plan } = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 				if (plan === undefined) continue
 				try {
@@ -126,8 +147,16 @@ export function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) 
 	const { state } = deps
 	const totalPrincipal = totalManagedPrincipalAttoRep(state.securityPools)
 	for (const securityPool of state.securityPools) {
+		const marketAllowed = marketPriceAllowsExecution({ repToken: securityPool.snapshot.repToken, lastPrice: securityPool.snapshot.acceptedPrice }, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
+		const batch = securityPoolTakeoverBatch(securityPool, runtime.settings, totalPrincipal, marketAllowed)
+		if (batch !== undefined) {
+			const ids = batch.legs.map(leg => leg.positionId).join(', ')
+			const key = `batch:${securityPool.snapshot.underwriterLedger}:${ids}:${securityPool.acceptedPriceEpoch}`
+			if (runtime.lastDryRunKey !== key) recordActivity(state, { kind: 'liquidation', status: 'dry-run', message: 'Prefunded takeover batch candidate', details: `${securityPool.selection.address} universe=${securityPool.selection.universeId} positions=${ids} netAttoEth=${batch.netRewardAttoEth}` })
+			runtime.lastDryRunKey = key
+			return
+		}
 		for (const position of securityPool.positions) {
-			const marketAllowed = marketPriceAllowsExecution({ repToken: securityPool.snapshot.repToken, lastPrice: securityPool.snapshot.acceptedPrice }, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
 			const result = securityPoolTakeoverPlan(securityPool, position, runtime.settings, totalPrincipal, marketAllowed)
 			if (result.plan === undefined) continue
 			const label = position.auctionTarget === undefined ? `position=${position.id}` : `auction=${position.auctionTarget.auction} bid=${position.auctionTarget.bidId}`

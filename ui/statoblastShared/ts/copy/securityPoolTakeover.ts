@@ -80,3 +80,29 @@ export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
 export const noDepositNeeded = 'No deposit needed.'
 export const receiverLiquidating = 'A liquidating position cannot receive a takeover.'
+
+export const batchTitle = 'Takeover batch'
+export const batchHint = 'Add up to eight positions. Each limit applies to your total position after that step. If any step fails, the whole transaction reverts.'
+export const batchReview = 'Rewards stay pledged. Verify the ETH fee in your wallet before signing. Changing wallet fees can exceed your budget.'
+export const batchGas = 'Maximum gas cost'
+export const batchFeeTooHigh = 'The estimated gas limit at the current gas price exceeds your ETH budget.'
+export const batchGasRequired = 'Enter a positive ETH budget for gas.'
+export const batchAdd = 'Add to batch'
+export const batchSubmit = 'Review batch'
+export const batchPending = 'Submitting batch'
+export const batchClear = 'Clear batch'
+export const batchAlreadyAdded = 'Position already added. Open another position to include it.'
+export const batchFull = 'The batch already contains eight positions.'
+export const batchChanged = 'The price update or health target changed. Clear the batch and check the new amounts.'
+export const batchReward = 'Minimum total reward'
+export const batchPositive = 'A batch requires a positive minimum reward for each position.'
+export const batchAnother = 'Open another position and add its takeover to the batch.'
+export const batchRemove = (id: bigint) => `Remove #${id}`
+export const batchStep = (id: bigint) => `Position #${id}`
+export const batchTerms = (amount: string, reward: string) => `Up to ${amount} for at least ${reward} pledged REP`
+export const batchCaps = (own: string, principal: string, total: string) => `Limits after this step · ${own} own REP added · ${principal} REP pledged · ${total} committed`
+export const batchQueue = 'These positions require different reduction queues. Remove the conflicting position or submit separately.'
+export const batchFeeChanged = 'The network fee increased. Review the batch again for a current estimate.'
+export const batchGasLimit = (gas: bigint, price: string, cost: string) => `${cost} ETH · ${gas} gas at ${price} ETH per unit`
+export const batchSelect = 'Open an eligible position and enter its takeover limits above.'
+export const batchEmpty = 'Add two or more positions to review a batch.'

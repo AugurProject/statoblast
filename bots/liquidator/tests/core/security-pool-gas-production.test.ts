@@ -10,6 +10,7 @@ import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/a
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { capitalUnit as E, useCapitalTestFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolCapitalTestFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
+import { executeSecurityPoolBatch } from '#execution/security-pool-batch'
 import { executeSecurityPoolTakeover, type refreshSecurityPoolExecution } from '../../src/execution/security-pool-executor.ts'
 import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { submitCall } from '../../src/execution/submit-call.ts'
@@ -24,7 +25,7 @@ import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-
 // Factory authentication is covered separately by security-pool-production.test.ts.
 describe('security pool operator production gas execution', () => {
 	const fixture = useCapitalTestFixture()
-	test('a funded fragmented-book takeover estimates, signs and completes with its required upfront gas', async () => {
+	test.each(['single', 'batch'])('a funded fragmented-book %s takeover estimates, signs and completes with its required upfront gas', async mode => {
 		const ethereum = fixture.getAnvilWindowEthereum()
 		const sender = fixture.client()
 		const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
@@ -145,7 +146,21 @@ describe('security pool operator production gas execution', () => {
 			const target = await refresh(wallet, settings, [], pool, securityPoolObservation(), sourceId)
 			state.securityPoolScopes = [target.observation.nextScope]
 			const source = await fixture.position(sourceId)
-			await executeSecurityPoolTakeover(wallet, settings, state, pool, target.observation, sourceId, async () => true, { refresh, submit: submitCall })
+			const extra = mode === 'batch' ? await fixture.position(37n) : undefined
+			if (extra !== undefined) {
+				await executeSecurityPoolBatch(wallet, settings, state, pool, target.observation, [37n, sourceId], async () => true, {
+					refresh: async (wallet, settings, scopes, pool, target, ids) => {
+						const current = await refresh(wallet, settings, scopes, pool, target, ids[0])
+						const second = await refresh(wallet, settings, scopes, pool, target, ids[1])
+						current.observation.positions.push(...second.observation.positions)
+						return current
+					},
+					submit: submitCall,
+				})
+				expect(await fixture.position(37n)).toMatchObject({ rep: 0n, commitment: 0n })
+			} else {
+				await executeSecurityPoolTakeover(wallet, settings, state, pool, target.observation, sourceId, async () => true, { refresh, submit: submitCall })
+			}
 			const confirmed = state.activities.find(activity => activity.status === 'confirmed')
 			if (confirmed?.hash === undefined) throw new Error('Production takeover did not finalize')
 			const transaction = await sender.getTransaction({ hash: confirmed.hash })
@@ -160,8 +175,8 @@ describe('security pool operator production gas execution', () => {
 			expect((await fixture.position(sourceId)).commitment).toBe(0n)
 			const receiver = await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [account.address] })
 			const repaired = await fixture.position(receiver.positionId)
-			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep, batch: source.batch })
-			expect(repaired.commitment + (await fixture.position(sourceId)).commitment).toBe(source.commitment)
+			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep + (extra?.rep ?? 0n), batch: source.batch })
+			expect(repaired.commitment + (await fixture.position(sourceId)).commitment).toBe(source.commitment + (extra?.commitment ?? 0n))
 			expect(state.pendingTransactions).toHaveLength(0)
 			expect(state.paused).toBe(false)
 			const durable: unknown = JSON.parse(await readFile(settings.runtime.stateFile, 'utf8'))

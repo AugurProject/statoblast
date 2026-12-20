@@ -15,54 +15,64 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
 	const ledger = signed.to
 	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: signed.data })
+	if (call.functionName === 'takeOverBatch') {
+		for (const { positionId, request } of call.args[0]) {
+			const reason = await explainLeg(positionId, request.bounds, false)
+			if (reason !== undefined) return reason
+		}
+		return undefined
+	}
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return undefined
-	const [target, , , , bounds] = call.args
-	const state = await settledQuorumValue(
-		'finalized takeover evidence',
-		readers.map(async ({ client, endpoint }) => {
-			const blockNumber = receipt.blockNumber
-			const [confirmed, submission] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
-			if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
-			if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
-			const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
-			const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
-				client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
-				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
-				client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
-				client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
-				client.readContract({ ...atReceipt, functionName: 'importing' }),
-				client.readContract({ ...atReceipt, functionName: 'frozen' }),
-				client.readContract({ ...atReceipt, functionName: 'zoltar' }),
-				client.readContract({ ...atReceipt, functionName: 'universeId' }),
-			])
-			const forkTime = await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })
-			const positionId = call.functionName === 'takeOverWithBounds' ? target : await claimedBidPositionId(client, atReceipt, target)
-			const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
-			// A competing free cut or funded takeover may have completed the auction.
-			const [liquidationStarted, priorLiquidationStarted] =
-				positionId === 0n
-					? [undefined, undefined]
-					: await Promise.all([
-							client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber }),
-							client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber: intent.submissionBlock }),
-						])
-			const priorPosition = call.functionName === 'takeOverWithBounds' ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
-			const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
-			if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
-			const inactive = importing || frozen || forkTime !== 0n
-			return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
-		}),
-		quorum,
-	)
-	if (state.inactive) return 'Capital universe inactive'
-	if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
-	if (state.oldDemand !== state.demand) return 'Security pool demand changed'
-	if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
-	if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
-	// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
-	if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
-	if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
-	return undefined
+	return explainLeg(call.args[0], call.args[4], call.functionName === 'takeOverRepairAuctionBid')
+
+	async function explainLeg(target: bigint, bounds: { expectedAcceptedPriceEpoch: bigint; expectedSourceBatch: bigint }, auction: boolean) {
+		const state = await settledQuorumValue(
+			'finalized takeover evidence',
+			readers.map(async ({ client, endpoint }) => {
+				const blockNumber = receipt.blockNumber
+				const [confirmed, submission] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
+				if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
+				if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
+				const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
+				const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
+					client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
+					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
+					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
+					client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
+					client.readContract({ ...atReceipt, functionName: 'importing' }),
+					client.readContract({ ...atReceipt, functionName: 'frozen' }),
+					client.readContract({ ...atReceipt, functionName: 'zoltar' }),
+					client.readContract({ ...atReceipt, functionName: 'universeId' }),
+				])
+				const forkTime = await client.readContract({ address: zoltar, abi: zoltarAbi, functionName: 'getForkTime', args: [universeId], blockNumber })
+				const positionId = !auction ? target : await claimedBidPositionId(client, atReceipt, target)
+				const position = positionId === 0n ? undefined : await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [positionId], blockNumber })
+				// A competing free cut or funded takeover may have completed the auction.
+				const [liquidationStarted, priorLiquidationStarted] =
+					positionId === 0n
+						? [undefined, undefined]
+						: await Promise.all([
+								client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber }),
+								client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'liquidationStarted', args: [positionId], blockNumber: intent.submissionBlock }),
+							])
+				const priorPosition = !auction ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
+				const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
+				if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
+				const inactive = importing || frozen || forkTime !== 0n
+				return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+			}),
+			quorum,
+		)
+		if (state.inactive) return 'Capital universe inactive'
+		if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
+		if (state.oldDemand !== state.demand) return 'Security pool demand changed'
+		if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
+		if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
+		// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
+		if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
+		if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
+		return undefined
+	}
 }
 
 /** Resolve isolated bids separately from a bidder's primary position. */

@@ -139,6 +139,7 @@ export {
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
+	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,

@@ -29,6 +29,7 @@ import { UpdatedAgo } from '@zoltar/ui-core-shared/components/UpdatedAgo.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
 import { tryAgain } from '../../../copy/securityPoolPage.js'
 import { followWithAutoRefresh } from '../../../copy/questionPage.js'
+import { TakeoverBatch } from './TakeoverBatch.js'
 import { LiquidationPositionsTable, type LiquidationPositionRow } from './LiquidationPositionsTable.js'
 
 function LiquidationTime({ timestamp }: { timestamp: bigint }) {
@@ -46,9 +47,9 @@ type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position'> & { source: Re
 
 function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, positionId: bigint, build: (target: ReviewTarget) => { data: `0x${string}` }, compare: (target: ReviewTarget) => readonly ReviewRow[]) {
 	let rows: readonly ReviewRow[] = []
-	const readTarget = async () => {
+	const readTarget = async (block?: bigint) => {
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-		const { number: blockNumber } = await client.getBlock()
+		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
 		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
@@ -72,8 +73,8 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 			baseline = target
 			return data
 		},
-		validateBeforeSubmit: async () => {
-			const target = await readTarget()
+		validateBeforeSubmit: async (block?: bigint) => {
+			const target = await readTarget(block)
 			const { epoch, position, source } = target
 			const original = baseline.position
 			if (
@@ -248,16 +249,16 @@ export function SecurityPoolTakeover({
 			}),
 		}))
 	}
-	const takeOver = async () => {
-		if (reason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined || commitment === undefined || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined) throw new Error(reason ?? copy.enterBounds)
+	const selectedTakeover = (() => {
+		if (reason !== undefined || snapshot === undefined || fresh === undefined || source === undefined || id === undefined || commitment === undefined || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined) return undefined
 		const minimumTakeoverReward = rewardFloor ?? securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral).takeoverReward
 		const reviewed = { ...fresh, source }
 		const receiverBatch = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.batch ?? 0n
-		const build = (target: ReviewTarget) => {
+		const legFor = (target: ReviewTarget) => {
 			const { batch: expectedSourceBatch, takeoverReward } = securityPoolTakeoverFill(target.source, commitment, snapshot.economics.minimumCommitmentRawCollateral)
 			if (takeoverReward < minimumTakeoverReward) throw new Error(changedSinceReview)
 			if (receiverBatch !== 0n && receiverBatch !== expectedSourceBatch) throw new Error(changedSinceReview)
-			return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
+			return {
 				owner: snapshot.owner,
 				underwriterLedger: snapshot.underwriterLedger,
 				positionId: id,
@@ -265,10 +266,10 @@ export function SecurityPoolTakeover({
 				minimumTakeoverReward,
 				maximumOwnAttoRep,
 				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch },
-			})
+			}
 		}
-		await actions.runSecurityPoolAction('takeOverSecurityPoolPosition', copy.takeOver, () => ({
-			...build(reviewed),
+		const build = (target: ReviewTarget) => buildSecurityPoolCapitalTakeOverWithBoundsRequest(legFor(target))
+		const review = {
 			reviewDescription: copy.review,
 			...liquidationReview(snapshot, reviewed, id, build, ({ position }) => {
 				const maximumTransfer = [position.commitment, commitment, maximumOwnerCommitment].reduce((least, next) => (least < next ? least : next))
@@ -279,7 +280,12 @@ export function SecurityPoolTakeover({
 				if (minimumTakeoverReward > 0n) rows.push({ label: copy.takeoverReward, value: copy.rewardAtLeast(formatUnits(minimumTakeoverReward, 18), common.rep) })
 				return rows
 			}),
-		}))
+		}
+		return { leg: legFor(reviewed), review }
+	})()
+	const takeOver = async () => {
+		if (selectedTakeover === undefined) throw new Error(reason ?? copy.enterBounds)
+		await actions.runSecurityPoolAction('takeOverSecurityPoolPosition', copy.takeOver, () => ({ ...buildSecurityPoolCapitalTakeOverWithBoundsRequest(selectedTakeover.leg), ...selectedTakeover.review }))
 	}
 	const duration = displayedSnapshot?.liquidationDuration
 	const liveElapsed = preview === undefined ? undefined : preview.elapsed + elapsedSinceRead
@@ -492,6 +498,7 @@ export function SecurityPoolTakeover({
 			) : (
 				work
 			)}
+			{pool !== undefined && <TakeoverBatch key={`${ledgerKey}:${pool.universeId}:${pool.owner}:${wallet}`} snapshot={snapshot} actions={actions} selected={selectedTakeover} />}
 		</>
 	)
 }

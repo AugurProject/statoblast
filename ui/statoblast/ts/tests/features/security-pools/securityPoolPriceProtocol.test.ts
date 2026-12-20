@@ -238,3 +238,14 @@ test('#1252 the UI security pool adapter preserves the base fee for bounty quote
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
 	expect(snapshot.observation?.bounty).toBe(15_804_573n * (10_000_000_000n + 7n) + 101n)
 })
+
+test('a reviewed batch forwards its bounded gas and gas price to the wallet together', async () => {
+	const sent = mock(() => undefined)
+	const client = createReviewedClient({ ...asWriteClient(createMockWriteClient(sent)), account: { address: owner, type: 'json-rpc' }, chain: MAINNET_NETWORK_PROFILE.chain, call: async () => ({ data: undefined }) }, undefined, undefined, undefined, true)
+	const sending = sendSecurityPoolTransaction(client, { account: owner, to: capital, data: '0x1234', gas: 1_210_000n, gasPrice: 1_000_000_000n }, 'Review batch')
+	await waitFor(() => expect(transactionSteps.value).toBeDefined())
+	await waitFor(() => expect(transactionSteps.value?.reviewCheck).toBeUndefined())
+	transactionSteps.value?.confirmStep(0)
+	await sending
+	expect(sent).toHaveBeenCalledWith(expect.objectContaining({ gas: 1_210_000n, gasPrice: 1_000_000_000n }))
+})

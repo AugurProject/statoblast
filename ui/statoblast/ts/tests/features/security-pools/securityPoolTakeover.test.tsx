@@ -552,3 +552,90 @@ test('covered demand prevents a paid transfer or a cut below the position minimu
 	expect(action(view, 'Remove unbacked commitment')?.disabled).toBe(true)
 	expect(action(view, 'Take over position')?.disabled).toBe(true)
 })
+
+test('operator reviews a prefunded batch with separate REP floors and an ETH gas budget, and rechecks every target', async () => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
+	snapshot.ownerPrincipalAttoRep = 40n * unit
+	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
+	reader.client.getGasPrice = async () => 1_000_000_000n
+	reader.client.estimateGas = async () => 1_000_000n
+	const requests: SecurityPoolTransaction[] = []
+	const errors: string[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			try {
+				requests.push(await build())
+			} catch (error) {
+				if (!(error instanceof Error) || !error.message.includes('exceeds your ETH budget')) throw error
+				errors.push(error.message)
+			}
+		},
+	})
+	for (const position of ['2', '3']) {
+		const fields = [...view.container.querySelectorAll('input')]
+		await fill(fields[0], position)
+		await openTypedPosition(view)
+		for (const [offset, value] of ['10', '20', '200', '100', position === '2' ? '1' : '0.5'].entries()) await fill(fields[offset + 1], value)
+		await waitFor(() => expect(action(view, 'Add to batch')?.disabled).toBe(false))
+		await act(() => action(view, 'Add to batch')?.click())
+		expect(action(view, 'Add to batch')?.disabled).toBe(true)
+	}
+	expect(requests).toHaveLength(0)
+	const review = action(view, 'Review batch')
+	if (!review) throw new Error('Missing batch button')
+	expect(review.disabled).toBe(true)
+	const budget = [...view.container.querySelectorAll('input')].at(-1)
+	await fill(budget, '0.001')
+	await act(() => review.click())
+	await waitFor(() => expect(errors[0]).toContain('exceeds your ETH budget'))
+	expect(requests).toHaveLength(0)
+	await fill(budget, '0.002')
+	await act(() => review.click())
+	await waitFor(() => expect(requests).toHaveLength(1))
+	const request = requests[0]
+	if (!request) throw new Error('Missing batch request')
+	expect(request.gas).toBe(1_210_000n)
+	expect(request.gasPrice).toBe(1_000_000_000n)
+	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
+	if (decoded.functionName !== 'takeOverBatch') throw new Error('Wrong batch entry point')
+	expect(decoded.args[0].map(leg => [leg.positionId, leg.request.minimumReward])).toEqual([
+		[2n, unit],
+		[3n, unit / 2n],
+	])
+	expect(request.readReviewRows?.()).toContainEqual({ label: 'Minimum total reward', value: '1.5 REP' })
+	await request.validateBeforeSubmit?.()
+	reader.setRead('acceptedPriceEpoch', 5n, capital)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
+	await act(() => action(view, 'Remove #2')?.click())
+	expect(action(view, 'Review batch')?.disabled).toBe(true)
+	await act(() => action(view, 'Clear batch')?.click())
+	expect(action(view, 'Review batch')?.disabled).toBe(true)
+	expect(budget?.value).toBe('')
+})
+
+test.each([true, false])('only a new receiver inherits the first queued position during a batch (new=%s)', async newcomer => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
+	snapshot.ownerAccount.freeAttoRep = 100n * unit
+	if (newcomer) {
+		snapshot.ownerAccount.positionId = 0n
+		snapshot.positions = []
+	}
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
+	const view = await renderTakeover(snapshot, idleActions)
+	for (const position of ['2', '3']) {
+		reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: BigInt(position), rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
+		const fields = [...view.container.querySelectorAll('input')]
+		await fill(fields[0], position)
+		await openTypedPosition(view)
+		for (const [offset, value] of ['10', '100', '200', '100'].entries()) await fill(fields[offset + 1], value)
+		await waitFor(() => expect(action(view, 'Take over position')?.disabled).toBe(false))
+		if (position === '2') await act(() => action(view, 'Add to batch')?.click())
+	}
+	expect(action(view, 'Remove #2')).toBeDefined()
+	expect(action(view, 'Add to batch')?.disabled).toBe(newcomer)
+	if (newcomer) expect(view.container.textContent).toContain('different reduction queues')
+})

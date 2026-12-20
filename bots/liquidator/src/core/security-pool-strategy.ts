@@ -23,7 +23,7 @@ function takeoverWindowBlocks(funding: bigint, allowance: bigint | undefined) {
 	return blocks
 }
 
-function requiredPrincipal(snapshot: SecurityPoolObservation['snapshot'], commitment: bigint) {
+export function requiredPrincipal(snapshot: SecurityPoolObservation['snapshot'], commitment: bigint) {
 	const backing = ceilDiv((snapshot.ownerCommitmentRawCollateral + commitment) * snapshot.ownerConservativePrice, UNIT)
 	const secured = ceilDiv(backing * snapshot.securityMultiplierBps, BPS)
 	return ceilDiv(secured * snapshot.ownerAccount.targetHealthFactorBps, BPS)
@@ -89,6 +89,29 @@ export type SecurityPoolTakeover = {
 
 /** Evaluate the actual transfer against the price, demand and remaining backing in this observation. */
 export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, requestedCommitment?: bigint, allowance?: bigint): { reason: string; plan?: SecurityPoolTakeover } {
+	const result = evaluateTakeover(observation, position, settings, totalPrincipal, marketAllowed, 'single', requestedCommitment, allowance)
+	return result.plan === undefined ? { reason: result.reason } : { reason: result.reason, plan: result.plan }
+}
+
+/** A batch leg must be fully prefunded, earn a positive reward and need no auction claim.
+ * Profitability and cumulative exposure are checked on the whole batch. */
+export function prefundedBatchLeg(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean) {
+	if (position.auctionTarget !== undefined || position.id === 0n) return undefined
+	const result = evaluateTakeover(observation, position, settings, totalPrincipal, marketAllowed, 'batch')
+	if (result.plan === undefined || result.plan.minimumTakeoverReward === 0n) return undefined
+	return { plan: result.plan, reservedReward: result.reservedReward }
+}
+
+function evaluateTakeover(
+	observation: SecurityPoolObservation,
+	position: SecurityPoolPosition,
+	settings: OperatorSettings,
+	totalPrincipal: bigint | undefined,
+	marketAllowed: boolean,
+	mode: 'single' | 'batch',
+	requestedCommitment?: bigint,
+	allowance?: bigint,
+): { reason: string; plan?: undefined } | { reason: string; plan: SecurityPoolTakeover; reservedReward: bigint } {
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
 	const reject = (reason: string) => ({ reason })
@@ -112,14 +135,15 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 	// reserved that window, so revalidation only accounts for the fees accrued so far.
 	const quote = securityPoolStableFill(observation, position, requestedCommitment === undefined ? takeoverWindowBlocks(0n, allowance) * SIGNED_TRANSACTION_SLOT_SECONDS : 0n)
 	// Price each candidate at its quoted reward and today's fee rate. Projected income cannot pay for gas.
-	const gasBudget = settings.strategy.maximumGasCostAttoEth * 3n
+	const gasBudget = settings.strategy.maximumGasCostAttoEth * (mode === 'batch' ? 1n : 3n)
 	const annualFees = (snapshot.demandRawCollateral * snapshot.economics.annualFeeBps) / BPS
 	const netReward = ({ commitment, takeoverReward, removed }: ReturnType<typeof quote>) => {
-		const projectedIncome = (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - removed) / 31_536_000n
+		const projectedIncome = mode === 'batch' ? 0n : (annualFees * commitment * BigInt(policy.takeoverIncomeHorizonSeconds)) / (snapshot.totalCommitmentRawCollateral - removed) / 31_536_000n
 		return (takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
 	let funding = projectTakeoverFunding({ snapshot, position, fill, source, allowance })
+	if (mode === 'batch' && funding.ownFunding !== 0n) return reject('Batch requires prefunded principal')
 	// After funding, accept the part this capital supports instead of chasing
 	// an ever-growing full-repair quote through repeated approval/deposit cycles.
 	if (requestedCommitment === undefined && snapshot.ownerPrincipalAttoRep > 0n && funding.ownFunding > 0n) {
@@ -161,8 +185,9 @@ export function securityPoolTakeoverPlan(observation: SecurityPoolObservation, p
 	const approvalRep = [fullFunding, policy.maximumOwnFundingAttoRep, maximumOwnerPrincipal - snapshot.ownerPrincipalAttoRep, observation.walletRep - settings.strategy.walletAttoRepReserve].reduce((a, b) => (a < b ? a : b))
 	if (observation.walletAttoEth < gasBudget + policy.walletReserveAttoEth) return reject('Wallet ETH gas reserve would be consumed')
 	const netRewardAttoEth = netReward(fill)
-	if (netRewardAttoEth < policy.minimumNetRewardAttoEth) return reject('Projected future income is below the profitability floor')
+	if (mode === 'single' && netRewardAttoEth < policy.minimumNetRewardAttoEth) return reject('Projected future income is below the profitability floor')
 	return {
+		reservedReward,
 		reason: policy.allowFundedTakeovers ? 'Funded takeover ready' : 'Funded takeover ready; automation is disabled',
 		plan: {
 			positionId: position.id,

@@ -235,3 +235,31 @@ test('unclaimed repair auction bids are shown from the ledger count, since accou
 	lifecycle.trackRendered(live)
 	expect(live.container.textContent ?? '').toContain(copy.unclaimedAuctionBidsDetail(1n))
 })
+
+test('a new owner sees the pool gap and can preview the minimum total in the collateral’s own units', async () => {
+	const base = capitalSnapshot()
+	const snapshot = capitalSnapshot({
+		collateral: { ...base.collateral, symbol: 'USDC', decimals: 6 },
+		demandRawCollateral: 12_000_001n,
+		healthyCommitmentRawCollateral: 12_000_000n,
+		totalCommitmentRawCollateral: 15_000_000n,
+		oracleExposureLimitRawCollateral: 15_000_000n,
+		availableMintCapacityRawCollateral: 0n,
+		economics: { ...base.economics, minimumCommitmentRawCollateral: 1_000_000n },
+		ownerCommitmentRawCollateral: 0n,
+		ownerAccount: { ...base.ownerAccount, positionId: 0n, freeAttoRep: 30n * unit },
+		positions: [],
+	})
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	const section = view.container.querySelector('section:has([id$="-commitment"])')
+	const text = section?.textContent?.replaceAll('\u00a0', ' ')
+	expect(text).toContain('The pool needs 0.000001 USDC more backing')
+	expect(text).toContain('REP backs 12 USDC of 12.000001 USDC in use')
+	expect(text).toContain('The minimum brings your total to 1 USDC')
+	expect(text).toContain(copy.largerReportRequired)
+	const suggestion = [...(section?.querySelectorAll('button') ?? [])].find(button => button.textContent === copy.useSuggestedTotal)
+	if (!suggestion) throw new Error('Missing suggestion')
+	await act(() => suggestion.click())
+	expect([...(section?.querySelectorAll('input') ?? [])].find(field => field.labels?.[0]?.textContent === copy.newCommitment)?.value).toBe('1')
+	expect([...(section?.querySelectorAll('button') ?? [])].find(button => button.textContent === copy.setCommitment)?.disabled).toBe(true)
+})

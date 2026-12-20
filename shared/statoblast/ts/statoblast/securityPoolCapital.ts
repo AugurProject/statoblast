@@ -137,6 +137,27 @@ export type SecurityPoolCapitalSnapshot = {
 	economics: SecurityPoolEconomicsConfig
 }
 
+/**
+ * Size a voluntary commitment increase to cover the pool's current backing gap.
+ * Only suggest growth for an unencumbered, fully backed position or a new one.
+ * This is a draft, not an authorization. Check REP funding, the saved health
+ * target and any funded report against a fresh snapshot before submission.
+ */
+export function securityPoolBackingOpportunity(snapshot: SecurityPoolCapitalSnapshot) {
+	if (!snapshot.priceValid || snapshot.conservativePrice === 0n || snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return undefined
+	const shortageRawCollateral = snapshot.demandRawCollateral - snapshot.healthyCommitmentRawCollateral
+	if (shortageRawCollateral <= 0n) return undefined
+	const position = snapshot.positions.find(item => item.id === snapshot.ownerAccount.positionId && item.commitment > 0n)
+	if (snapshot.ownerCommitmentRawCollateral > 0n && position === undefined) return undefined
+	if (position !== undefined && (position.batch !== 0n || position.liquidationStarted !== 0n || position.maxHealthyPrice < snapshot.conservativePrice)) return undefined
+	// The minimum applies to the resulting position, not to the increment.
+	const current = snapshot.ownerCommitmentRawCollateral
+	const minimum = snapshot.economics.minimumCommitmentRawCollateral
+	const suggestedCommitmentRawCollateral = current + shortageRawCollateral < minimum ? minimum : current + shortageRawCollateral
+	const exposure = snapshot.totalCommitmentRawCollateral - current + suggestedCommitmentRawCollateral
+	return { shortageRawCollateral, suggestedCommitmentRawCollateral, requiresFundedReport: exposure > snapshot.oracleExposureLimitRawCollateral }
+}
+
 function positive(value: unknown, label: string, bits = 256) {
 	const decoded = decodeUint(value, label, bits)
 	if (decoded === 0n) throw new Error(`${label} must be positive.`)

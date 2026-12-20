@@ -100,6 +100,8 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				{ label: copy.withdrawableRep, before: rep(snapshot?.withdrawableAttoRep), after: rep(estimatedWithdrawal) },
 				{ label: copy.previewMaximum, before: collateral(currentMaximum), after: collateral(previewMaximum) },
 			]
+	const opportunity = model.opportunity
+	const collateralText = (amount: bigint) => formatCurrencyBalanceWithUnit(amount, snapshot?.collateral.symbol ?? collateralCopy.fallback, snapshot?.collateral.decimals ?? 0)
 	const depositApproval = (
 		<TokenApprovalControl
 			actionLabel={copy.deposit}
@@ -206,6 +208,19 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				</ol>
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-commitment`} title={pageCopy.commitmentSection} description={oldActionData}>
+				{positionMode === 'own' && snapshot !== undefined && opportunity !== undefined && priceCurrent && (
+					<UserMessage
+						title={copy.backingShortage(collateralText(opportunity.shortageRawCollateral))}
+						detail={<p>{copy.backingSummary(collateralText(snapshot.healthyCommitmentRawCollateral), collateralText(snapshot.demandRawCollateral))}</p>}
+						actionHint={
+							<>
+								{copy.suggestedTotal(collateralText(opportunity.suggestedCommitmentRawCollateral), opportunity.suggestedCommitmentRawCollateral > snapshot.ownerCommitmentRawCollateral + opportunity.shortageRawCollateral)}
+								{opportunity.requiresFundedReport && (model.proofPrice === undefined || model.commitmentRawCollateral !== opportunity.suggestedCommitmentRawCollateral) && ` ${copy.largerReportRequired}`}
+							</>
+						}
+						actions={<ActionLauncherButton tone='secondary' idleLabel={copy.useSuggestedTotal} pendingLabel={copy.useSuggestedTotal} availability={{ disabled, reason: disabled ? disabledReason : undefined }} onClick={model.useSuggestedCommitment} />}
+					/>
+				)}
 				{snapshot !== undefined && queuedReduction !== undefined && (
 					<div>
 						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} />

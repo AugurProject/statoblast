@@ -20,6 +20,23 @@ function takeoverAcquiredTarget(intent: PendingTransactionIntent, receipt: Recei
 	const ledger = transaction.to
 	if (ledger === undefined || ledger === null || transaction.data === undefined) return false
 	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: transaction.data })
+	if (call.functionName === 'takeOverBatch') {
+		const legs = call.args[0]
+		const transfers = receipt.logs.filter(log => sameAddress(log.address, ledger) && log.topics[0] === takenOverTopic)
+		// All signed batch legs require a positive reward. A missing or
+		// mismatched log is incomplete receipt evidence, never a free repair.
+		if (
+			transfers.length !== legs.length ||
+			!legs.every(({ positionId, request }, index) => {
+				const log = transfers[index]
+				if (log === undefined) return false
+				const event = decodeEventLog({ abi: securityPoolUnderwriterLedgerAbi, data: log.data, topics: log.topics })
+				return event.eventName === 'CommitmentTakenOver' && event.args.sourceId === positionId && event.args.commitment > 0n && event.args.commitment <= request.commitment && event.args.takeoverRewardAttoRep >= request.minimumReward
+			})
+		)
+			throw new Error('Missing or inconsistent security pool batch transfer evidence')
+		return true
+	}
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return false
 	const sourceId = call.functionName === 'takeOverWithBounds' ? call.args[0] : undefined
 	return receipt.logs.some(log => {

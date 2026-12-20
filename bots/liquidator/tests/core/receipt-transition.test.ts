@@ -270,21 +270,21 @@ test.each([
 	}
 })
 
-function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bigint) {
+function takenOverLog(receipt: TransactionReceipt, ledger: Address, sourceId: bigint, reward = 0n) {
 	return {
 		address: ledger,
 		blockHash: receipt.blockHash,
 		blockNumber: receipt.blockNumber,
 		topics: encodeEventTopics({ abi: securityPoolUnderwriterLedgerAbi, eventName: 'CommitmentTakenOver', args: { sourceId, receiverId: 9n } }).filter(topic => topic !== null),
-		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, 0n]),
+		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [10n, reward]),
 	}
 }
 
-async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledger: Address) => TransactionReceipt['logs']) {
+async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledger: Address) => TransactionReceipt['logs'], action: 'takeOverWithBounds' | 'takeOverBatch' = 'takeOverWithBounds') {
 	const directory = await mkdtemp(join(tmpdir(), 'takeover-consume-'))
 	try {
 		const path = join(directory, 'state.json')
-		const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+		const { intent, receipt } = await securityPoolReceiptIntent(action)
 		const ledger = receipt.to
 		if (ledger === null || ledger === undefined) throw new Error('Missing ledger')
 		const fundingKey = `${ledger.toLowerCase()}:${intent.sender.toLowerCase()}`
@@ -314,4 +314,30 @@ test('#1473 a successful takeover that acquired the target consumes its funding 
 	const { saved } = await resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n)])
 	expect(saved.securityPoolFunding).toEqual({})
 	expect(saved.activities[0]).toMatchObject({ status: 'confirmed', message: 'Take over security pool position 1: completed' })
+})
+
+test('batch receipt recovery needs every ordered transfer and its promised reward before consuming funding', async () => {
+	const { saved } = await resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n, 1n), takenOverLog(receipt, ledger, 2n, 2n)], 'takeOverBatch')
+	expect(saved.securityPoolFunding).toEqual({})
+	expect(saved.pendingTransactions).toHaveLength(0)
+	for (const [id, reward] of [
+		[2n, 0n],
+		[1n, 1n],
+		[3n, 1n],
+	] as const) {
+		await expect(resolveConsumedTakeover((receipt, ledger) => [takenOverLog(receipt, ledger, 1n, 1n), takenOverLog(receipt, ledger, id, reward)], 'takeOverBatch')).rejects.toThrow('batch transfer evidence')
+	}
+})
+
+test('an atomic batch expiry requires a proven change to a signed leg', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverBatch')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
+	const restored = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (args: readonly unknown[], blockNumber?: bigint) => (args[0] === 2n && blockNumber === receipt.blockNumber ? 0n : 100n) })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: restored.client, endpoint: 'https://read.example' }], 1)).toBe('Target position is no longer liquidating')
+	const updated = securityPoolClient({ acceptedPriceEpoch: 3n })
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: updated.client, endpoint: 'https://read.example' }], 1)).toBe('Accepted price epoch changed')
 })

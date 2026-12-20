@@ -11,6 +11,7 @@ import {
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
+	securityPoolBackingOpportunity,
 	type SecurityPoolReadClient,
 } from './securityPool.js'
 
@@ -99,6 +100,33 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe('personal security pool capital SDK', () => {
+	test('the backing gap uses demand and backed commitment, independent of mint capacity and collateral decimals', async () => {
+		const { client } = fixture({ demandRawCollateral: 51n, availableMintCapacity: 0n, minimumCommitmentRawCollateral: 10n, acceptedExposureLimitRawCollateral: 61n })
+		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+		expect(securityPoolBackingOpportunity(snapshot)).toEqual({ shortageRawCollateral: 1n, suggestedCommitmentRawCollateral: 21n, requiresFundedReport: false })
+		expect(securityPoolBackingOpportunity({ ...snapshot, demandRawCollateral: 50n })).toBeUndefined()
+		expect(securityPoolBackingOpportunity({ ...snapshot, demandRawCollateral: 49n })).toBeUndefined()
+		const newcomer = { ...snapshot, ownerAccount: { ...snapshot.ownerAccount, positionId: 0n }, positions: [], ownerCommitmentRawCollateral: 0n }
+		expect(securityPoolBackingOpportunity(newcomer)).toEqual({ shortageRawCollateral: 1n, suggestedCommitmentRawCollateral: 10n, requiresFundedReport: true })
+	})
+
+	test('commitment suggestions require an open pool, a fresh price and a fully backed owner without a queued reduction', async () => {
+		const { client } = fixture({ demandRawCollateral: 57n })
+		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+		expect(securityPoolBackingOpportunity(snapshot)?.suggestedCommitmentRawCollateral).toBe(27n)
+		const primary = snapshot.positions[0]
+		if (!primary) throw new Error('Expected an owner position')
+		const other = { ...primary, id: primary.id + 1n }
+		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other, { ...primary, batch: 9n }] })).toBeUndefined()
+		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other] })).toBeUndefined()
+		for (const overrides of [{ priceValid: false }, { conservativePrice: 0n }, { forkTime: 1n }, { frozen: true }, { importing: true }, { forkChoiceExported: true }]) {
+			expect(securityPoolBackingOpportunity({ ...snapshot, ...overrides })).toBeUndefined()
+		}
+		for (const updates of [{ liquidationStarted: 10n }, { batch: 9n }, { maxHealthyPrice: snapshot.conservativePrice - 1n }]) {
+			expect(securityPoolBackingOpportunity({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, ...updates })) })).toBeUndefined()
+		}
+	})
+
 	test('deposits and withdrawals operate exact REP and preserve recipient and owner identities', () => {
 		const deposit = buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 123n })
 		expect(deposit).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })

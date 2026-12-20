@@ -9,6 +9,8 @@ import { recordActivity, saveDurableState, type PendingTransactionIntent, type R
 import { finalizedReceiptWithQuorum, resolveSecurityPoolReceipt } from '#execution/recovery'
 import { assertExecutionActive, assertOperatorNotStopping, requireFinalizedTransactionReceipt, TransactionAwaitingCanonicalFinality } from '#execution/execution-safety'
 
+const MAX_SIGNABLE_TRANSACTION_GAS = 16_777_216n
+
 type WriteClient = WalletClient<Transport, Chain, Account>
 type RpcPool = ReturnType<typeof createRpcEndpointPool>
 
@@ -86,7 +88,12 @@ export async function submitCall(wallet: WriteClient, settings: OperatorSettings
 	if (call.capFeeToGasBudget === true) {
 		// A direct takeover can use a shorter fee horizon while preserving the
 		// full gas reserve and the effective fee used for the pinned estimate.
-		const allowedFee = settings.strategy.maximumGasCostAttoEth / paddedTransactionGas(gas)
+		const signedGas = paddedTransactionGas(gas)
+		if (signedGas > MAX_SIGNABLE_TRANSACTION_GAS) {
+			call.gasBudgetExceeded?.()
+			throw new Error('Padded takeover exceeds the transaction gas limit')
+		}
+		const allowedFee = settings.strategy.maximumGasCostAttoEth / signedGas
 		const currentFeeWithTip = block.baseFeePerGas + MAX_PRIORITY_FEE_PER_GAS
 		const requiredFee = initialMaxFee < currentFeeWithTip ? initialMaxFee : currentFeeWithTip
 		if (allowedFee < requiredFee) {

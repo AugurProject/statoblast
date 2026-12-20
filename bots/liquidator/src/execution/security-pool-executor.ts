@@ -29,11 +29,15 @@ export async function refreshSecurityPoolExecution(
 	positionId: SecurityPoolTarget | undefined,
 	readers?: Parameters<typeof readSecurityPoolExecutionSnapshot>[6],
 ): Promise<{ observation: SecurityPoolObservation; totalPrincipal: bigint | undefined; allowance: bigint }> {
+	return refreshSecurityPoolTargets(wallet, settings, scopes, pool, target, positionId === undefined ? [] : [positionId], readers)
+}
+
+export async function refreshSecurityPoolTargets(wallet: Wallet, settings: OperatorSettings, scopes: readonly SecurityPoolScope[], pool: RpcPool, target: SecurityPoolObservation, targets: SecurityPoolTarget[], readers?: Parameters<typeof readSecurityPoolExecutionSnapshot>[6]) {
 	const result = await readSecurityPoolExecutionSnapshot(
 		wallet,
 		settings,
 		pool,
-		scopes.map(scope => ({ scope, targets: positionId !== undefined && scope.address === target.selection.address && scope.universeId === target.selection.universeId ? [positionId] : [] })),
+		scopes.map(scope => ({ scope, targets: scope.address === target.selection.address && scope.universeId === target.selection.universeId ? targets : [] })),
 		target.selection,
 		async ({ client, observation, blockNumber }) => client.readContract({ address: observation.snapshot.repToken, abi: erc20Abi, functionName: 'allowance', args: [wallet.account.address, observation.snapshot.underwriterLedger], blockNumber }),
 		readers,
@@ -121,7 +125,7 @@ export async function executeSecurityPoolTakeover(
 	)
 }
 
-/** @internal Revalidate funding, exposure and batch consent after each prerequisite. */
+/** Revalidate funding, exposure and batch consent after each prerequisite. */
 export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeover, current: SecurityPoolTakeover, action: 'approval' | 'principal' | 'takeover') {
 	if (original.expectedTotalCommitment !== current.expectedTotalCommitment || original.expectedDemand !== current.expectedDemand) throw new SecurityPoolOpportunityExpired('Security pool spare commitment changed before submission')
 	const commitmentCovered = original.requestedCommitment !== undefined && current.commitment >= original.commitment && current.commitment <= original.requestedCommitment

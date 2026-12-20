@@ -1,6 +1,7 @@
 import { totalManagedPrincipalAttoRep } from '#core/security-pool-exposure'
 import type { OperatorSettings } from '#config/settings'
 import { marketPriceAllowsExecution } from '#core/candidate-selection'
+import { securityPoolTakeoverBatch } from '#core/security-pool-batch'
 import { securityPoolTakeoverPlan } from '#core/security-pool-strategy'
 import { formatDecimalAmount } from '@zoltar/bot-shared/infrastructure/json-validation'
 import type { RuntimeState } from './runtime-state.ts'
@@ -17,7 +18,8 @@ export function securityPoolScanMetrics(state: RuntimeState, settings: OperatorS
 		eligiblePoolCount++
 		if (state.wallet === undefined) continue
 		const marketAllowed = marketPriceAllowsExecution({ repToken: snapshot.repToken, lastPrice: snapshot.acceptedPrice }, settings, state, !snapshot.priceValid || snapshot.timestamp >= snapshot.priceValidUntil)
-		candidateCount += pool.positions.filter(position => securityPoolTakeoverPlan(pool, position, settings, totalPrincipal, marketAllowed).plan !== undefined).length
+		const batch = securityPoolTakeoverBatch(pool, settings, totalPrincipal, marketAllowed)
+		candidateCount += pool.positions.filter(position => (position.auctionTarget === undefined && batch?.legs.some(leg => leg.positionId === position.id)) || securityPoolTakeoverPlan(pool, position, settings, totalPrincipal, marketAllowed).plan !== undefined).length
 	}
 	return { poolCount: state.securityPools.length, selectedPoolCount, eligiblePoolCount, candidateCount }
 }
@@ -27,6 +29,7 @@ export function securityPoolViews(state: RuntimeState, settings: OperatorSetting
 	return state.securityPools.map(securityPool => {
 		const snapshot = securityPool.snapshot
 		const marketAllowed = marketPriceAllowsExecution({ repToken: snapshot.repToken, lastPrice: snapshot.acceptedPrice }, settings, state, !snapshot.priceValid || snapshot.timestamp >= snapshot.priceValidUntil)
+		const batch = state.wallet === undefined ? undefined : securityPoolTakeoverBatch(securityPool, settings, totalPrincipal, marketAllowed)
 		return {
 			address: securityPool.selection.address,
 			universeId: securityPool.selection.universeId.toString(),
@@ -47,7 +50,8 @@ export function securityPoolViews(state: RuntimeState, settings: OperatorSetting
 				.filter(position => position.commitment > 0n)
 				.map(position => {
 					let takeoverStatus = 'Configure an execution signer to evaluate owner funding'
-					if (state.wallet !== undefined) takeoverStatus = securityPoolTakeoverPlan(securityPool, position, settings, totalPrincipal, marketAllowed).reason
+					if (position.auctionTarget === undefined && batch?.legs.some(leg => leg.positionId === position.id)) takeoverStatus = 'Prefunded takeover batch candidate'
+					else if (state.wallet !== undefined) takeoverStatus = securityPoolTakeoverPlan(securityPool, position, settings, totalPrincipal, marketAllowed).reason
 					return {
 						id: position.auctionTarget === undefined ? position.id.toString() : `auction:${position.auctionTarget.bidId}`,
 						label: position.auctionTarget === undefined ? `Position ${position.id}` : `Auction bid ${position.auctionTarget.bidId} · bidder position after claim`,

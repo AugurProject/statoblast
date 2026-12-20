@@ -611,3 +611,37 @@ test('#1677 another connected signer can serve a selected owners ready reduction
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.().map(row => row.label)).toEqual(['Position commitment'])
 })
+
+test('opting into the backing suggestion only edits the draft and rechecks the gap before authorizing', async () => {
+	const snapshot = capitalSnapshot({ demandRawCollateral: 16n * unit, healthyCommitmentRawCollateral: 15n * unit, availableMintCapacityRawCollateral: 0n })
+	const { hook, requests, transport } = await setup(snapshot)
+	await act(() => hook.state().useSuggestedCommitment())
+	expect(hook.state().commitmentAmount).toBe('11')
+	expect(hook.state().healthPercent).toBe('120')
+	expect(hook.state().healthDepositAmount).toBe('')
+	expect(requests).toHaveLength(0)
+	await act(() => hook.state().authorize())
+	const transaction = requests[0]
+	if (transaction?.validateBeforeSubmit === undefined) throw new Error('Missing preflight')
+	expect(decodeFunctionData({ abi, data: transaction.data })).toEqual({ functionName: 'setCommitment', args: [11n * unit] })
+	await transaction.validateBeforeSubmit()
+	const recovered = { ...snapshot, healthyCommitmentRawCollateral: 16n * unit }
+	transport.setSnapshot(recovered)
+	await expect(transaction.validateBeforeSubmit()).rejects.toThrow('backing needs changed')
+	await hook.setProps({ snapshot: recovered })
+	expect(hook.state().opportunity).toBeUndefined()
+	expect(hook.state().authorizeReason).toContain('backing needs changed')
+	await act(() => hook.state().setCommitmentAmount('11'))
+	expect(hook.state().authorizeReason).toBeUndefined()
+})
+
+test('suggested commitment preserves the report and REP funding gates', async () => {
+	const snapshot = capitalSnapshot({ demandRawCollateral: 18n * unit, healthyCommitmentRawCollateral: 15n * unit, availableMintCapacityRawCollateral: 0n, oracleExposureLimitRawCollateral: 20n * unit })
+	const { hook, requests } = await setup(snapshot)
+	await act(() => hook.state().useSuggestedCommitment())
+	expect(hook.state().commitmentAmount).toBe('13')
+	expect(hook.state().authorizeReason).toContain('price report')
+	await hook.setProps({ snapshot: { ...snapshot, oracleExposureLimitRawCollateral: 23n * unit } })
+	expect(hook.state().authorizeReason).toContain('saved health target')
+	expect(requests).toHaveLength(0)
+})
