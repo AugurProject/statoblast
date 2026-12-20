@@ -138,7 +138,6 @@ export const takeoverThresholdNotice = (threshold: string, duration: string) => 
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'
-export const waitingForFreeCapacity = 'Waiting for free capacity'
 export const retryRelease = 'Retry release'
 
 export const healthChangesClosed = 'This universe is closed to health changes.'

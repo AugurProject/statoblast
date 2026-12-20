@@ -79,10 +79,10 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 		{ id: 'earnings', label: copy.earnings, value: collateral(snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral) },
 	]
 	let releaseLabel = copy.releaseReduction
-	if (model.serveReason === copy.waitingForFreeCapacity) releaseLabel = copy.waitingForFreeCapacity
-	else if (actions.lastFailedAction === 'serveSecurityPoolReduction') releaseLabel = copy.retryRelease
+	if (model.serveReason === undefined && actions.lastFailedAction === 'serveSecurityPoolReduction') releaseLabel = copy.retryRelease
 	else if (snapshot !== undefined && queuedReduction !== undefined) releaseLabel = copy.releaseKeeping(formatCurrencyBalanceWithUnit(queuedReduction.targetCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))
-	const waitingReasonId = model.serveReason === copy.waitingForFreeCapacity ? `${capitalId}-waiting` : undefined
+	const previewStatus = queuedReduction?.reductionPreview?.status
+	const waitingReasonId = previewStatus !== undefined && model.serveReason === copy.reductionPreviewStatus[previewStatus] ? `${capitalId}-waiting` : undefined
 	const previewCommitment = model.commitmentRawCollateral ?? snapshot?.ownerCommitmentRawCollateral
 	const previewTarget = model.healthBps
 	const increasing = !queued && snapshot !== undefined && model.commitmentRawCollateral !== undefined && model.commitmentRawCollateral > snapshot.ownerCommitmentRawCollateral
@@ -249,13 +249,8 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				{stress}
 				{snapshot !== undefined && queuedReduction !== undefined && (
 					<div>
-						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} />
+						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} reasonId={waitingReasonId} />
 						<UserMessage detail={copy.reductionLiquidationRisk} />
-						{waitingReasonId !== undefined && (
-							<span className='visually-hidden' id={waitingReasonId}>
-								{copy.waitingForFreeCapacity}
-							</span>
-						)}
 						<SecurityPoolButton model={actions} action='serveSecurityPoolReduction' label={releaseLabel} pendingLabel={copy.serving} reason={model.serveReason} sharedReasonId={actions.busy === undefined ? waitingReasonId : undefined} onClick={model.serve} />
 					</div>
 				)}

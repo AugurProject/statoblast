@@ -196,7 +196,7 @@ export function useSecurityPoolAggregate(
 		if (pendingReduction === undefined) return transactionCopy.reductionRequired
 		if (snapshot?.priceValid === false) return newPriceRequired
 		const preview = pendingReduction.reductionPreview
-		if (preview !== undefined && preview.status !== 'ready') return capitalCopy.waitingForFreeCapacity
+		if (preview !== undefined && preview.status !== 'ready') return capitalCopy.reductionPreviewStatus[preview.status]
 		return undefined
 	}
 	const serveReason = (accountAddress === undefined ? connectWallet : undefined) ?? stateReason ?? inactiveReason ?? reductionReadinessReason()

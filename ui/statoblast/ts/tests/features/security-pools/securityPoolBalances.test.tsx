@@ -20,7 +20,7 @@ function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt, 
 	return <SecurityPoolAggregatePanel model={model} positionMode={positionMode} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
 }
 
-test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
+test.each(['ready', 'insufficient-spare', 'retry', 'liquidating', 'earlier-requests', 'imports-open', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
 	const base = capitalSnapshot()
 	const coversAll = state !== 'insufficient-spare'
 	const snapshot = {
@@ -29,7 +29,7 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 			...position,
 			batch: 1n,
 			targetCommitment: 6n * unit,
-			reductionPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
+			reductionPreview: { status: state === 'retry' ? ('ready' as const) : state, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
 	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolReduction' } : {}
@@ -43,10 +43,16 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 	expect(text).toContain('Current and queued commitment')
 	expect(text).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(text).not.toContain('future fees')
-	const labels = { retry: copy.retryRelease, ready: 'Release reduction (keep 6 WETH)', 'insufficient-spare': copy.waitingForFreeCapacity }
-	const label = labels[state]
+	const label = state === 'retry' ? copy.retryRelease : 'Release reduction (keep 6 WETH)'
 	const button = [...(reduction?.querySelectorAll('button') ?? [])].find(button => button.textContent?.replaceAll('\u00a0', ' ') === label)
-	expect(button?.disabled).toBe(!coversAll)
+	const blocked = state !== 'ready' && state !== 'retry'
+	expect(button?.disabled).toBe(blocked)
+	if (blocked) {
+		const reason = copy.reductionPreviewStatus[state]
+		expect(text.split(reason)).toHaveLength(2)
+		const id = button?.getAttribute('aria-describedby')
+		expect(view.container.ownerDocument.getElementById(id ?? '')?.textContent).toContain(reason)
+	}
 })
 
 test('Capital starts with the saved target and commitment and lists only the planned actions', async () => {
