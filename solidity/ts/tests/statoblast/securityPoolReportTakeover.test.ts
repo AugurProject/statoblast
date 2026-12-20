@@ -152,12 +152,14 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		await context.report()
 		await context.open()
-		await context.bid(context.owner, 2n, (35n * unit) / 10n)
-		const winner = await context.bid(context.other, 3n, (35n * unit) / 10n)
+		await context.bid(context.owner, 2n, 4n * unit)
+		const winner = await context.bid(context.other, 3n, 4n * unit)
 		await context.closingQuote()
 		await context.finalize()
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
+		// Fund the lots above the reserve price so the reduction clears before the adverse report.
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [5n * unit] }))
+		expect((await readOwnerCollateral(context.owner, ledger.address, context.owner.account.address))[1]).toBe(5n * unit)
 		const reportId = await context.report(5n * unit)
 		await withdrawSettledReportFunding(context.owner, reportId)
 		await context.mock.advanceTime(7201n)

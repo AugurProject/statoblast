@@ -16,14 +16,18 @@ import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
-	test('an undisputed wrong-low price still permits a withdrawal that the fair quote blocks', async () => {
+	test('the reserve blocks an immediate withdrawal but a sustained wrong-low price can still allow it', async () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
 		const owner = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [340n * unit, owner.account.address] }))
 		await expect(withdraw()).rejects.toThrow('Owner collateral too low')
-		await fixture.refreshPrice(fixture.base.questionId, unit / 4n)
+		await fixture.refreshPrice(fixture.base.questionId, unit / 8n)
+		await expect(withdraw()).rejects.toThrow('Reserve backing insufficient')
+		// After both high-water buckets expire, the reserve still stresses the new quote.
+		await fixture.base.mockWindow.advanceTime(4n * 3600n)
+		await fixture.refreshPrice(fixture.base.questionId, unit / 8n)
 		await withdraw()
 		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(60n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
