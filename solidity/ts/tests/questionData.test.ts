@@ -9,7 +9,7 @@ import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/de
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
 import { createQuestion, getAnswerOptionName, getOutcomeLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
-import { encodeAnswer, decodeAnswer, formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
+import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
 import { ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
@@ -303,6 +303,46 @@ describe('Question Data', () => {
 			await expect(encode(bad)).rejects.toThrow()
 		await expect(createQuestion(client, { ...question, numTicks: 0n }, labels)).rejects.toThrow('numTicks must be positive')
 		await expect(createQuestion(client, question, ['Only'])).rejects.toThrow('at least two outcomes')
+	})
+
+	test('question shape and individual payouts match the full vector, including early exits and full-width answers', async () => {
+		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
+		const shape = (id: bigint) => client.readContract({ ...contract, functionName: 'getQuestionShape', args: [id] })
+		await expect(shape(0n)).rejects.toThrow('Question does not exist')
+		let seed = 120937n
+		for (const [count, numTicks] of [
+			[2, 1n],
+			[5, 1n],
+			[2, 30n],
+			[2, MAX_UINT256 - 1n],
+			[3, 5n],
+			[6, 1024n],
+			[7, 100000n],
+		] as const) {
+			const hasDisplayRange = numTicks === MAX_UINT256 - 1n
+			const labels = hasDisplayRange ? ['Lower', 'Upper'] : sortStringArrayByKeccak(Array.from({ length: count }, (_, i) => 'Choice ' + i))
+			const question = await futureQuestion({ title: 'Payout lookup ' + count + '/' + numTicks, numTicks, displayValueMax: hasDisplayRange ? 100n : 0n })
+			const id = getQuestionId(question, labels)
+			await createQuestion(client, question, labels)
+			const maximum = maxAnswer(numTicks, count)
+			expect(await shape(id)).toEqual({ outcomeCount: BigInt(count), numTicks, maxAnswer: maximum, hasDisplayRange })
+			const payout = (answer: bigint, index: number) => client.readContract({ ...contract, functionName: 'getPayout', args: [id, answer, BigInt(index)] })
+			await expect(payout(0n, count + 1)).rejects.toThrow('Unknown outcome')
+			if (maximum < MAX_UINT256) await expect(payout(maximum + 1n, 0)).rejects.toThrow('Malformed answer')
+			const ranks = new Set([0n, 1n, 2n, maximum / 2n, maximum - 1n, maximum])
+			for (let i = 0; i < 10; i++) {
+				seed = (1664525n * seed + 1013904223n) % (1n << 32n)
+				ranks.add((seed * maximum) >> 32n)
+			}
+			for (const answer of ranks) {
+				const vector = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
+				expect(vector).toEqual(decodeAnswer(numTicks, count, answer))
+				expect(vector.reduce((sum, value) => sum + value, 0n)).toBe(numTicks)
+				expect(vector[0]).toBe(answer === 0n ? numTicks : 0n)
+				expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
+				expect(await Promise.all(vector.map((_, i) => payout(answer, i)))).toEqual([...vector])
+			}
+		}
 	})
 
 	test('accepts the last four-outcome denominator fitting uint256 and rejects the next', async () => {

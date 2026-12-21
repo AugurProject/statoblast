@@ -30,6 +30,7 @@ test('benchmarks cold constant-sum decoding and individual payout reads', async 
 	for (const [count, numTicks] of [
 		[2, 1n],
 		[2, MAX_TICKS],
+		[26, 1n],
 		[3, 100n],
 		[5, 10n ** 18n],
 		[26, 10_000n],
@@ -52,7 +53,11 @@ test('benchmarks cold constant-sum decoding and individual payout reads', async 
 			expect(await client.readContract(payout)).toBe(lastPayout)
 			const decodeGas = await measure(encodeFunctionData(decode))
 			const payoutGas = await measure(encodeFunctionData(payout))
-			console.log('constant-sum gas', { count, numTicks, answer, decodeGas, payoutGas })
+			const firstPayoutGas = await measure(encodeFunctionData({ ...payout, args: [id, answer, 1n] }))
+			// Single-winner and two-label reads should remain independent of vector size and tick precision.
+			if (count === 2 || numTicks === 1n || answer === 0n) expect(payoutGas).toBeLessThan(40000n)
+			if (numTicks > 1n && count >= 26 && answer === maximum / 2n) expect(firstPayoutGas).toBeLessThan(payoutGas)
+			console.log('constant-sum gas', { count, numTicks, answer, decodeGas, firstPayoutGas, payoutGas })
 		}
 	}
 })

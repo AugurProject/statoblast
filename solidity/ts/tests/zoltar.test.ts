@@ -574,20 +574,21 @@ describe('Contract Test Suite', () => {
 		}
 		await assert.rejects(split(20n, [0n], 0n), /Cannot migrate more than internal balance/)
 		await assert.rejects(split(20n, [0n, 99n], 10n), /Malformed outcome index/)
-		await assert.rejects(split(20n, [0n, 0n], 10n), /Cannot migrate more than internal balance/)
+		await assert.rejects(split(20n, [0n, 0n], 10n), /strictly increasing/)
 		await assert.rejects(split(20n, [], 20n), /Select at least one outcome universe/)
 		await assert.rejects(split(0n, [0n], 20n), /Split amount must be greater than zero/)
 		assert.strictEqual(await getMigrationRepBalanceAttoRep(migrator, GENESIS_UNIVERSE, migrator.account.address), 20n)
 		assert.strictEqual(await getERC20Balance(migrator, addressString(GENESIS_REPUTATION_TOKEN), migrator.account.address), initialBalance - 20n)
 		await split(20n, [0n], 10n)
 		assert.strictEqual(await getMigrationRepBalanceAttoRep(migrator, GENESIS_UNIVERSE, migrator.account.address), 30n)
-		await split(5n, [2n, 0n, 1n], 5n)
+		await assert.rejects(split(5n, [2n, 0n, 1n], 5n), /strictly increasing/)
+		await split(5n, [0n, 1n, 2n], 5n)
 		assert.strictEqual(await getMigrationRepBalanceAttoRep(migrator, GENESIS_UNIVERSE, migrator.account.address), 35n)
 		assert.strictEqual(await getERC20Balance(migrator, addressString(GENESIS_REPUTATION_TOKEN), migrator.account.address), initialBalance - 35n)
 		for (const outcomeIndex of [0n, 1n, 2n]) {
 			assert.strictEqual(await getERC20Balance(migrator, getRepTokenAddress(getChildUniverseId(GENESIS_UNIVERSE, outcomeIndex)), migrator.account.address), outcomeIndex === 0n ? 35n : 20n)
 		}
-		await split(5n, [2n, 1n])
+		await split(5n, [1n, 2n])
 		assert.strictEqual(await getERC20Balance(migrator, addressString(GENESIS_REPUTATION_TOKEN), migrator.account.address), initialBalance - 35n)
 		const childIds = [2n, 0n, 1n, 99n].map(outcomeIndex => getChildUniverseId(GENESIS_UNIVERSE, outcomeIndex))
 		const readAmounts = (ids: bigint[], owner = migrator.account.address) => migrator.readContract({ address: getZoltarAddress(), abi: Zoltar_Zoltar.abi, functionName: 'getChildMigrationRepAmountsAttoRep', args: [owner, GENESIS_UNIVERSE, ids] })
@@ -610,11 +611,28 @@ describe('Contract Test Suite', () => {
 		const first = getChildUniverseId(GENESIS_UNIVERSE, 1n)
 		const sibling = getChildUniverseId(GENESIS_UNIVERSE, 2n)
 		const minted = () => migrator.readContract({ address: zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getChildMigrationRepAmountsAttoRep', args: [owner, GENESIS_UNIVERSE, [first, sibling]] })
-		await splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [1n, 1n, 2n], 10n)
+		const migrate = (firstAmount: bigint, secondAmount: bigint) =>
+			writeContractAndWait(migrator, () =>
+				migrator.writeContract({
+					address: zoltar,
+					abi: Zoltar_Zoltar.abi,
+					functionName: 'migrateRep',
+					args: [
+						0n,
+						0n,
+						[
+							{ answer: 1n, amountAttoRep: firstAmount },
+							{ answer: 2n, amountAttoRep: secondAmount },
+						],
+					],
+				}),
+			)
+		await addRepToMigrationBalance(migrator, 0n, 10n)
+		await migrate(10n, 5n)
 		await writeContractAndWait(migrator, () => migrator.writeContract({ abi: Zoltar_Zoltar.abi, address: zoltar, functionName: 'burnRep', args: [first, 5n] }))
 
-		// The sibling mint comes first but must roll back when the second mint exceeds the cap.
-		await assert.rejects(splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [2n, 1n]), /Cannot migrate more than internal balance/)
+		// Burning a child balance does not restore its consumed credit.
+		await assert.rejects(splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [1n]), /Cannot migrate more than internal balance/)
 		assert.deepStrictEqual(await minted(), [10n, 5n])
 		await splitMigrationRep(migrator, GENESIS_UNIVERSE, 5n, [2n])
 		assert.deepStrictEqual(await minted(), [10n, 10n])
@@ -623,7 +641,7 @@ describe('Contract Test Suite', () => {
 		assert.strictEqual(await getERC20Balance(migrator, getRepTokenAddress(sibling), owner), 10n)
 	})
 
-	test('splitMigrationRep preserves child balances across outcome orderings and rejects double use of the same balance', async () => {
+	test('splitMigrationRep preserves balances across deployment orderings and rejects double use of the same credit', async () => {
 		const zoltar = getZoltarAddress()
 		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
 
@@ -644,7 +662,9 @@ describe('Contract Test Suite', () => {
 
 		for (const outcomeIndexes of outcomeOrderings) {
 			const snapshot = await mockWindow.anvilSnapshot()
-			await splitMigrationRep(client, GENESIS_UNIVERSE, migrationBalance, outcomeIndexes)
+			for (const index of outcomeIndexes) await ensureChild(client, GENESIS_UNIVERSE, BigInt(index))
+			const ordered = [0n, 1n, 3n]
+			await splitMigrationRep(client, GENESIS_UNIVERSE, migrationBalance, ordered)
 			const childBalances = await Promise.all(
 				outcomeIndexes.map(async outcomeIndex => {
 					const childUniverseId = getChildUniverseId(GENESIS_UNIVERSE, outcomeIndex)
@@ -656,7 +676,7 @@ describe('Contract Test Suite', () => {
 				childBalances,
 				remainingMigrationBalance: await getMigrationRepBalanceAttoRep(client, GENESIS_UNIVERSE, client.account.address),
 			})
-			await assert.rejects(splitMigrationRep(client, GENESIS_UNIVERSE, migrationBalance, outcomeIndexes), /Cannot migrate more than internal balance: requested child REP exceeds sender migration REP/)
+			await assert.rejects(splitMigrationRep(client, GENESIS_UNIVERSE, migrationBalance, ordered), /Cannot migrate more than internal balance: requested child REP exceeds sender migration REP/)
 			await mockWindow.anvilRevert(snapshot)
 		}
 

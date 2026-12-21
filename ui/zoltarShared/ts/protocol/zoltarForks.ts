@@ -18,7 +18,8 @@ export async function createZoltarChildUniverse(client: WriteClient, universeId:
 	return { action: 'createChildUniverse', hash, outcomeIndex, universeId } satisfies ZoltarChildUniverseActionResult
 }
 
-export async function migrateInternalRepInZoltar(client: WriteClient, universeId: bigint, amountAttoRep: bigint, outcomeIndexes: bigint[], preparationAttoRep: bigint) {
+export async function migrateInternalRepInZoltar(client: WriteClient, universeId: bigint, amountAttoRep: bigint, selectedAnswers: bigint[], preparationAttoRep: bigint) {
+	const outcomeIndexes = [...selectedAnswers].sort((a, b) => Number(a - b))
 	const call = {
 		address: getZoltarAddress(),
 		abi: Zoltar_Zoltar.abi,

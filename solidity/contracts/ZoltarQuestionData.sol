@@ -21,6 +21,13 @@ contract ZoltarQuestionData {
 		string answerUnit;
 	}
 
+	struct QuestionShape {
+		uint256 outcomeCount;
+		uint256 numTicks;
+		uint256 maxAnswer;
+		bool hasDisplayRange;
+	}
+
 	// Each mapping is keyed by the question ID returned by getQuestionId.
 	mapping(uint256 => uint256) public questionCreatedTimestamp;
 	mapping(uint256 => string[]) private outcomeLabels;
@@ -116,6 +123,13 @@ contract ZoltarQuestionData {
 		}
 	}
 
+	/// @notice Ordinary outcome count excludes Invalid. maxAnswer is inclusive.
+	function getQuestionShape(uint256 questionId) external view returns (QuestionShape memory) {
+		_requireQuestion(questionId);
+		QuestionData storage question = questions[questionId];
+		return QuestionShape(outcomeLabels[questionId].length, question.numTicks, maxAnswer[questionId], question.displayValueMax > question.displayValueMin);
+	}
+
 	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
 	function isMalformedAnswerOption(uint256 questionId, uint256 answer) public view returns (bool) {
 		_requireQuestion(questionId);
@@ -137,8 +151,10 @@ contract ZoltarQuestionData {
 
 	function getPayout(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
 		_requireQuestion(questionId);
-		require(outcomeIndex <= outcomeLabels[questionId].length, 'Unknown outcome');
-		return decodeAnswer(questionId, answer)[outcomeIndex];
+		uint256 count = outcomeLabels[questionId].length;
+		require(outcomeIndex <= count, 'Unknown outcome');
+		require(answer <= maxAnswer[questionId], 'Malformed answer');
+		return ConstantSumOutcomes.payout(questions[questionId].numTicks, count, answer, outcomeIndex);
 	}
 
 	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {

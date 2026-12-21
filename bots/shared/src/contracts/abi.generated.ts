@@ -319,7 +319,90 @@ export const zoltarAbi = [
 		outputs: [{ name: 'migrationRepBalanceAttoRep', type: 'uint256', internalType: 'uint256' }],
 	},
 	{ type: 'function', name: 'getRepToken', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'contract ReputationToken' }] },
+	{
+		type: 'function',
+		name: 'getSupplyAccounting',
+		stateMutability: 'view',
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: 'accounting',
+				type: 'tuple',
+				internalType: 'struct Zoltar.SupplyAccounting',
+				components: [
+					{ name: 'tokenTotalSupplyAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'theoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'migrationCreditAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'permanentBurnAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'forkHaircutAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'childSupplyCapAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
 	{ type: 'function', name: 'getUniverseTheoreticalSupplyAttoRep', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{
+		type: 'function',
+		name: 'migrateRep',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'preparationAttoRep', type: 'uint256', internalType: 'uint256' },
+			{
+				name: 'targets',
+				type: 'tuple[]',
+				internalType: 'struct Zoltar.MigrationTarget[]',
+				components: [
+					{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+					{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+		outputs: [],
+	},
+	{
+		type: 'function',
+		name: 'previewFork',
+		stateMutability: 'view',
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: '',
+				type: 'tuple',
+				internalType: 'struct Zoltar.ForkPreview',
+				components: [
+					{ name: 'thresholdAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'haircutAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'migrationCreditAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'childSupplyCapAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
+	{
+		type: 'function',
+		name: 'previewMigration',
+		stateMutability: 'view',
+		inputs: [
+			{ name: 'migrator', type: 'address', internalType: 'address' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+		],
+		outputs: [
+			{
+				name: 'quote',
+				type: 'tuple',
+				internalType: 'struct Zoltar.MigrationPreview',
+				components: [
+					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
+					{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken' },
+					{ name: 'needsDeployment', type: 'bool', internalType: 'bool' },
+					{ name: 'mintedAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'remainingAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
 	{
 		type: 'function',
 		name: 'splitMigrationRep',
@@ -476,6 +559,25 @@ export const zoltarQuestionDataAbi = [
 			{ name: 'outcomeOptions', type: 'string[]', internalType: 'string[]' },
 		],
 		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
+	},
+	{
+		type: 'function',
+		name: 'getQuestionShape',
+		stateMutability: 'view',
+		inputs: [{ name: 'questionId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: '',
+				type: 'tuple',
+				internalType: 'struct ZoltarQuestionData.QuestionShape',
+				components: [
+					{ name: 'outcomeCount', type: 'uint256', internalType: 'uint256' },
+					{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
+					{ name: 'maxAnswer', type: 'uint256', internalType: 'uint256' },
+					{ name: 'hasDisplayRange', type: 'bool', internalType: 'bool' },
+				],
+			},
+		],
 	},
 	{
 		type: 'function',
@@ -5074,7 +5176,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x1d34b450878b8f681bdcb571e3055b2f7fe6c033d927eb7b50b388eb1042ff05',
 		runtimeCodeLength: 15608,
 		immutableReferences: {
-			'30796': [
+			'31442': [
 				{ length: 32, start: 2203 },
 				{ length: 32, start: 2355 },
 				{ length: 32, start: 3692 },
@@ -5082,7 +5184,7 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 11474 },
 				{ length: 32, start: 11997 },
 			],
-			'30799': [
+			'31445': [
 				{ length: 32, start: 4602 },
 				{ length: 32, start: 8636 },
 				{ length: 32, start: 9740 },
@@ -5090,53 +5192,53 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 12120 },
 				{ length: 32, start: 12586 },
 			],
-			'30823': [
+			'31469': [
 				{ length: 32, start: 7457 },
 				{ length: 32, start: 10022 },
 			],
-			'30825': [
+			'31471': [
 				{ length: 32, start: 4275 },
 				{ length: 32, start: 12956 },
 			],
-			'30827': [
+			'31473': [
 				{ length: 32, start: 7751 },
 				{ length: 32, start: 12793 },
 			],
-			'30829': [
+			'31475': [
 				{ length: 32, start: 7709 },
 				{ length: 32, start: 13033 },
 			],
-			'30831': [
+			'31477': [
 				{ length: 32, start: 7667 },
 				{ length: 32, start: 13157 },
 			],
-			'30833': [
+			'31479': [
 				{ length: 32, start: 5420 },
 				{ length: 32, start: 7625 },
 				{ length: 32, start: 14909 },
 			],
-			'30835': [
+			'31481': [
 				{ length: 32, start: 5101 },
 				{ length: 32, start: 7583 },
 			],
-			'30837': [
+			'31483': [
 				{ length: 32, start: 5199 },
 				{ length: 32, start: 7541 },
 			],
-			'30839': [
+			'31485': [
 				{ length: 32, start: 5304 },
 				{ length: 32, start: 7499 },
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x08b160f7ca287a30f46e150f1d1219031219384f7933333cfc3d70f67c1ea9b2', runtimeCodeLength: 21269, immutableReferences: { '35904': [{ length: 32, start: 11382 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x08b160f7ca287a30f46e150f1d1219031219384f7933333cfc3d70f67c1ea9b2', runtimeCodeLength: 21269, immutableReferences: { '36550': [{ length: 32, start: 11382 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x1011b806503294badfa81ea4e7cca87e5596d3aaa86d23f39ecd73cc9b6df324', runtimeCodeLength: 19967, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'57566': [
+			'58212': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5165,7 +5267,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x4fcadc3cb5672985f1b59eee3802b0884de3df43a718f12ecae3faf3fa49ae52',
 		runtimeCodeLength: 16367,
 		immutableReferences: {
-			'38598': [
+			'39244': [
 				{ length: 32, start: 543 },
 				{ length: 32, start: 837 },
 				{ length: 32, start: 1698 },

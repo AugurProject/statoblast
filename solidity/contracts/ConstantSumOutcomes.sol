@@ -38,9 +38,9 @@ library ConstantSumOutcomes {
 		uint256 suffix = 0;
 		answer = 1;
 		for (uint256 i = 1; i < count; i++) {
-			uint256 payout = payouts[count + 1 - i];
-			require(payout <= ticks - suffix, 'Payouts exceed numTicks');
-			suffix += payout;
+			uint256 amount = payouts[count + 1 - i];
+			require(amount <= ticks - suffix, 'Payouts exceed numTicks');
+			suffix += amount;
 			answer += _choose(suffix + i - 1, i);
 		}
 		if (payouts[0] != 0) {
@@ -62,14 +62,28 @@ library ConstantSumOutcomes {
 			payouts[answer] = 1;
 			return payouts;
 		}
+		_walk(ticks, count, answer - 1, 0, payouts);
+	}
+
+	/// @dev Caller checks answer and index. No payout vector is needed for a single lookup.
+	function payout(uint256 ticks, uint256 count, uint256 answer, uint256 index) internal pure returns (uint256) {
+		if (answer == 0) return index == 0 ? ticks : 0;
+		if (index == 0) return 0;
+		if (ticks == 1) return index == answer ? 1 : 0;
 		uint256 rank = answer - 1;
+		if (count == 2) return index == 1 ? ticks - rank : rank;
+		return _walk(ticks, count, rank, index, new uint256[](0));
+	}
+
+	/// @dev Index zero requests the complete ordinary vector. Otherwise stop at the requested bar.
+	function _walk(uint256 ticks, uint256 count, uint256 rank, uint256 index, uint256[] memory payouts) private pure returns (uint256) {
 		uint256 remaining = ticks;
 		uint256 bars = count - 1;
 		uint256 coefficient = bars > 1 ? _choose(ticks + bars - 1, bars) : 0;
 		for (uint256 i = bars; i > 1; i--) {
 			if (rank == 0) {
-				payouts[count - i] = remaining;
-				return payouts;
+				if (index == 0) payouts[count - i] = remaining;
+				return index == count - i ? remaining : 0;
 			}
 			uint256 suffix = remaining;
 			if (coefficient > rank) {
@@ -84,15 +98,18 @@ library ConstantSumOutcomes {
 					}
 				}
 			}
-			payouts[count - i] = remaining - suffix;
+			if (index == count - i) return remaining - suffix;
+			if (index == 0) payouts[count - i] = remaining - suffix;
 			remaining = suffix;
 			rank -= coefficient;
 			// Start the next bar at C(n-1,i-1) = C(n,i) * i / n.
 			// This avoids rebuilding a binomial coefficient for every label.
 			if (i > 2) coefficient = Math.mulDiv(coefficient, i, suffix + i - 1);
 		}
+		if (index != 0) return index == count ? rank : remaining - rank;
 		payouts[count - 1] = remaining - rank;
 		payouts[count] = rank;
+		return 0;
 	}
 
 	function _findSuffix(uint256 upper, uint256 i, uint256 rank) private pure returns (uint256 suffix, uint256 coefficient) {
