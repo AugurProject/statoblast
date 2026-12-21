@@ -134,6 +134,36 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		expect(reported).toBe(feesAfter - feesBefore)
 	})
 
+	test('a second purchase rounds fractional principal up in both the quote and the ledger', async () => {
+		await seed(1_000_000n)
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, hour] }))
+		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [collateralStateId] })
+		await createChildCollateralStateWithSourceFees(client, address, collateralStateId, childCash)
+		const child = 2n
+		const read = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
+		const buy = (amount: bigint) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'mint', args: [child, 2n, amount, hour] }))
+		await buy(1_000n)
+		const before = await read()
+		const args = [child, 2n, 7n] as const
+		const shares = await client.readContract({ ...target(), functionName: 'quoteMint', args })
+		const product = shares * before.principalUnits
+		const supply = before.outcomeSupplyAttoShares
+		expect(product % supply).not.toBe(0n)
+		const increment = product / supply + 1n
+		const [cash, principal] = await client.readContract({ ...target(), functionName: 'quoteMintPrincipal', args })
+		expect(principal).toBe(before.principalUnits + increment)
+		// The child starts without fee carry. Only the credited part of the first mint backs claims.
+		const inheritedWeight = await units()
+		const inheritedCash = childCash * scale
+		const creditedCash = (before.units * inheritedCash + inheritedWeight - 1n) / inheritedWeight
+		const value = increment * (inheritedCash + creditedCash)
+		const denominator = (inheritedWeight + before.units) * scale
+		expect(value % denominator).not.toBe(0n)
+		expect(cash).toBe(value / denominator + 1n)
+		await buy(args[2])
+		expect((await read()).principalUnits).toBe(principal)
+	})
+
 	test('a partial burn rounds the remaining fee principal up', async () => {
 		await seed(1_000_000n)
 		// The child snapshots the source's raw cash over its units, so carried fee dust moves its index off one.

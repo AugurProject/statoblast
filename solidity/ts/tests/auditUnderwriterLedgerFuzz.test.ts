@@ -260,12 +260,14 @@ const generateDemand = (m: Model, random: Random): Operation => {
 	if (mode < 1) return { c: 'demand', value: max(m.demand, (capacity * BigInt(1 + random.int(1000))) / 1000n) }
 	if (mode < 3) return { c: 'demand', value: max(m.demand, (capacity * BigInt(900 + random.int(101))) / 1000n) }
 	if (mode < 5) return { c: 'demand', value: max(m.demand, capacity) }
-	if (mode === 5) return { c: 'demand', value: capacity + 1n }
+	if (mode === 5) return { c: 'demand', value: max(m.demand, capacity) + 1n }
 	if (mode < 8) return { c: 'demand', value: max(m.demand, eligibleActive(m, m.cons)) }
-	if (mode === 8) return { c: 'demand', value: (m.demand * BigInt(500 + random.int(500))) / 1000n }
-	if (mode === 9) return { c: 'demand', value: random.chance(0.3) ? 0n : m.demand - min(m.demand, MINC * BigInt(random.int(50))) }
-	if (mode === 10) return { c: 'syncDemand', value: (m.demand * BigInt(random.int(1001))) / 1000n }
-	return { c: 'syncDemand', value: random.chance(0.3) ? m.demand + 1n : 0n }
+	if (mode === 8 || mode === 9) {
+		const value = mode === 8 ? (m.demand * BigInt(500 + random.int(500))) / 1000n : m.demand - min(m.demand, MINC * BigInt(random.int(50)))
+		return { c: 'holdingFees', value, earned: min(m.demand - value, randomAmount(random, 3, 15)) }
+	}
+	if (mode === 10) return { c: 'holdingFees', earned: 0n, value: (m.demand * BigInt(random.int(1001))) / 1000n }
+	return random.chance(0.3) ? { c: 'syncDemand', value: m.demand + 1n } : { c: 'holdingFees', earned: 0n, value: 0n }
 }
 const generateTime = (m: Model, random: Random): Operation => {
 	const mode = random.int(12)
@@ -345,7 +347,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 				if (waiting.length === 0) return { c: 'tryExecuteReduction', o, id: 0n }
 				return { c: 'tryExecuteReduction', o, id: random.pick(later.length !== 0 && random.chance(0.6) ? later : waiting).id }
 			}
-			if (m.demand !== 0n && random.chance(0.7)) return { c: 'syncDemand', value: m.demand - min(m.demand, (reductions * BigInt(1 + random.int(1200))) / 1000n) }
+			if (m.demand !== 0n && random.chance(0.7)) return { c: 'holdingFees', earned: 0n, value: m.demand - min(m.demand, (reductions * BigInt(1 + random.int(1200))) / 1000n) }
 			return { c: 'price', price: (m.accepted * BigInt(850 + random.int(150))) / 1000n + 1n, until: m.now + 1n + 30n * DAY }
 		}
 		if (random.chance(0.15)) {
@@ -623,6 +625,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setPrice', args: [op.price, Number(op.until)] }))]
 			case 'price2':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'checkpointAndSetPrices', args: [op.first, op.second, Number(op.until)] }))]
+			case 'holdingFees':
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'settleHoldingFees', args: [op.value] }), op.earned)]
 			case 'demand':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setDemandForPurchase', args: [op.value] }))]
 			case 'syncDemand':
@@ -1194,7 +1198,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 	}
 
 	/** Run fixed operations (replay or shrink) or generate them from the seed while running. */
-	const run = async (seed: number, steps: number, fixed: Operation[] | undefined): Promise<Outcome> => {
+	const run = async (seed: number, steps: number, fixed: Operation[] | undefined, requirePaidBid = false): Promise<Outcome> => {
 		await reset()
 		const random = createRandom(seed)
 		const scenario = createScenario(random, steps, genesis)
@@ -1203,6 +1207,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		let snapshot = await driver.read(owners, 0, 0n)
 		const trace: Operation[] = []
 		const plan: Plan = { next: undefined }
+		let paidBids = 0
 		const total = fixed === undefined ? scenario.setup.length + scenario.steps : fixed.length
 		for (let step = 0; step < total; step++) {
 			let op: Operation
@@ -1291,6 +1296,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				if (held !== undefined && inTree(held) && held.batch === 0n && op.value < held.k && (op.value === 0n || (op.value >= MINC && held.k - op.value >= MINC))) issues.push(`LIVENESS.reduce[${op.o}]: lowering ${held.k} to ${op.value} reverted with '${actual}'`)
 			}
 			const succeeded = actual === undefined && expected === undefined
+			if (succeeded && op.c === 'takeoverBid' && result !== undefined && result.takeoverReward > 0n && claimed !== undefined) paidBids++
 			if (succeeded) m = next
 			else {
 				// A reverted transaction is still mined and advances the clock.
@@ -1317,6 +1323,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 				return { failure: { tag: first.split(/[:[.]/)[0] ?? first, issues, step }, trace }
 			}
 		}
+		if (requirePaidBid) expect(paidBids).toBeGreaterThan(0)
 		return { failure: undefined, trace }
 	}
 
@@ -1345,6 +1352,23 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		}
 		return current
 	}
+
+	test('a funded keeper earns a reward on a previously unclaimed winning bid', async () => {
+		baseline = ''
+		await reset()
+		const until = genesis + 30n * DAY
+		const trace: Operation[] = [
+			{ c: 'beginImport' },
+			{ c: 'installRepairAuction', lots: 4n, repPerLot: requiredRep(MINC, WAD, 10_000n) },
+			{ c: 'setBid', bid: 1n, o: 0, lots: 4n },
+			{ c: 'finishImport', demand: 4n * MINC },
+			{ c: 'price', price: 2n * WAD, until },
+			{ c: 'deposit', o: 1, amount: 100n * MINC },
+			{ c: 'time', dt: 3601n },
+			{ c: 'takeoverBid', o: 1, bid: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 1n, expectedSourceBatch: 0n } },
+		]
+		expect((await run(1, trace.length, trace, true)).failure?.issues).toBeUndefined()
+	})
 
 	test('#1463 an owner exit with a sub-minimum deficit keeps its supported commitment and queues it', async () => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.

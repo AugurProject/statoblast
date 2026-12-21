@@ -104,6 +104,7 @@ describe('factory, pair, and router integration', () => {
 		questionData = await deploy(mocks.TradingMockQuestionData)
 		forker = await deploy(mocks.TradingMockForker)
 		token = await deploy(mocks.TradingMockShareToken)
+		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'setExposeReceiverErrors', args: [true] }))
 		coreFactory = await deploy(mocks.TradingMockCoreFactory)
 		pool = await deploy(mocks.TradingMockQuestionLedger, [token, coreFactory, zoltar, questionData, forker, universe, question, rate])
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockForker.abi, address: forker, functionName: 'setQuestionOutcome', args: [pool, 3] }))
@@ -260,6 +261,20 @@ describe('factory, pair, and router integration', () => {
 		for (const outcome of [1n, 2n] as const) expect(await tokenBalance(account, outcome)).toBe(998n)
 	})
 
+	test('a donation cannot change the opening price before initialization', async () => {
+		const shares = { abi: mocks.TradingMockShareToken.abi, address: token }
+		for (const outcome of [1n, 2n] as const) {
+			const id = (universe << 8n) | outcome
+			await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'mint', args: [account, id, 1n] }))
+			await expect(client.simulateContract({ ...shares, functionName: 'safeTransferFrom', args: [account, pair, id, 1n, '0x'] })).rejects.toThrow('Uninitialized donation')
+			await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'setExposeReceiverErrors', args: [false] }))
+			await expect(client.simulateContract({ ...shares, functionName: 'safeTransferFrom', args: [account, pair, id, 1n, '0x'] })).rejects.toThrow('ERC1155: receiver rejected tokens during single-transfer acceptance check')
+			await writeContractAndWait(client, () => client.writeContract({ ...shares, functionName: 'setExposeReceiverErrors', args: [true] }))
+			expect(await tokenBalance(pair, outcome)).toBe(0n)
+			expect(await tokenBalance(account, outcome)).toBe(1n)
+		}
+	})
+
 	test('a dust initialization does not block the atomic first-liquidity path (#1260)', async () => {
 		// Anyone can seed the canonical pair with dust at a price of their choosing first.
 		for (const outcome of [1n, 2n] as const) await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'mint', args: [account, (universe << 8n) | outcome, 1_001n] }))
@@ -335,6 +350,7 @@ describe('factory, pair, and router integration', () => {
 	test('rejects foreign share contracts and token IDs from another universe', async () => {
 		await initialize()
 		const foreignToken = await deploy(mocks.TradingMockShareToken)
+		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: foreignToken, functionName: 'setExposeReceiverErrors', args: [true] }))
 		const yesId = (universe << 8n) | 1n
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: foreignToken, functionName: 'mint', args: [account, yesId, 1n] }))
 		await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: foreignToken, functionName: 'safeTransferFrom', args: [account, pair, yesId, 1n, '0x'] })).rejects.toThrow('Wrong share token')
@@ -945,6 +961,9 @@ describe('factory, pair, and router integration', () => {
 		const yesBeforeExit = await tokenBalance(account, 1n)
 		const exitRecipientEthBefore = await client.getBalance({ address: recipient })
 		const exitData = encodeReceiveRequest([3, 0, pool, currentPair, 1, exitAmount, maximumLongShares, 1n, recipient, account, deadline])
+		for (const sent of [maximumLongShares - 1n, maximumLongShares + 1n]) {
+			await expect(client.simulateContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, [ids[0], ids[1]], [exitAmount, sent], exitData] })).rejects.toThrow('Exit share amounts')
+		}
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, [ids[0], ids[1]], [exitAmount, maximumLongShares], exitData] }))
 		expect(yesBeforeExit - (await tokenBalance(account, 1n))).toBe(exitAmount + swapInput)
 		expect((await client.getBalance({ address: recipient })) - exitRecipientEthBefore).toBe(1n)

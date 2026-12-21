@@ -130,13 +130,13 @@ describe('audit4: privileged and claim-checkpoint entry points are inert', () =>
 				const g = { ...e2e.game(game), account: caller.account.address }
 				const viaClaim = { abi: claimDelegateArtifact.abi, address: game }
 				const viaDeposit = { abi: removedDepositAbi, address: game }
-				const attempts: readonly (readonly [string, () => Promise<unknown>])[] = [
+				const attempts: readonly (readonly [string, () => Promise<unknown>, string?])[] = [
 					['removed claimDepositForWinning', () => caller.simulateContract({ ...viaClaim, functionName: 'claimDepositForWinning', args: [0n, YES] })],
-					['start', () => caller.simulateContract({ ...g, functionName: 'start', args: [1n, 2n] })],
-					['startFromFork', () => caller.simulateContract({ ...g, functionName: 'startFromFork', args: [1n, 2n, YES, false, game0] })],
-					['resumeFromFork', () => caller.simulateContract({ ...g, functionName: 'resumeFromFork' })],
-					['claimCarriedDeposit', () => caller.simulateContract({ ...g, functionName: 'claimCarriedDeposit', args: [game0, YES, 0n] })],
-					['recordDepositFromQuestionLedger', () => caller.simulateContract({ ...g, functionName: 'recordDepositFromQuestionLedger', args: [caller.account.address, YES, K, 1_000n * K] })],
+					['start', () => caller.simulateContract({ ...g, functionName: 'start', args: [1n, 2n] }), 'Only owner'],
+					['startFromFork', () => caller.simulateContract({ ...g, functionName: 'startFromFork', args: [1n, 2n, YES, false, game0] }), 'Only owner'],
+					['resumeFromFork', () => caller.simulateContract({ ...g, functionName: 'resumeFromFork' }), 'Only question ledger'],
+					['claimCarriedDeposit', () => caller.simulateContract({ ...g, functionName: 'claimCarriedDeposit', args: [game0, YES, 0n] }), 'Only question ledger'],
+					['recordDepositFromQuestionLedger', () => caller.simulateContract({ ...g, functionName: 'recordDepositFromQuestionLedger', args: [caller.account.address, YES, K, 1_000n * K] }), 'Only question ledger'],
 					// Selectors that exist only on a delegate are unknown to the game, which has no fallback, so they revert.
 					['removed transferReporterRep', () => caller.simulateContract({ ...viaClaim, functionName: 'transferReporterRep', args: [caller.account.address, K] })],
 					['removed burnReporterRep', () => caller.simulateContract({ ...viaClaim, functionName: 'burnReporterRep', args: [K] })],
@@ -147,7 +147,7 @@ describe('audit4: privileged and claim-checkpoint entry points are inert', () =>
 					['game-unknown installForkCarry', () => caller.simulateContract({ ...viaDeposit, functionName: 'installForkCarry' })],
 					['game-unknown initializeForkClaimCheckpoint', () => caller.simulateContract({ ...viaClaim, functionName: 'initializeForkClaimCheckpoint', args: [game0] })],
 				]
-				for (const [label, attempt] of attempts) await expect(attempt(), `${phase}: ${label} by ${caller.account.address}`).rejects.toThrow()
+				for (const [label, attempt, reason] of attempts) await expect(attempt(), `${phase}: ${label} by ${caller.account.address}`).rejects.toThrow(reason)
 			}
 			expect(await state(game), phase).toEqual(before)
 		}

@@ -65,14 +65,14 @@ type Op =
 	| { k: 'wd'; u: string; q: number; amount: bigint; at: number }
 	| { k: 'sch'; u: string; q: number; finalAfter: number; at: number }
 	| { k: 'chk'; u: string; at: number }
-	| { k: 'trig'; u: string; q: number; at: number }
+	| { k: 'trig'; funded?: boolean; u: string; q: number; at: number }
 	| { k: 'xfork'; u: string; q: number; at: number }
 	| { k: 'frz'; u: string; at: number }
-	| { k: 'child'; u: string; outcome: number; at: number }
+	| { k: 'child'; u: string; outcome: number; at: number; delay: number; preserve: boolean }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
 type ModelQuestion = { balance: bigint; finalAfter: number; finalIn: string | undefined; sourceGame: string | undefined; haircut: boolean }
-type ModelBook = { migrationPrepared: boolean; live: bigint; final: bigint; ts: number; isSealed: boolean; minimumFinalAfter: number; questions: Map<number, ModelQuestion>; registered: Set<number> }
+type ModelBook = { activation?: number; migrationPrepared: boolean; live: bigint; final: bigint; ts: number; isSealed: boolean; minimumFinalAfter: number; questions: Map<number, ModelQuestion>; registered: Set<number> }
 type Model = { books: Map<string, ModelBook>; forkTime: Map<string, number>; forkQuestion: Map<string, number>; now: number }
 const emptyQuestion = (): ModelQuestion => ({ balance: 0n, finalAfter: 0, finalIn: undefined, sourceGame: undefined, haircut: false })
 const cloneModel = (model: Model): Model => ({
@@ -97,7 +97,7 @@ type Outcome = { ok: true; touched: string[] } | { ok: false; why: string }
 const reject = (why: string): Outcome => ({ ok: false, why })
 
 const freeze = (universe: string, book: ModelBook, timestamp: number): string | undefined => {
-	if (timestamp < book.ts) return 'clock backwards'
+	if (timestamp < book.ts) return 'Reporter clock moved backwards'
 	book.ts = timestamp
 	if (timestamp === 0 || timestamp <= book.minimumFinalAfter) return undefined
 	let matured = 0n
@@ -109,10 +109,15 @@ const freeze = (universe: string, book: ModelBook, timestamp: number): string | 
 	for (const state of book.questions.values()) if (state.finalIn === undefined && state.finalAfter !== 0 && state.finalAfter <= timestamp - 1) state.finalIn = universe
 	return undefined
 }
+const poolClock = (book: ModelBook | undefined, wall: number, now: number) => {
+	if (book?.activation === undefined) return wall
+	if (now < book.activation) return book.minimumFinalAfter
+	return book.minimumFinalAfter + 1 + Math.max(0, wall - book.activation)
+}
 const sealFork = (model: Model, universe: string, book: ModelBook): string | undefined => {
 	const forkTime = model.forkTime.get(universe)
-	if (forkTime === undefined) return 'fork missing'
-	const problem = freeze(universe, book, forkTime)
+	if (forkTime === undefined) return 'Universe has not forked'
+	const problem = freeze(universe, book, poolClock(book, forkTime, model.now))
 	if (problem !== undefined) return problem
 	book.isSealed = true
 	return undefined
@@ -121,42 +126,42 @@ const sealFork = (model: Model, universe: string, book: ModelBook): string | und
 const apply = (model: Model, op: Op, time: number, environment: Environment, realQuestion: boolean): Outcome => {
 	const book = model.books.get(op.u)
 	const forkTime = model.forkTime.get(op.u)
-	const securityPoolTime = forkTime ?? time
+	const securityPoolTime = poolClock(book, forkTime ?? time, time)
 	model.now = time
 	switch (op.k) {
 		case 'reg': {
-			if (book === undefined) return reject('universe not registered')
-			if (book.registered.has(op.q)) return reject('game already bound')
+			if (book === undefined) return reject('Reporter universe is not registered')
+			if (book.registered.has(op.q)) return reject('Reporter game already bound')
 			if (!book.isSealed) {
 				const problem = freeze(op.u, book, securityPoolTime)
 				if (problem !== undefined) return reject(problem)
 			}
 			const state = questionOf(book, op.q)
 			const seen = view(op.u, state)
-			if (seen.finalClaim && seen.balance === 0n) return reject('use source reporter claim')
-			if (!((!book.isSealed && forkTime === undefined) || (seen.finalClaim && seen.balance !== 0n))) return reject('universe sealed')
+			if (seen.finalClaim && seen.balance === 0n) return reject('Use source reporter claim')
+			if (!((!book.isSealed && forkTime === undefined) || (seen.finalClaim && seen.balance !== 0n))) return reject('Reporter universe sealed')
 			state.sourceGame = `${op.u}:${op.q}`
 			book.registered.add(op.q)
 			return { ok: true, touched: [op.u] }
 		}
 		case 'dep': {
-			if (book === undefined || !book.registered.has(op.q)) return reject('game not registered')
-			if (book.isSealed || forkTime !== undefined) return reject('universe forked')
-			const problem = freeze(op.u, book, time)
+			if (book === undefined || !book.registered.has(op.q)) return reject('Reporter game is not registered')
+			if (book.isSealed || forkTime !== undefined) return reject('Reporter universe is forked')
+			const problem = freeze(op.u, book, securityPoolTime)
 			if (problem !== undefined) return reject(problem)
 			const state = questionOf(book, op.q)
-			if (state.finalIn !== undefined) return reject('claim is final')
+			if (state.finalIn !== undefined) return reject('Reporter claim is final')
 			// Deposits keep the stored deadline, which must still be pending.
-			if (state.finalAfter !== 0 && state.finalAfter < time) return reject('finality elapsed')
+			if (state.finalAfter !== 0 && state.finalAfter < securityPoolTime) return reject('Reporter finality already elapsed')
 			state.balance += op.amount
 			book.live += op.amount
 			return { ok: true, touched: [op.u] }
 		}
 		case 'wd': {
-			if (book === undefined || !book.registered.has(op.q)) return reject('game not registered')
+			if (book === undefined || !book.registered.has(op.q)) return reject('Reporter game is not registered')
 			if (!book.isSealed) {
 				if (forkTime === undefined) {
-					const problem = freeze(op.u, book, time)
+					const problem = freeze(op.u, book, securityPoolTime)
 					if (problem !== undefined) return reject(problem)
 				} else {
 					const problem = sealFork(model, op.u, book)
@@ -165,8 +170,8 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 			}
 			const state = questionOf(book, op.q)
 			const seen = view(op.u, state)
-			if (book.isSealed && !seen.finalClaim) return reject('use child escrow')
-			if (op.amount > seen.balance) return reject('escrow insufficient')
+			if (book.isSealed && !seen.finalClaim) return reject('Use child reporter escrow')
+			if (op.amount > seen.balance) return reject('Reporter escrow is insufficient')
 			state.balance -= op.amount
 			if (seen.finalClaim) {
 				book.final -= op.amount
@@ -176,18 +181,18 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 			return { ok: true, touched: [op.u] }
 		}
 		case 'sch': {
-			if (book === undefined || !book.registered.has(op.q)) return reject('game not registered')
-			if (book.isSealed || forkTime !== undefined) return reject('universe forked')
-			const problem = freeze(op.u, book, time)
+			if (book === undefined || !book.registered.has(op.q)) return reject('Reporter game is not registered')
+			if (book.isSealed || forkTime !== undefined) return reject('Reporter universe is forked')
+			const problem = freeze(op.u, book, securityPoolTime)
 			if (problem !== undefined) return reject(problem)
 			const state = questionOf(book, op.q)
-			if (state.finalIn !== undefined) return reject('finality immutable')
-			if (op.finalAfter !== 0 && op.finalAfter < time) return reject('finality elapsed')
+			if (state.finalIn !== undefined) return reject('Reporter claim is final')
+			if (op.finalAfter !== 0 && op.finalAfter < securityPoolTime) return reject('Reporter finality already elapsed')
 			state.finalAfter = op.finalAfter
 			return { ok: true, touched: [op.u] }
 		}
 		case 'chk': {
-			if (book === undefined) return reject('universe not registered')
+			if (book === undefined) return reject('Reporter universe is not registered')
 			if (!book.isSealed) {
 				const problem = freeze(op.u, book, securityPoolTime)
 				if (problem !== undefined) return reject(problem)
@@ -195,13 +200,20 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 			return { ok: true, touched: [op.u] }
 		}
 		case 'trig': {
-			if (book === undefined) return reject('universe not registered')
-			if (book.isSealed || forkTime !== undefined) return reject('universe forked')
-			const problem = freeze(op.u, book, time)
+			if (book === undefined) return reject('Reporter universe is not registered')
+			if (book.isSealed || forkTime !== undefined) return reject('Reporter universe is forked')
+			const problem = freeze(op.u, book, securityPoolTime)
 			if (problem !== undefined) return reject(problem)
 			const state = questionOf(book, op.q)
-			if (state.finalIn !== undefined || state.balance < environment.threshold) return reject('lacks admission')
-			if (!realQuestion) return reject('zoltar: question does not exist')
+			if (state.finalIn !== undefined) return reject('Reporter claim is final')
+			if (state.balance === 0n) return reject('Triggering question lacks fork admission REP')
+			if (state.balance < environment.threshold) {
+				const shortfall = environment.threshold - state.balance
+				if (!op.funded || environment.ownerBalance < shortfall) return reject('SafeERC20Ops token call reverted')
+				state.balance += shortfall
+				book.live += shortfall
+			}
+			if (!realQuestion) return reject('Question does not exist')
 			const haircut = environment.threshold / environment.burnDivisor
 			state.balance -= haircut
 			state.haircut = true
@@ -214,33 +226,33 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 			return { ok: true, touched: [op.u] }
 		}
 		case 'xfork': {
-			if (forkTime !== undefined) return reject('zoltar: already forked')
-			if (!realQuestion) return reject('zoltar: question does not exist')
+			if (forkTime !== undefined) return reject('Universe already forked')
+			if (!realQuestion) return reject('Question does not exist')
 			if (book === undefined) return reject('fuzz: only registered universes are forked')
-			if (environment.ownerBalance < environment.threshold) return reject('zoltar: owner lacks threshold')
+			if (environment.ownerBalance < environment.threshold) return reject('ERC20 transfer amount exceeds sender balance')
 			model.forkTime.set(op.u, time)
 			model.forkQuestion.set(op.u, op.q)
 			return { ok: true, touched: [op.u] }
 		}
 		case 'frz': {
-			if (book === undefined) return reject('universe not registered')
+			if (book === undefined) return reject('Reporter universe is not registered')
 			const problem = book.isSealed ? undefined : sealFork(model, op.u, book)
 			if (problem !== undefined) return reject(problem)
 			book.migrationPrepared = true
 			return { ok: true, touched: [op.u] }
 		}
 		case 'child': {
-			if (book === undefined) return reject('universe not registered')
-			if (!book.isSealed) return reject('source not sealed')
-			if (!book.migrationPrepared && book.live !== 0n) return reject('source migration not prepared')
+			if (book === undefined) return reject('Reporter universe is not registered')
+			if (!book.isSealed) return reject('Reporter source is not sealed')
+			if (!book.migrationPrepared && book.live !== 0n) return reject('Cannot migrate more than internal balance')
 			const childId = `${op.u}${op.outcome}`
-			if (model.books.has(childId)) return reject('child exists')
-			const child: ModelBook = { migrationPrepared: false, live: book.live, final: 0n, ts: book.ts, isSealed: false, minimumFinalAfter: book.ts, registered: new Set(), questions: new Map([...book.questions].map(([id, state]) => [id, { ...state }])) }
+			if (model.books.has(childId)) return reject('Reporter child already exists')
+			const child: ModelBook = { activation: time + op.delay, migrationPrepared: false, live: book.live, final: 0n, ts: book.ts, isSealed: false, minimumFinalAfter: book.ts, registered: new Set(), questions: new Map([...book.questions].map(([id, state]) => [id, { ...state }])) }
 			const forkQuestion = model.forkQuestion.get(op.u)
 			if (forkQuestion === undefined) throw new Error('MODEL: sealed universe without fork question')
 			const fixed = child.questions.get(forkQuestion)
 			// The fork decided its question in this child, so the claim is final from the child's first second.
-			if (fixed !== undefined && fixed.finalIn === undefined && fixed.balance !== 0n) {
+			if (!op.preserve && fixed !== undefined && fixed.finalIn === undefined && fixed.balance !== 0n) {
 				fixed.finalAfter = child.minimumFinalAfter
 			}
 			model.books.set(childId, child)
@@ -265,7 +277,7 @@ const generate = (model: Model, random: Random, index: number, threshold: bigint
 	if (book.isSealed) {
 		const missing = OUTCOMES.filter(outcome => !model.books.has(`${u}${outcome}`))
 		const choice = random.int(20)
-		if (missing.length !== 0 && u.length < 2 && choice < 9) return [{ k: 'child', u, outcome: random.pick(missing), at }]
+		if (missing.length !== 0 && u.length < 2 && choice < 9) return [{ k: 'child', u, outcome: random.pick(missing), at, delay: random.pick([0, 10, 3600, DAY]), preserve: random.int(2) === 0 }]
 		if (choice < 15) {
 			const target = anyRegistered()
 			const seen = view(u, book.questions.get(target) ?? emptyQuestion())
@@ -311,7 +323,8 @@ const generate = (model: Model, random: Random, index: number, threshold: bigint
 		return [{ k: 'wd', u, q: target, amount: random.pick([seen.balance, random.big(seen.balance), random.big(seen.balance), seen.balance / 2n, 1n, seen.balance + 1n]), at }]
 	}
 	if (choice < 72) {
-		const finalAfter = random.pick([0, 0, 0, at, at + 1, at + 2, at + 9, at + 10, at + 25, at + 120, at + 4_000, at + 4_000, at + THREE_DAYS, at + 30 * DAY, at + 300 * DAY, at - 1, book.minimumFinalAfter === 0 ? at + 15 : Math.max(at, book.minimumFinalAfter), Math.max(at, book.minimumFinalAfter + 1)])
+		const clock = poolClock(book, at, at)
+		const finalAfter = random.pick([0, 0, 0, clock, clock + 1, clock + 2, clock + 9, clock + 10, clock + 25, clock + 120, clock + 4_000, clock + THREE_DAYS, clock + 30 * DAY, clock + 300 * DAY, clock - 1, book.minimumFinalAfter, book.minimumFinalAfter + 1])
 		const target = anyRegistered()
 		// Exercise the strict cutoff: act exactly at the deadline, one second before and one after.
 		if (random.int(4) === 0) {
@@ -340,7 +353,7 @@ const generate = (model: Model, random: Random, index: number, threshold: bigint
 			const ops: Op[] = []
 			// Top the triggering question up to the admission threshold first (resolved at execution).
 			if (random.int(6) !== 0) ops.push({ k: 'dep', u, q: target, amount: 0n, thresholdPlus: random.pick([0n, 0n, 1n, 10n ** 18n]), at })
-			ops.push({ k: 'trig', u, q: target, at: at + 9 })
+			ops.push({ k: 'trig', u, q: target, funded: u === '' && random.int(2) === 0, at: at + 9 })
 			return ops
 		}
 		return [{ k: 'xfork', u, q: random.int(8) === 0 ? q : random.pick([0, 1]), at }]
@@ -508,7 +521,8 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 						await transact(ledger, encodeFunctionData({ abi: artifact.abi, functionName: 'checkpoint', args: [id] }), time)
 						return undefined
 					case 'trig':
-						await transact(authority, asAuthority(encodeFunctionData({ abi: artifact.abi, functionName: 'triggerFork', args: [id, questionId(op.q), authority] })), time)
+						if (op.funded) await aux(await token(op.u), encodeFunctionData({ abi: erc20, functionName: 'approve', args: [ledger, (1n << 256n) - 1n] }))
+						await transact(authority, asAuthority(encodeFunctionData({ abi: artifact.abi, functionName: 'triggerFork', args: [id, questionId(op.q), op.funded ? owner : authority] })), time)
 						return undefined
 					case 'xfork': {
 						const repToken = await token(op.u)
@@ -522,7 +536,10 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 					case 'child': {
 						// The fork authority passes the source's fork question, which Zoltar recorded when it forked.
 						const forkQuestion = model.forkQuestion.get(op.u)
-						await transact(authority, asAuthority(encodeFunctionData({ abi: artifact.abi, functionName: 'createChild', args: [id, BigInt(op.outcome), forkQuestion === undefined ? 0n : questionId(forkQuestion), false] })), time)
+						await transact(authority, asAuthority(encodeFunctionData({ abi: artifact.abi, functionName: 'createChild', args: [id, BigInt(op.outcome), forkQuestion === undefined ? 0n : questionId(forkQuestion), op.preserve] })), time)
+						const source = model.books.get(op.u)
+						if (source === undefined) throw new Error('Missing source clock')
+						await aux(authority, encodeFunctionData({ abi: authorityArtifact.abi, functionName: 'setBranchClock', args: [await universeId(`${op.u}${op.outcome}`), source.ts, time + op.delay] }))
 						return undefined
 					}
 					default:
@@ -595,6 +612,7 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 			const reverted = await send(concrete, time)
 			if (outcome.ok && reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(concrete)}: ${reverted}${context()}`
 			if (!outcome.ok && reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(concrete)}${context()}`
+			if (!outcome.ok && reverted !== undefined && !reverted.includes(outcome.why)) return `REVERT-REASON: expected ${outcome.why}, received ${reverted} at ${show(concrete)}${context()}`
 			model.now = lastTime
 			if (!outcome.ok) return undefined
 			next.now = lastTime
@@ -684,6 +702,21 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 		await ethereum.advanceTime(1_000n)
 		baseTime = Number((await client.getBlock()).timestamp) + 10
 		baseline = await ethereum.anvilSnapshot()
+		// The same escrow must survive a failed pull and fork when an approved payer supplies the difference.
+		expect(
+			await run(
+				(_model, index, threshold) =>
+					index === 0
+						? [
+								{ k: 'reg', u: '', q: 0, at: baseTime },
+								{ k: 'dep', u: '', q: 0, amount: threshold - 1n, at: baseTime },
+								{ k: 'trig', u: '', q: 0, at: baseTime },
+								{ k: 'trig', u: '', q: 0, funded: true, at: baseTime },
+							]
+						: undefined,
+				undefined,
+			),
+		).toBeUndefined()
 		const failures: string[] = []
 		const runs = [...Array.from({ length: SEEDS }, (_, offset) => ({ seed: FIRST_SEED + offset, steps: STEPS })), ...REGRESSION_SEEDS]
 		for (const { seed, steps } of runs) {

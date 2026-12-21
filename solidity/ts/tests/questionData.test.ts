@@ -151,14 +151,21 @@ describe('Question Data', () => {
 		await assert.rejects(createQuestion(client, question, sortStringArrayByKeccak(['Yes', label])), /Reserved protocol outcome label/)
 	})
 
-	test.each([' INVALID ', '\u00a0Invalid\u00a0', 'In\u200bvalid', '\ufeffMalformed', 'Invalid\u2060', 'Invalid\u2061', 'Іnvalid', 'Yes\u034f', ' ', '\u200b', 'A  B', 'A'.repeat(65)])('#1352 rejects ambiguous categorical label %s', async label => {
+	test.each(['Yes ', ' INVALID ', '\u00a0Invalid\u00a0', 'In\u200bvalid', '\ufeffMalformed', 'Invalid\u2060', 'Invalid\u2061', 'Іnvalid', 'Yes\u034f', ' ', '\u200b', 'A  B', 'A'.repeat(65)])('#1352 rejects ambiguous categorical label %s', async label => {
 		const question = await futureQuestion({ title: `Ambiguous label ${label}` })
 		await assert.rejects(createQuestion(client, question, sortStringArrayByKeccak(['No', label])), /Outcome label must use 1-64 printable ASCII characters with single interior spaces/)
 	})
 
-	test('#1352 rejects case-folded duplicates even when their raw hashes differ', async () => {
+	test('#1352 accepts exactly 64 printable characters', async () => {
+		const question = await futureQuestion({ title: 'Maximum categorical label' })
+		const labels = sortStringArrayByKeccak(['No', 'a'.repeat(64)])
+		await createQuestion(client, question, labels)
+		assert.deepStrictEqual(await getOutcomeLabels(client, getQuestionId(question, labels)), labels)
+	})
+
+	test.each(['Yes', 'A', 'Z'])('#1352 rejects case-folded duplicates of %s even when their raw hashes differ', async label => {
 		const question = await futureQuestion({ title: 'Duplicate categorical labels' })
-		await assert.rejects(createQuestion(client, question, sortStringArrayByKeccak(['Yes', 'YES', 'No'])), /Outcome labels must be unique ignoring case/)
+		await assert.rejects(createQuestion(client, question, sortStringArrayByKeccak([label.toLowerCase(), label.toUpperCase(), 'No'])), /Outcome labels must be unique ignoring case/)
 	})
 
 	test.each([
@@ -284,6 +291,13 @@ describe('Question Data', () => {
 
 		await createQuestion(client, testScalarQuestion, [])
 		const questionId = getQuestionId(testScalarQuestion, [])
+		const canonical = combineUint256FromTwoWithInvalid(false, testScalarQuestion.numTicks, 0n)
+		assert.strictEqual(await isMalformedAnswerOption(client, questionId, canonical), false)
+		for (let bit = 240n; bit < 255n; bit++) {
+			const reserved = canonical | (1n << bit)
+			assert.strictEqual(await isMalformedAnswerOption(client, questionId, reserved), true)
+			assert.strictEqual(await getAnswerOptionName(client, questionId, reserved), 'Malformed')
+		}
 		const data = await getQuestionData(client, questionId)
 		const fetchedOutcomeLabels = await getOutcomeLabels(client, questionId)
 		assert.strictEqual(data.title, testScalarQuestion.title, 'title mismatch')

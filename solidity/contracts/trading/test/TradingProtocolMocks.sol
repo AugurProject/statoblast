@@ -86,6 +86,43 @@ contract TradingMockShareToken {
 		emit ApprovalForAll(msg.sender, operator, approved);
 	}
 
+	/// @dev Opt in only when testing an inner receiver guard. Public transfers wrap errors like ERC1155.
+	bool private exposeReceiverErrors;
+
+	function setExposeReceiverErrors(bool enabled) external {
+		exposeReceiverErrors = enabled;
+	}
+
+	function _accept(address to, address from, uint256 id, uint256 value, bytes memory data) private {
+		if (exposeReceiverErrors) {
+			require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+			return;
+		}
+		try IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) returns (bytes4 response) {
+			require(response == IERC1155Receiver.onERC1155Received.selector, 'ERC1155: receiver rejected tokens by returning an unexpected single-transfer selector');
+		} catch Panic(uint256) {
+			revert('ERC1155: receiver panicked during single-transfer acceptance check');
+		} catch (bytes memory reason) {
+			require(reason.length == 0, 'ERC1155: receiver rejected tokens during single-transfer acceptance check');
+			revert('ERC1155: transfer target does not implement ERC1155Receiver for single transfers');
+		}
+	}
+
+	function _acceptBatch(address to, address from, uint256[] memory ids, uint256[] memory values, bytes memory data) private {
+		if (exposeReceiverErrors) {
+			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+			return;
+		}
+		try IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) returns (bytes4 response) {
+			require(response == IERC1155Receiver.onERC1155BatchReceived.selector, 'ERC1155: receiver rejected tokens by returning an unexpected batch-transfer selector');
+		} catch Panic(uint256) {
+			revert('ERC1155: receiver panicked during batch-transfer acceptance check');
+		} catch (bytes memory reason) {
+			require(reason.length == 0, 'ERC1155: receiver rejected tokens during batch-transfer acceptance check');
+			revert('ERC1155: transfer target does not implement ERC1155Receiver for batch transfers');
+		}
+	}
+
 	function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes calldata data) external {
 		require(msg.sender == from || approvals[from][msg.sender], 'ERC1155 approval');
 		_transfer(from, to, id, value);
@@ -95,8 +132,8 @@ contract TradingMockShareToken {
 			uint256[] memory values = new uint256[](1);
 			ids[0] = id;
 			values[0] = value;
-			require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
-		} else require(IERC1155Receiver(to).onERC1155Received(msg.sender, from, id, value, data) == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+			_acceptBatch(to, from, ids, values, data);
+		} else _accept(to, from, id, value, data);
 	}
 
 	function setReportSingleTransfersAsBatches(bool value) external {
@@ -107,7 +144,7 @@ contract TradingMockShareToken {
 		require(msg.sender == from || approvals[from][msg.sender], 'ERC1155 approval');
 		require(ids.length == values.length, 'ERC1155 length');
 		for (uint256 index = 0; index < ids.length; index++) _transfer(from, to, ids[index], values[index]);
-		if (to.code.length > 0) require(IERC1155Receiver(to).onERC1155BatchReceived(msg.sender, from, ids, values, data) == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (to.code.length > 0) _acceptBatch(to, from, ids, values, data);
 	}
 
 	function mintCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -119,7 +156,7 @@ contract TradingMockShareToken {
 			balances[ids[index]][account] += amount;
 		}
 		emit TransferBatch(msg.sender, address(0), account, ids, values);
-		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155BatchReceived(msg.sender, address(0), ids, values, '') == IERC1155Receiver.onERC1155BatchReceived.selector, 'Receiver rejected');
+		if (account.code.length > 0) _acceptBatch(account, address(0), ids, values, '');
 	}
 
 	function burnCompleteSets(uint248 universeId, address account, uint256 amount) external {
@@ -133,7 +170,7 @@ contract TradingMockShareToken {
 	function mint(address account, uint256 id, uint256 amount) external {
 		balances[id][account] += amount;
 		emit TransferSingle(msg.sender, address(0), account, id, amount);
-		if (account.code.length > 0) require(IERC1155Receiver(account).onERC1155Received(msg.sender, address(0), id, amount, '') == IERC1155Receiver.onERC1155Received.selector, 'Receiver rejected');
+		if (account.code.length > 0) _accept(account, address(0), id, amount, '');
 	}
 
 	function forceMintWithoutCallback(address account, uint256 id, uint256 amount) external {

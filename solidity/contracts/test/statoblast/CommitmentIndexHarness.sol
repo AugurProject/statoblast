@@ -88,11 +88,11 @@ contract CommitmentIndexHarness {
 	function initBatches(uint96 currentId, uint96 nextId) external {
 		index.initBatches(currentId, nextId);
 	}
-	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch) external {
-		index.importPosition(owner, rep, commitment, price, batch, 0, 0);
+	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint64 order) external {
+		index.importPosition(owner, rep, commitment, price, batch, 0, order);
 	}
-	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 targetCommitment) external {
-		index.importPosition(owner, rep, commitment, price, batch, targetCommitment, 0);
+	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 targetCommitment, uint64 order) external {
+		index.importPosition(owner, rep, commitment, price, batch, targetCommitment, order);
 	}
 
 	function sealImports() external {
@@ -104,11 +104,11 @@ contract CommitmentIndexHarness {
 	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
 		index.updatePosition(id, rep, commitment, price);
 	}
-	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external returns (uint96) {
-		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, 0);
+	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external returns (uint96) {
+		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment);
 	}
-	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external {
-		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, 0);
+	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external {
+		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, minimumCommitment);
 	}
 	function request(uint96 id) external {
 		index.requestReduction(id, 0, 1);

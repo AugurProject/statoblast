@@ -143,6 +143,16 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			}),
 			/ShareToken migrated source balance is locked/,
 		)
+		const share = { address: questionLedgerAddresses.shareToken, abi: statoblast_tokens_ShareToken_ShareToken.abi }
+		const operator = client.account.address
+		const childYes = await client.readContract({ ...share, functionName: 'getTokenId', args: [middleScalarUniverse, QuestionOutcome.Yes] })
+		await writeContractAndWait(openInterestHolder, () => openInterestHolder.writeContract({ ...share, functionName: 'setApprovalForAll', args: [operator, true] }))
+		for (const sender of [openInterestHolder, client]) {
+			for (const ids of [[parentYesTokenId], [childYes, parentYesTokenId]]) {
+				await assert.rejects(sender.simulateContract({ ...share, functionName: 'safeBatchTransferFrom', args: [holderAddress, addressString(TEST_ADDRESSES[3]), ids, ids.map(() => 1n), '0x'] }), /ShareToken migrated source balance is locked/)
+			}
+		}
+		assert.deepStrictEqual(await balanceOfShares(client, share.address, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 		// #1561: both production burn entrypoints reject the forked source pool.
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemShares', args: [0n, MAX_UINT256] }), /Pool inactive/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemCompleteSet', args: [1n, 0n, MAX_UINT256] }), /Forked/)

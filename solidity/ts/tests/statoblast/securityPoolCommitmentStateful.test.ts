@@ -120,7 +120,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entries.push({ peak: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
-						price = random(12n) + 1n
+						price = step % 30 === 1 ? 1n : random(12n) + 1n
 						for (const entry of live()) if (price > entry.peak) entry.peak = price
 						trace.push(`${step}:price(${price})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
@@ -143,17 +143,18 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
 						}
 					} else if (operation === 5 || operation === 6) {
-						const demand = random(sum(healthy(), entry => entry.commitment) + 2n)
+						let demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
-						trace.push(`${step}:tryExecuteReduction(${price},${demand},${target?.id ?? 0n})`)
 						if (target !== undefined) {
 							const eligible = sum(healthy(), entry => entry.commitment)
-							const spare = eligible > demand ? eligible - demand : 0n
 							const ahead = sum(
 								queued().filter(entry => entry.order < target.order),
 								entry => entry.commitment - entry.remaining,
 							)
 							const reduction = target.commitment - target.remaining
+							if (operation === 5 && eligible >= ahead + reduction) demand = eligible - ahead - reduction + random(2n)
+							const spare = eligible > demand ? eligible - demand : 0n
+							trace.push(`${step}:tryExecuteReduction(${price},${demand},${target.id})`)
 							let status = 5n
 							if (target.peak > target.price) status = 6n
 							else if (eligible < demand) status = 2n
@@ -167,10 +168,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 								commitmentReduction: reduction,
 								releasedRep: target.remaining === 0n ? target.rep : 0n,
 							})
+							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [target.id, price, demand] }))
+							tryExecuteReduction(demand, target)
 						}
-						if (target === undefined) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecuteReduction', args: [price, demand] }))
-						else await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [target.id, price, demand] }))
-						tryExecuteReduction(demand, target)
 					} else if (operation === 7) {
 						const ethRate = random(5n) + 1n
 						const total = sum(live(), entry => entry.commitment)
@@ -181,7 +181,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')
-						entry.price = random(12n) + 1n
+						entry.price = entry.peak > entry.price ? entry.peak : random(12n) + 1n
 						const added = random(17n)
 						entry.rep += added
 						principal += added

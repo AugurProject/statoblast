@@ -22,6 +22,29 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 		return { source, bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n } }
 	}
+	// At half the reward ramp, half the pledged REP remains to back the source.
+	for (const [principal, residual] of [
+		[4_199_999_999_999_996n, 0n],
+		[4_200_000_000_000_000n, 1_000_000_000_000_000n],
+		[4_200_000_000_000_006n, 1_000_000_000_000_001n],
+	] as const) {
+		test(`takeover leaves ${residual} commitment for ${principal} attoREP near the minimum`, async () => {
+			const commitment = 3_900_000_000_000_000n
+			await fixture.fundOwners()
+			await fixture.deposit(0, principal)
+			await fixture.deposit(1, E)
+			const source = await fixture.authorize(0, commitment)
+			await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [commitment] }))
+			await fixture.price(2n * E)
+			await fixture.getAnvilWindowEthereum().advanceTime(1799n)
+			const buyer = fixture.client(1)
+			await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, commitment, principal / 2n, E)))
+			expect((await fixture.position((await fixture.owner(1)).positionId)).commitment).toBe(commitment - residual)
+			if (residual === 0n) expect(await fixture.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
+			else expect(await fixture.position(source)).toMatchObject({ rep: principal / 2n, commitment: residual })
+		})
+	}
+
 	test('#1255 an active keeper repairs a target that queued reduction before becoming distressed', async () => {
 		await fixture.fundOwners()
 		await fixture.deposit(0, 105n * E)
