@@ -11,6 +11,8 @@ type CurrencyValueProps = {
 	/** Unit named in the title and copy button when a surrounding label shows it instead of `suffix`. */
 	accessibleUnit?: string
 	className?: string
+	/** Shows a positive amount too small for `decimals` as `< 0.01` instead of its first significant digits, which can run to 18 places. The title keeps the exact value. */
+	compactDust?: boolean
 	/** Renders the value as a copy button. Off by default so amounts are plain text; enable it only where copying the exact value is a real task, such as the header balances. */
 	copyable?: boolean
 	decimals?: number
@@ -26,15 +28,17 @@ type CurrencyValueProps = {
 	value: bigint | undefined
 }
 
-function getDisplayNumber({ decimals, exactWhenRoundedToZero, notation, precision, rounding, units, value }: { decimals: number; exactWhenRoundedToZero: boolean; notation: AmountNotation; precision: 'exact' | 'rounded'; rounding: AmountRounding; units: number; value: bigint }) {
+function getDisplayNumber({ compactDust, decimals, exactWhenRoundedToZero, notation, precision, rounding, units, value }: { compactDust: boolean; decimals: number; exactWhenRoundedToZero: boolean; notation: AmountNotation; precision: 'exact' | 'rounded'; rounding: AmountRounding; units: number; value: bigint }) {
 	if (precision === 'exact') return { approximate: false, text: formatCurrencyBalance(value, units) }
 	const absoluteValue = value < 0n ? -value : value
 	if (exactWhenRoundedToZero && absoluteValue < 10n ** BigInt(Math.max(units - decimals, 0))) return { approximate: false, text: formatCurrencyBalance(value, units) }
+	const smallestShown = 10n ** BigInt(Math.max(units - decimals, 0))
+	if (compactDust && value > 0n && value < smallestShown) return { approximate: true, text: `< ${formatCurrencyBalance(smallestShown, units)}` }
 	const formatted = formatAmount(value, { decimals, notation, rounding, units })
 	return { approximate: formatted.approximate, text: withApproximateMarker(formatted) }
 }
 
-export function CurrencyValue({ accessibleUnit, className = '', copyable = false, decimals = 2, exactWhenRoundedToZero = false, loading = false, notation = 'standard', precision = 'rounded', rounding = 'nearest', suffix = '', units = 18, value }: CurrencyValueProps) {
+export function CurrencyValue({ accessibleUnit, className = '', compactDust = false, copyable = false, decimals = 2, exactWhenRoundedToZero = false, loading = false, notation = 'standard', precision = 'rounded', rounding = 'nearest', suffix = '', units = 18, value }: CurrencyValueProps) {
 	const exactValue = value === undefined ? undefined : formatCurrencyBalance(value, units)
 	// Copied text uses ordinary spaces so pasting it elsewhere never carries the no-break grouping separator.
 	const copyValue = exactValue === undefined ? undefined : toPlainGrouping(exactValue)
@@ -51,7 +55,7 @@ export function CurrencyValue({ accessibleUnit, className = '', copyable = false
 	if (value === undefined || exactValue === undefined || copyValue === undefined) return <span className={`currency-value unavailable ${className}`}>{getMetricPlaceholderPresentation(value)?.placeholder}</span>
 
 	const exactSuffix = formatUnitSuffix(suffix)
-	const displayNumber = getDisplayNumber({ decimals, exactWhenRoundedToZero, notation, precision, rounding, units, value })
+	const displayNumber = getDisplayNumber({ compactDust, decimals, exactWhenRoundedToZero, notation, precision, rounding, units, value })
 	const renderedValue = (
 		<span className='currency-value-number-unit'>
 			{displayNumber.text}

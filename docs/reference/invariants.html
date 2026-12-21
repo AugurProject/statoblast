@@ -2094,7 +2094,7 @@
 					<details class="invariant-entry" id="i-payout-split">
 						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned winning payouts</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For winning deposits, local or carried, both REP paid and REP burned are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly.</div>
+							<div class="invariant-property">For winning deposits, local or carried, both the payout and the assessed haircut are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly. A claim burns its assessed haircut unless the fork already paid it.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

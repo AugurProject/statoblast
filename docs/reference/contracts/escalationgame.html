@@ -124,13 +124,13 @@
 					>
 				</div>
 				<h3 id="winning-deposit-payout">Winning-deposit payout</h3>
-				<p>For an ordinary settlement, binding capital is the median outcome balance at settlement; no outcome balance can exceed the non-decision threshold. The reward-eligible cap is binding capital plus binding capital divided by <code>EXCESS_REWARD_WINDOW_DIVISOR</code> (2), so only the portion of winning deposits up to 1.5 × binding capital participates in the escalation reward. Of the binding capital, <code>3 / 5</code> funds the reward pool and <code>2 / 5</code> funds the escalation-haircut pool; both are shared pro rata across the reward-eligible principal, which is the smaller of the winning outcome balance and that cap.</p>
+				<p>Binding capital is the median outcome balance at settlement; no outcome balance can exceed the non-decision threshold. The reward-eligible cap is binding capital plus binding capital divided by <code>EXCESS_REWARD_WINDOW_DIVISOR</code> (2), so only the portion of winning deposits up to 1.5 × binding capital participates in the escalation reward. Of the binding capital, <code>3 / 5</code> funds the reward pool and <code>2 / 5</code> funds the escalation-haircut pool; both are shared pro rata across the reward-eligible principal, which is the smaller of the winning outcome balance and that cap.</p>
 				<p>Let binding capital be <code>10 REP</code>, so the reward-eligible cap is <code>15 REP</code>, the reward pool is <code>6 REP</code>, and the escalation-haircut pool is <code>4 REP</code>. If the winning outcome holds <code>15 REP</code> and one deposit contributed <code>5 REP</code> as the final deposit, from cumulative 10 REP to 15 REP:</p>
 				<ul>
 					<li>Principal returned: <code>5 REP</code>.</li>
 					<li>Escalation reward: the difference of the rounded cumulative reward allocations at 15 REP and 10 REP is <code>2 REP</code>.</li>
 					<li>Winning payout: <code>5 + 2 = 7 REP</code>.</li>
-					<li>Haircut burned: the difference of the rounded cumulative burn allocations is <code>1.333333333333333334 REP</code> at attoREP precision.</li>
+					<li>Haircut burned: the difference of the rounded cumulative burn allocations is <code>1.333333333333333334 REP</code> at attoREP precision. If a universe fork already paid the haircut, the claim burns nothing.</li>
 				</ul>
 				<p>A winning deposit position above <code>15 REP</code> returns its principal without an escalation reward. REP burns in the universe lower its fork threshold but never change this payout.</p>
 			</article>

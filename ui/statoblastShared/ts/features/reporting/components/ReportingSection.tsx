@@ -145,7 +145,7 @@ export function ReportingSection({
 	else if (reportingStatus === 'not-started' && selectedOutcome !== undefined) takeLeadReason = reportingCopy.takeLeadBeforeFirstReport
 	const replyPreset = (kind: 'day' | 'twoDays') => {
 		const amount = reply?.[kind]
-		if (amount === 0n) return { kind, amount: undefined, reason: reportingCopy.replyAlreadyCovered(kind === 'day' ? 24 : 48) }
+		if (amount === 0n) return { kind, amount: undefined, reason: reportingCopy.replyAlreadyCovered(reply?.twoDays === 0n ? 48 : 24) }
 		const unavailableReason = hasSelectedOutcomeCapacity ? reportingCopy.replyUnavailable : minimumReason
 		return { kind, amount, reason: amount === undefined ? unavailableReason : undefined }
 	}
@@ -156,9 +156,18 @@ export function ReportingSection({
 		...(reportingStatus === 'active' ? [] : [{ kind: 'min' as const, amount: hasSelectedOutcomeCapacity ? minimumOutcomeChangeContribution.amountAttoRep : undefined, reason: minimumReason }]),
 		{ kind: 'takeLead', amount: takeLeadAmount, reason: takeLeadReason },
 	] as const
-	const presetBlocker = reportControlsLocked ? undefined : [...outcomePresets.map(preset => preset.reason), maxProfitContribution.reason].find(reason => reason !== undefined && !isRedundantPresetReason(reason))
+	const presetBlockers = reportControlsLocked
+		? []
+		: [...outcomePresets, { kind: 'reward', reason: maxProfitContribution.reason }]
+				.filter(({ reason }, index, presets) => reason !== undefined && !isRedundantPresetReason(reason) && presets.findIndex(preset => preset.reason === reason) === index)
+				// One line explains the unavailable shortcuts, except that both reply shortcuts always state their own reason.
+				.filter(({ kind }, index) => index === 0 || kind === 'twoDays')
+	const describePreset = (reason: string | undefined) => {
+		const blocker = presetBlockers.find(preset => preset.reason === reason)
+		return blocker === undefined ? undefined : `${presetBlockerId}-${blocker.kind}`
+	}
 	const maxContributionAmount = getReportingMaxContribution({ availableReportingRep, details: effectiveReportingDetails, forkConfirmed: forkConfirmation.confirmed, selectedOutcome, usesWalletFunding: true })
-	const presetReasons = [minimumOutcomeChangeContribution.reason, maxProfitContribution.reason, maxContributionAmount.reason].filter((reason, index, reasons) => reason !== undefined && !isRedundantPresetReason(reason) && reason !== presetBlocker && reasons.indexOf(reason) === index)
+	const presetReasons = [minimumOutcomeChangeContribution.reason, maxProfitContribution.reason, maxContributionAmount.reason].filter((reason, index, reasons) => reason !== undefined && !isRedundantPresetReason(reason) && !presetBlockers.some(blocker => blocker.reason === reason) && reasons.indexOf(reason) === index)
 	const reportGuardParameters = {
 		actualDepositAmount: actualReportDepositAmount,
 		accountAddress: accountState.address,
@@ -332,7 +341,7 @@ export function ReportingSection({
 											onReportingFormChange({ reportAmount })
 										}}
 										disabled={reportControlsLocked || amount === undefined}
-										aria-describedby={presetBlocker !== undefined && reason === presetBlocker ? presetBlockerId : undefined}
+										aria-describedby={describePreset(reason)}
 										title={reportControlsLocked ? reportControlsLockedReason : reason}
 									>
 										{reportingCopy.minimumPreset(kind, amount === undefined ? undefined : <RepAmount rounding='up' value={amount} />)}
@@ -347,7 +356,7 @@ export function ReportingSection({
 										onReportingFormChange({ reportAmount: formatCurrencyInputBalance(maxProfitContribution.amountAttoRep) })
 									}}
 									disabled={reportControlsLocked || maxProfitContribution.amountAttoRep === undefined}
-									aria-describedby={presetBlocker !== undefined && maxProfitContribution.reason === presetBlocker ? presetBlockerId : undefined}
+									aria-describedby={describePreset(maxProfitContribution.reason)}
 									title={reportControlsLocked ? reportControlsLockedReason : maxProfitContribution.reason}
 								>
 									{reportingCopy.rewardPreset(maxProfitContribution.amountAttoRep === undefined ? undefined : <RepAmount value={maxProfitContribution.amountAttoRep} />)}
@@ -363,7 +372,9 @@ export function ReportingSection({
 									{replyWarning !== undefined && <UserMessage tone='warning' detail={replyWarning} />}
 								</div>
 							)}
-							{presetBlocker === undefined ? undefined : <UserMessage id={presetBlockerId} className='detail' detail={presetBlocker} />}
+							{presetBlockers.map(({ kind, reason }) => (
+								<UserMessage key={kind} id={`${presetBlockerId}-${kind}`} className='detail' detail={reason} />
+							))}
 
 							{actualReportDepositAmount === undefined || selectedAmount === undefined || actualReportDepositAmount === selectedAmount ? undefined : (
 								<UserMessage

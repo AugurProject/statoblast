@@ -53,7 +53,7 @@ const accountingExamplesByContract: ReadonlyMap<string, readonly AccountingExamp
 				heading: 'Winning-deposit payout',
 				blocks: [
 					paragraph(
-						`For an ordinary settlement, binding capital is the median outcome balance at settlement; no outcome balance can exceed the non-decision threshold. The reward-eligible cap is binding capital plus binding capital divided by \`EXCESS_REWARD_WINDOW_DIVISOR\` (${escalationRules.excessRewardWindowDivisor}), so only the portion of winning deposits up to ${capCeilingFactor} × binding capital participates in the escalation reward. Of the binding capital, \`${escalationRules.rewardPoolNumerator} / ${escalationRules.poolDenominator}\` funds the reward pool and \`${escalationRules.haircutPoolNumerator} / ${escalationRules.poolDenominator}\` funds the escalation-haircut pool; both are shared pro rata across the reward-eligible principal, which is the smaller of the winning outcome balance and that cap.`,
+						`Binding capital is the median outcome balance at settlement; no outcome balance can exceed the non-decision threshold. The reward-eligible cap is binding capital plus binding capital divided by \`EXCESS_REWARD_WINDOW_DIVISOR\` (${escalationRules.excessRewardWindowDivisor}), so only the portion of winning deposits up to ${capCeilingFactor} × binding capital participates in the escalation reward. Of the binding capital, \`${escalationRules.rewardPoolNumerator} / ${escalationRules.poolDenominator}\` funds the reward pool and \`${escalationRules.haircutPoolNumerator} / ${escalationRules.poolDenominator}\` funds the escalation-haircut pool; both are shared pro rata across the reward-eligible principal, which is the smaller of the winning outcome balance and that cap.`,
 					),
 					paragraph(
 						`Let binding capital be \`${rep(example.bindingCapitalAttoRep)} REP\`, so the reward-eligible cap is \`${rep(payout.rewardEligibleCapAttoRep)} REP\`, the reward pool is \`${rep(payout.rewardPoolAttoRep)} REP\`, and the escalation-haircut pool is \`${rep(payout.haircutPoolAttoRep)} REP\`. If the winning outcome holds \`${rep(example.winningOutcomeBalanceAttoRep)} REP\` and one deposit contributed \`${rep(example.depositAmountAttoRep)} REP\` as the final deposit, from cumulative 10 REP to 15 REP:`,
@@ -62,7 +62,7 @@ const accountingExamplesByContract: ReadonlyMap<string, readonly AccountingExamp
 						`Principal returned: \`${rep(example.depositAmountAttoRep)} REP\`.`,
 						`Escalation reward: the difference of the rounded cumulative reward allocations at 15 REP and 10 REP is \`${rep(payout.rewardAttoRep)} REP\`.`,
 						`Winning payout: \`${rep(example.depositAmountAttoRep)} + ${rep(payout.rewardAttoRep)} = ${rep(payout.payoutAttoRep)} REP\`.`,
-						`Haircut burned: the difference of the rounded cumulative burn allocations is \`${rep(payout.burnAttoRep)} REP\` at attoREP precision.`,
+						`Haircut burned: the difference of the rounded cumulative burn allocations is \`${rep(payout.burnAttoRep)} REP\` at attoREP precision. If a universe fork already paid the haircut, the claim burns nothing.`,
 					),
 					paragraph(`A winning deposit position above \`${rep(payout.rewardEligibleCapAttoRep)} REP\` returns its principal without an escalation reward. REP burns in the universe lower its fork threshold but never change this payout.`),
 				],
