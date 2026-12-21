@@ -43,7 +43,7 @@
 						<tr>
 							<td><code>mint(account, valueAttoRep)</code><wbr /></td>
 							<td><code>Zoltar</code> only</td>
-							<td><code>account</code> is nonzero; resulting ERC-20 supply does not exceed theoretical supply.</td>
+							<td><code>account</code> is nonzero. Zoltar enforces the theoretical supply bound by capping each migrator’s cumulative mints per child at their parent migration credit.</td>
 							<td>Mints branch REP to an account.</td>
 							<td>ERC-20 <code>Transfer</code> from the zero address</td>
 						</tr>
