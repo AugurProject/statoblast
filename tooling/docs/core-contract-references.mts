@@ -258,7 +258,7 @@ export const coreContractReferences: ContractReference[] = [
 						name: 'mint',
 					},
 				],
-				preconditions: '`account` is nonzero; resulting ERC-20 supply does not exceed theoretical supply.',
+				preconditions: '`account` is nonzero. Zoltar enforces the theoretical supply bound by capping each migrator’s cumulative mints per child at their parent migration credit.',
 				signals: 'ERC-20 `Transfer` from the zero address',
 			},
 			{
