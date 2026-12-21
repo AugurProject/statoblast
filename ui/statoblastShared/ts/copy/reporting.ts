@@ -68,7 +68,6 @@ export const refreshFinalizedOutcomeReason = 'Reporting has ended. Refresh to ch
 export const questionFinalizationRequired = 'Claim deposits after the question resolves.'
 export const reportingAlreadyResolved = 'Reporting has already resolved.'
 export const invalidReportAmount = 'The reporting game would not accept this amount.'
-export const enterMinimumReport = (amount: string) => `Enter at least ${amount} to meet the minimum report.`
 export const thresholdTooLow = 'The non-decision threshold is too low to open reporting.'
 export const minimumReportRequired = (amount: string) => `Enter at least ${amount} to start the reporting game.`
 export const reportPreviewUnavailable = 'Unable to check how much REP this report would stake.'
@@ -92,12 +91,13 @@ export function replyWarning<Amount>(seconds: bigint, topUp: Amount | undefined)
 	const warning = seconds === 0n ? 'A last-second challenge could win before you can reply.' : 'Less than 24h to respond.'
 	return topUp === undefined ? [warning] : [warning, ' Add ', topUp, ' for 24h.']
 }
+export const replyAlreadyCovered = (hours: 24 | 48) => `This side already has at least ${hours}h to reply if overtaken.`
 export const replyUnavailable = 'The requested reply time is unavailable before non-decision.'
 export const replyLabel = 'Time to reply if overtaken at the deadline'
 export const replyFirst = 'The first report normally requires 1.3 times the start bond. The time to reply depends on the curve. An unchallenged report still ends at the initial deadline.'
 export const replyStake = <Amount>(minimum: Amount, extra: Amount): CopyParts<Amount> => ['Minimum to lead ', minimum, ' · Above minimum ', extra]
 const minimumPresetLabels = { day: '+24h', twoDays: '+48h', min: 'Min', takeLead: 'Take the lead' } as const
-/** The reporting presets fill the minimum report or the smallest amount needed to take the lead. */
+/** The reporting presets fill a reply window, the minimum first report, or the smallest amount needed to take the lead. */
 export const minimumPreset = <Amount>(kind: keyof typeof minimumPresetLabels, amount?: Amount): CopyParts<Amount> => (amount === undefined ? [minimumPresetLabels[kind]] : [minimumPresetLabels[kind], ' (', amount, ')'])
 export const rewardPreset = <Amount>(amount?: Amount): CopyParts<Amount> => (amount === undefined ? ['Full reward share'] : ['Full reward share (', amount, ')'])
 export const reportAmountPlaceholder = '0'
@@ -134,7 +134,7 @@ export const reportingApprovalAction = 'reporting'
 export const reportAmountRequired = 'Enter a report amount.'
 export const forkTriggerConfirmationAndApprovalRequired = 'Confirm the non-decision warning and approve REP for this question before reporting.'
 export const maxBelowForkHint = <Amount>(amount: Amount): CopyParts<Amount> => ['Max stops at ', amount, ', just below the non-decision threshold. Confirm the warning to fill the side.']
-export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves less than the minimum report. Enter the amount that ends reporting without a decision.'
+export const maxBelowForkReason = 'Max stops below the non-decision threshold, which leaves nothing to report. Enter the amount that ends reporting without a decision.'
 export const reportAndEndReportingLabel = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount} REP`
 export const reportForkReviewTitle = (outcome: string, amount: string) => `Report ${outcome} & end reporting · ${amount}\u00a0REP`
 export const reportForkReviewDescription = (outcome: string) => `Fills ${outcome} to the non-decision threshold while another side is already there. Reporting ends without a decision, deposits lock, and the question can only resolve through a universe fork. This can’t be undone.`

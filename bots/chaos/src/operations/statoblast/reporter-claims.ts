@@ -1,13 +1,13 @@
 import type { EcosystemSnapshot, OperationDefinition } from '../types.ts'
 import { choose, eligible, encodeStep, eventEvidence, mixSeed, planBase } from '../planning.ts'
-import { BINARY_OUTCOME_NONE, compareDecimalStrings, escalationWithdrawalSafe, lifecycleBatches } from './planning.ts'
+import { BINARY_OUTCOME_NONE, CLAIM_DEPOSIT_SIGNATURE, compareDecimalStrings, escalationWithdrawalSafe, lifecycleBatches } from './planning.ts'
 import { questionLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 
 function escalationWithdrawalCandidates(snapshot: EcosystemSnapshot) {
 	return snapshot.pools.flatMap(pool => {
 		if (pool.systemState !== 0 || pool.questionOutcome === BINARY_OUTCOME_NONE || !escalationWithdrawalSafe(snapshot, pool)) return []
 		const deposits = snapshot.escalationDeposits
-			.filter(deposit => !deposit.claimed && (pool.escalationForkContinuation || deposit.outcome === pool.questionOutcome) && deposit.pool.toLowerCase() === pool.address.toLowerCase() && deposit.vault.toLowerCase() === snapshot.wallet.address.toLowerCase())
+			.filter(deposit => !deposit.claimed && deposit.outcome === pool.questionOutcome && deposit.pool.toLowerCase() === pool.address.toLowerCase() && deposit.vault.toLowerCase() === snapshot.wallet.address.toLowerCase())
 			.sort((left, right) => compareDecimalStrings(left.depositIndex, right.depositIndex))
 		return [...new Set(deposits.map(deposit => deposit.outcome))].flatMap(outcome => lifecycleBatches(deposits.filter(deposit => deposit.outcome === outcome)).map(batch => ({ deposits: batch, outcome, pool })))
 	})
@@ -24,18 +24,16 @@ function escalationWithdrawalMetadata(candidate: ReturnType<typeof escalationWit
 
 function buildEscalationWithdrawalPlan(snapshot: EcosystemSnapshot, candidate: ReturnType<typeof escalationWithdrawalCandidates>[number]) {
 	const indexes = escalationWithdrawalIndexes(candidate)
-	const winning = candidate.outcome === candidate.pool.questionOutcome
-	const signature = winning ? 'ClaimDeposit(address,uint8,uint256,uint256,uint256,uint256,bool)' : 'LosingDepositSettled(uint256,address,uint8,uint256)'
 	return planBase({
 		definitionId: withdrawEscalation.id,
 		ecosystem: 'statoblast',
 		label: withdrawEscalation.label,
 		metadata: escalationWithdrawalMetadata(candidate),
-		postconditions: [winning ? 'Every selected winning deposit emits ClaimDeposit and is marked terminal by the canonical index' : 'Every selected losing deposit emits LosingDepositSettled and is marked terminal by the canonical index'],
+		postconditions: ['Every selected winning deposit emits ClaimDeposit and is marked terminal by the canonical index'],
 		priority: 'urgent',
 		risk: 'low',
 		snapshot,
-		steps: [encodeStep({ abi: questionLedgerAbi, args: [candidate.outcome, indexes], evidence: [eventEvidence(candidate.pool.escalationGame, signature)], functionName: 'withdrawFromEscalationGame', id: 'withdraw-escalation', label: 'Withdraw resolved escalation deposits', to: candidate.pool.address })],
+		steps: [encodeStep({ abi: questionLedgerAbi, args: [candidate.outcome, indexes], evidence: [eventEvidence(candidate.pool.escalationGame, CLAIM_DEPOSIT_SIGNATURE)], functionName: 'withdrawFromEscalationGame', id: 'withdraw-escalation', label: 'Withdraw resolved escalation deposits', to: candidate.pool.address })],
 	})
 }
 
@@ -55,7 +53,7 @@ export const withdrawEscalation: OperationDefinition = {
 	},
 	classification: 'lifecycle-obligation',
 	contract: 'QuestionLedger',
-	description: 'Withdraws indexed wallet escalation deposits after the pool question resolves.',
+	description: 'Withdraws indexed winning wallet escalation deposits after the pool question resolves.',
 	discoveryInputs: ['canonical escalation deposit index', 'pool question outcome and lifecycle'],
 	ecosystem: 'statoblast',
 	evaluate(snapshot) {

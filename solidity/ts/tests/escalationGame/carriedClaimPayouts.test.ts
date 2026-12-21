@@ -118,7 +118,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 0n, 'terminal losing carry should become sweepable after every logical liability is zero')
 	})
 
-	test('carried claims reserve unpaid burns against actual tokens', async () => {
+	test('a carried claim requires custody to hold the whole winner reserve, unpaid burns included', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 100n * reportBond)
 		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 20n * reportBond)
@@ -131,14 +131,16 @@ describe('Escalation Game: carried claim payouts', () => {
 		await fundEscalationGame(child.escalationGameAddress, 148n * reportBond)
 		const yesCarryBefore = await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes)
 		const walletBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
-		await assert.rejects(claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Escrow low/)
+		await assert.rejects(claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Winner reserve underfunded/)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), yesCarryBefore, 'failed funding check must not consume the deposit')
 		assert.strictEqual(await readIsDepositConsumed(client, child.escalationGameAddress, depositIdOf(parent.escalationGameAddress, QuestionOutcome.Yes, 0n)), false, 'failed funding check must not record the deposit as consumed')
 		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(0n), client.account.address), walletBefore, 'failed funding check must not pay the winner')
-		await fundEscalationGame(child.escalationGameAddress, 32n * reportBond)
+		// The winners are owed their 400 bonds, 60% of the 320-bond median as reward and 40% as the burn: 720 bonds.
+		await fundEscalationGame(child.escalationGameAddress, 572n * reportBond)
 		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
-		assert.strictEqual(await readBacking(child.escalationGameAddress), 0n, 'payout plus burn consumes the funded tokens')
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 300n * reportBond, 'token expenditure must not touch local losing principal accounting')
+		assert.strictEqual(await readBacking(child.escalationGameAddress), 540n * reportBond, 'the claim spends its 148-bond payout and 32-bond burn')
+		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'winningReserveAttoRep' }), 540n * reportBond, 'the remaining winner stays fully reserved')
+		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the first claim retires all losing principal')
 	})
 
 	test('losing carried claims are unnecessary and cannot drain aggregate backing', async () => {

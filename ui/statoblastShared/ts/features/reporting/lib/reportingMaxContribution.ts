@@ -40,6 +40,6 @@ export function getReportingMaxContribution({
 	const forkTriggerAmount = getReportingForkTriggerAmount(details, selectedOutcome)
 	const stopsBelowFork = forkTriggerAmount !== undefined && cappedAmount >= forkTriggerAmount && !forkConfirmed
 	if (stopsBelowFork) cappedAmount = forkTriggerAmount - 1n
-	if (cappedAmount < details.startBondAttoRep) return { amountAttoRep: undefined, reason: stopsBelowFork ? reportingCopy.maxBelowForkReason : reportingCopy.selectedSideBelowMinimumReason }
+	if (cappedAmount <= 0n) return { amountAttoRep: undefined, reason: reportingCopy.maxBelowForkReason }
 	return { amountAttoRep: cappedAmount, reason: undefined, stopsBelowFork }
 }

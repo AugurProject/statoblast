@@ -7,7 +7,6 @@ import { escalationGameAbi, questionLedgerAbi } from '@zoltar/bot-shared/contrac
 import { CLAIM_DEPOSIT_ABI, CLAIM_DEPOSIT_SIGNATURE } from './planning.ts'
 
 function buildResidualSweepPlan(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
-	const signature = pool.escalationForkContinuation ? 'ForkContinuationResidualRepBurned(uint256)' : 'OrdinaryResidualRepBurned(uint256)'
 	return planBase({
 		definitionId: sweepResidualEscalation.id,
 		ecosystem: 'statoblast',
@@ -17,7 +16,7 @@ function buildResidualSweepPlan(snapshot: EcosystemSnapshot, pool: PoolSnapshot)
 		priority: 'random',
 		risk: 'low',
 		snapshot,
-		steps: [encodeStep({ abi: escalationGameAbi, evidence: [eventEvidence(pool.escalationGame, signature)], functionName: 'sweepResidualRepToQuestionLedger', id: 'sweep-residual', label: 'Sweep terminal escalation REP', to: pool.escalationGame })],
+		steps: [encodeStep({ abi: escalationGameAbi, evidence: [eventEvidence(pool.escalationGame, 'ResidualRepBurned(uint256)')], functionName: 'sweepResidualRepToQuestionLedger', id: 'sweep-residual', label: 'Sweep terminal escalation REP', to: pool.escalationGame })],
 	})
 }
 
@@ -32,7 +31,7 @@ export const sweepResidualEscalation: OperationDefinition = {
 	classification: 'selectable',
 	contract: 'EscalationGame',
 	description: 'Selectably sweeps terminal ownerless escalation REP only after the exact mutation succeeds in an anchored simulation.',
-	discoveryInputs: ['escalation finality', 'unresolved principal', 'escrow totals', 'REP balance', 'anchored mutation simulation'],
+	discoveryInputs: ['escalation finality', 'winner reserve', 'REP balance', 'anchored mutation simulation'],
 	ecosystem: 'statoblast',
 	evaluate: snapshot => eligible(snapshot.pools.some(pool => pool.escalationResidualSweepExpectedSuccess) ? undefined : 'No escalation game has a simulated terminal residual sweep'),
 	id: 'statoblast.escalation.sweep-residual',

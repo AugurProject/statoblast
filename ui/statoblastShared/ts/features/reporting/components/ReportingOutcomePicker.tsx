@@ -72,7 +72,7 @@ export function ReportingOutcomePicker({
 							<span className='statoblast-report-option-label'>
 								<strong>{side.label}</strong>
 								<span className='detail'>
-									<CurrencyValue value={side.balance} suffix={commonCopy.rep} /> {reportingCopy.outcomeRepStaked}
+									<CurrencyValue compactDust value={side.balance} suffix={commonCopy.rep} /> {reportingCopy.outcomeRepStaked}
 									{canLead ? (
 										<>
 											{' · '}

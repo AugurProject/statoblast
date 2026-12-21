@@ -143,7 +143,7 @@ export const renderAddressProfilePage = (deps: AddressProfileDeps, item: RichLis
 		'Escalation deposit positions',
 		(item.escalation_positions ?? []).map(position => {
 			let state = 'Unconsumed losing principal'
-			if (position['consumed_block'] != null) state = `Consumed at block ${position['consumed_block']} (${['winning claim', 'losing settlement'][Number(position['consumption_reason'])] ?? 'unknown consumption reason'})`
+			if (position['consumed_block'] != null) state = `Consumed at block ${position['consumed_block']} (winning claim)`
 			else if (position['retired_block'] != null) state = `Losing principal retired by settlement at block ${position['retired_block']}`
 			else if (position['final_resolution'] == null || position['final_resolution'] === '3') state = 'Pending resolution'
 			else if (position['final_resolution'] === position['outcome']) state = 'Unconsumed winning principal; see tagged payout evidence'
