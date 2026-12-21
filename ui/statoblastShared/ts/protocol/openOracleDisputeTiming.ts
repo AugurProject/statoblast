@@ -30,5 +30,5 @@ export async function requireOpenOracleDisputeSubmissionWindow(client: Pick<Read
 	if (currentClock === undefined) throw new Error(oracleErrors.disputeClock)
 	const guard = getOpenOracleDisputeSubmissionTimingGuard({ ...state.latest.game, currentClock, timeType })
 	if (guard !== undefined) throw new Error(guard)
-	return state
+	return { state, block, window: { timeType, settlement: state.latest.game.reportTimestamp + state.latest.game.settlementTime } }
 }

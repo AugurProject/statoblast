@@ -506,8 +506,10 @@ for (const choice of ['default', 'buffered', 'custom'] as const) {
 			expect(approvalInput.isConnected).toBe(true)
 			expect(approvalInput.hasAttribute('disabled')).toBe(true)
 			expect(rendered.container.querySelectorAll('.approval-amount-field')).toHaveLength(1)
+			controller.setReviewRows(1, [{ label: 'Include by', value: '2026-01-01 00:20:00 UTC' }])
 			const nextReview = controller.review()
 			await act(() => undefined)
+			expect(queries.getByText('2026-01-01 00:20:00 UTC')).not.toBeNull()
 			expect(rendered.container.querySelector('.transaction-funding')).toBe(funding)
 			await act(() => {
 				fireEvent.click(queries.getByRole('button', { name: /Request price/ }))
