@@ -17,7 +17,7 @@ export const sourceSizeAllowances = new Map<string, SourceSizeAllowance>([
 	...allowances('The arbitrage executor consolidates its V4 hedge and callback authentication so the shared execution guard and native settlement remain in one contract.', [['bots/open-oracle-arbitrager/contracts/OpenOracleArbitrageExecutor.sol', 648]]),
 	...allowances('Bot QA and documentation capture scripts grew with every dashboard surface they exercise.', [['bots/chaos/scripts/capture-dashboard-qa.mts', 884]]),
 	...allowances('Documentation runtime bundles and Solidity-side TypeScript utilities still need responsibility extraction.', [
-		['solidity/ts/testSupport/coverage/traceToSource.ts', 832],
+		['solidity/ts/testSupport/coverage/traceToSource.ts', 826],
 		['solidity/ts/testSupport/simulator/AnvilWindowEthereum.ts', 602],
 	]),
 ])
