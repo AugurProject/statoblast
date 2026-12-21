@@ -96,13 +96,14 @@ export const requestPrice = async (client: WriteClient, priceFeed: Address) => {
 export const requestPriceWithValue = async (client: WriteClient, priceFeed: Address, value: bigint, proposedRepPerCollateralPrice?: bigint, requestedInitialRawCollateral = 0n, bountyAttoEth = value) => {
 	const resolvedInitialReportPrice = proposedRepPerCollateralPrice ?? (await getDefaultInitialReportPrice(client, priceFeed))
 	const { minimumToken1ReportRawCollateral } = await fundCoordinatorInitialReport(client, priceFeed, resolvedInitialReportPrice, requestedInitialRawCollateral)
+	const inclusionDeadline = (await client.getBlock()).timestamp + 120n
 	const budget = requestedInitialRawCollateral > minimumToken1ReportRawCollateral ? requestedInitialRawCollateral : minimumToken1ReportRawCollateral
 	return await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceFeed,
-			args: [resolvedInitialReportPrice, budget, bountyAttoEth],
+			args: [resolvedInitialReportPrice, budget, bountyAttoEth, inclusionDeadline],
 			value,
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),

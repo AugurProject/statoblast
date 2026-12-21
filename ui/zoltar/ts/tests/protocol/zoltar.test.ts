@@ -53,7 +53,7 @@ describe('zoltar contract helpers', () => {
 		const reads: string[] = []
 		const client = createReadClient({
 			multicallResponses: [
-				[REP_TOKEN, [1n, 42n, 2n, REP_TOKEN, 123n], 1n, 100n, 10n],
+				[[1n, 42n, 2n, REP_TOKEN, 123n], 10n],
 				['REP', 'REP', 8n],
 				[[1n, 41n, 0n, REP_TOKEN, 77n], REP_TOKEN],
 			],
@@ -68,6 +68,7 @@ describe('zoltar contract helpers', () => {
 					expect(request.args).toEqual([41n, 2n])
 					return 'Alpha'
 				},
+				getForkThresholdAttoRep: async () => 100n,
 				getUniverseTheoreticalSupplyAttoRep: async () => {
 					reads.push('supply')
 					return 1000n
@@ -170,9 +171,11 @@ describe('zoltar contract helpers', () => {
 	})
 
 	test('loadZoltarUniverseSummary returns undefined for an unknown universe after its first batch', async () => {
-		const client = createReadClient({
-			multicallResponses: [[zeroAddress, [0n, 0n, 0n, zeroAddress, 0n], 0n, 1n, 5n]],
-			readContractHandlers: {},
+		const client = testDouble<MockReadClient>({
+			multicall: async ({ contracts }: { contracts: readonly { functionName: string }[] }) => {
+				expect(contracts.map(contract => contract.functionName)).toEqual(['universes', 'forkBurnDivisor'])
+				return [[0n, 0n, 0n, zeroAddress, 0n], 5n]
+			},
 		})
 		expect(await loadZoltarUniverseSummary(client, 999n)).toBeUndefined()
 	})
@@ -180,11 +183,12 @@ describe('zoltar contract helpers', () => {
 	test('loadZoltarUniverseSummary returns a non-forked universe summary for an active universe', async () => {
 		const client = createReadClient({
 			multicallResponses: [
-				[REP_TOKEN, [0n, 9n, 0n, getAddress('0x00000000000000000000000000000000000000ff'), 123n], 0n, 999n, 5n],
+				[[0n, 9n, 0n, REP_TOKEN, 123n], 5n],
 				['Augur Reputation 5', 'REP5', 5n],
 				[QUESTION_TUPLE_BINARY, 0n],
 			],
 			readContractHandlers: {
+				getForkThresholdAttoRep: async () => 999n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 111n,
 				getOutcomeLabels: async () => ['Yes', 'No'],
 				...lineageHandlers,
@@ -211,11 +215,12 @@ describe('zoltar contract helpers', () => {
 	test('loadZoltarUniverseSummary loads scalar fork metadata without enumerating deployed children', async () => {
 		const client = createReadClient({
 			multicallResponses: [
-				[REP_TOKEN, [0n, 55n, 2n, getAddress('0x0000000000000000000000000000000000000000'), 77n], 15n, 5n, 5n],
+				[[15n, 55n, 2n, REP_TOKEN, 77n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
 				[QUESTION_TUPLE_SCALAR, 1n],
 			],
 			readContractHandlers: {
+				getForkThresholdAttoRep: async () => 5n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
 				getOutcomeLabels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
@@ -243,7 +248,7 @@ describe('zoltar contract helpers', () => {
 		const lastIndex = getScalarOutcomeIndex({ numTicks, answerUnit: '', displayValueMin: 0n, displayValueMax: numTicks }, numTicks)
 		const client = createReadClient({
 			multicallResponses: [
-				[REP_TOKEN, [0n, 55n, 2n, REP_TOKEN, 77n], 15n, 5n, 5n],
+				[[15n, 55n, 2n, REP_TOKEN, 77n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
 				[['Scalar question', '', 0n, 1n, numTicks, 0n, 100n, 'units'], 1n],
 				[99n, 100n],
@@ -253,6 +258,7 @@ describe('zoltar contract helpers', () => {
 				],
 			],
 			readContractHandlers: {
+				getForkThresholdAttoRep: async () => 5n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
 				getOutcomeLabels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
@@ -274,7 +280,7 @@ describe('zoltar contract helpers', () => {
 		const childUniverseIds = [10n, 20n, 30n]
 		const client = createReadClient({
 			multicallResponses: [
-				[REP_TOKEN, [0n, 44n, 1n, getAddress('0x0000000000000000000000000000000000000000'), 123n], 12n, 9n, 5n],
+				[[12n, 44n, 1n, REP_TOKEN, 123n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
 				[QUESTION_TUPLE_BINARY, 1n],
 				childUniverseIds,
@@ -284,6 +290,7 @@ describe('zoltar contract helpers', () => {
 				['Augur Reputation 3', 'REP3', 3n],
 			],
 			readContractHandlers: {
+				getForkThresholdAttoRep: async () => 9n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 999n,
 				getOutcomeLabels: async () => ['Yes', 'No'],
 				getChildUniverseId: async () => {
@@ -307,10 +314,11 @@ describe('zoltar contract helpers', () => {
 test('depth-65 ancestry does not prevent loading migration data (#1750)', async () => {
 	const client = createReadClient({
 		multicallResponses: [
-			[REP_TOKEN, [0n, 0n, 1n, REP_TOKEN, 64n], 0n, 100n, 10n],
+			[[0n, 0n, 1n, REP_TOKEN, 64n], 10n],
 			['REP', 'REP', 18n],
 		],
 		readContractHandlers: {
+			getForkThresholdAttoRep: async () => 100n,
 			getUniverseTheoreticalSupplyAttoRep: async () => 1000n,
 			universes: async request => {
 				const id = request.args?.[0]

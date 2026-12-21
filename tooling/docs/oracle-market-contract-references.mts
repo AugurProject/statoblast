@@ -1,7 +1,7 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: 'b6b2ed1755dcf308e976e187d56ca74e038067d8a23bf83e6c9dce48987bc819',
+		compiledAbiFingerprint: '807779dc3a6e3ff8b39c263eaab034a1128e4e02879463b2909d5967e3e0b806',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
 		readAbiFingerprint: '17a3f3465cec07f9809d3cda1474a2f93e68a480b323c333dd7c3f15de55a457',
@@ -65,18 +65,18 @@ export const oracleMarketContractReferences: ContractReference[] = [
 		],
 		interactions: [
 			{
-				call: '`requestSecurityPoolPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth)`',
+				call: '`requestSecurityPoolPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline)`',
 				caller: 'Anyone',
 				effect: 'Opens an independently funded report. Collateral and REP pass through the feed into OpenOracle with the caller as reporter, so the caller receives returned funding in its OpenOracle balance.',
-				preconditions: 'Approve this feed for exact collateral and REP; positive price; sufficient report stake; msg.value covers the committed bounty; excess ETH is refunded after candidate storage is complete; reporting window open.',
+				preconditions: 'Approve this feed for exact collateral and REP; positive price; sufficient report stake; msg.value covers the committed bounty; excess ETH is refunded after candidate storage is complete; reporting window open. The block timestamp must be at or before inclusionDeadline.',
 				signals: '`PriceRequested`, `ReportFundingAssigned`',
 				declarations: [{ name: 'requestSecurityPoolPrice' }],
 			},
 			{
-				call: '`requestSecurityPoolPriceWithOperations(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, batch)`',
+				call: '`requestSecurityPoolPriceWithOperations(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, batch)`',
 				caller: 'Anyone',
 				effect: 'Opens a report and retains the caller as sponsor for ordered bounded capital operations after acceptance.',
-				preconditions: 'Same funding checks; unexpired batch, price bounds and sufficient bounded callback gas.',
+				preconditions: 'Same funding and inclusion checks. The batch deadline must allow time for settlement. Supply price bounds and sufficient callback gas.',
 				signals: '`PriceRequested`, `ReportFundingAssigned`, `ReportOperationAttempted`',
 				declarations: [{ name: 'requestSecurityPoolPriceWithOperations' }],
 			},

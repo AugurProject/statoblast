@@ -22,6 +22,7 @@ contract SecurityPoolHorizonAdmissionPolicy is ISecurityPoolQuestionAdmissionPol
 		ISecurityPool pool = ISecurityPool(securityPool);
 		if (universeId != pool.originUniverseId()) return false;
 		if (address(pool.factory().getQuestionLedger(securityPool, questionId, universeId)) != address(0)) return true;
+		if (questionData.questionCreatedTimestamp(questionId) == 0) return false;
 		uint256 end = questionData.getQuestionEndDate(questionId);
 		return end > block.timestamp && end - block.timestamp <= maximumQuestionHorizonSeconds;
 	}

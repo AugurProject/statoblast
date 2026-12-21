@@ -8,7 +8,7 @@ import { deployContract } from '../testSupport/deployContract'
 import { formatStorageSlot, getUintMappingStorageSlot } from '../testSupport/storage'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { type WriteClient, createWriteClient, writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, WETH_ADDRESS } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES, WETH_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import assert from '../testSupport/simulator/utils/assert'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
@@ -113,7 +113,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [repPerEthPrice, minimum, requestEthCost],
+			args: [repPerEthPrice, minimum, requestEthCost, MAX_UINT256],
 			value: requestEthCost,
 			gasPrice: baseFeeAttoEthPerGas,
 		})
@@ -436,6 +436,7 @@ describe('Shared security pool oracle security regressions', () => {
 					{ name: 'proposedRepPerCollateralPrice', type: 'uint256' },
 					{ name: 'requestedInitialRawCollateral', type: 'uint256' },
 					{ name: 'bountyAttoEth', type: 'uint256' },
+					{ name: 'inclusionDeadline', type: 'uint256' },
 				],
 				name: 'requestSecurityPoolPrice',
 				outputs: [],
@@ -452,7 +453,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: requestPriceWithMinimumAbi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerCollateralPrice, requestedInitialRawCollateral, await getRequestPriceCostAttoEth(client, priceOracle)],
+			args: [proposedRepPerCollateralPrice, requestedInitialRawCollateral, await getRequestPriceCostAttoEth(client, priceOracle), MAX_UINT256],
 			value: await getRequestPriceCostAttoEth(client, priceOracle),
 		})
 		await client.waitForTransactionReceipt({ hash })
@@ -524,7 +525,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerCollateralPrice, requestMinimumWethReport, await getRequestPriceCostAttoEth(client, priceOracle)],
+			args: [proposedRepPerCollateralPrice, requestMinimumWethReport, await getRequestPriceCostAttoEth(client, priceOracle), MAX_UINT256],
 			value: (await getRequestPriceCostAttoEth(client, priceOracle)) + requestMinimumWethReport,
 			gasPrice: requestBaseFeeAttoEthPerGas,
 		})
@@ -749,7 +750,7 @@ describe('Shared security pool oracle security regressions', () => {
 				encodeFunctionData({
 					abi: coordinatorAbi,
 					functionName: 'requestSecurityPoolPrice',
-					args: [proposedRepPerCollateralPrice, initialWethReport, costAttoEth],
+					args: [proposedRepPerCollateralPrice, initialWethReport, costAttoEth, MAX_UINT256],
 				}),
 				costAttoEth + 1n,
 			),
@@ -855,14 +856,14 @@ describe('Shared security pool oracle security regressions', () => {
 		const minimum = await client.readContract({ ...direct, functionName: 'minimumToken1ReportRawCollateral' })
 		const nextId = () => client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' })
 		const beforeId = await nextId()
-		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost - 1n], value: cost - 1n }), /Oracle bounty too small/)
-		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost], value: cost - 1n }), /Not enough ETH for oracle bounty/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [0n, 0n, cost], value: cost }), /Initial oracle price zero/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [1n, minimum, cost], value: cost }), /Oracle liquidation price is zero/)
+		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost - 1n, MAX_UINT256], value: cost - 1n }), /Oracle bounty too small/)
+		await assert.rejects(client.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [2n, 0n, cost, MAX_UINT256], value: cost - 1n }), /Not enough ETH for oracle bounty/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [0n, 0n, cost, MAX_UINT256], value: cost }), /Initial oracle price zero/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [1n, minimum, cost, MAX_UINT256], value: cost }), /Oracle liquidation price is zero/)
 		await assert.rejects(recoverSettledPendingReport(client, priceOracle), /No report to recover/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost], value: cost }), /Collateral report exceeds uint128/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [(1n << 128n) * 10n ** 18n, minimum, cost], value: cost }), /REP report exceeds uint128/)
-		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, (1n << 128n) / 10n + 1n, cost], value: cost }), /Oracle escalation halt amount exceeds uint128 maximum/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, 1n << 128n, cost, MAX_UINT256], value: cost }), /Collateral report exceeds uint128/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [(1n << 128n) * 10n ** 18n, minimum, cost, MAX_UINT256], value: cost }), /REP report exceeds uint128/)
+		await assert.rejects(client.writeContract({ ...direct, functionName: 'requestSecurityPoolPrice', args: [2n, (1n << 128n) / 10n + 1n, cost, MAX_UINT256], value: cost }), /Oracle escalation halt amount exceeds uint128 maximum/)
 		assert.strictEqual(await nextId(), beforeId)
 		assert.strictEqual(await getPendingReportId(client, priceOracle), 0n)
 		await requestPrice(client, priceOracle)
@@ -886,7 +887,7 @@ describe('Shared security pool oracle security regressions', () => {
 		await mockWindow.setBalance(client.account.address, bounty * 2n)
 		const nextId = await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' })
 		const minimum = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'minimumToken1ReportRawCollateral' })
-		await assert.rejects(client.writeContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'requestSecurityPoolPrice', args: [10n ** 18n, minimum, bounty], value: bounty }), /Oracle settler reward exceeds uint96 maximum/)
+		await assert.rejects(client.writeContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'requestSecurityPoolPrice', args: [10n ** 18n, minimum, bounty, MAX_UINT256], value: bounty }), /Oracle settler reward exceeds uint96 maximum/)
 		assert.strictEqual(await getPendingReportId(client, priceOracle), 0n)
 		assert.strictEqual(await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'nextReportId' }), nextId)
 	})
@@ -901,7 +902,7 @@ describe('Shared security pool oracle security regressions', () => {
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
 			functionName: 'requestSecurityPoolPrice',
 			address: priceOracle,
-			args: [proposedRepPerCollateralPrice, minimumToken1ReportRawCollateral, bountyAttoEth],
+			args: [proposedRepPerCollateralPrice, minimumToken1ReportRawCollateral, bountyAttoEth, MAX_UINT256],
 			value: bountyAttoEth + excessAttoEth,
 		})
 		const requestReceipt = await client.waitForTransactionReceipt({ hash: requestHash })

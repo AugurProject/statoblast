@@ -17,7 +17,7 @@ const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHeal
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
 	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -98,8 +98,8 @@ describe('security pool branch price SDK', () => {
 			if (bytes === 512) expect(build).not.toThrow()
 			else expect(build).toThrow('512 bytes')
 		}
-		const operationAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
-		expect(decodeFunctionData({ abi: operationAbi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 2n * unit, 36_869_712n * 10_000_000_000n + 101n, batch] })
+		const operationAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+		expect(decodeFunctionData({ abi: operationAbi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 2n * unit, 36_869_712n * 10_000_000_000n + 101n, 1_120n, batch] })
 		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: batch.gasLimit - 1n })).toThrow('gas budget')
 		// The feed adds 4,000,000 settlement gas and rejects a callback above 10,000,000.
 		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, gasLimit: 6_000_000n })).not.toThrow()
@@ -195,7 +195,7 @@ describe('security pool branch price SDK', () => {
 		const snapshot = await load(fixture().client)
 		const request = buildSecurityPoolPriceRequest(snapshot, 3n * unit)
 		expect(request).toMatchObject({ account: owner, to: feed, value: settlementBounty })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [3n * unit, (21n * unit) / 10n, settlementBounty] })
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [3n * unit, (21n * unit) / 10n, settlementBounty, 1_120n] })
 		for (const token of ['collateral', 'rep'] as const) {
 			const approval = buildSecurityPoolPriceApprovalRequest(snapshot, token, 99n * unit)
 			expect(approval.to).toBe(token === 'collateral' ? weth : rep)

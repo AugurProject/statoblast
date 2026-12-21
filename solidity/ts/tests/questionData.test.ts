@@ -25,7 +25,6 @@ import {
 	getScalarParityQuestion,
 	isScalarParityMalformedOutcomeIndex,
 } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
-import { formatScalarOutcomeIndexLabel, isValidScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 import type { ScalarParityQuestion } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
 const SCALAR_ENCODING_FUZZ_SAMPLE_COUNT = 12
 const SCALAR_ENCODING_FUZZ_STATE_MASK = (1n << 128n) - 1n
@@ -191,13 +190,15 @@ describe('Question Data', () => {
 		)
 	})
 
-	test('#1391 unknown questions consistently classify and name answers as malformed', async () => {
-		const question = await futureQuestion({ title: 'Unregistered scalar getter fixture', numTicks: 2n })
+	test('unknown question metadata rejects missing IDs while registered zero dates and explicit labels remain valid', async () => {
+		const question = await futureQuestion({ title: 'Zero date', startTime: 0n, endTime: 0n, numTicks: 2n, displayValueMax: 10n })
 		const id = getQuestionId(question, ['Lower', 'Upper'])
-		for (const answer of [1n << 255n, 1n]) {
-			assert.strictEqual(await isMalformedAnswerOption(client, id, answer), true)
-			assert.strictEqual(await getAnswerOptionName(client, id, answer), 'Malformed')
-		}
+		const end = () => client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData, functionName: 'getQuestionEndDate', args: [id] })
+		await assert.rejects(end(), /Question does not exist/)
+		await assert.rejects(getOutcomeLabels(client, id), /Question does not exist/)
+		await createQuestion(client, question, ['Lower', 'Upper'])
+		expect(await end()).toBe(0n)
+		expect(await getOutcomeLabels(client, id)).toEqual(['Lower', 'Upper'])
 	})
 
 	test('#1390 scalar ticks remain identifiable when display values collide', async () => {
@@ -474,26 +475,19 @@ describe('Question Data', () => {
 		assert.deepStrictEqual(unitLabels, ['0 km', '0 km (tick 1 of 3)', '0.000000000000000001 km (tick 2 of 3)', '0.000000000000000002 km'])
 	})
 
-	test('unregistered questions accept only Invalid and agree with TypeScript (#1391, #1755)', async () => {
+	test('unknown question answers revert until registration (#1391, #1755)', async () => {
 		const question = await futureQuestion({ title: 'Unregistered scalar getter fixture', numTicks: 2n, displayValueMax: 10n })
 		const questionId = getQuestionId(question, ['Lower', 'Upper'])
 		const highBitOnly = 1n << 255n
-		const unregistered = { answerUnit: '', displayValueMin: 0n, displayValueMax: 0n, numTicks: 0n }
-		for (const answer of [0n, highBitOnly, 1n, 1n << 240n]) {
-			assert.strictEqual(isValidScalarOutcomeIndex(unregistered, answer), !(await isMalformedAnswerOption(client, questionId, answer)))
-			if (answer === 0n) assert.strictEqual(formatScalarOutcomeIndexLabel(unregistered, answer), await getAnswerOptionName(client, questionId, answer))
-			else expect(() => formatScalarOutcomeIndexLabel(unregistered, answer)).toThrow('malformed')
+		for (const answer of [0n, highBitOnly, 1n, 1n << 240n, 2n]) {
+			await assert.rejects(isMalformedAnswerOption(client, questionId, answer), /Question does not exist/)
+			await assert.rejects(getAnswerOptionName(client, questionId, answer), /Question does not exist/)
 		}
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, highBitOnly), true)
-		assert.strictEqual(await getAnswerOptionName(client, questionId, highBitOnly), 'Malformed')
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, 2n), true)
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 2n), 'Malformed')
+		await createQuestion(client, question, ['Lower', 'Upper'])
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, 0n), false, 'the canonical Invalid answer stays well formed')
 		assert.strictEqual(await getAnswerOptionName(client, questionId, 0n), 'Invalid')
-
-		await createQuestion(client, question, ['Lower', 'Upper'])
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, 2n), false, 'once registered, the midpoint is valid')
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, highBitOnly), true, 'a zero-tick answer is malformed for the registered question')
+		assert.strictEqual(await isMalformedAnswerOption(client, questionId, highBitOnly), true, 'an out-of-range answer is malformed for the registered question')
 	})
 
 	test('rejects scalar questions whose numTicks exceeds the uint256 answer encoding range', async () => {

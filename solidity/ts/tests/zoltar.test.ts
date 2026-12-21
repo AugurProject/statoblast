@@ -75,6 +75,19 @@ describe('Contract Test Suite', () => {
 		}
 	})
 
+	test('unknown universe semantic reads revert while registry probes remain available', async () => {
+		const protocol = { abi: Zoltar_Zoltar.abi, address: getZoltarAddress() }
+		const unknown = 123456n
+		for (const functionName of ['getForkTime', 'getUniverseTheoreticalSupplyAttoRep', 'getForkThresholdAttoRep'] as const) {
+			await assert.rejects(client.readContract({ ...protocol, functionName, args: [unknown] }), /Unknown universe/)
+		}
+		await assert.rejects(client.readContract({ ...protocol, functionName: 'getDeployedChildUniverses', args: [unknown, 0n, 1n] }), /Unknown universe/)
+		expect(BigInt(await client.readContract({ ...protocol, functionName: 'getRepToken', args: [unknown] }))).toBe(0n)
+		expect(await client.readContract({ ...protocol, functionName: 'getForkTime', args: [0n] })).toBe(0n)
+		const page = await client.readContract({ ...protocol, functionName: 'getDeployedChildUniverses', args: [0n, 0n, 1n] })
+		for (const entries of page) expect(entries).toHaveLength(0)
+	})
+
 	test('#1395 forkUniverse rejects an unknown universe before and after genesis forks', async () => {
 		const unknown = 123456n
 		assert.strictEqual(BigInt((await getUniverseData(client, unknown)).reputationToken), 0n)

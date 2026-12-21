@@ -98,11 +98,17 @@ contract ZoltarQuestionData {
 		}
 	}
 
+	function _requireQuestion(uint256 questionId) private view {
+		require(questionCreatedTimestamp[questionId] != 0, 'Question does not exist');
+	}
+
 	function getQuestionEndDate(uint256 questionId) external view returns (uint256) {
+		_requireQuestion(questionId);
 		return questions[questionId].endTime;
 	}
 
 	function getOutcomeLabels(uint256 questionId, uint256 startIndex, uint256 numberOfEntries) external view returns (string[] memory returnOutcomeLabels) {
+		_requireQuestion(questionId);
 		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, outcomeLabels[questionId].length);
 		returnOutcomeLabels = new string[](iterateUntil - startIndex);
 		for (uint256 i = startIndex; i < iterateUntil; i++) {
@@ -112,30 +118,33 @@ contract ZoltarQuestionData {
 
 	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
 	function isMalformedAnswerOption(uint256 questionId, uint256 answer) public view returns (bool) {
+		_requireQuestion(questionId);
 		return answer > maxAnswer[questionId];
 	}
 
 	/// @notice Payouts begin with Invalid, followed by labels in stored order. All amounts are in question ticks.
 	function encodeAnswer(uint256 questionId, uint256[] calldata payouts) external view returns (uint256) {
-		require(maxAnswer[questionId] != 0, 'Question does not exist');
+		_requireQuestion(questionId);
 		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, payouts);
 	}
 
 	/// @notice Returns tick payouts in the same order as encodeAnswer.
 	function decodeAnswer(uint256 questionId, uint256 answer) public view returns (uint256[] memory) {
-		require(maxAnswer[questionId] != 0, 'Question does not exist');
-		require(!isMalformedAnswerOption(questionId, answer), 'Malformed answer');
+		_requireQuestion(questionId);
+		require(answer <= maxAnswer[questionId], 'Malformed answer');
 		return ConstantSumOutcomes.decode(questions[questionId].numTicks, outcomeLabels[questionId].length, answer);
 	}
 
 	function getPayout(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
+		_requireQuestion(questionId);
 		require(outcomeIndex <= outcomeLabels[questionId].length, 'Unknown outcome');
 		return decodeAnswer(questionId, answer)[outcomeIndex];
 	}
 
 	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
+		_requireQuestion(questionId);
 		if (answer == 0) return 'Invalid';
-		if (isMalformedAnswerOption(questionId, answer)) return 'Malformed';
+		if (answer > maxAnswer[questionId]) return 'Malformed';
 		QuestionData storage question = questions[questionId];
 		string[] storage labels = outcomeLabels[questionId];
 		if (question.displayValueMax > question.displayValueMin) return ScalarOutcomes.getScalarOutcomeName(answer - 1, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);

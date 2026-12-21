@@ -251,43 +251,16 @@ export async function loadZoltarUniverseSummary(
 	zoltarAddress: Address = getDeploymentStepAddress('zoltar'),
 	{ includeRelatedUniverses = true, scalarOutcomeIndexes = [] }: { includeRelatedUniverses?: boolean; scalarOutcomeIndexes?: readonly bigint[] } = {},
 ): Promise<ZoltarUniverseSummary | undefined> {
-	const [repToken, universe, forkTime, forkThresholdAttoRep, forkBurnDivisor] = await readRequiredMulticall(client, [
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getRepToken',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'universes',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getForkTime',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'getForkThresholdAttoRep',
-			address: zoltarAddress,
-			args: [universeId],
-		},
-		{
-			abi: Zoltar_Zoltar.abi,
-			functionName: 'forkBurnDivisor',
-			address: zoltarAddress,
-			args: [],
-		},
+	const [universe, forkBurnDivisor] = await readRequiredMulticall(client, [
+		{ abi: Zoltar_Zoltar.abi, functionName: 'universes', address: zoltarAddress, args: [universeId] },
+		{ abi: Zoltar_Zoltar.abi, functionName: 'forkBurnDivisor', address: zoltarAddress, args: [] },
 	])
-	if (repToken === zeroAddress) return undefined
 	const universeData: UniverseTuple = universe
-	const [storedForkTime, forkQuestionId, forkingOutcomeIndex, , parentUniverseId] = universeData
-	const hasForked = forkTime > 0n || storedForkTime > 0n
-	const [reputationTokenMetadata, totalTheoreticalSupplyAttoRep, lineage] = await Promise.all([
+	const [forkTime, forkQuestionId, forkingOutcomeIndex, repToken, parentUniverseId] = universeData
+	if (repToken === zeroAddress) return undefined
+	const hasForked = forkTime > 0n
+	const [forkThresholdAttoRep, reputationTokenMetadata, totalTheoreticalSupplyAttoRep, lineage] = await Promise.all([
+		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getForkThresholdAttoRep', address: zoltarAddress, args: [universeId] }),
 		loadReputationTokenMetadata(client, repToken, universeId === 0n),
 		client.readContract({ abi: Zoltar_Zoltar.abi, functionName: 'getUniverseTheoreticalSupplyAttoRep', address: zoltarAddress, args: [universeId] }),
 		includeRelatedUniverses ? loadUniverseLineage(client, universeId, universeData, zoltarAddress) : undefined,

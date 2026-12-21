@@ -62,6 +62,14 @@ contract SecurityPoolReporterLedgerHarness {
 }
 
 contract SecurityPoolReporterAuthorityHarness {
+	// All synthetic question slots belong to this pool, including those without a game yet.
+	uint256 public constant originUniverseId = 0;
+
+	function getQuestionLedger(uint256, uint256 universeId) external view returns (address) {
+		require(universeId == originUniverseId, 'Expected origin lookup');
+		return address(this);
+	}
+
 	Zoltar public immutable zoltar;
 	address public immutable owner;
 	constructor(Zoltar protocol) {

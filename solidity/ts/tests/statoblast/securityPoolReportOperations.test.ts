@@ -10,7 +10,7 @@ import {
 	test_statoblast_OpenOracleAdversarialHarnesses_OpenOracleRejectingETHReceiver as receiverArtifact,
 } from '../../types/contractArtifact'
 import { deployContract } from '../../testSupport/deployContract'
-import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { loadOpenOracleEventState, openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
@@ -18,9 +18,9 @@ import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-o
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
-import { buildSecurityPoolPriceOperationsRequest, loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolPriceRequest, buildSecurityPoolPriceOperationsRequest, loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 
 describe('Statoblast: gas-bounded sponsor operation batches', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -47,17 +47,32 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		return { sponsor, feed }
 	}
 	const withdraw = (amount: bigint, recipient: `0x${string}`) => ({ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [amount, recipient] }) })
+	for (const route of ['plain', 'operations']) {
+		test(`#2106 ${route} sponsorship expires independently of operation settlement`, async () => {
+			const { sponsor } = await prepare()
+			const snapshot = await loadSecurityPoolPriceSnapshot({ client: sponsor, securityPool: fixture.securityPool, owner: sponsor.account.address, universeId: fixture.base.genesisUniverse })
+			const batch = { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: snapshot.timestamp + 5_000n, operations: [withdraw(1n, sponsor.account.address)] }
+			const request = route === 'plain' ? buildSecurityPoolPriceRequest(snapshot, unit, 10n * unit) : buildSecurityPoolPriceOperationsRequest(snapshot, unit, 10n * unit, batch)
+			await fixture.base.mockWindow.setTime(snapshot.timestamp + 120n)
+			await expect(sponsor.call(request)).resolves.toBeDefined()
+			await fixture.base.mockWindow.setTime(snapshot.timestamp + 121n)
+			await expect(sponsor.call(request)).rejects.toThrow('Price request expired')
+		})
+	}
+
 	test('#1682 refuses operations expiring before first settlement without taking funding', async () => {
 		const { sponsor, feed } = await prepare()
 		const snapshot = await loadSecurityPoolPriceSnapshot({ client: sponsor, securityPool: fixture.securityPool, owner: sponsor.account.address, universeId: fixture.base.genesisUniverse })
 		const batch = { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: snapshot.timestamp + 60n, operations: [withdraw(1n, sponsor.account.address)] }
 		const bounty = 3n * (snapshot.observation?.bounty ?? 0n)
-		await expect(sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, batch], value: bounty })).rejects.toThrow('Report operations expire before settlement')
+		await expect(sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, batch], value: bounty })).rejects.toThrow('Report operations expire before settlement')
 		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 10n * unit, batch)).toThrow('before settlement')
 		const now = (await sponsor.getBlock()).timestamp
 		const challenge = await sponsor.readContract({ ...feed, functionName: 'settlementTime' })
-		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { ...batch, deadline: now + challenge, minimumPrice: 0n, maximumPrice: 0n }], value: bounty })).rejects.toThrow('Invalid operation price bounds')
-		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { ...batch, deadline: now + challenge }], value: bounty })).resolves.toBeDefined()
+		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { ...batch, deadline: now + challenge, minimumPrice: 0n, maximumPrice: 0n }], value: bounty })).rejects.toThrow(
+			'Invalid operation price bounds',
+		)
+		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { ...batch, deadline: now + challenge }], value: bounty })).resolves.toBeDefined()
 	})
 
 	test('#1252 the SDK preserves the mined base fee when quoting a settlement bounty', async () => {
@@ -82,7 +97,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const snapshot = await loadSecurityPoolPriceSnapshot({ client: sponsor, securityPool: fixture.securityPool, owner: sponsor.account.address, universeId: fixture.base.genesisUniverse })
 		const ordinaryBounty = await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
 		const batch = { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: snapshot.timestamp + 1_000n, operations: [withdraw(1n, sponsor.account.address)] }
-		await expect(sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, ordinaryBounty, batch], value: ordinaryBounty })).rejects.toThrow('Oracle bounty too small')
+		await expect(sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, ordinaryBounty, MAX_UINT256, batch], value: ordinaryBounty })).rejects.toThrow('Oracle bounty too small')
 		const request = buildSecurityPoolPriceOperationsRequest(snapshot, unit, 10n * unit, batch)
 		expect(request.value).toBeGreaterThan(ordinaryBounty)
 		await writeContractAndWait(sponsor, () => sponsor.sendTransaction(request))
@@ -100,11 +115,11 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
 		const funding = minimum > 10n * unit ? minimum : 10n * unit
 		if (submit === undefined) await wrapWeth(sponsor, funding)
-		const args = [price, funding, bounty, { gasLimit, minimumPrice: price, maximumPrice: price, deadline: timestamp + 1000n, operations }] as const
+		const args = [price, funding, bounty, MAX_UINT256, { gasLimit, minimumPrice: price, maximumPrice: price, deadline: timestamp + 1000n, operations }] as const
 		if (submit === undefined) await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args, value: bounty }))
 		else await submit(encodeFunctionData({ abi: batchAbi, functionName: 'requestSecurityPoolPriceWithOperations', args }), bounty)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		await beforeSettlement?.(args[3].deadline)
+		await beforeSettlement?.(args[4].deadline)
 		await fixture.base.mockWindow.advanceTime(481n)
 		const hash = await openOracleSettle(fixture.owner(), report)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash })
@@ -187,8 +202,11 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		}
 		await mock.requestRaw({ method: 'evm_setAutomine', params: [false] })
 		try {
-			first = await send(encodeFunctionData({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty] }), nonce)
-			second = await send(encodeFunctionData({ abi: batchAbi, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1_000n, operations: [withdraw(unit, sponsor.account.address)] }] }), nonce + 1n)
+			first = await send(encodeFunctionData({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty, MAX_UINT256] }), nonce)
+			second = await send(
+				encodeFunctionData({ abi: batchAbi, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1_000n, operations: [withdraw(unit, sponsor.account.address)] }] }),
+				nonce + 1n,
+			)
 			await mock.requestRaw({ method: 'evm_mine', params: [] })
 		} finally {
 			await mock.requestRaw({ method: 'evm_setAutomine', params: [true] })
@@ -225,7 +243,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 				abi: batchAbi,
 				address: feed.address,
 				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [unit, 10n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [withdraw(unit, sponsor.account.address)] }],
+				args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [withdraw(unit, sponsor.account.address)] }],
 				value: bounty,
 			}),
 		)
@@ -256,7 +274,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 1_800_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
+			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 1_800_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
 		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
@@ -411,7 +429,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const bounty = 3n * (await context.sponsor.readContract({ ...context.feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await context.sponsor.getBlock()).timestamp
 		const oversized = { gasLimit: 6_100_001n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [...operations, { gasLimit: 1n, data: operations[0]?.data ?? '0x' }] }
-		await expect(context.sponsor.writeContract({ abi: batchAbi, address: context.feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, oversized], value: bounty })).rejects.toThrow('Callback gas exceeds limit')
+		await expect(context.sponsor.writeContract({ abi: batchAbi, address: context.feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, oversized], value: bounty })).rejects.toThrow('Callback gas exceeds limit')
 	})
 
 	test.each(['withdraw', 'price'] as const)('collateral earnings do not invoke a native %s reentry hook and later operations still execute', async mode => {
@@ -445,7 +463,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			for (const token of [weth, rep]) await approveToken(owner, token, feed.address)
 			await wrapWeth(owner, 100n * unit)
 			const bounty = 3n * (await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-			await writeContractAndWait(owner, () => owner.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, 100n * unit, bounty], value: bounty }))
+			await writeContractAndWait(owner, () => owner.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, 100n * unit, bounty, MAX_UINT256], value: bounty }))
 			nestedReport = await owner.readContract({ ...feed, functionName: 'pendingReportId' })
 			const state = (await loadOpenOracleEventState(owner, nestedReport)).latest
 			const data = encodeFunctionData({ abi: oracleArtifact.abi, functionName: 'settle', args: [nestedReport, getOpenOracleGameTuple(state.game), getOpenOracleHelperTuple(state.helper)] })

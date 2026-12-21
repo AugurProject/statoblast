@@ -1378,9 +1378,10 @@ test('question registration uses policy approval and checks close time at the re
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
-	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'getQuestionEndDate')
+	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'questionCreatedTimestamp' || read.name === 'getQuestionEndDate')
 	const expectReason = async (questionId: string, endTime: bigint, reason: string | undefined) => {
 		// Scoped to the question data contract, so an end-date read anywhere else fails as an unexpected read.
+		source.setRead('questionCreatedTimestamp', questionId === '9' ? 0n : 1n, zoltarQuestionData)
 		source.setRead('getQuestionEndDate', endTime, zoltarQuestionData)
 		await act(() => hook.state().setQuestionInput(questionId))
 		if (reason === undefined) await waitFor(() => expect(hook.state().registerReason).toBeUndefined())
@@ -1389,6 +1390,7 @@ test('question registration uses policy approval and checks close time at the re
 	await expectReason('7', now + day, undefined)
 	await expectReason('8', now, 'has ended')
 	await expectReason('9', 0n, 'does not exist')
+	await expectReason('12', 0n, 'has ended')
 	source.setRead('isQuestionAllowed', false)
 	await expectReason('10', now + 30n * day + 1n, 'not allowed')
 	source.setRead('isQuestionAllowed', true)
@@ -1411,6 +1413,7 @@ test('registration explains the question outcomes and fork threshold before sign
 	const now = capitalSnapshot().timestamp
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
+	source.setRead('questionCreatedTimestamp', 1n)
 	source.setRead('getQuestionEndDate', now + 100n)
 	source.setRead('getOutcomeLabels', ['Yes', 'No', 'Other'])
 	source.setRead('getForkThresholdAttoRep', 4n * 10n ** 18n)

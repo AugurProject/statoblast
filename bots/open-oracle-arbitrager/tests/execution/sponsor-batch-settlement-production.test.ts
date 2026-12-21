@@ -26,7 +26,7 @@ import { routerArtifact } from '../contracts/harness-artifacts.generated.ts'
 import { openPositionFixture } from '../support/position-record.ts'
 
 const unit = 10n ** 18n
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
 /** Serves the fixture chain to the bot's own HTTP transports. */
@@ -90,13 +90,15 @@ test.each([{ batchGas: 600_000n }, { batchGas: 6_000_000n }])('#2035: the bot co
 
 		// The sponsor reports 1.5 REP per WETH and attaches a batch, which raises the callback limit.
 		const bounty = unit / 2n
-		const deadline = (await sponsor.getBlock()).timestamp + 100_000n
+		const timestamp = (await sponsor.getBlock()).timestamp
+		const inclusionDeadline = timestamp + 120n
+		const deadline = timestamp + 100_000n
 		await writeContractAndWait(sponsor, () =>
 			sponsor.writeContract({
 				abi: batchAbi,
 				address: priceFeed,
 				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [(3n * unit) / 2n, unit, bounty, { gasLimit: batchGas, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline, operations: [{ gasLimit: 1n, data: '0x00000000' }] }],
+				args: [(3n * unit) / 2n, unit, bounty, inclusionDeadline, { gasLimit: batchGas, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline, operations: [{ gasLimit: 1n, data: '0x00000000' }] }],
 				value: bounty,
 				gas: 9_000_000n,
 			}),
