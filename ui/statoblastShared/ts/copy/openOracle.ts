@@ -44,6 +44,9 @@ export const formatTokenDecimalsInvalid = (tokenAddress: CopyTemplateValue) => `
 export const formatWethMetadataInvalid = (tokenAddress: CopyTemplateValue) => `WETH metadata is invalid for ${tokenAddress}`
 export const formatReportTokenMetadataUnavailable = (reportId: CopyTemplateValue, reason: CopyTemplateValue) => `OpenOracle report #${reportId} is unavailable. ${reason}.`
 export const settlementGasExceedsTransactionCap = 'Settling this report needs more gas than one transaction allows.'
+export const includeBy = 'Include by'
+export const lastValidBlock = 'Last valid block'
+export const missingReviewBlock = 'Could not verify the latest block for transaction expiry. Try again.'
 export const reportCreated = 'Report created'
 export const createStandaloneReport = 'Create standalone OpenOracle report'
 export const creating = 'Creating…'

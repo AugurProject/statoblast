@@ -21,6 +21,7 @@ import { loadOpenOracleStoredState, isOpenOracleStateUnavailable } from './openO
 import { getAuthenticatedReportFeed, getOpenOraclePriceSettlement, isFeedAuthenticatedReport, loadCoordinatorPriceValidUntilTimestamp } from './openOracleSettlement.js'
 import * as openOracleCopy from '../copy/openOracle.js'
 import { requireBigintValue } from './decoders.js'
+import { createOpenOracleInclusionReview } from './openOracleInclusion.js'
 import { requireOpenOracleDisputeSubmissionWindow } from './openOracleDisputeTiming.js'
 
 // Flags mirrored from OpenOracle.sol that the shared package does not export.
@@ -326,21 +327,9 @@ export async function createOpenOracleReportInstance(
 			execute: async () => await writeContractAndWait(client, () => call),
 		})
 	}
-	await runFundingTransactions(client, actions, {
-		functionName: 'report',
-		oracleOutcome: { settlerRewardAttoEth: parameters.settlerRewardAttoEth, returnToWallet: false },
-		contractAddress: getOpenOracleAddress(),
-		value: parameters.ethValueAttoEth,
-		tokenFunding: fundingOrder.map(funding => ({ tokenAddress: funding.token, amount: funding.required })),
-		validateBeforeSubmit: async () => {
-			if ((await client.getBalance({ address: client.account.address })) < parameters.ethValueAttoEth) throw new Error(oracleErrors.rewardBalance)
-		},
-	})
-	const callParams = {
-		address: getOpenOracleAddress(),
-		abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-		functionName: 'report',
-		args: [
+	const inclusion = createOpenOracleInclusionReview(
+		'report',
+		[
 			[
 				parameters.exactToken1Report,
 				parameters.initialToken2Amount,
@@ -365,10 +354,23 @@ export async function createOpenOracleReportInstance(
 			],
 			false,
 			false,
-			[0n, 0n, 0n, 0n],
 		],
+		async () => client.getBlock(),
+	)
+	await runFundingTransactions(client, actions, {
+		functionName: 'report',
+		...inclusion.plan,
+		oracleOutcome: { settlerRewardAttoEth: parameters.settlerRewardAttoEth, returnToWallet: false },
+		contractAddress: getOpenOracleAddress(),
 		value: parameters.ethValueAttoEth,
-	}
+		tokenFunding: fundingOrder.map(funding => ({ tokenAddress: funding.token, amount: funding.required })),
+		validateBeforeSubmit: async () => {
+			await inclusion.plan.validateBeforeSubmit()
+			if ((await client.getBalance({ address: client.account.address })) < parameters.ethValueAttoEth) throw new Error(oracleErrors.rewardBalance)
+		},
+	})
+	// Start the window after any prerequisite transactions have confirmed.
+	const callParams = { address: getOpenOracleAddress(), ...inclusion.prepare(await client.getBlock()), value: parameters.ethValueAttoEth }
 	const { hash, receipt } = await writeContractAndWaitForReceipt(client, () => callParams)
 	return {
 		action: 'createReportInstance',
@@ -511,7 +513,7 @@ export async function settleOracleReport<TReceipt extends Pick<TransactionReceip
 	} satisfies OpenOracleActionResult
 }
 export async function disputeOracleReport(client: WriteClient, openOracleAddress: Address, reportId: bigint, tokenToSwap: Address, newAmount1: bigint, newAmount2: bigint, _amt2Expected: bigint, stateHash: Hex) {
-	const state = await requireOpenOracleDisputeSubmissionWindow(client, openOracleAddress, reportId)
+	const { state, block, window } = await requireOpenOracleDisputeSubmissionWindow(client, openOracleAddress, reportId)
 	const currentStateHash = hashOpenOracleStatePreimage(state.latest)
 	if (currentStateHash.toLowerCase() !== stateHash.toLowerCase()) throw new Error(oracleErrors.disputeChanged)
 	const derivedTokenToSwap = getOpenOracleDisputeSwapToken(state.latest.game, newAmount1, newAmount2)
@@ -529,23 +531,18 @@ export async function disputeOracleReport(client: WriteClient, openOracleAddress
 		tokenToSwap: sameAddress(derivedTokenToSwap, game.token1) ? 'token1' : 'token2',
 	})
 	const value = (game.token1 === zeroAddress ? flows.token1Contribution : 0n) + (game.token2 === zeroAddress ? flows.token2Contribution : 0n)
-	const callParams = {
-		address: openOracleAddress,
-		abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-		functionName: 'dispute',
-		value,
-		args: [reportId, newAmount1, newAmount2, client.account.address, false, false, getOpenOracleGameTuple(state.latest.game), getOpenOracleHelperTuple(state.latest.helper), [0n, 0n, 0n, 0n]],
-	}
-	client.onTransactionPlan?.([
-		{
-			...callParams,
-			contractAddress: openOracleAddress,
-			validateBeforeSubmit: async () => {
-				const currentState = await requireOpenOracleDisputeSubmissionWindow(client, openOracleAddress, reportId)
-				if (hashOpenOracleStatePreimage(currentState.latest).toLowerCase() !== stateHash.toLowerCase()) throw new Error(oracleErrors.disputeChanged)
-			},
+	const inclusion = createOpenOracleInclusionReview(
+		'dispute',
+		[reportId, newAmount1, newAmount2, client.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(state.latest.helper)],
+		async () => {
+			const current = await requireOpenOracleDisputeSubmissionWindow(client, openOracleAddress, reportId)
+			if (hashOpenOracleStatePreimage(current.state.latest).toLowerCase() !== stateHash.toLowerCase()) throw new Error(oracleErrors.disputeChanged)
+			return current.block
 		},
-	])
+		window,
+	)
+	const callParams = { address: openOracleAddress, ...inclusion.prepare(block), value }
+	client.onTransactionPlan?.([{ ...callParams, contractAddress: openOracleAddress, ...inclusion.plan }])
 	const hash = await writeContractAndWait(client, () => callParams)
 	return {
 		action: 'dispute',
