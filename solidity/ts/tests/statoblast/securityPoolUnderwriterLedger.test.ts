@@ -76,7 +76,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(price).toBe(0n)
 		expect(await alice.readContract({ abi: indexArtifact.abi, address: fresh.index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(20n * E)
 		const purchase = () => alice.simulateContract({ ...controller, functionName: 'setDemandForPurchase', args: [E] })
-		await expect(purchase()).rejects.toThrow('Healthy commitment insufficient')
+		await expect(purchase()).rejects.toThrow('Capital price stale')
 		const until = Number((await alice.getBlock()).timestamp + 100_000n)
 		await writeContractAndWait(alice, () => alice.writeContract({ ...controller, functionName: 'setPrice', args: [E, until] }))
 		await purchase()

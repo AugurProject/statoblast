@@ -1438,7 +1438,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const until = genesis + 30n * DAY
 		const trace: Operation[] = [
 			{ c: 'beginImport' },
-			{ c: 'installRepairAuction', lots: 4n, repPerLot: requiredRep(MINC, WAD, 10_000n) },
+			{ c: 'installRepairAuction', lots: 4n, commitmentPerLot: MINC, repPerLot: requiredRep(MINC, WAD, 10_000n) },
 			{ c: 'setBid', bid: 1n, o: 0, lots: 4n },
 			{ c: 'finishImport', demand: 4n * MINC },
 			{ c: 'price', price: 2n * WAD, until },

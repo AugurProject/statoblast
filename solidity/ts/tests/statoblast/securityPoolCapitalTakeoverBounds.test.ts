@@ -36,7 +36,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			const source = await fixture.authorize(0, commitment)
 			await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [commitment] }))
 			await fixture.price(2n * E)
-			await fixture.getAnvilWindowEthereum().advanceTime(1799n)
+			await fixture.getAnvilWindowEthereum().advanceTime(3599n)
 			const buyer = fixture.client(1)
 			await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, commitment, principal / 2n, E)))
 			expect((await fixture.position((await fixture.owner(1)).positionId)).commitment).toBe(commitment - residual)
