@@ -46,7 +46,6 @@ const selectors = {
 	questions: selector('questions(uint256)'),
 	questionCreatedTimestamp: selector('questionCreatedTimestamp(uint256)'),
 	outcomeLabels: selector('getOutcomeLabels(uint256,uint256,uint256)'),
-	answerOptionName: selector('getAnswerOptionName(uint256,uint256)'),
 	canonicalPool: selector('canonicalQuestionLedgerByUniverse(uint256)'),
 	migratedShares: selector('getMigratedShareAmountAttoShares(uint256,uint256,address)'),
 	securityPoolFactory: selector('securityPoolFactory()'),
@@ -177,7 +176,6 @@ describe('fork protocol helpers', () => {
 
 	test('loads paginated deployed scalar children with labels and ready or missing pools', async () => {
 		let childPage = 0
-		let answerNameRead = 0
 		let canonicalPoolRead = 0
 		const firstOutcomes = Array.from({ length: 30 }, (_, index) => BigInt(index + 1))
 		const secondOutcomes = [75n]
@@ -189,10 +187,6 @@ describe('fork protocol helpers', () => {
 			if (callSelector === selectors.deployedChildren) {
 				childPage++
 				return childPageResult(childPage === 1 ? firstOutcomes : secondOutcomes)
-			}
-			if (callSelector === selectors.answerOptionName) {
-				answerNameRead++
-				return encodeAbiParameters([{ type: 'string' }], [`On-chain scalar ${answerNameRead}`])
 			}
 			if (callSelector === selectors.canonicalPool) {
 				canonicalPoolRead++
@@ -212,9 +206,9 @@ describe('fork protocol helpers', () => {
 			answerUnit: '°C',
 		})
 		expect(context.availableTargets).toHaveLength(31)
-		expect(context.availableTargets[0]).toMatchObject({ outcomeIndex: 1n, label: 'On-chain scalar 1', canonicalPool: undefined })
-		expect(context.availableTargets[1]).toMatchObject({ outcomeIndex: 2n, label: 'On-chain scalar 2', canonicalPool })
-		expect(context.availableTargets.at(-1)).toMatchObject({ outcomeIndex: 75n, label: 'On-chain scalar 31', canonicalPool: undefined })
+		expect(context.availableTargets[0]).toMatchObject({ outcomeIndex: 1n, label: '-50 °C', canonicalPool: undefined })
+		expect(context.availableTargets[1]).toMatchObject({ outcomeIndex: 2n, label: '-49 °C', canonicalPool })
+		expect(context.availableTargets.at(-1)).toMatchObject({ outcomeIndex: 75n, label: '24 °C', canonicalPool: undefined })
 		expect(childPage).toBe(2)
 	})
 
@@ -268,7 +262,6 @@ describe('fork protocol helpers', () => {
 			if (common !== undefined) return common
 			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Lower', 'Upper']])
 			if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], []])
-			if (callSelector === selectors.answerOptionName) return encodeAbiParameters([{ type: 'string' }], ['One'])
 			throw new Error(`Unexpected function selector: ${callSelector}`)
 		})
 		await expect(loadForkMigrationContext(malformedClient, market)).rejects.toThrow('Malformed deployed child universe page')

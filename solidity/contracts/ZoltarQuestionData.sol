@@ -2,7 +2,6 @@
 pragma solidity 0.8.39;
 
 import { ConstantSumOutcomes } from './ConstantSumOutcomes.sol';
-import { DecimalStrings } from './DecimalStrings.sol';
 import { Pagination } from './Pagination.sol';
 import { ScalarOutcomes } from './ScalarOutcomes.sol';
 
@@ -135,8 +134,9 @@ contract ZoltarQuestionData {
 		return answer > maxAnswer[questionId];
 	}
 
-	function _requireAnswer(uint256 questionId, uint256 answer) private view {
-		require(answer <= maxAnswer[questionId], 'Malformed answer');
+	function _requireAnswer(uint256 questionId, uint256 answer) private view returns (uint256 maximum) {
+		maximum = maxAnswer[questionId];
+		require(answer <= maximum, 'Malformed answer');
 	}
 
 	/// @notice Outcome weights are measured in ticks. Invalid comes first, followed by labels in stored order.
@@ -145,11 +145,12 @@ contract ZoltarQuestionData {
 		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, weights);
 	}
 
-	/// @notice Returns the outcome weights in the order used by encodeAnswer.
-	function decodeAnswer(uint256 questionId, uint256 answer) external view returns (uint256[] memory) {
+	/// @notice Uses the same indices as getOutcomeWeight. Paginated labels omit Invalid.
+	function getOutcomeLabel(uint256 questionId, uint256 outcomeIndex) external view returns (string memory) {
 		_requireQuestion(questionId);
-		_requireAnswer(questionId, answer);
-		return ConstantSumOutcomes.decode(questions[questionId].numTicks, outcomeLabels[questionId].length, answer);
+		if (outcomeIndex == 0) return 'Invalid';
+		require(outcomeIndex <= outcomeLabels[questionId].length, 'Unknown outcome');
+		return outcomeLabels[questionId][outcomeIndex - 1];
 	}
 
 	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
@@ -157,23 +158,17 @@ contract ZoltarQuestionData {
 		_requireQuestion(questionId);
 		uint256 count = outcomeLabels[questionId].length;
 		require(outcomeIndex <= count, 'Unknown outcome');
-		_requireAnswer(questionId, answer);
-		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex);
+		uint256 maximum = _requireAnswer(questionId, answer);
+		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex, maximum);
 	}
 
-	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
+	/// @notice Signed 18-decimal display value, rounded down. Invalid has no numeric value.
+	function getScalarValue(uint256 questionId, uint256 answer) external view returns (int256) {
 		_requireQuestion(questionId);
-		if (answer == 0) return 'Invalid';
-		if (answer > maxAnswer[questionId]) return 'Malformed';
+		_requireAnswer(questionId, answer);
+		require(answer != 0, 'Invalid has no scalar value');
 		QuestionData storage question = questions[questionId];
-		string[] storage labels = outcomeLabels[questionId];
-		if (question.displayValueMax > question.displayValueMin) return ScalarOutcomes.getScalarOutcomeName(answer - 1, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
-		if (question.numTicks == 1) return labels[answer - 1];
-		uint256[] memory weights = ConstantSumOutcomes.decode(question.numTicks, labels.length, answer);
-		string memory name;
-		for (uint256 i = 0; i < labels.length; i++) {
-			name = string.concat(name, i == 0 ? '' : ', ', labels[i], ': ', DecimalStrings.toString(weights[i + 1]));
-		}
-		return name;
+		require(question.displayValueMax > question.displayValueMin, 'Not a scalar question');
+		return ScalarOutcomes.valueAt(answer - 1, question.numTicks, question.displayValueMin, question.displayValueMax);
 	}
 }

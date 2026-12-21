@@ -20,7 +20,8 @@ const LINEAGE_UNIVERSES: Record<string, readonly unknown[]> = {
 	'123': [1n, 42n, 2n, REP_TOKEN, 0n],
 }
 const lineageHandlers = {
-	getAnswerOptionName: async (request: { args?: readonly unknown[] | undefined }) => `answer ${String(request.args?.[0])}:${String(request.args?.[1])}`,
+	questions: async () => ['Question', '', 1n, 2n, 1n, 0n, 0n, ''],
+	getOutcomeLabel: async (request: { args?: readonly unknown[] | undefined }) => `answer ${String(request.args?.[0])}:${String(request.args?.[1])}`,
 	universes: async (request: { args?: readonly unknown[] | undefined }) => {
 		const universe = LINEAGE_UNIVERSES[String(request.args?.[0])]
 		if (universe === undefined) throw new Error('Child universe tuples should be resolved via multicall in this test')
@@ -58,12 +59,13 @@ describe('zoltar contract helpers', () => {
 				[[1n, 41n, 0n, REP_TOKEN, 77n], REP_TOKEN],
 			],
 			readContractHandlers: {
+				questions: lineageHandlers.questions,
 				getOutcomeLabels: async request => {
 					reads.push('bounded outcome probe')
 					expect(request.args).toEqual([41n, 0n, 3n])
 					return ['Beta', 'Alpha', 'Gamma']
 				},
-				getAnswerOptionName: async request => {
+				getOutcomeLabel: async request => {
 					reads.push('outcome name')
 					expect(request.args).toEqual([41n, 2n])
 					return 'Alpha'
@@ -227,6 +229,7 @@ describe('zoltar contract helpers', () => {
 					throw new Error('Scalar children must be selected through the picker')
 				},
 				...lineageHandlers,
+				questions: async () => QUESTION_TUPLE_SCALAR,
 			},
 		})
 
@@ -238,8 +241,8 @@ describe('zoltar contract helpers', () => {
 		expect(summary?.childUniverses).toEqual([])
 		expect(summary?.lineage).toEqual([
 			{ outcomeLabel: undefined, universeId: 0n },
-			{ outcomeLabel: 'answer 41:1', universeId: 77n },
-			{ outcomeLabel: 'answer 42:2', universeId: 8n },
+			{ outcomeLabel: '-0.00000000000000001\u00a0units', universeId: 77n },
+			{ outcomeLabel: '-0.00000000000000001\u00a0units (tick 1 of 100)', universeId: 8n },
 		])
 	})
 

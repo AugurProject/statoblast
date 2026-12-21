@@ -1092,64 +1092,16 @@ describe('Solidity bytecode coverage helpers', () => {
 			helperAddress,
 			encodeFunctionData({
 				abi: helperAbi,
-				functionName: 'getScalarOutcomeName',
-				args: [1000n, '', 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
+				functionName: 'getScalarValue',
+				args: [1000n, 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
 			}),
 		)
 		await transact(
 			helperAddress,
 			encodeFunctionData({
 				abi: helperAbi,
-				functionName: 'getScalarOutcomeName',
-				args: [500n, 'km', 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'absoluteInt256',
-				args: [5n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'absoluteInt256',
-				args: [-5n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'intToDecimalString',
-				args: [-1234000000000000000n, 18n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'intToDecimalString',
-				args: [42n * 10n ** SCALAR_DECIMALS, 18n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'zeroPadLeft',
-				args: ['7', 3n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'zeroPadLeft',
-				args: ['1234', 3n],
+				functionName: 'getScalarValue',
+				args: [500n, 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
 			}),
 		)
 		await transact(

@@ -8,7 +8,7 @@ import { ensureZoltarDeployed } from '../testSupport/simulator/utils/contracts/z
 import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
-import { createQuestion, getAnswerOptionName, getOutcomeLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, readAnswerLabel, getOutcomeLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
@@ -26,6 +26,11 @@ import {
 	isScalarParityMalformedOutcomeIndex,
 } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
 import type { ScalarParityQuestion } from '@zoltar/zoltar-shared/testing/scalarOutcomeParityFixtures'
+function readWeights(client: WriteClient, id: bigint, answer: bigint, count: number) {
+	const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
+	return Promise.all(Array.from({ length: count + 1 }, (_, index) => client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })))
+}
+
 const SCALAR_ENCODING_FUZZ_SAMPLE_COUNT = 12
 const SCALAR_ENCODING_FUZZ_STATE_MASK = (1n << 128n) - 1n
 const SCALAR_HIGH_BITS_MASK = ((1n << 15n) - 1n) << 240n
@@ -108,7 +113,7 @@ describe('Question Data', () => {
 		const expectedMalformed = isScalarParityMalformedOutcomeIndex(question, answer)
 		const expectedName = formatScalarParityOutcomeName(question, answer)
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, answer), expectedMalformed, `${context} malformed flag mismatch`)
-		assert.strictEqual(await getAnswerOptionName(client, questionId, answer), expectedName, `${context} outcome name mismatch`)
+		assert.strictEqual(await readAnswerLabel(client, questionId, answer), expectedName, `${context} outcome name mismatch`)
 	}
 
 	test('full signed-range interpolation matches the parity model at the uint256 tick limit', async () => {
@@ -158,7 +163,7 @@ describe('Question Data', () => {
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const id = getQuestionId(question, ['Lower', 'Upper'])
 		const answer = tick + 1n
-		assert.strictEqual(await getAnswerOptionName(client, id, answer), label)
+		assert.strictEqual(await readAnswerLabel(client, id, answer), label)
 		assert.strictEqual(await isMalformedAnswerOption(client, id, answer), false)
 	})
 
@@ -205,7 +210,7 @@ describe('Question Data', () => {
 		const question = await futureQuestion({ title: 'Sub-unit tick spacing', displayValueMax: 1n, numTicks: 2n })
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const id = getQuestionId(question, ['Lower', 'Upper'])
-		const labels = await Promise.all([0n, 1n, 2n].map(tick => getAnswerOptionName(client, id, tick + 1n)))
+		const labels = await Promise.all([0n, 1n, 2n].map(tick => readAnswerLabel(client, id, tick + 1n)))
 		assert.strictEqual(new Set(labels).size, 3)
 	})
 
@@ -262,10 +267,10 @@ describe('Question Data', () => {
 		assert.ok(!(await isMalformedAnswerOption(client, questionId, 2n)), 'No is valid')
 		assert.ok(await isMalformedAnswerOption(client, questionId, 3n), 'does not exist')
 
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 0n), 'Invalid', 'invalid is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 1n), 'Yes', 'Yes is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 2n), 'No', 'No is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 3n), 'Malformed', 'does not exist')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 0n), 'Invalid', 'invalid is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 1n), 'Yes', 'Yes is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 2n), 'No', 'No is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 3n), 'Malformed', 'does not exist')
 	})
 
 	test('combinatorial answers cover every three-way split once, with exclusive Invalid', async () => {
@@ -275,7 +280,7 @@ describe('Question Data', () => {
 		const id = getQuestionId(question, labels)
 		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
 		const encode = (weights: bigint[]) => client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })
-		const decode = (answer: bigint) => client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
+		const decode = (answer: bigint) => readWeights(client, id, answer, 3)
 		expect(await encode([4n, 0n, 0n, 0n])).toBe(0n)
 		expect(await decode(0n)).toEqual([4n, 0n, 0n, 0n])
 		let answer = 0n
@@ -287,7 +292,7 @@ describe('Question Data', () => {
 				expect(await decode(answer)).toEqual(weights)
 				expect(encodeAnswer(4n, weights)).toBe(answer)
 				expect(decodeAnswer(4n, 3, answer)).toEqual(weights)
-				expect(await getAnswerOptionName(client, id, answer)).toBe(formatDistribution(labels, 4n, answer))
+				expect(await readAnswerLabel(client, id, answer)).toBe(formatDistribution(labels, 4n, answer))
 				expect(await client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, 2n] })).toBe(second)
 			}
 		}
@@ -316,6 +321,10 @@ describe('Question Data', () => {
 			[2, 30n],
 			[2, MAX_UINT256 - 1n],
 			[3, 5n],
+			[3, 1n << 128n],
+			[8, 2n],
+			[15, 3n],
+			[25, 6n],
 			[6, 1024n],
 			[7, 100000n],
 		] as const) {
@@ -330,13 +339,19 @@ describe('Question Data', () => {
 			await expect(weight(0n, count + 1)).rejects.toThrow('Unknown outcome')
 			if (maximum < MAX_UINT256) await expect(weight(maximum + 1n, 0)).rejects.toThrow('Malformed answer')
 			const ranks = new Set([0n, 1n, 2n, maximum / 2n, maximum - 1n, maximum])
+			if (numTicks === 2n) for (let rank = 1n; rank <= maximum; rank++) ranks.add(rank)
+			if (count === 3 && numTicks > 5n) {
+				for (const suffix of [numTicks - 1n, numTicks]) {
+					const triangle = (suffix * (suffix + 1n)) / 2n
+					for (const answer of [triangle, triangle + 1n, triangle + 2n]) ranks.add(answer)
+				}
+			}
 			for (let i = 0; i < 10; i++) {
 				seed = (1664525n * seed + 1013904223n) % (1n << 32n)
 				ranks.add((seed * maximum) >> 32n)
 			}
 			for (const answer of ranks) {
-				const vector = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
-				expect(vector).toEqual(decodeAnswer(numTicks, count, answer))
+				const vector = decodeAnswer(numTicks, count, answer)
 				expect(vector.reduce((sum, value) => sum + value, 0n)).toBe(numTicks)
 				expect(vector[0]).toBe(answer === 0n ? numTicks : 0n)
 				expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
@@ -355,7 +370,7 @@ describe('Question Data', () => {
 		const maximum = ((ticks + 1n) * (ticks + 2n) * (ticks + 3n)) / 6n
 		expect(await client.readContract({ ...contract, functionName: 'maxAnswer', args: [id] })).toBe(maximum)
 		for (const answer of [1n, 2n, 1n << 255n, maximum - 1n, maximum]) {
-			const weights = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
+			const weights = await readWeights(client, id, answer, 4)
 			expect(weights).toEqual(decodeAnswer(ticks, 4, answer))
 			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })).toBe(answer)
 		}
@@ -373,9 +388,41 @@ describe('Question Data', () => {
 		for (const suffix of [1n, 1023n, 1024n, 1025n, 2048n]) {
 			const vector = [0n, ticks - suffix, 0n, suffix / 2n, 0n, suffix - suffix / 2n]
 			const answer = encodeAnswer(ticks, vector)
-			expect(await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })).toEqual(vector)
+			expect(await readWeights(client, id, answer, 5)).toEqual(vector)
 			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
 		}
+	})
+
+	test('individual labels, scalar values and repeated sparse ticks use the registered indices', async () => {
+		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
+		const label = (id: bigint, index: bigint) => client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [id, index] })
+		const value = (id: bigint, answer: bigint) => client.readContract({ ...contract, functionName: 'getScalarValue', args: [id, answer] })
+		await expect(label(0n, 0n)).rejects.toThrow('Question does not exist')
+		await expect(value(0n, 1n)).rejects.toThrow('Question does not exist')
+		const labels = sortStringArrayByKeccak(Array.from({ length: 260 }, (_, i) => 'Team ' + i))
+		const question = await futureQuestion({ title: 'Wide distribution', numTicks: 9n })
+		await createQuestion(client, question, labels)
+		const id = getQuestionId(question, labels)
+		expect(await label(id, 0n)).toBe('Invalid')
+		expect(labels[0]).toBe(await label(id, 1n))
+		expect(labels[259]).toBe(await label(id, 260n))
+		await expect(label(id, 261n)).rejects.toThrow('Unknown outcome')
+		await expect(value(id, 1n)).rejects.toThrow('Not a scalar question')
+		const weights = Array<bigint>(261).fill(0n)
+		weights[2] = 2n
+		weights[155] = 4n
+		weights[260] = 3n
+		const answer = encodeAnswer(9n, weights)
+		for (const index of [0, 1, 2, 3, 154, 155, 156, 259, 260]) {
+			expect(weights[index]).toBe(await client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] }))
+		}
+		const range = await futureQuestion({ title: 'Signed floor', numTicks: 3n, displayValueMin: -2n, displayValueMax: 2n })
+		const endpoints = ['Lower', 'Upper']
+		await createQuestion(client, range, endpoints)
+		const scalarId = getQuestionId(range, endpoints)
+		await expect(value(scalarId, 0n)).rejects.toThrow('Invalid has no scalar value')
+		await expect(value(scalarId, 5n)).rejects.toThrow('Malformed answer')
+		expect(await value(scalarId, 2n)).toBe(-1n)
 	})
 
 	test('requires explicit ordered endpoints for range metadata', async () => {
@@ -387,7 +434,7 @@ describe('Question Data', () => {
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
 		expect(await getOutcomeLabels(client, id)).toEqual(labels)
-		expect(await client.readContract({ address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, functionName: 'decodeAnswer', args: [id, 8n] })).toEqual([0n, 3n, 7n])
+		expect(await readWeights(client, id, 8n, 2)).toEqual([0n, 3n, 7n])
 	})
 
 	test('can make scalar question', async () => {
@@ -400,7 +447,7 @@ describe('Question Data', () => {
 		for (let bit = 240n; bit < 255n; bit++) {
 			const reserved = canonical | (1n << bit)
 			assert.strictEqual(await isMalformedAnswerOption(client, questionId, reserved), true)
-			assert.strictEqual(await getAnswerOptionName(client, questionId, reserved), 'Malformed')
+			assert.strictEqual(await readAnswerLabel(client, questionId, reserved), 'Malformed')
 		}
 		const data = await getQuestionData(client, questionId)
 		const fetchedOutcomeLabels = await getOutcomeLabels(client, questionId)
@@ -414,12 +461,12 @@ describe('Question Data', () => {
 		assert.strictEqual(data.displayValueMax, testScalarQuestion.displayValueMax, 'displayValueMax mismatch')
 		assert.strictEqual(data.answerUnit, testScalarQuestion.answerUnit, 'answerUnit mismatch')
 
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 0n), 'Invalid', 'should be invalid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 1n << 255n), 'Malformed', 'should be Malformed')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 1n), '-500 km', 'bottom is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, testScalarQuestion.numTicks + 1n), '500 km', 'top is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, testScalarQuestion.numTicks / 2n + 1n), '0 km', 'Middle is valid')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, testScalarQuestion.numTicks + 2n), 'Malformed', 'Overflow')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 0n), 'Invalid', 'should be invalid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 1n << 255n), 'Malformed', 'should be Malformed')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 1n), '-500 km', 'bottom is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, testScalarQuestion.numTicks + 1n), '500 km', 'top is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, testScalarQuestion.numTicks / 2n + 1n), '0 km', 'Middle is valid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, testScalarQuestion.numTicks + 2n), 'Malformed', 'Overflow')
 	})
 
 	test('scalar outcome labels match shared TypeScript renderer fixtures', async () => {
@@ -429,7 +476,7 @@ describe('Question Data', () => {
 			const questionId = getScalarParityQuestionId(questionIdsByName, fixture.questionName)
 			const answer = getScalarParityOutcomeIndex(question, fixture.tickIndex)
 			assert.strictEqual(formatScalarParityLabel(question, fixture.tickIndex), fixture.expectedLabel, `${fixture.name} fixture label should be internally consistent`)
-			assert.strictEqual(await getAnswerOptionName(client, questionId, answer), fixture.expectedLabel, `${fixture.name} contract label mismatch`)
+			assert.strictEqual(await readAnswerLabel(client, questionId, answer), fixture.expectedLabel, `${fixture.name} contract label mismatch`)
 		}
 	})
 
@@ -466,15 +513,15 @@ describe('Question Data', () => {
 		const aliasedScalarAnswer = withScalarHighBits(canonicalScalarAnswer, 0x1234n)
 		const canonicalInvalidAnswer = 0n
 		const aliasedInvalidAnswer = withScalarHighBits(canonicalInvalidAnswer, 0x7fffn)
-		const canonicalScalarLabel = await getAnswerOptionName(client, questionId, canonicalScalarAnswer)
+		const canonicalScalarLabel = await readAnswerLabel(client, questionId, canonicalScalarAnswer)
 
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, canonicalScalarAnswer), false, 'canonical scalar answer should remain valid')
 		assert.notStrictEqual(canonicalScalarLabel, 'Malformed', 'canonical scalar answer should keep a non-malformed label')
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, aliasedScalarAnswer), true, 'scalar alias with high bits should be malformed')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, aliasedScalarAnswer), 'Malformed', 'scalar alias with high bits should render as malformed')
+		assert.strictEqual(await readAnswerLabel(client, questionId, aliasedScalarAnswer), 'Malformed', 'scalar alias with high bits should render as malformed')
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, aliasedInvalidAnswer), true, 'invalid alias with high bits should be malformed')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, aliasedInvalidAnswer), 'Malformed', 'invalid alias with high bits should render as malformed')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, canonicalInvalidAnswer), 'Invalid', 'canonical invalid answer should remain available')
+		assert.strictEqual(await readAnswerLabel(client, questionId, aliasedInvalidAnswer), 'Malformed', 'invalid alias with high bits should render as malformed')
+		assert.strictEqual(await readAnswerLabel(client, questionId, canonicalInvalidAnswer), 'Invalid', 'canonical invalid answer should remain available')
 	})
 
 	test('accepts scalar questions at the uint256 encoding boundary', async () => {
@@ -487,19 +534,19 @@ describe('Question Data', () => {
 		expect(await client.readContract({ ...contract, functionName: 'maxAnswer', args: [questionId] })).toBe(MAX_UINT256)
 		for (const answer of [0n, 1n, 1n << 255n, MAX_UINT256]) {
 			const vector = decodeAnswer(maxScalarNumTicks, 2, answer)
-			expect(await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [questionId, answer] })).toEqual(vector)
+			expect(await readWeights(client, questionId, answer, 2)).toEqual(vector)
 			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, vector] })).toBe(answer)
 		}
 		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, [0n, MAX_UINT256, MAX_UINT256]] })).rejects.toThrow('Weights exceed numTicks')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 1n), '0', 'bottom endpoint should remain encodable at the boundary')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, maxScalarNumTicks + 1n), '0.000000000000000001', 'top endpoint should remain encodable at the boundary')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 1n), '0', 'bottom endpoint should remain encodable at the boundary')
+		assert.strictEqual(await readAnswerLabel(client, questionId, maxScalarNumTicks + 1n), '0.000000000000000001', 'top endpoint should remain encodable at the boundary')
 	})
 
 	test('distinct scalar ticks closer than one display unit receive distinct names (#1390)', async () => {
 		const question = await futureQuestion({ title: 'Sub-unit tick spacing', displayValueMin: 0n, displayValueMax: 1n, numTicks: 2n, answerUnit: '' })
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const questionId = getQuestionId(question, ['Lower', 'Upper'])
-		const labels = await Promise.all([0n, 1n, 2n].map(tick => getAnswerOptionName(client, questionId, tick + 1n)))
+		const labels = await Promise.all([0n, 1n, 2n].map(tick => readAnswerLabel(client, questionId, tick + 1n)))
 		assert.deepStrictEqual(labels, ['0', '0 (tick 1 of 2)', '0.000000000000000001'], 'only the inexact interior tick carries its index')
 		assert.strictEqual(new Set(labels).size, 3)
 		const parityQuestion = { name: 'sub-unit', answerUnit: '', displayValueMin: 0n, displayValueMax: 1n, numTicks: 2n }
@@ -511,7 +558,7 @@ describe('Question Data', () => {
 
 		const withUnit = await futureQuestion({ title: 'Sub-unit tick spacing with unit', displayValueMin: 0n, displayValueMax: 2n, numTicks: 3n, answerUnit: 'km' })
 		await createQuestion(client, withUnit, ['Lower', 'Upper'])
-		const unitLabels = await Promise.all([0n, 1n, 2n, 3n].map(tick => getAnswerOptionName(client, getQuestionId(withUnit, ['Lower', 'Upper']), tick + 1n)))
+		const unitLabels = await Promise.all([0n, 1n, 2n, 3n].map(tick => readAnswerLabel(client, getQuestionId(withUnit, ['Lower', 'Upper']), tick + 1n)))
 		assert.deepStrictEqual(unitLabels, ['0 km', '0 km (tick 1 of 3)', '0.000000000000000001 km (tick 2 of 3)', '0.000000000000000002 km'])
 	})
 
@@ -521,11 +568,11 @@ describe('Question Data', () => {
 		const highBitOnly = 1n << 255n
 		for (const answer of [0n, highBitOnly, 1n, 1n << 240n, 2n]) {
 			await assert.rejects(isMalformedAnswerOption(client, questionId, answer), /Question does not exist/)
-			await assert.rejects(getAnswerOptionName(client, questionId, answer), /Question does not exist/)
+			await assert.rejects(readAnswerLabel(client, questionId, answer), /Question does not exist/)
 		}
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, 0n), false, 'the canonical Invalid answer stays well formed')
-		assert.strictEqual(await getAnswerOptionName(client, questionId, 0n), 'Invalid')
+		assert.strictEqual(await readAnswerLabel(client, questionId, 0n), 'Invalid')
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, 2n), false, 'once registered, the midpoint is valid')
 		assert.strictEqual(await isMalformedAnswerOption(client, questionId, highBitOnly), true, 'an out-of-range answer is malformed for the registered question')
 	})
@@ -538,8 +585,8 @@ describe('Question Data', () => {
 	})
 
 	// Regression for integer overflow in getTradeInterval (maxValue - minValue exceeds int256max) and in
-	// getScalarOutcomeName (scalarValue calculation): both are triggered by the same extreme range.
-	test('getTradeInterval and getScalarOutcomeName handle an extreme range without overflow', async () => {
+	// getScalarValue (scalarValue calculation): both are triggered by the same extreme range.
+	test('getTradeInterval and getScalarValue handle an extreme range without overflow', async () => {
 		const int256Max = (1n << 255n) - 1n
 		const int256Min = -(1n << 255n)
 		const question = await futureQuestion({ title: 'extreme range overflow', numTicks: 1000n, displayValueMin: int256Min, displayValueMax: int256Max })
@@ -548,17 +595,17 @@ describe('Question Data', () => {
 		// Use a valid tick with secondPart = 1 to avoid int256min issue
 		const answer = 2n
 		// After fix, this should not revert but return a valid scalar outcome name
-		const name = await getAnswerOptionName(client, questionId, answer)
+		const name = await readAnswerLabel(client, questionId, answer)
 		assert.ok(name !== 'Malformed' && name !== 'Invalid', 'should return valid outcome name')
 	})
 
-	test('getScalarOutcomeName handles int256 min without reverting', async () => {
+	test('getScalarValue handles int256 min without reverting', async () => {
 		const int256Min = -(1n << 255n)
 		const question = await futureQuestion({ title: 'int256 min', numTicks: 1000n, displayValueMin: int256Min, displayValueMax: int256Min + 1000n })
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const questionId = getQuestionId(question, ['Lower', 'Upper'])
 		const answer = 1n
-		const name = await getAnswerOptionName(client, questionId, answer)
+		const name = await readAnswerLabel(client, questionId, answer)
 		assert.ok(name.length > 0, 'should return a formatted scalar outcome')
 	})
 
@@ -785,7 +832,7 @@ describe('Question Data', () => {
 		for (const sample of classifierSamples) {
 			for (const answer of sample.answers) {
 				const malformed = await isMalformedAnswerOption(client, sample.questionId, answer)
-				const name = await getAnswerOptionName(client, sample.questionId, answer)
+				const name = await readAnswerLabel(client, sample.questionId, answer)
 				assert.strictEqual(name === 'Malformed', malformed, 'the malformed classifier and public answer name must agree')
 			}
 		}

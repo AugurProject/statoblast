@@ -15,7 +15,7 @@ const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 
 // Send the view calls as independent transactions to measure actual gas used,
 // including calldata, intrinsic gas and cold storage reads. No gas estimation.
-test('benchmarks cold constant-sum decoding and individual outcome weight reads', async () => {
+test('benchmarks cold constant-sum individual outcome weight reads', async () => {
 	const node = getAnvilWindowEthereum()
 	await setupTestAccounts(node)
 	const client = createWriteClient(node, TEST_ADDRESSES[0])
@@ -32,6 +32,10 @@ test('benchmarks cold constant-sum decoding and individual outcome weight reads'
 		[2, MAX_TICKS],
 		[26, 1n],
 		[3, 100n],
+		[3, 1n << 128n],
+		[26, 2n],
+		[400, 2n],
+		[400, 3n],
 		[5, 10n ** 18n],
 		[26, 10_000n],
 		[44, 1000n],
@@ -45,19 +49,19 @@ test('benchmarks cold constant-sum decoding and individual outcome weight reads'
 		const maximum = maxAnswer(numTicks, count)
 		for (const answer of new Set([0n, 1n, maximum / 2n, maximum])) {
 			const expected = decodeAnswer(numTicks, count, answer)
-			const decode = { ...contract, functionName: 'decodeAnswer', args: [id, answer] } as const
 			const weight = { ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(count)] } as const
-			expect(await client.readContract(decode)).toEqual(expected)
 			const lastWeight = expected[count]
 			if (lastWeight === undefined) throw new Error('Missing final outcome weight')
 			expect(await client.readContract(weight)).toBe(lastWeight)
-			const decodeGas = await measure(encodeFunctionData(decode))
 			const weightGas = await measure(encodeFunctionData(weight))
 			const firstWeightGas = await measure(encodeFunctionData({ ...weight, args: [id, answer, 1n] }))
-			// Single-winner and two-label reads should remain independent of vector size and tick precision.
-			if (count === 2 || numTicks === 1n || answer === 0n) expect(weightGas).toBeLessThan(40000n)
-			if (numTicks > 1n && count >= 26 && answer === maximum / 2n) expect(firstWeightGas).toBeLessThan(weightGas)
-			console.log('constant-sum gas', { count, numTicks, answer, decodeGas, firstWeightGas, weightGas })
+			// Direct reads should remain independent of vector size and tick precision.
+			if (count <= 3 || numTicks <= 2n || answer === 0n) expect(weightGas).toBeLessThan(40000n)
+			if (count === 44) expect(weightGas).toBeLessThan(460000n)
+			if (count === 176) expect(weightGas).toBeLessThan(300000n)
+			if (count === 400 && numTicks === 3n) expect(weightGas).toBeLessThan(80000n)
+			if (numTicks > 3n && count >= 26 && answer === maximum / 2n) expect(firstWeightGas).toBeLessThan(weightGas)
+			console.log('constant-sum gas', { count, numTicks, answer, firstWeightGas, weightGas })
 		}
 	}
 })

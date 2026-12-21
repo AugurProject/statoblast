@@ -102,18 +102,17 @@ async function targetWithCanonicalPool(client: PublicClient, market: Pick<LiveMa
 	return { outcomeIndex, universeId, label, canonicalPool, branchActive, migrated: await loadMigratedShares(client, market, universeId, account, canonicalPool) }
 }
 
-async function loadScalarTargets(client: PublicClient, zoltar: Address, questionData: Address, market: Pick<LiveMarket, 'shareToken' | 'universeId'>, isBranchActive: BranchReadiness, questionId: bigint, account: Address | undefined) {
+async function loadScalarTargets(client: PublicClient, zoltar: Address, question: ForkQuestionDetails & ScalarQuestionDetails, market: Pick<LiveMarket, 'shareToken' | 'universeId'>, isBranchActive: BranchReadiness, account: Address | undefined) {
 	const targets: ForkTarget[] = []
 	for (let start = 0n; ; start += FORK_PAGE_SIZE) {
 		const [childUniverseIds, children] = await client.readContract({ abi: zoltarForkAbi, address: zoltar, functionName: 'getDeployedChildUniverses', args: [market.universeId, start, FORK_PAGE_SIZE] })
 		if (childUniverseIds.length !== children.length) throw new Error('Malformed deployed child universe page')
 		const outcomeIndexes = children.map(child => child.forkingOutcomeIndex)
-		const labels = await Promise.all(outcomeIndexes.map(async outcomeIndex => await client.readContract({ abi: forkQuestionAbi, address: questionData, functionName: 'getAnswerOptionName', args: [questionId, outcomeIndex] })))
 		const pageTargets = await Promise.all(
 			outcomeIndexes.map(async (outcomeIndex, index) => {
 				const universeId = childUniverseIds[index]
-				const label = labels[index]
-				if (universeId === undefined || label === undefined) throw new Error('Malformed deployed child universe page')
+				const label = isDistribution(question) ? formatDistribution(question.outcomeLabels, question.numTicks, outcomeIndex) : formatScalarOutcomeIndexLabel(question, outcomeIndex)
+				if (universeId === undefined) throw new Error('Malformed deployed child universe page')
 				return await targetWithCanonicalPool(client, market, isBranchActive, outcomeIndex, label, account, universeId)
 			}),
 		)
@@ -151,7 +150,7 @@ export async function loadForkMigrationContext(client: PublicClient, market: Pic
 	])
 	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = storedQuestion
 	const questionFields = { title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }
-	const question: ForkQuestionDetails = { ...questionFields, createdAt, questionId: formatQuestionIdHex(forkQuestionId), marketType: getMarketType(questionFields, outcomeLabels), outcomeLabels, outcomesComplete: true }
+	const question: ForkQuestionDetails & ScalarQuestionDetails = { ...questionFields, createdAt, questionId: formatQuestionIdHex(forkQuestionId), marketType: getMarketType(questionFields, outcomeLabels), outcomeLabels, outcomesComplete: true }
 	const isBranchActive = branchReadiness(client, market.pool)
 	if (question.marketType !== 'scalar' && !isDistribution(question)) {
 		const entries = [{ outcomeIndex: 0n, label: 'Invalid' }, ...outcomeLabels.map((label, index) => ({ outcomeIndex: BigInt(index + 1), label }))]
@@ -159,7 +158,7 @@ export async function loadForkMigrationContext(client: PublicClient, market: Pic
 		return { kind: 'categorical', parentUniverseId: market.universeId, questionId: forkQuestionId, question, availableTargets }
 	}
 	if (numTicks === 0n) throw new Error('Fork question has neither categorical outcomes nor scalar ticks')
-	const availableTargets = await loadScalarTargets(client, zoltar, questionData, market, isBranchActive, forkQuestionId, account)
+	const availableTargets = await loadScalarTargets(client, zoltar, question, market, isBranchActive, account)
 	return {
 		kind: 'scalar',
 		parentUniverseId: market.universeId,

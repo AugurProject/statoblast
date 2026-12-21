@@ -50,8 +50,8 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 				getBranchStatus: [stage, 0n, 1n, 0n, 0n, 0n, zeroAddress, 900n, 0n, started],
 				universes: [900n, 7n, 0n, false, 0n],
 				zoltarQuestionData: token,
-				questions: ['Fork question', 0n, 0n, 0n, 0n, 0n, 0n, ''],
-				getOutcomeLabels: ['Yes'],
+				questions: ['Fork question', '', 0n, 0n, 1n, 0n, 0n, ''],
+				getOutcomeLabel: 'Yes',
 				...extraValues,
 			}
 			if (request.functionName in values) return values[request.functionName]

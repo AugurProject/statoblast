@@ -3,16 +3,16 @@ import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblas
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: 'f2540bffe0d712bc872501626c09e24cd2479ec591624b52f054459cd18566f3',
+		compiledAbiFingerprint: '727383f2ccf19d9c358fa41bd83c33d9e12133510aa227a2384d408462faa9b7',
 		name: 'ZoltarQuestionData',
 		purpose: 'Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.',
-		readAbiFingerprint: 'b9f2d1982f13f632f437e3884fc3cd30a35689c7e776b6104f84890fc1e22ea1',
+		readAbiFingerprint: '288adb53017d850bfb16f74875e086668de50c730c5ab12e7f9d895bda2626f5',
 		readSurface:
-			'Use `getQuestionId` before submission; `questionCreatedTimestamp` and `questions` for direct lookup; `getQuestionCount` and `getQuestions` for indexed or paged discovery; and `getQuestionEndDate`, `getOutcomeLabels`, `isMalformedAnswerOption`, and `getAnswerOptionName` when validating or displaying answers. In the `QuestionData` tuple, `startTime` and `endTime` are `uint48`, while `numTicks` is `uint256`; clients must use these exact widths because they determine the `getQuestionId` and `createQuestion` selectors. Read `getQuestionShape` for the ordinary label count, tick count, inclusive maximum answer and display-range flag without loading strings. The count excludes Invalid. For an unregistered question, `maxAnswer` returns zero. The shape, end date, labels, classification, name, encoding, decoding and outcome weight getters revert with `Question does not exist`. The inclusive upper bound `maxAnswer` is the binomial coefficient C(T + N − 1, N − 1) for T ticks and N ordinary outcomes. Every integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts a uint256 array of outcome weights in ticks with Invalid first, followed by the stored labels in order. The entries must sum to T and Invalid must receive zero or T. `decodeAnswer` returns the same array and `getOutcomeWeight` reads one entry by zero-based index. With one tick, a winning label has its one-based index. For a scalar, the answer is the scalar tick index (the Upper weight) plus one. When a scalar range spans fewer 18-decimal units than it has ticks, a tick whose value is rounded down is named with its index, for example `0 (tick 1 of 2)`, so distinct answers never share a name.',
+			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` for discovery, then `questionCreatedTimestamp`, `questions` and `getQuestionEndDate` for details. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label, answer and encoding functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts weights summing to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeLabel` and `getOutcomeWeight` use index zero for Invalid and indices 1 through N for ordinary outcomes. The paginated `getOutcomeLabels` starts at offset zero for the first ordinary label. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain. For a scalar, the answer is the Upper weight plus one. `getScalarValue` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
 		readDeclarations: [
 			{ name: 'getQuestionShape' },
 			{ name: 'encodeAnswer' },
-			{ name: 'decodeAnswer' },
+			{ name: 'getOutcomeLabel' },
 			{ name: 'getOutcomeWeight' },
 			{
 				name: 'getQuestionId',
@@ -33,7 +33,7 @@ export const coreContractReferences: ContractReference[] = [
 				name: 'isMalformedAnswerOption',
 			},
 			{
-				name: 'getAnswerOptionName',
+				name: 'getScalarValue',
 			},
 		],
 		readStorageDeclarations: [

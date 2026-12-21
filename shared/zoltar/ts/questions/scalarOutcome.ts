@@ -71,8 +71,8 @@ export function getScalarTickIndexForDisplayValue(question: ScalarQuestionDetail
 
 /**
  * Ticks closer together than one 18-decimal display unit can floor to the
- * same value. Such inexact ticks are named by their index, matching
- * `ScalarOutcomes.getScalarOutcomeName`, so distinct answers never share a label.
+ * same value. Such inexact ticks are named by their index so distinct
+ * answers never share a label.
  */
 function formatScalarTickAnnotation(question: ScalarQuestionDetails, tickIndex: bigint) {
 	const scalarRange = question.displayValueMax - question.displayValueMin

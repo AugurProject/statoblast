@@ -1,3 +1,5 @@
+import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
+import { formatScalarOutcomeIndexLabel, getScalarDisplayValue } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 import type { ZoltarQuestionData } from '@zoltar/zoltar-shared/questions/questionId'
 import { ZoltarQuestionData_ZoltarQuestionData } from '../../../../types/contractArtifact'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
@@ -62,10 +64,18 @@ export const isMalformedAnswerOption = async (client: ReadClient, questionId: bi
 		args: [questionId, answer],
 	})
 
-export const getAnswerOptionName = async (client: ReadClient, questionId: bigint, answer: bigint) =>
-	await client.readContract({
-		abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-		functionName: 'getAnswerOptionName',
-		address: getInfraContractAddresses().zoltarQuestionData,
-		args: [questionId, answer],
-	})
+export const getScalarValue = async (client: ReadClient, questionId: bigint, answer: bigint) => await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData, functionName: 'getScalarValue', args: [questionId, answer] })
+
+export async function readAnswerLabel(client: ReadClient, questionId: bigint, answer: bigint) {
+	if (await isMalformedAnswerOption(client, questionId, answer)) return 'Malformed'
+	const contract = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData }
+	const question = await getQuestionData(client, questionId)
+	if (answer === 0n) return await client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, 0n] })
+	if (question.displayValueMax > question.displayValueMin) {
+		const value = await getScalarValue(client, questionId, answer)
+		if (value !== getScalarDisplayValue(question, answer - 1n)) throw new Error('Scalar value differs from client interpolation')
+		return formatScalarOutcomeIndexLabel(question, answer)
+	}
+	if (question.numTicks === 1n) return await client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] })
+	return formatDistribution(await getOutcomeLabels(client, questionId), question.numTicks, answer)
+}

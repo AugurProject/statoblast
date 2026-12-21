@@ -104,20 +104,8 @@ contract CoverageHelpersHarness {
 		return TokenId.getTokenId(universeId, outcome);
 	}
 
-	function getScalarOutcomeName(uint256 tickIndex, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (string memory) {
-		return ScalarOutcomes.getScalarOutcomeName(tickIndex, unit, numTicks, minValue, maxValue);
-	}
-
-	function absoluteInt256(int256 value) external pure returns (uint256) {
-		return ScalarOutcomes.absoluteInt256(value);
-	}
-
-	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {
-		return ScalarOutcomes.intToDecimalString(value, decimals);
-	}
-
-	function zeroPadLeft(string memory value, uint256 totalLength) external pure returns (string memory) {
-		return ScalarOutcomes.zeroPadLeft(value, totalLength);
+	function getScalarValue(uint256 tickIndex, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (int256) {
+		return ScalarOutcomes.valueAt(tickIndex, numTicks, minValue, maxValue);
 	}
 
 	function uintToString(uint256 value) external pure returns (string memory) {

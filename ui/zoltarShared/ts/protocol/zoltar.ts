@@ -1,4 +1,4 @@
-import { formatDistribution, SCALAR_LABELS } from '@zoltar/zoltar-shared/questions/constantSum'
+import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken, Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
@@ -11,19 +11,6 @@ import { getDeploymentSteps } from './deployment.js'
 import type { UniverseLineageStep } from '@zoltar/ui-core-shared/lib/universeLineage.js'
 
 const CONTRACT_PAGE_SIZE = 30n
-const ANSWER_OPTION_ABI = [
-	{
-		inputs: [
-			{ name: 'questionId', type: 'uint256' },
-			{ name: 'answer', type: 'uint256' },
-		],
-		name: 'getAnswerOptionName',
-		outputs: [{ name: '', type: 'string' }],
-		stateMutability: 'view',
-		type: 'function',
-	},
-] as const
-
 type QuestionTuple = readonly [string, string, bigint, bigint, bigint, bigint, bigint, string]
 
 async function loadReputationTokenMetadata(client: ReadClient, reputationToken: Address, isGenesis: boolean) {
@@ -55,7 +42,7 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	return step.address
 }
 
-async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNumber?: bigint) {
+async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNumber?: bigint, address = getDeploymentStepAddress('zoltarQuestionData')) {
 	let currentIndex = 0n
 	const outcomeLabels: string[] = []
 
@@ -63,7 +50,7 @@ async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNu
 		const page = await client.readContract({
 			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
 			functionName: 'getOutcomeLabels',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
+			address,
 			args: [questionId, currentIndex, CONTRACT_PAGE_SIZE],
 			...(blockNumber === undefined ? {} : { blockNumber }),
 		})
@@ -195,17 +182,17 @@ export async function loadZoltarQuestionPage(client: ReadClient, pageIndex: numb
 
 const MAX_LINEAGE_DEPTH = 64
 
-/** Three labels distinguish categorical choices without enumerating their outcomes. */
-async function loadOutcomeDisplayName(client: ReadClient, questionDataAddress: Address, questionId: bigint, outcomeIndex: bigint) {
-	const [label, probe] = await Promise.all([
-		client.readContract({ abi: ANSWER_OPTION_ABI, address: questionDataAddress, functionName: 'getAnswerOptionName', args: [questionId, outcomeIndex] }),
-		client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] }),
-	])
-	if (!isStringArray(probe)) throw new Error('Unexpected outcome label probe')
-	// The explicit Lower, Upper order is reserved for scalar ranges.
-	const scalar = probe.length === SCALAR_LABELS.length && SCALAR_LABELS.every((value, i) => value === probe[i])
-	const categorical = !scalar && !(probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No')
-	return categorical ? formatCategoricalOutcomeLabel(label, outcomeIndex) : label
+async function loadOutcomeDisplayName(client: ReadClient, address: Address, questionId: bigint, answer: bigint) {
+	const contract = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address }
+	const [, , , , numTicks, displayValueMin, displayValueMax, answerUnit] = await client.readContract({ ...contract, functionName: 'questions', args: [questionId] })
+	if (displayValueMax > displayValueMin) return formatScalarOutcomeIndexLabel({ numTicks, displayValueMin, displayValueMax, answerUnit }, answer)
+	if (numTicks > 1n && answer !== 0n) {
+		const labels = await loadOutcomeLabels(client, questionId, undefined, address)
+		return formatCategoricalOutcomeLabel(formatDistribution(labels, numTicks, answer), answer)
+	}
+	// A bounded probe distinguishes Yes/No from a longer list starting with Yes/No.
+	const [label, probe] = await Promise.all([client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] }), client.readContract({ ...contract, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] })])
+	return probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No' ? label : formatCategoricalOutcomeLabel(label, answer)
 }
 
 /**

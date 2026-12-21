@@ -28,11 +28,11 @@ import {
 	splitMigrationRep,
 	getZoltarNonDecisionThreshold,
 } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createQuestion, getAnswerOptionName, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, getScalarValue, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { ensureDefined, strictEqualTypeSafe } from '../testSupport/simulator/utils/testUtils'
 import { ReputationToken_ReputationToken, test_RepV2GenesisMock_RepV2GenesisMock, test_statoblast_FalseReturningERC20_FalseReturningERC20, Zoltar_Zoltar } from '../types/contractArtifact'
-import { formatScalarOutcomeLabel, getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
+import { formatScalarOutcomeLabel, getScalarDisplayValue, getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 import { PERMIT_TYPES, signTypedDataV4, tokenDomain } from '../testSupport/simulator/utils/typedDataSignatures'
 
 // Forker deposit fraction: the deposit is 5% of total supply (1/20).
@@ -1196,9 +1196,9 @@ describe('Contract Test Suite', () => {
 
 		for (const tickIndex of [0n, 250n, 500n, 750n, 1000n]) {
 			const outcomeIndex = getScalarOutcomeIndex(questionData, tickIndex)
-			const helperLabel = formatScalarOutcomeLabel(questionData, tickIndex)
-			const contractLabel = await getAnswerOptionName(client, questionId, outcomeIndex)
-			assert.strictEqual(helperLabel, contractLabel, `tick ${tickIndex.toString()} should match the contract`)
+			const helperValue = getScalarDisplayValue(questionData, tickIndex)
+			const contractValue = await getScalarValue(client, questionId, outcomeIndex)
+			assert.strictEqual(helperValue, contractValue, `tick ${tickIndex.toString()} should match the contract`)
 		}
 
 		const unevenQuestionData = {
@@ -1216,9 +1216,9 @@ describe('Contract Test Suite', () => {
 
 		for (const tickIndex of [0n, 1n, 2n, 3n]) {
 			const outcomeIndex = getScalarOutcomeIndex(unevenQuestionData, tickIndex)
-			const helperLabel = formatScalarOutcomeLabel(unevenQuestionData, tickIndex)
-			const contractLabel = await getAnswerOptionName(client, unevenQuestionId, outcomeIndex)
-			assert.strictEqual(helperLabel, contractLabel, `uneven tick ${tickIndex.toString()} should match the contract`)
+			const helperValue = getScalarDisplayValue(unevenQuestionData, tickIndex)
+			const contractValue = await getScalarValue(client, unevenQuestionId, outcomeIndex)
+			assert.strictEqual(helperValue, contractValue, `uneven tick ${tickIndex.toString()} should match the contract`)
 		}
 		assert.strictEqual(formatScalarOutcomeLabel(unevenQuestionData, 3n), '10 km', 'the max tick should now hit the exact maximum value')
 	})
