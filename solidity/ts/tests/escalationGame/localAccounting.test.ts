@@ -68,10 +68,10 @@ describe('Escalation Game: local accounting', () => {
 		const carryTotals = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getCarryTotalsAttoRep' })
 		assert.deepStrictEqual(await carryTotals(), [reportBond, 3n * reportBond, 2n * reportBond])
 		await mockWindow.setTime((await getActivationTime(client, escalationGameAddress)) + ESCALATION_DURATION + 1n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleOrdinaryGame' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleGame' }))
 		assert.deepStrictEqual(await carryTotals(), [0n, 3n * reportBond, 0n])
 		// Settlement burns the losers' surplus, so custody holds exactly the winner's reserved payout and haircut.
-		await assertEscrowAccounting(escalationGameAddress, await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'ordinaryWinningReserveAttoRep' }))
+		await assertEscrowAccounting(escalationGameAddress, await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'winningReserveAttoRep' }))
 		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		await assertEscrowAccounting(escalationGameAddress, 0n)
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getDisputeBackingAttoRep' }), 0n, 'winner liabilities must remain completely payable after surplus recovery')
@@ -107,7 +107,7 @@ describe('Escalation Game: local accounting', () => {
 			await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
 			if (underfunded) {
 				await drainEscalationGameRepForTest(mockWindow, escalationGameAddress, client.account.address)
-				await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleOrdinaryGame' }), /Winner reserve underfunded/)
+				await assert.rejects(client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleGame' }), /Winner reserve underfunded/)
 				// Custody is drained, and the rejected settlement leaves every deposit and vault record unchanged.
 				await assertLocalYesAccountingModel(escalationGameAddress, vaults, deposits, 0n)
 				return

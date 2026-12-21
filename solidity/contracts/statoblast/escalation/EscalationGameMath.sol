@@ -40,8 +40,7 @@ library EscalationGameMath {
 		uint256 roomAttoRep = nonDecisionThresholdAttoRep - currentBalanceAttoRep;
 		acceptedAmountAttoRep = requestedAmountAttoRep > roomAttoRep ? roomAttoRep : requestedAmountAttoRep;
 		newBalanceAttoRep = currentBalanceAttoRep + acceptedAmountAttoRep;
-		// The caller requires the amount offered to meet the start bond, so a capped amount fills the
-		// outcome. The tie trim below may then leave a start-bond report one attoREP under the bond.
+		// A deposit that would only tie the leader is trimmed by one attoREP, so a one-attoREP deposit that ties accepts nothing.
 		uint256 maximumOtherBalanceAttoRep = _maxOtherOutcomeBalance(outcomeIndex, balancesAttoRep);
 		if (newBalanceAttoRep == maximumOtherBalanceAttoRep && maximumOtherBalanceAttoRep < nonDecisionThresholdAttoRep) {
 			acceptedAmountAttoRep -= 1;
@@ -49,28 +48,23 @@ library EscalationGameMath {
 		}
 	}
 
-	// Ordinary claims partition one immutable cumulative payout curve. The
-	// differences telescope even when a reward window or haircut rounds down.
-	function computeOrdinaryWinningWithdrawal(uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep, uint256 bindingCapitalAttoRep, uint256 winningOutcomeBalanceAttoRep) internal pure returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
-		uint256 start = cumulativeAmountAttoRep - depositAmountAttoRep;
-		(uint256 payoutEnd, uint256 burnEnd) = computeAllocatedWinningWithdrawal(cumulativeAmountAttoRep, cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
-		(uint256 payoutStart, uint256 burnStart) = computeAllocatedWinningWithdrawal(start, start, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
+	// Claims partition one immutable cumulative payout curve, so their payouts and burns add up to exactly the
+	// whole winning balance's, however rewards round and however many deposits share it.
+	function computeWinningWithdrawal(uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep, uint256 bindingCapitalAttoRep, uint256 winningOutcomeBalanceAttoRep) internal pure returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
+		(uint256 payoutEnd, uint256 burnEnd) = computeCumulativeWinningWithdrawal(cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
+		(uint256 payoutStart, uint256 burnStart) = computeCumulativeWinningWithdrawal(cumulativeAmountAttoRep - depositAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
 		return (payoutEnd - payoutStart, burnEnd - burnStart);
 	}
 
-	function computeAllocatedWinningWithdrawal(uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep, uint256 bindingCapitalAttoRep, uint256 winningOutcomeBalanceAttoRep) internal pure returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
-		uint256 depositStartAttoRep = cumulativeAmountAttoRep - depositAmountAttoRep;
+	/// @dev Payout and burn owed to the first `cumulativeAmountAttoRep` of the winning outcome's principal. Both round down.
+	function computeCumulativeWinningWithdrawal(uint256 cumulativeAmountAttoRep, uint256 bindingCapitalAttoRep, uint256 winningOutcomeBalanceAttoRep) internal pure returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
 		uint256 rewardEligibleCapAttoRep = bindingCapitalAttoRep + bindingCapitalAttoRep / EXCESS_REWARD_WINDOW_DIVISOR;
-		uint256 rewardEligiblePrincipalAttoRep = winningOutcomeBalanceAttoRep < rewardEligibleCapAttoRep ? winningOutcomeBalanceAttoRep : rewardEligibleCapAttoRep;
-		if (rewardEligiblePrincipalAttoRep == 0) {
-			amountToWithdrawAttoRep = depositAmountAttoRep;
-		} else {
-			uint256 eligibleEndAttoRep = cumulativeAmountAttoRep < rewardEligibleCapAttoRep ? cumulativeAmountAttoRep : rewardEligibleCapAttoRep;
-			uint256 rewardEligibleDepositAttoRep = eligibleEndAttoRep > depositStartAttoRep ? eligibleEndAttoRep - depositStartAttoRep : 0;
-			uint256 rewardAttoRep = (rewardEligibleDepositAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_REWARD_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
-			burnAmountAttoRep = (rewardEligibleDepositAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_BURN_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
-			amountToWithdrawAttoRep = depositAmountAttoRep + rewardAttoRep;
-		}
+		uint256 rewardEligiblePrincipalAttoRep = Math.min(winningOutcomeBalanceAttoRep, rewardEligibleCapAttoRep);
+		if (rewardEligiblePrincipalAttoRep == 0) return (cumulativeAmountAttoRep, 0);
+		uint256 rewardEligibleAttoRep = Math.min(cumulativeAmountAttoRep, rewardEligibleCapAttoRep);
+		uint256 rewardAttoRep = (rewardEligibleAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_REWARD_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
+		burnAmountAttoRep = (rewardEligibleAttoRep * ((bindingCapitalAttoRep * Constants.ESCALATION_BURN_NUMERATOR) / Constants.ESCALATION_PAYOUT_DENOMINATOR)) / rewardEligiblePrincipalAttoRep;
+		amountToWithdrawAttoRep = cumulativeAmountAttoRep + rewardAttoRep;
 	}
 
 	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentRequiredSupportAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {

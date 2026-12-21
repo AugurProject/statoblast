@@ -137,18 +137,23 @@ export function ReportingSection({
 	const takingLeadWouldFork = reportingContributionTriggersFork(effectiveReportingDetails, selectedOutcome, minimumOutcomeChangeContribution.amountAttoRep)
 	const maxProfitContribution = selectedOutcome === undefined ? { amountAttoRep: undefined, reason: SELECT_OUTCOME_PRESET_REASON } : getReportingMaxProfitContribution(effectiveReportingDetails, selectedOutcome)
 	const remainingSelectedOutcomeCapacity = effectiveReportingDetails === undefined || selectedOutcome === undefined ? undefined : getRemainingSelectedOutcomeContributionCapacity(effectiveReportingDetails, selectedOutcome)
-	const depositMinimum = effectiveReportingDetails?.status === 'not-started' ? minimumOutcomeChangeContribution.amountAttoRep : effectiveReportingDetails?.startBondAttoRep
-	const minimumAmount = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n ? depositMinimum : undefined
+	const hasSelectedOutcomeCapacity = remainingSelectedOutcomeCapacity !== undefined && remainingSelectedOutcomeCapacity > 0n
 	const minimumReason = remainingSelectedOutcomeCapacity === 0n ? reportingCopy.selectedSideCapacityEmpty : minimumOutcomeChangeContribution.reason
 	const takeLeadAmount = reportingStatus === 'active' && !takingLeadWouldFork ? minimumOutcomeChangeContribution.amountAttoRep : undefined
 	let takeLeadReason = minimumOutcomeChangeContribution.reason
 	if (takingLeadWouldFork) takeLeadReason = reportingCopy.takeLeadForkReason
 	else if (reportingStatus === 'not-started' && selectedOutcome !== undefined) takeLeadReason = reportingCopy.takeLeadBeforeFirstReport
-	const replyReason = minimumAmount === undefined ? minimumReason : reportingCopy.replyUnavailable
+	const replyPreset = (kind: 'day' | 'twoDays') => {
+		const amount = reply?.[kind]
+		if (amount === 0n) return { kind, amount: undefined, reason: reportingCopy.replyAlreadyCovered(kind === 'day' ? 24 : 48) }
+		const unavailableReason = hasSelectedOutcomeCapacity ? reportingCopy.replyUnavailable : minimumReason
+		return { kind, amount, reason: amount === undefined ? unavailableReason : undefined }
+	}
 	const outcomePresets = [
-		{ kind: 'day', amount: reply?.day, reason: reply?.day === undefined ? replyReason : undefined },
-		{ kind: 'twoDays', amount: reply?.twoDays, reason: reply?.twoDays === undefined ? replyReason : undefined },
-		{ kind: 'min', amount: minimumAmount, reason: minimumAmount === undefined ? minimumReason : undefined },
+		replyPreset('day'),
+		replyPreset('twoDays'),
+		// Only the first report has a minimum.
+		...(reportingStatus === 'active' ? [] : [{ kind: 'min' as const, amount: hasSelectedOutcomeCapacity ? minimumOutcomeChangeContribution.amountAttoRep : undefined, reason: minimumReason }]),
 		{ kind: 'takeLead', amount: takeLeadAmount, reason: takeLeadReason },
 	] as const
 	const presetBlocker = reportControlsLocked ? undefined : [...outcomePresets.map(preset => preset.reason), maxProfitContribution.reason].find(reason => reason !== undefined && !isRedundantPresetReason(reason))
@@ -295,7 +300,7 @@ export function ReportingSection({
 										return
 									}
 									const amount = reportingReplyWindow(effectiveReportingDetails, outcome)?.day
-									defaultAmount.current = amount === undefined ? '' : formatCurrencyInputBalance(amount)
+									defaultAmount.current = amount === undefined || amount === 0n ? '' : formatCurrencyInputBalance(amount)
 									onReportingFormChange({ selectedOutcome: outcome, reportAmount: defaultAmount.current })
 								}}
 							/>

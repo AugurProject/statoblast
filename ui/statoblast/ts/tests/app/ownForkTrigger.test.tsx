@@ -115,16 +115,28 @@ describe('redesigned question report', () => {
 		expect(Boolean(queries.queryByRole('button', { name: /Trigger universe fork|Checking/ }))).toBe(false)
 	})
 
-	test('the designed form fills Min and Take the lead independently', async () => {
+	test('the designed form fills Take the lead and Full reward share independently', async () => {
 		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
 		const details = { ...reportingDetails, hasReachedNonDecision: false, startBondAttoRep: ATTO_REP, nonDecisionThresholdAttoRep: 20n * ATTO_REP, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', ATTO_REP), side('no', 'No', 8n * ATTO_REP)] }
 		const amounts: (string | undefined)[] = []
 		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} onReportingFormChange={patch => amounts.push(patch.reportAmount)} />)
 		trackCleanup(view.cleanup)
 		const queries = within(view.container)
-		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Min \(/ })))
 		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Take the lead \(/ })))
-		expect(amounts).toEqual(['1', '7.000000000000000001'])
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Full reward share \(/ })))
+		expect(amounts).toEqual(['7.000000000000000001', '11'])
+	})
+
+	test('explains that a leading side already has the preset reply time', async () => {
+		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
+		const details = { ...reportingDetails, hasReachedNonDecision: false, startBondAttoRep: ATTO_REP, nonDecisionThresholdAttoRep: 275_000n * ATTO_REP, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', 10n * ATTO_REP), side('no', 'No', 1n)] }
+		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} />)
+		trackCleanup(view.cleanup)
+		const queries = within(view.container)
+		const covered = queries.getByText('This side already has at least 24h to reply if overtaken.')
+		const day = queries.getByRole('button', { name: '+24h' })
+		expect(day).toHaveProperty('disabled', true)
+		expect(day.getAttribute('aria-describedby')).toBe(covered.id)
 	})
 
 	test('previews the wallet payout, accepted stake, new leader, and response deadline', async () => {

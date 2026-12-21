@@ -1,5 +1,5 @@
 import { escapeHtml, headingId, renderRichText } from './contract-reference-rich-text.mts'
-import { computeOrdinaryWinningWithdrawal, escalationFinalDay, escalationPayoutExample, escalationRules, formatRep } from './contract-reference-rules.mts'
+import { computeWinningWithdrawal, escalationFinalDay, escalationPayoutExample, escalationRules, formatRep } from './contract-reference-rules.mts'
 
 // Exact accounting examples and formulas belong to the contract that enforces them. Explanation pages
 // keep the qualitative rule and link here. Every number below is derived from the rules module, which
@@ -19,7 +19,7 @@ const equation = (id: string, label: string, source: string, mathml: string): Ac
 const activationDay = escalationRules.activationDays.toString()
 const finalDay = escalationFinalDay.toString()
 const escalationDays = escalationRules.escalationDays.toString()
-const payout = computeOrdinaryWinningWithdrawal(escalationPayoutExample)
+const payout = computeWinningWithdrawal(escalationPayoutExample)
 const example = escalationPayoutExample
 const rep = formatRep
 const capCeilingFactor = formatRep(attoFactor(1n) + attoFactor(1n) / escalationRules.excessRewardWindowDivisor)
@@ -39,7 +39,7 @@ const accountingExamplesByContract: ReadonlyMap<string, readonly AccountingExamp
 						`The contract waits \`ACTIVATION_DELAY\` (${activationDay} days) after \`start()\` before the escalation clock begins. From day ${activationDay} the cumulative binding-capital requirement rises from the configured start bond \`S\` to the non-decision threshold \`T\` over the ${escalationDays}-day \`ESCALATION_DURATION\`, reaching \`T\` on day ${finalDay}. The contract evaluates a fixed-point curve; this expression is its readable idealization.`,
 					),
 					paragraph(
-						'The factory caps the configured start bond at one attoREP below the live non-decision threshold. The first offer in an ordinary game must cover 1.3 times that effective bond, rounded up to the nearest attoREP and capped at the threshold. Later offers and resumed continuations use the start bond. The opening rule leaves the unopposed deadline unchanged.',
+						'The factory caps the configured start bond at one attoREP below the live non-decision threshold. The first offer in an ordinary game must cover 1.3 times that effective bond, rounded up to the nearest attoREP and capped at the threshold. Later offers, including any into a resumed continuation, have no minimum. The opening rule leaves the unopposed deadline unchanged.',
 					),
 					equation(
 						'eq-escalation-required-support',

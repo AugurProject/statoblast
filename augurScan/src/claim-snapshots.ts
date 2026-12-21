@@ -1,4 +1,4 @@
-import { allocatedWinningPayout, claimPayoutDestination, ordinaryWinningPayout } from './claim-payout.ts'
+import { claimPayoutDestination, winningPayout } from './claim-payout.ts'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
 import { runtimeConfig } from './config.ts'
 import { abiForKind } from './abi-catalog.ts'
@@ -52,7 +52,6 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 	}
 	const pool = address(await call(gameAddress, 'escalationGame', 'questionLedger'))
 	const forker = address(await call(pool, 'questionLedger', 'questionForker'))
-	const continuation = flag(await call(gameAddress, 'escalationGame', 'forkContinuation'))
 	// The sampled game first, then the games it carries deposits from: each continuation names its source,
 	// and an ordinary game (no source) ends the chain.
 	const lineage: Address[] = []
@@ -79,7 +78,7 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 	let truncated = false
 	for (let outcome = 0; outcome < 3; outcome++) {
 		const view = object(await call(gameAddress, 'escalationGame', 'getOutcomeState', [outcome]))
-		// A settled ordinary game retires its losing deposits without consuming them one by one.
+		// A settled game retires its losing deposits without consuming them one by one.
 		const localRetired = uint(view['localUnresolvedTotalAttoRep']) === 0n
 		for (const [generation, origin] of lineage.entries()) {
 			const isInherited = generation > 0
@@ -97,8 +96,7 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 				if (resolution !== 3n && resolution === poolResolution) status = resolution === BigInt(outcome) ? 'claimable' : 'losing'
 				else if (resolution !== poolResolution) status = 'resolution-mismatch'
 				const principal = deposit.amountAttoRep
-				const payout = continuation ? allocatedWinningPayout : ordinaryWinningPayout
-				const result = status === 'claimable' ? payout({ principal, rewardAmount: principal, rewardCumulative: deposit.cumulativeAmountAttoRep, binding: uint(state['bindingCapitalAttoRep']), winningBalance: uint(view['balanceAttoRep']) }) : undefined
+				const result = status === 'claimable' ? winningPayout({ amount: principal, cumulative: deposit.cumulativeAmountAttoRep, binding: uint(state['bindingCapitalAttoRep']), winningBalance: uint(view['balanceAttoRep']) }) : undefined
 				positions.push({
 					depositor: deposit.depositor.toLowerCase(),
 					outcome: String(outcome),

@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
-import { computeOrdinaryWinningWithdrawal, escalationPayoutExample } from './contract-reference-rules.mts'
+import { computeWinningWithdrawal, escalationPayoutExample } from './contract-reference-rules.mts'
 
 test('ordinary withdrawals partition the cumulative payout and burn without losing dust', () => {
-	const end = computeOrdinaryWinningWithdrawal(escalationPayoutExample)
-	const start = computeOrdinaryWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 10n ** 19n, depositAmountAttoRep: 10n ** 19n })
-	const whole = computeOrdinaryWinningWithdrawal({ ...escalationPayoutExample, depositAmountAttoRep: 15n * 10n ** 18n })
+	const end = computeWinningWithdrawal(escalationPayoutExample)
+	const start = computeWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 10n ** 19n, depositAmountAttoRep: 10n ** 19n })
+	const whole = computeWinningWithdrawal({ ...escalationPayoutExample, depositAmountAttoRep: 15n * 10n ** 18n })
 	expect(end.burnAttoRep).toBe(1_333_333_333_333_333_334n)
 	expect(start.burnAttoRep + end.burnAttoRep).toBe(whole.burnAttoRep)
 	expect(start.payoutAttoRep + end.payoutAttoRep).toBe(whole.payoutAttoRep)

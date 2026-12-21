@@ -69,7 +69,6 @@ export type DisputeStakedRepDepositReplay = {
 	depositIndex: bigint
 	cumulativeRepAmountAttoRep: bigint
 	consumed: boolean
-	consumption?: 'winningClaim' | 'losingSettlement'
 }
 
 export type QuestionReplay = {
@@ -104,8 +103,8 @@ export type UniverseForkReplay = {
 }
 
 export type EscalationLifecycleReplay = {
-	ordinarySettlementOutcome?: bigint
-	ordinaryWinningReserveAttoRep?: bigint
+	settlementOutcome?: bigint
+	winningReserveAttoRep?: bigint
 	/** Curve start in security pool time; a continuation keeps its source game's. */
 	startTime?: bigint
 	startBondAttoRep?: bigint
@@ -355,14 +354,13 @@ function decodeEscalationDepositId(depositId: bigint) {
 }
 
 /** Marks one of the emitter's own deposits consumed and releases its local unresolved principal. */
-function consumeLocalDeposit(state: ReplayState, emitter: Address, depositId: bigint, consumption: 'winningClaim' | 'losingSettlement') {
+function consumeLocalDeposit(state: ReplayState, emitter: Address, depositId: bigint) {
 	const { game, outcome, depositIndex } = decodeEscalationDepositId(depositId)
 	if (game !== emitter) return
 	const deposit = state.escalationDeposits.get(emitter)?.get(`${outcome.toString()}:${depositIndex.toString()}`)
 	if (deposit === undefined) throw new Error('consumed escalation deposit was never replayed')
 	if (deposit.consumed) throw new Error('escalation deposit consumed twice')
 	deposit.consumed = true
-	deposit.consumption = consumption
 	const index = Number(outcome)
 	const totals = state.escalationLocalUnresolvedTotals.get(emitter)
 	const total = totals?.[index]
@@ -620,12 +618,12 @@ export function reduceQuestionLedgerEvent(state: ReplayState, log: ReplayLog) {
 }
 
 export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
-	if (log.eventName === 'OrdinarySettlementInitialized') {
+	if (log.eventName === 'GameSettlementInitialized') {
 		const outcome = requireBigInt(log.args, 'outcome')
-		if (outcome < 0n || outcome > 2n) throw new Error('ordinary settlement outcome is out of range')
+		if (outcome < 0n || outcome > 2n) throw new Error('game settlement outcome is out of range')
 		const lifecycle = state.escalationLifecycles.get(log.emitter) ?? {}
-		lifecycle.ordinarySettlementOutcome = outcome
-		lifecycle.ordinaryWinningReserveAttoRep = requireBigInt(log.args, 'reservedAttoRep')
+		lifecycle.settlementOutcome = outcome
+		lifecycle.winningReserveAttoRep = requireBigInt(log.args, 'reservedAttoRep')
 		state.escalationLifecycles.set(log.emitter, lifecycle)
 		// These maps expose effective rights; immutable deposit evidence stays intact.
 		for (const index of [0, 1, 2] as const) {
@@ -719,20 +717,16 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 		getOrCreateNestedMap(state.escalationVaultEscrowedRep, log.emitter).set(depositor, requireBigInt(log.args, 'resultingVaultDisputeStakedAttoRep'))
 		return
 	}
-	if (log.eventName === 'LosingDepositSettled') {
-		consumeLocalDeposit(state, log.emitter, requireBigInt(log.args, 'depositId'), 'losingSettlement')
-		return
-	}
 	if (log.eventName === 'ClaimDeposit') {
 		const outcome = requireBigInt(log.args, 'outcome')
 		const lifecycle = state.escalationLifecycles.get(log.emitter)
-		if (lifecycle?.ordinaryWinningReserveAttoRep !== undefined) {
+		if (lifecycle?.winningReserveAttoRep !== undefined) {
 			const consumedReserve = requireBigInt(log.args, 'amountToWithdrawAttoRep') + requireBigInt(log.args, 'burnAmountAttoRep')
-			if (consumedReserve > lifecycle.ordinaryWinningReserveAttoRep) throw new Error('ordinary winning reserve cannot become negative')
-			lifecycle.ordinaryWinningReserveAttoRep -= consumedReserve
+			if (consumedReserve > lifecycle.winningReserveAttoRep) throw new Error('winning reserve cannot become negative')
+			lifecycle.winningReserveAttoRep -= consumedReserve
 		}
 		const depositId = requireBigInt(log.args, 'depositId')
-		consumeLocalDeposit(state, log.emitter, depositId, 'winningClaim')
+		consumeLocalDeposit(state, log.emitter, depositId)
 		getOrCreateNestedMap(state.escalationClaims, log.emitter).set(depositId.toString(), {
 			depositor: requireAddress(log.args, 'depositor'),
 			outcome,
@@ -751,7 +745,7 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'EscalationSurplusBurned') {
 		state.escalationSurplusBurned.set(log.emitter, requireBigInt(log.args, 'cumulativeSurplusAttoRep'))
 	}
-	if (log.eventName === 'OrdinaryResidualRepBurned' || log.eventName === 'ForkContinuationResidualRepBurned') {
+	if (log.eventName === 'ResidualRepBurned') {
 		state.escalationResidualRepBurned.set(log.emitter, (state.escalationResidualRepBurned.get(log.emitter) ?? 0n) + requireBigInt(log.args, 'amountAttoRep'))
 	}
 }

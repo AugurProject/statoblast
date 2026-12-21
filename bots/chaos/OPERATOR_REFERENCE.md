@@ -241,7 +241,7 @@ For dry-run validation, resume with `runtime.execute: false`, observe several ra
 **Escalation deposits.**
 
 - A direct wallet-funded escalation deposit is eligible when one full start bond is accepted exactly and reaches the non-decision threshold. If its allowance is insufficient, it approves only that exact amount.
-- Any same-outcome predecessor then fills the threshold and makes the bot's call revert instead of accepting a smaller transfer. After approval, any changed quote, registration, or policy converts the workflow to an exact allowance revocation.
+- A same-outcome deposit that lands first either fills the threshold, so the bot's call reverts, or leaves less room, so the game accepts less than the approved amount. A smaller transfer fails the exact-amount postcondition and blocks the workflow for operator review. After approval, any changed quote, registration, or policy converts the workflow to an exact allowance revocation.
 
 **Gas.**
 
