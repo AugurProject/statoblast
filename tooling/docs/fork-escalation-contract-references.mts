@@ -184,7 +184,7 @@ export const forkEscalationContractReferences: ContractReference[] = [
 				effect:
 					'Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit `settleGame()` or `sweepResidualRepToQuestionLedger()` call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.',
 				preconditions:
-					'Explicit non-decision state is `None`; game final; valid local deposit index, unsettled on the winning outcome. The calling question ledger requires a non-`None` supplied outcome (`No outcome`), which selects the deposit\u2019s side, and a final question outcome, which it reads from the game\u2019s `getFinalQuestionResolution()`.',
+					'Explicit non-decision state is `None`; game final; valid local deposit index, unsettled on the winning outcome; on the first claim, game REP covers the winner reserve (`Winner reserve underfunded`). The calling question ledger requires a non-`None` supplied outcome (`No outcome`), which selects the deposit\u2019s side, and a final question outcome, which it reads from the game\u2019s `getFinalQuestionResolution()`.',
 				signals: '`GameSettlementInitialized` on the first claim or settlement. Winners emit `VaultEscrowUpdated` and `ClaimDeposit`, whose burn amount records only REP burned by that claim, and positive payout or burn signals. Retired losers emit no per-deposit settlement event.',
 			},
 			{

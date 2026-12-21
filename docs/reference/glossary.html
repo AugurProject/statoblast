@@ -107,7 +107,7 @@
 					<dt id="reward-eligible-cap">Reward-eligible cap</dt>
 					<dd>One and a half times binding capital. Only the portion of winning Escalation Game deposits up to this cap earns an <a href="#escalation-reward">escalation reward</a>; deposits beyond it return principal only. See the <a href="./contracts/escalationgame.html#winning-deposit-payout">EscalationGame reference</a>.</dd>
 					<dt id="escalation-haircut">Escalation haircut</dt>
-					<dd>Two fifths of binding capital, burned at Escalation Game settlement instead of being paid to winners as an escalation reward, unless the question ledger's own fork already paid it through the fork haircut. The contracts call it the winner haircut (<code>burnEscalationWinnerHaircut</code>).</dd>
+					<dd>Two fifths of binding capital, reserved at Escalation Game settlement and burned as winning deposits are claimed instead of being paid to winners as an escalation reward, unless the question ledger's own fork already paid it through the fork haircut. The contracts call it the winner haircut (<code>burnEscalationWinnerHaircut</code>).</dd>
 				</dl>
 			</section>
 			<section id="forks-and-repair">

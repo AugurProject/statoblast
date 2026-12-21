@@ -64,7 +64,7 @@
 						<tr>
 							<td><code>claimLocalDeposit(depositIndex, outcome)</code><wbr /></td>
 							<td>Owning <code>QuestionLedger</code> only (<code>Only question ledger</code>)</td>
-							<td>Explicit non-decision state is <code>None</code>; game final; valid local deposit index, unsettled on the winning outcome. The calling question ledger requires a non-<code>None</code> supplied outcome (<code>No outcome</code>), which selects the deposit’s side, and a final question outcome, which it reads from the game’s <code>getFinalQuestionResolution()</code>.</td>
+							<td>Explicit non-decision state is <code>None</code>; game final; valid local deposit index, unsettled on the winning outcome; on the first claim, game REP covers the winner reserve (<code>Winner reserve underfunded</code>). The calling question ledger requires a non-<code>None</code> supplied outcome (<code>No outcome</code>), which selects the deposit’s side, and a final question outcome, which it reads from the game’s <code>getFinalQuestionResolution()</code>.</td>
 							<td>Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit <code>settleGame()</code> or <code>sweepResidualRepToQuestionLedger()</code> call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.</td>
 							<td><code>GameSettlementInitialized</code> on the first claim or settlement. Winners emit <code>VaultEscrowUpdated</code> and <code>ClaimDeposit</code>, whose burn amount records only REP burned by that claim, and positive payout or burn signals. Retired losers emit no per-deposit settlement event.</td>
 						</tr>
