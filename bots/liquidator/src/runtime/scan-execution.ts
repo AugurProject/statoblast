@@ -2,7 +2,7 @@ import { executePendingSecurityPoolReport } from '#execution/security-pool-repor
 import { totalManagedPrincipalAttoRep } from '#core/security-pool-exposure'
 import { executeUnusedSecurityPoolFunding, unusedSecurityPoolFunding } from '#execution/security-pool-unused-funding'
 import { executeSecurityPoolInstruction } from '#execution/security-pool-instructions'
-import { securityPoolTakeoverBatch } from '#core/security-pool-batch'
+import { securityPoolTakeoverBatch, securityPoolTakeoverBatches } from '#core/security-pool-batch'
 import { executeSecurityPoolBatch } from '#execution/security-pool-batch'
 import { securityPoolTakeoverPlan } from '#core/security-pool-strategy'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired, executeSecurityPoolTakeover } from '#execution/security-pool-executor'
@@ -103,8 +103,7 @@ export async function executeSecurityPoolAutomation(
 				}
 			}
 			const marketAllowed = marketPriceAllowsExecution(price, runtime.settings, state, !securityPool.snapshot.priceValid || securityPool.snapshot.timestamp >= securityPool.snapshot.priceValidUntil)
-			const batch = securityPoolTakeoverBatch(securityPool, runtime.settings, totalPrincipal, marketAllowed)
-			if (batch !== undefined) {
+			for (const batch of securityPoolTakeoverBatches(securityPool, runtime.settings, totalPrincipal, marketAllowed)) {
 				try {
 					await executeBatch(
 						activeWallet,
@@ -119,6 +118,7 @@ export async function executeSecurityPoolAutomation(
 				} catch (error) {
 					if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error
 					recordActivity(state, { kind: 'liquidation', status: 'info', message: error.message })
+					if (!(error instanceof SecurityPoolGasBudgetExceeded)) break
 				}
 			}
 			for (const position of securityPool.positions) {

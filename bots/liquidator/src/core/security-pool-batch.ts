@@ -2,10 +2,14 @@ import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import { prefundedBatchLegs, requiredPrincipal, type SecurityPoolTakeover } from './security-pool-strategy.ts'
 
+export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, pinnedRepair?: SecurityPoolTakeover) {
+	return securityPoolTakeoverBatches(observation, settings, totalPrincipal, marketAllowed, pinnedRepair).next().value
+}
+
 /** Screen the authenticated WETH scan before filtering singles. Reserve the largest commitment
  * and principal through inclusion but count only the signed reward floors toward funding.
  * Earlier fills can change later quotes. The exact ordered calldata must also pass simulation. */
-export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, pinnedRepair?: SecurityPoolTakeover) {
+export function* securityPoolTakeoverBatches(observation: SecurityPoolObservation, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, pinnedRepair?: SecurityPoolTakeover) {
 	const { snapshot } = observation
 	if (observation.positions.length < 2 || !marketAllowed || totalPrincipal === undefined || observation.acceptedPriceEpoch === 0n) return undefined
 	const candidates = observation.positions
@@ -43,11 +47,13 @@ export function securityPoolTakeoverBatch(observation: SecurityPoolObservation, 
 		if (value(last.minimumTakeoverReward * BigInt(legs.length)) >= gasBudget) {
 			// A smaller restorative transfer can increase the spare fraction
 			// substantially. No later quote may depend on the old fraction.
+			// Keep the ranked list intact for the next smaller, independently profitable prefix.
+			const ordered = legs.slice()
 			if (partial !== undefined) {
-				legs.splice(legs.indexOf(partial), 1)
-				legs.push(partial)
+				ordered.splice(ordered.indexOf(partial), 1)
+				ordered.push(partial)
 			}
-			return { legs, reward, netRewardAttoEth: value(reward) - gasBudget, restorative: partial }
+			yield { legs: ordered, reward, netRewardAttoEth: value(reward) - gasBudget, restorative: partial }
 		}
 		reward -= last.minimumTakeoverReward
 		if (legs.pop() === partial) partial = undefined

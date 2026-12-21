@@ -4,7 +4,7 @@ import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import type { RuntimeState } from '#state/operator-state'
 import { buildSecurityPoolCapitalTakeOverBatchRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { assertSecurityPoolPlanStillAllowed, refreshSecurityPoolTargets, SecurityPoolOpportunityExpired } from './security-pool-executor.ts'
+import { assertSecurityPoolPlanStillAllowed, refreshSecurityPoolTargets, SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired } from './security-pool-executor.ts'
 import { submitCall } from './submit-call.ts'
 
 /** One authenticated snapshot for every source and every managed exposure. The keeper
@@ -70,7 +70,7 @@ export async function executeSecurityPoolBatch(
 			capFeeToGasBudget: true,
 			gas: 'estimate',
 			gasBudgetExceeded: () => {
-				throw new SecurityPoolOpportunityExpired('Takeover batch exceeds the transaction gas budget')
+				throw new SecurityPoolGasBudgetExceeded(`Takeover batch of ${ids.length} exceeds the transaction gas budget`)
 			},
 			label: `Take over security pool positions ${ids.join(', ')}`,
 			preSubmit,

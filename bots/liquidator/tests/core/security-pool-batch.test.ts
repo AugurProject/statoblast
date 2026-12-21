@@ -158,6 +158,60 @@ test('the signed batch binds every source, owner cap and reward and checks all l
 	await expect(run(true)).rejects.toThrow('composition changed')
 })
 
+test.each(['fits', 'floor', 'gasShare', 'changed', 'rpc'] as const)('adaptive gas sizing checks each smaller batch before signing (%s)', async mode => {
+	const { observation, settings, state, snapshot, wallet, readPool } = fixture(8)
+	if (mode === 'floor') settings.securityPoolPolicy.minimumNetRewardAttoEth = 40n * unit
+	if (mode === 'gasShare') {
+		settings.strategy.maximumGasCostAttoEth = 40n * unit
+		observation.walletAttoEth = 41n * unit
+	}
+	const attempts: number[] = []
+	const accepted: bigint[][] = []
+	let singles = 0
+	const run = () =>
+		executeSecurityPoolAutomation(
+			{ settings, wallet, readPool },
+			state,
+			async () => true,
+			{
+				pendingReport: async () => 'none',
+				earnings: async () => {
+					throw new Error('Unexpected earnings')
+				},
+				unusedFunding: async () => false,
+				takeover: async () => {
+					singles++
+				},
+			},
+			async (wallet, settings, state, pool, target, ids, priceAllowed) => {
+				await executeSecurityPoolBatch(wallet, settings, state, pool, target, ids, priceAllowed, {
+					refresh: async () => ({
+						observation: { ...observation, positions: observation.positions.filter(position => ids.includes(position.id)), acceptedPriceEpoch: mode === 'changed' && ids.length < 8 ? 4n : observation.acceptedPriceEpoch },
+						totalPrincipal: snapshot.ownerPrincipalAttoRep,
+						allowance: 0n,
+					}),
+					submit: async (_wallet, _settings, _state, _pool, call) => {
+						const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })
+						if (decoded.functionName !== 'takeOverBatch') throw new Error('Expected batch')
+						const legs = decoded.args[0]
+						attempts.push(legs.length)
+						if (mode === 'rpc' && legs.length === 7) throw new Error('RPC disagreement')
+						if (legs.length > 3) call.gasBudgetExceeded?.()
+						await call.preSubmit?.()
+						accepted.push(legs.map(leg => leg.positionId))
+						return '0x01'
+					},
+				})
+			},
+		)
+	if (mode === 'rpc') await expect(run()).rejects.toThrow('RPC disagreement')
+	else await run()
+	expect(attempts).toEqual({ fits: [8, 7, 6, 5, 4, 3], floor: [8, 7, 6, 5, 4], gasShare: [8, 7, 6, 5, 4], changed: [8], rpc: [8, 7] }[mode])
+	expect(accepted).toEqual(mode === 'fits' ? [[1n, 2n, 3n]] : [])
+	expect(singles).toBe(mode === 'changed' ? 1 : 0)
+	expect(state.pendingTransactions).toHaveLength(0)
+})
+
 test.each(['gas', 'simulation'])('a batch declined during %s preflight leaves single takeovers eligible', async reason => {
 	const { observation, settings, state, snapshot, wallet, readPool } = fixture()
 	let singles = 0
