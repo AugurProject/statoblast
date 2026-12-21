@@ -88,7 +88,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('EscalationGame', 'resumeFromFork', 'role-restricted', undefined, 'The pool owns game resumption.'),
 	entry('EscalationGame', 'recordDepositFromQuestionLedger', 'role-restricted', undefined, 'Deposits must be routed through QuestionLedger.'),
 	entry('EscalationGame', 'sweepResidualRepToQuestionLedger', 'selectable', 'statoblast.escalation.sweep-residual'),
-	entry('EscalationGame', 'settleOrdinaryGame', 'excluded-dangerous', undefined, 'Standalone idempotent checkpointing has no positive-transfer postcondition for the random planner; ordinary claims, redemption and positive residual sweeps already execute this checkpoint.'),
+	entry('EscalationGame', 'settleGame', 'excluded-dangerous', undefined, 'Standalone idempotent checkpointing has no positive-transfer postcondition for the random planner; ordinary claims, redemption and positive residual sweeps already execute this checkpoint.'),
 	entry('EscalationGame', 'claimLocalDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may settle local deposits.'),
 	entry('EscalationGame', 'claimCarriedDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may claim carried deposits.'),
 

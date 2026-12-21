@@ -100,7 +100,7 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(local[YES].length).toBe(3)
 		// Nothing was ever payable in the forked origin.
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
-		// Losers: an inherited losing claim is rejected; a sweep is blocked while losing local principal is unsettled.
+		// Losers: an inherited losing claim is rejected.
 		const losingLeaf = inherited[NO][0]
 		if (losingLeaf === undefined) throw new Error('Missing inherited No leaf')
 		await expect(e2e.simulateInheritedClaim(owner, childA.pool, NO, losingLeaf)).rejects.toThrow('Not winning outcome')
@@ -131,16 +131,17 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 			expect(await e2e.gameBalance(childA.game)).toBe(backing - paid - burn)
 			expect(supplyBefore - (await e2e.supply(A))).toBe(burn)
 			if (step === 1) {
-				// A loser settles in the middle of the winners: zero payout, exactly once.
-				expect(await e2e.claimLocal(r5, childA.pool, NO, [0n], r5.account.address)).toBe(0n)
-				await expect(r5.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'withdrawFromEscalationGame', args: [NO, [0n]] })).rejects.toThrow('Deposit settled')
-				await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Principal remains')
+				// Losing deposits retired together at the first claim: claiming one pays zero, however often.
+				for (let attempt = 0; attempt < 2; attempt++) expect(await e2e.claimLocal(r5, childA.pool, NO, [0n], r5.account.address)).toBe(0n)
+				// Everything left in custody is reserved for the unclaimed winners.
+				expect(await owner.readContract({ ...gA, functionName: 'winningReserveAttoRep' })).toBe(backing - paid - burn)
+				await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
 			}
 		}
 		// Reward coordinates run across the inherited/local boundary: 150k of 190k is reward eligible.
 		expect(paid).toBe(190n * K + 60n * K)
-		// Each claim floors its share of the 40k haircut; the few attoREP of dust stay for the terminal sweep.
-		expect(40n * K - burn).toBeLessThanOrEqual(5n)
+		// Claims partition the payout curve, so their burns add up to the whole 40k haircut with no dust left behind.
+		expect(burn).toBe(40n * K)
 		// No claim can be repeated in either form.
 		for (const { kind, leaf } of sequence) {
 			if (kind === 'inherited') await expect(e2e.simulateInheritedClaim(owner, childA.pool, YES, leaf)).rejects.toThrow('Deposit settled')
@@ -150,15 +151,9 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		const localLeaf = local[YES][0]
 		if (localLeaf !== undefined) await expect(e2e.simulateInheritedClaim(owner, childA.pool, YES, localLeaf)).rejects.toThrow('Not a carried game')
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'withdrawFromEscalationGame', args: [YES, [3n]] })).rejects.toThrow('Bad deposit index')
-		// The last losing local deposit must settle before the terminal sweep.
-		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Principal remains')
-		expect(await e2e.claimLocal(r5, childA.pool, NO, [1n], r6.account.address)).toBe(0n)
-		const residual = await e2e.gameBalance(childA.game)
-		expect(residual).toBe(backing - paid - burn)
-		expect(residual).toBe(40n * K - burn)
-		await e2e.sweep(r6, childA.game)
+		expect(backing).toBe(paid + burn)
 		expect(supplyBefore - (await e2e.supply(A))).toBe(40n * K)
-		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow()
+		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
 		expect(await e2e.gameBalance(childA.game)).toBe(0n)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(await e2e.rep(A, childA.pool)).toBe(0n)
@@ -226,8 +221,8 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(r2Claims.map(leaf => leaf.game)).toEqual([game0, childA.game])
 		expect((await e2e.rep(AA, r2.account.address)) - (beforeAA.get(r2.account.address) ?? 0n)).toBe(total(r2Claims.map(leaf => expectedWinningClaim(leaf.amount, leaf.cumulative, bindingAA, balancesA[YES]).payout)))
 		// 120k of the 130k winning principal is reward eligible: 48k reward, 32k burn.
-		expect(130n * K + 48n * K - settledAA.paid).toBeLessThanOrEqual(4n)
-		expect(32n * K - settledAA.burn).toBeLessThanOrEqual(4n)
+		expect(settledAA.paid).toBe(130n * K + 48n * K)
+		expect(settledAA.burn).toBe(32n * K)
 		expect(supplyAA - (await e2e.supply(AA))).toBe(settledAA.burn)
 		expect(await e2e.gameBalance(childAA.game)).toBe(backing - settledAA.paid - settledAA.burn)
 		for (const outcome of OUTCOMES) {
@@ -256,8 +251,8 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(localPaid).toBe(expectedWinningClaim(ownLeaf.amount, ownLeaf.cumulative, bindingAB, balancesAB[NO]).payout)
 		const settledAB = await e2e.claimEveryWinner(r6, childAB.pool, NO, snapshot[NO], bindingAB, balancesAB[NO])
 		const burnAB = settledAB.burn + expectedWinningClaim(ownLeaf.amount, ownLeaf.cumulative, bindingAB, balancesAB[NO]).burn
-		expect(140n * K + 78n * K - settledAB.paid - localPaid).toBeLessThanOrEqual(4n)
-		expect(52n * K - burnAB).toBeLessThanOrEqual(4n)
+		expect(settledAB.paid + localPaid).toBe(140n * K + 78n * K)
+		expect(burnAB).toBe(52n * K)
 		expect(supplyAB - (await e2e.supply(AB))).toBe(burnAB)
 		const residualAB = await e2e.gameBalance(childAB.game)
 		expect(residualAB).toBe(backingAB - settledAB.paid - localPaid - burnAB)

@@ -138,18 +138,23 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		await assert.rejects(depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, 255 as QuestionOutcome, reportBond))
 	})
 
-	test('depositOnOutcome accepts a start-bond deposit that the tie adjustment leaves one attoREP below the bond', async () => {
+	test('only the opening report has a minimum, and a tie with the leader is trimmed by one attoREP', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
+		const preview = (outcome: QuestionOutcome, amount: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [outcome, amount] })
+		const openingMinimum = (reportBond * 13n) / 10n
+		await assert.rejects(preview(QuestionOutcome.Invalid, openingMinimum - 1n), /Invalid deposit preview/)
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, 2n * reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
-		const balances = await getBalances(client, escalationGameAddress)
-		assert.strictEqual(balances.invalid, 2n * reportBond, 'original leading balance should stay untouched')
-		assert.strictEqual(balances.yes, 2n * reportBond - 1n, 'the start bond applies to the offered amount, before the tie adjustment')
-		// The pool previews the offered amount first, so an offer below the start bond never reaches the recorder.
-		await assert.rejects(depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, reportBond - 1n), /Invalid deposit preview/, 'an offered amount below the start bond must still revert')
-		// The preview trims every tie with the leader, including a tie from a single larger offer.
-		assert.deepStrictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.No, 2n * reportBond] }), [2n * reportBond - 1n, 2n * reportBond - 1n])
+		await assert.rejects(preview(QuestionOutcome.Yes, 0n), /Invalid deposit preview/)
+		// One attoREP is a full report on any side, trailing or leading.
+		for (const outcome of [QuestionOutcome.Yes, QuestionOutcome.No, QuestionOutcome.Invalid]) await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, outcome, 1n)
+		assert.deepStrictEqual(await getBalances(client, escalationGameAddress), { invalid: 2n * reportBond + 1n, yes: 1n, no: 1n })
+		// The preview trims every tie with the leader, so an offer one attoREP short of the leader has nothing left to accept.
+		assert.deepStrictEqual(await preview(QuestionOutcome.No, 2n * reportBond), [2n * reportBond - 1n, 2n * reportBond])
+		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
+		await assert.rejects(preview(QuestionOutcome.No, 1n), /Invalid deposit preview/)
+		await assert.rejects(depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n), /Invalid deposit preview/)
+		// Two attoREP overtake the leader.
+		assert.deepStrictEqual(await preview(QuestionOutcome.No, 2n), [2n, 2n * reportBond + 2n])
 	})
 
 	test('getEscalationGameDeposits paginates deposits without adding synthetic entries', async () => {

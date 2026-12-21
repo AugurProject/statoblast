@@ -167,6 +167,14 @@ describe('CurrencyValue', () => {
 		expect(copyButton.getAttribute('title')).toBe(`${formattedMaximum} ETH`)
 	})
 
+	test('compacts dust below the shown precision and keeps the exact value available', async () => {
+		const dust = await renderCurrencyValue({ compactDust: true, value: 1n })
+		expect(dust.documentQueries.getByText('< 0.01\u00a0ETH')).not.toBeNull()
+		expect(dust.documentQueries.getByText('(exact 0.000000000000000001\u00a0ETH)')).not.toBeNull()
+		const shown = await renderCurrencyValue({ compactDust: true, value: 10n ** 16n })
+		expect(shown.documentQueries.getByText('0.010\u00a0ETH')).not.toBeNull()
+	})
+
 	test('keeps the value visible and associates an announced clipboard error', async () => {
 		installClipboard(deniedClipboard())
 		const { documentQueries } = await renderCurrencyValue({ copyable: true })

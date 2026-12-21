@@ -132,23 +132,24 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev Fees remain attached to the old owner. The receiver gets a fresh ID
-	/// in precisely the source batch; its insertion is balanced by source removal.
+	/// in the source batch. The ledger supplies final receiver principal separately
+	/// from the debit because it also settles idle REP and the source's refund.
 	/// Each position uses its supplied post-split health price. The receiver can inherit
 	/// the portion of the target above the source's new commitment, subject to the minimum.
-	function transferToNewPosition(uint96 id, address receiver, uint256 rep, uint256 commitment, uint256 remainingMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment) external onlyUnderwriterLedger operational returns (uint96 receiverId) {
+	function transferToNewPosition(uint96 id, address receiver, uint256 sourceDebitAttoRep, uint256 commitment, uint256 remainingMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment, uint256 receiverPrincipalAttoRep) external onlyUnderwriterLedger operational returns (uint96 receiverId) {
 		_touch(id);
 		Position storage source = positions[id];
 		Node storage leaf = nodes[source.node];
-		require(!leaf.released && commitment != 0 && commitment <= leaf.commitment && rep <= leaf.rep, 'Invalid commitment transfer');
-		require(commitment != leaf.commitment || rep == leaf.rep, 'Residual REP has no commitment');
+		require(!leaf.released && commitment != 0 && commitment <= leaf.commitment && sourceDebitAttoRep <= leaf.rep, 'Invalid commitment transfer');
+		require(commitment != leaf.commitment || sourceDebitAttoRep == leaf.rep, 'Residual REP has no commitment');
 		uint96 batch = source.batch;
 		_detach(source.batch, source.node);
-		_debitSource(leaf, rep, commitment, remainingMaxPrice);
+		_debitSource(leaf, sourceDebitAttoRep, commitment, remainingMaxPrice);
 		uint256 receiverTarget = _takeExcessTarget(leaf);
 		// A residual target below the economic minimum becomes a full exit (#1563).
 		if (receiverTarget < minimumCommitment) receiverTarget = 0;
 		_reinsert(source);
-		receiverId = _create(receiver, batch, rep, commitment, receiverMaxPrice, receiverTarget, 0);
+		receiverId = _create(receiver, batch, receiverPrincipalAttoRep, commitment, receiverMaxPrice, receiverTarget, 0);
 	}
 
 	/// @notice Move an exact share of the active unclaimed auction position into a new or existing owner position; the controller handles custody and past fees.
@@ -196,7 +197,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// priority for the source. Both old fee entitlements stay with their respective
 	/// owners. The positions use post-transfer health prices. A queued receiver can
 	/// inherit the portion of the target above the source's new commitment.
-	function transferToExistingPosition(uint96 sourceId, uint96 receiverId, uint256 rep, uint256 commitment, uint256 sourceMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment) external onlyUnderwriterLedger operational {
+	function transferToExistingPosition(uint96 sourceId, uint96 receiverId, uint256 sourceDebitAttoRep, uint256 commitment, uint256 sourceMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment, uint256 receiverPrincipalAttoRep) external onlyUnderwriterLedger operational {
 		require(sourceId != receiverId, 'Same commitment position');
 		_touch(sourceId);
 		_touch(receiverId);
@@ -206,13 +207,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Node storage to = nodes[receiver.node];
 		require(receiver.batch == ACTIVE_BATCH || source.batch == receiver.batch, 'Commitment batches differ');
 		require(!from.released && !to.released && to.commitment != 0, 'Position is not live');
-		require(commitment != 0 && commitment <= from.commitment && rep <= from.rep, 'Invalid commitment transfer');
-		require(commitment != from.commitment || rep == from.rep, 'Residual REP has no commitment');
+		require(commitment != 0 && commitment <= from.commitment && sourceDebitAttoRep <= from.rep, 'Invalid commitment transfer');
+		require(commitment != from.commitment || sourceDebitAttoRep == from.rep, 'Residual REP has no commitment');
 		_detach(source.batch, source.node);
 		_detach(receiver.batch, receiver.node);
 		if (receiver.batch != ACTIVE_BATCH) _requeueReduction(receiverId);
-		_debitSource(from, rep, commitment, sourceMaxPrice);
-		to.rep += rep;
+		_debitSource(from, sourceDebitAttoRep, commitment, sourceMaxPrice);
+		// Includes the existing pledge, idle REP and reward, not the source refund.
+		to.rep = receiverPrincipalAttoRep;
 		to.commitment += commitment;
 		to.lowestMaxHealthyPrice = receiverMaxPrice;
 		uint256 inheritedTarget = _takeExcessTarget(from);
@@ -220,6 +222,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (receiver.batch != ACTIVE_BATCH && to.targetCommitment + inheritedTarget >= minimumCommitment) to.targetCommitment += inheritedTarget;
 		_reinsert(source);
 		_reinsert(receiver);
+		// The ledger checked the receiver was healthy. Its new threshold applies prospectively.
+		_resolveAt(receiverId);
 	}
 
 	// Price observations and liquidation auctions

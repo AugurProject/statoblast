@@ -228,7 +228,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await finalize(game, YES)
 
 		await burnUntilBelow(U0, [fixture.other(), r4, r5, r6, r3], await nonDecisionOf(game))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.game(game), functionName: 'settleOrdinaryGame', gas: BRANCH_GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.game(game), functionName: 'settleGame', gas: BRANCH_GAS }))
 		const winner = firstLeaf(await e2e.localLeaves(game, YES))
 		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout
 		expect(entitlement).toBeGreaterThan(winner.amount)

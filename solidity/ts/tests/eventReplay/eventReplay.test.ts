@@ -624,7 +624,6 @@ describe('event-only replay', () => {
 		const replayed = replayZoltarEvents(logs.toReversed())
 		const deposit = replayed.escalationDeposits.get(game)?.get('1:0')
 		if (deposit?.depositId !== depositId || !deposit.consumed) throw new Error('stable local deposit identity mismatch')
-		if (deposit.consumption !== 'winningClaim') throw new Error('deposit consumption mismatch')
 		if (replayed.escalationClaims.get(game)?.get(depositId.toString())?.amountToWithdrawAttoRep !== 9n) throw new Error('claim accounting mismatch')
 		if (replayed.escalationLocalUnresolvedTotals.get(game)?.[1] !== 0n) throw new Error('claimed local unresolved mismatch')
 		if (replayed.escalationVaultEscrowedRep.get(game)?.get(vault) !== 0n) throw new Error('vault escrow mismatch')
@@ -724,9 +723,9 @@ describe('event-only replay', () => {
 			}),
 			createReplayLog({
 				emitter: game,
-				eventName: 'LosingDepositSettled',
+				eventName: 'GameSettlementInitialized',
 				logIndex: 9,
-				args: { depositId: escalationDepositId(game, 1n, 0n), depositor: migrator, outcome: 1n, amountAttoRep: 10n },
+				args: { outcome: 2n, winningPrincipalAttoRep: 0n, reservedAttoRep: 0n },
 			}),
 			createReplayLog({
 				emitter: auction,
@@ -754,7 +753,7 @@ describe('event-only replay', () => {
 		if (replayed.poolDeployments.get(pool)?.parent !== zeroAddress) throw new Error('pool relationship mismatch')
 		if (replayed.completeSetSupplies.get(pool) !== 5n) throw new Error('complete-set supply mismatch')
 		if (replayed.escalationLocalUnresolvedTotals.get(game)?.[1] !== 0n) throw new Error('local unresolved total mismatch')
-		if (replayed.escalationDeposits.get(game)?.get('1:0')?.consumption !== 'losingSettlement') throw new Error('deposit consumption mismatch')
+		if (replayed.escalationDeposits.get(game)?.get('1:0')?.consumed !== false) throw new Error('retired losing deposit must not be consumed')
 		if (replayed.auctions.get(auction)?.soldAttoRep !== 8n) throw new Error('auction lifecycle mismatch')
 		if (replayed.coordinators.get(coordinator)?.reports.get(3n)?.status !== 'Reported') throw new Error('coordinator terminal state mismatch')
 	})
@@ -1011,18 +1010,18 @@ describe('event-only replay', () => {
 		] as const)
 			await depositWallet(outcome, principal)
 		await advancePastOrdinaryEscalationDeadline(client, mockWindow, pool)
-		const settlement = await writeContractAndWait(client, () => client.writeContract({ abi, address: game, functionName: 'settleOrdinaryGame' }))
+		const settlement = await writeContractAndWait(client, () => client.writeContract({ abi, address: game, functionName: 'settleGame' }))
 		const checkpointBlock = await client.getBlockNumber()
 		const logs = await getContractReplayLogs(game, abi, fromBlock, checkpointBlock)
 		const checkpointLogs = logs.filter(log => log.transactionHash === settlement)
-		expect(checkpointLogs.filter(log => log.eventName === 'OrdinarySettlementInitialized')).toHaveLength(1)
-		expect(checkpointLogs.some(log => log.eventName === 'LosingDepositSettled' || log.eventName === 'VaultEscrowUpdated')).toBe(false)
+		expect(checkpointLogs.filter(log => log.eventName === 'GameSettlementInitialized')).toHaveLength(1)
+		expect(checkpointLogs.some(log => log.eventName === 'VaultEscrowUpdated')).toBe(false)
 		const replayed = replayZoltarEvents(logs)
 		expect(replayed.escalationVaultEscrowedRep.get(game)?.get(client.account.address)).toBe(ordinaryEscalationPrincipals.winningPrincipal)
 		expect(replayed.escalationLocalUnresolvedByVault.get(game)?.get(client.account.address)).toEqual([0n, ordinaryEscalationPrincipals.winningPrincipal, 0n])
 		expect(replayed.escalationLocalUnresolvedTotals.get(game)).toEqual([...(await client.readContract({ abi, address: game, functionName: 'getCarryTotalsAttoRep' }))])
-		expect(replayed.escalationLifecycles.get(game)?.ordinarySettlementOutcome).toBe(BigInt(QuestionOutcome.Yes))
-		expect(replayed.escalationLifecycles.get(game)?.ordinaryWinningReserveAttoRep).toBe(await client.readContract({ abi, address: game, functionName: 'ordinaryWinningReserveAttoRep' }))
+		expect(replayed.escalationLifecycles.get(game)?.settlementOutcome).toBe(BigInt(QuestionOutcome.Yes))
+		expect(replayed.escalationLifecycles.get(game)?.winningReserveAttoRep).toBe(await client.readContract({ abi, address: game, functionName: 'winningReserveAttoRep' }))
 		const consumedCount = (state: ReturnType<typeof replayZoltarEvents>) => [...(state.escalationDeposits.get(game)?.values() ?? [])].filter(deposit => deposit.consumed).length
 		expect(consumedCount(replayed)).toBe(0)
 		expect(replayed.escalationDeposits.get(game)?.get('0:0')?.consumed).toBe(false)
@@ -1030,7 +1029,7 @@ describe('event-only replay', () => {
 		const afterClaim = replayZoltarEvents(await getContractReplayLogs(game, abi, fromBlock, await client.getBlockNumber()))
 		expect(afterClaim.escalationLocalUnresolvedTotals.get(game)).toEqual([0n, 0n, 0n])
 		expect(consumedCount(afterClaim)).toBe(1)
-		expect(afterClaim.escalationLifecycles.get(game)?.ordinaryWinningReserveAttoRep).toBe(0n)
+		expect(afterClaim.escalationLifecycles.get(game)?.winningReserveAttoRep).toBe(0n)
 	})
 
 	test('actual child continuation replays its lifecycle and reads its carry from the source game', async () => {

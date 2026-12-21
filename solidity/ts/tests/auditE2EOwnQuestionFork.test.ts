@@ -163,22 +163,32 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 			}
 			const supplyChild = await e2e.supply(child)
 			const winning = balances[outcome] ?? 0n
+			// The No branch burns its surplus before anyone claims; the others burn it after the last claim.
+			const settleFirst = outcome === NO
+			let surplus = 0n
+			if (settleFirst) {
+				await writeContractAndWait(thirdParty, () => thirdParty.writeContract({ ...g, functionName: 'settleGame' }))
+				surplus = liveBefore - haircut - (await e2e.gameBalance(game))
+				expect(supplyChild - (await e2e.supply(child))).toBe(surplus)
+				expect(await owner.readContract({ ...g, functionName: 'winningReserveAttoRep' })).toBe(await e2e.gameBalance(game))
+			}
 			const { paid, burn } = await e2e.claimEveryWinner(thirdParty, pool, outcome, leaves, binding, winning)
 			claimedTotal += paid
-			const burnedByClaims = supplyChild - (await e2e.supply(child))
+			const burnedByClaims = supplyChild - surplus - (await e2e.supply(child))
 			expect(burnedByClaims).toBe(variant === 'own-fork' ? 0n : burn)
 			const residual = await e2e.gameBalance(game)
-			expect(residual).toBe(liveBefore - haircut - paid - burnedByClaims)
-			const escrow = await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })
-			if (residual === 0n && escrow === 0n) await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+			expect(residual).toBe(liveBefore - haircut - surplus - paid - burnedByClaims)
+			expect(await owner.readContract({ ...g, functionName: 'winningReserveAttoRep' })).toBe(0n)
+			if (settleFirst) expect(residual).toBe(0n)
+			if (residual === 0n) await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
 			else await e2e.sweep(thirdParty, game)
 			expect(await e2e.gameBalance(game)).toBe(0n)
 			expect(await e2e.rep(child, ledger)).toBe(0n)
 			expect(await e2e.rep(child, pool)).toBe(0n)
-			expect(supplyChild - (await e2e.supply(child))).toBe(burnedByClaims + residual)
+			expect(supplyChild - (await e2e.supply(child))).toBe(surplus + burnedByClaims + residual)
 			expect(await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
 			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow()
-			table.push({ child: ['Invalid', 'Yes', 'No'][outcome], winning, paid, burnedByClaims, residualBurned: residual, backing: liveBefore - haircut })
+			table.push({ child: ['Invalid', 'Yes', 'No'][outcome], winning, paid, burnedByClaims, residualBurned: surplus + residual, backing: liveBefore - haircut })
 		}
 		// Reporter wallets: genesis spending includes the REP migrated for the rejected deposits.
 		for (const reporter of reporters) expect((walletStart.get(reporter.account.address) ?? 0n) - (await e2e.rep(U0, reporter.account.address))).toBe((paidIn.get(reporter.account.address) ?? 0n) + (reporter === r2 ? N : 0n))

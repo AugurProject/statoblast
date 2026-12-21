@@ -113,8 +113,10 @@ contract SecurityPoolCapitalLens {
 		result.unclaimedRepairAuctionBids = host.unclaimedRepairAuctionBids(holder);
 		if (result.account.positionId != 0) {
 			result.liquidationStarted = index.liquidationStarted(result.account.positionId);
-			result.liquidationElapsed = index.liquidationElapsed(result.account.positionId);
-			result.takeoverRewardPaidAttoRep = index.takeoverRewardPaidAttoRep(result.account.positionId);
+			if (result.liquidationStarted != 0) {
+				result.liquidationElapsed = block.timestamp - result.liquidationStarted;
+				result.takeoverRewardPaidAttoRep = index.takeoverRewardPaidAttoRep(result.account.positionId);
+			}
 		}
 	}
 	/// @notice Account principal and withdrawable REP in attoREP, and commitment in raw collateral.

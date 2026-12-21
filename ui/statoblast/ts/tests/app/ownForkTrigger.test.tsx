@@ -115,16 +115,82 @@ describe('redesigned question report', () => {
 		expect(Boolean(queries.queryByRole('button', { name: /Trigger universe fork|Checking/ }))).toBe(false)
 	})
 
-	test('the designed form fills Min and Take the lead independently', async () => {
+	test('the designed form fills Take the lead and Full reward share independently', async () => {
 		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
 		const details = { ...reportingDetails, hasReachedNonDecision: false, startBondAttoRep: ATTO_REP, nonDecisionThresholdAttoRep: 20n * ATTO_REP, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', ATTO_REP), side('no', 'No', 8n * ATTO_REP)] }
 		const amounts: (string | undefined)[] = []
 		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} onReportingFormChange={patch => amounts.push(patch.reportAmount)} />)
 		trackCleanup(view.cleanup)
 		const queries = within(view.container)
-		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Min \(/ })))
 		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Take the lead \(/ })))
-		expect(amounts).toEqual(['1', '7.000000000000000001'])
+		await act(() => fireEvent.click(queries.getByRole('button', { name: /^Full reward share \(/ })))
+		expect(amounts).toEqual(['7.000000000000000001', '11'])
+	})
+
+	test('explains that a leading side already has the preset reply time', async () => {
+		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
+		const details = { ...reportingDetails, hasReachedNonDecision: false, startBondAttoRep: ATTO_REP, nonDecisionThresholdAttoRep: 275_000n * ATTO_REP, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', 10n * ATTO_REP), side('no', 'No', 1n)] }
+		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} />)
+		trackCleanup(view.cleanup)
+		const queries = within(view.container)
+		const covered = queries.getByText('This side already has at least 48h to reply if overtaken.')
+		const day = queries.getByRole('button', { name: '+24h' })
+		expect(day).toHaveProperty('disabled', true)
+		expect(day.getAttribute('aria-describedby')).toBe(covered.id)
+		expect(view.container.textContent?.replaceAll('\u00a0', ' ')).toContain('< 0.01 REP(exact 0.000000000000000001 REP)')
+	})
+
+	test('explains both reply presets when one is covered and the other is unavailable, or both are covered', async () => {
+		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
+		const describedText = (view: { container: HTMLElement }, name: string) => {
+			const preset = within(view.container).getByRole('button', { name })
+			expect(preset).toHaveProperty('disabled', true)
+			const id = preset.getAttribute('aria-describedby')
+			return id === null ? undefined : document.getElementById(id)?.textContent
+		}
+		const renderLeading = async (no: bigint) => {
+			const details = { ...reportingDetails, hasReachedNonDecision: false, startBondAttoRep: ATTO_REP, nonDecisionThresholdAttoRep: 20n * ATTO_REP, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', (39n * ATTO_REP) / 2n), side('no', 'No', no)] }
+			const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} />)
+			trackCleanup(view.cleanup)
+			return view
+		}
+
+		const oneCovered = await renderLeading(18n * ATTO_REP)
+		expect(describedText(oneCovered, '+24h')).toBe('This side already has at least 24h to reply if overtaken.')
+		expect(describedText(oneCovered, '+48h')).toBe('The requested reply time is unavailable before non-decision.')
+		await oneCovered.cleanup()
+
+		const bothCovered = await renderLeading(ATTO_REP)
+		expect(describedText(bothCovered, '+24h')).toBe('This side already has at least 48h to reply if overtaken.')
+		expect(describedText(bothCovered, '+48h')).toBe('This side already has at least 48h to reply if overtaken.')
+		expect(within(bothCovered.container).getAllByText(/to reply if overtaken/)).toHaveLength(1)
+	})
+
+	test('shows a dust shortfall compactly and fills the exact amount', async () => {
+		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
+		const details = {
+			...reportingDetails,
+			hasReachedNonDecision: false,
+			startBondAttoRep: ATTO_REP,
+			nonDecisionThresholdAttoRep: 275_000n * ATTO_REP,
+			sides: [side('invalid', 'Invalid', 0n), { ...side('yes', 'Yes', 10n * ATTO_REP - 1n), userDeposits: [{ amountAttoRep: ATTO_REP, cumulativeAmountAttoRep: ATTO_REP, depositIndex: 0n, depositor: zeroAddress }] }, side('no', 'No', 10n * ATTO_REP)],
+		}
+		const amounts: (string | undefined)[] = []
+		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} onReportingFormChange={patch => amounts.push(patch.reportAmount)} />)
+		trackCleanup(view.cleanup)
+		const queries = within(view.container)
+		const text = (element: Element) => element.textContent?.replaceAll('\u00a0', ' ')
+		expect(text(queries.getByRole('radio', { name: /^Yes/ }).closest('label') ?? view.container)).toContain('· < 0.01 REP(exact 0.000000000000000002 REP) more to lead')
+		const takeLead = queries.getByRole('button', { name: /^Take the lead \(/ })
+		expect(text(takeLead)).toContain('(< 0.01 REP')
+		await act(() => fireEvent.click(takeLead))
+		expect(amounts).toEqual(['0.000000000000000002'])
+		await view.cleanup()
+
+		// Two attoREP would tie, so the offer is trimmed to one.
+		const trimmed = await renderIntoDocument(<Harness dependencies={dependencies} details={{ ...details, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', 10n * ATTO_REP - 2n), side('no', 'No', 10n * ATTO_REP)] }} reportAmount='0.000000000000000002' />)
+		trackCleanup(trimmed.cleanup)
+		expect(text(trimmed.container)).toContain('would stake < 0.01 REP(exact 0.000000000000000001 REP)')
 	})
 
 	test('previews the wallet payout, accepted stake, new leader, and response deadline', async () => {

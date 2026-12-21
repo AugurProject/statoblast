@@ -241,21 +241,16 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		}
 	}
 
-	/// @dev The split or merge debits the full source amount. Immediately replace
-	/// the receiver's backing with its prior REP, idle principal and reward.
-	/// The caller credits any excess debit back to the source as free principal.
+	/// @dev Write the checked final pledge on the first insertion. The caller
+	/// credits any debit above the reward back to the source as free principal.
 	function _transferTakeoverPosition(uint96 id, Owner storage receiver, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment) private returns (uint96 receiverId) {
 		receiverId = receiver.positionId;
 		if (receiverId == 0) {
-			receiverId = commitmentIndex.transferToNewPosition(id, receiverOwner, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
+			receiverId = commitmentIndex.transferToNewPosition({ id: id, receiver: receiverOwner, sourceDebitAttoRep: plan.debit, commitment: plan.commitment, remainingMaxPrice: plan.remainingMaxPrice, receiverMaxPrice: plan.receiverMaxPrice, minimumCommitment: minimumCommitment, receiverPrincipalAttoRep: plan.receiverPrincipalAttoRep });
 			receiver.positionId = receiverId;
 		} else {
-			commitmentIndex.transferToExistingPosition(id, receiverId, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
+			commitmentIndex.transferToExistingPosition({ sourceId: id, receiverId: receiverId, sourceDebitAttoRep: plan.debit, commitment: plan.commitment, sourceMaxPrice: plan.remainingMaxPrice, receiverMaxPrice: plan.receiverMaxPrice, minimumCommitment: minimumCommitment, receiverPrincipalAttoRep: plan.receiverPrincipalAttoRep });
 		}
-		// _checkedReceiver ruled out distress before the merge. The new
-		// threshold applies from now, never to the receiver's earlier history.
-		commitmentIndex.updatePosition(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitment, plan.receiverMaxPrice);
-		commitmentIndex.clearLiquidation(receiverId);
 	}
 
 	function _requiredRep(address ownerAddress, uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {

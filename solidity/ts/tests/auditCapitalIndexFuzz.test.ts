@@ -314,6 +314,7 @@ const apply = (m: Model, op: Operation) => {
 			}
 			reinsert(source)
 			reinsert(receiver)
+			resolve(m, receiver)
 			return
 		}
 		case 'removeUnbacked': {

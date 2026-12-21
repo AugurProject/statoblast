@@ -1,3 +1,4 @@
+import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../../types/contractArtifact'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
@@ -40,8 +41,12 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			const buyer = fixture.client(1)
 			await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, commitment, principal / 2n, E)))
 			expect((await fixture.position((await fixture.owner(1)).positionId)).commitment).toBe(commitment - residual)
-			if (residual === 0n) expect(await fixture.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
-			else expect(await fixture.position(source)).toMatchObject({ rep: principal / 2n, commitment: residual })
+			expect((await fixture.position((await fixture.owner(1)).positionId)).rep).toBe(E + principal / 2n)
+			expect((await fixture.owner(1)).freeAttoRep).toBe(0n)
+			if (residual === 0n) {
+				expect(await fixture.position(source)).toMatchObject({ rep: 0n, commitment: 0n })
+				expect((await fixture.owner(0)).freeAttoRep).toBe(principal - principal / 2n)
+			} else expect(await fixture.position(source)).toMatchObject({ rep: principal / 2n, commitment: residual })
 		})
 	}
 
@@ -107,6 +112,19 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: boundedAbi, address: fixture.capital.address, functionName: 'takeOverWithBounds', args: [source, 50n * E, 0n, 500n * E, bounds] }))
 		expect(await fixture.position((await fixture.owner(1)).positionId)).toMatchObject({ rep: bounds.maximumOwnerPrincipal, commitment: bounds.maximumOwnerCommitment })
 		expect(await fixture.position(source)).toMatchObject({ rep: (525n * E) / 10n, commitment: 50n * E })
+	})
+	test('owner snapshots show the partial reward and clear the clock on price recovery', async () => {
+		const { source, bounds } = await prepare()
+		const buyer = fixture.client(1)
+		const lens = await buyer.readContract({ ...fixture.capital, functionName: 'lens' })
+		const snapshot = () => buyer.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args: [fixture.capital.address, fixture.client().account.address] })
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: boundedAbi, address: fixture.capital.address, functionName: 'takeOverWithBounds', args: [source, 50n * E, 0n, 500n * E, bounds] }))
+		const open = await snapshot()
+		expect(open.liquidationStarted).toBeGreaterThan(0)
+		expect(open.liquidationElapsed).toBe((await buyer.getBlock()).timestamp - BigInt(open.liquidationStarted))
+		expect(open.takeoverRewardPaidAttoRep).toBe((525n * E) / 10n)
+		await fixture.price((3n * E) / 5n)
+		expect(await snapshot()).toMatchObject({ liquidationStarted: 0n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n })
 	})
 	test('an existing receiver must consent to its entire resulting position, including previous principal and commitment', async () => {
 		const { source, bounds } = await prepare(100n * E)

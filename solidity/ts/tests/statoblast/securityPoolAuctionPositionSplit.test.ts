@@ -182,7 +182,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await observe(11n)
 		const distress = await started(source)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'transferToNewPosition', args: [source, owner(2), 50n, 5n, 10n, 10n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'transferToNewPosition', args: [source, owner(2), 50n, 5n, 10n, 10n, 0n, 50n] }))
 		const receiver = await client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 		expect(await started(source)).toBe(distress)
 		expect(await started(receiver)).toBe(0n)

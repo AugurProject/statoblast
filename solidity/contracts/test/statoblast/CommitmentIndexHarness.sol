@@ -187,10 +187,10 @@ contract CommitmentIndexHarness {
 		index.updatePosition(id, rep, commitment, price);
 	}
 	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external returns (uint96) {
-		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment);
+		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment, rep);
 	}
 	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external {
-		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, minimumCommitment);
+		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, minimumCommitment, index.accountOf(receiver).rep + rep);
 	}
 	function request(uint96 id) external {
 		index.requestReduction(id, 0, 1);

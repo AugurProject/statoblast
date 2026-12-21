@@ -26,7 +26,7 @@ export function ReportingDepositPreview({ details, outcome, outcomeLabel, amount
 	) : undefined
 	const comparison = previewReportingComparison(details, outcome, amount)
 	if (comparison === undefined) return forkWarning
-	const rep = (value: bigint | undefined) => <CurrencyValue value={value} suffix={commonCopy.rep} />
+	const rep = (value: bigint | undefined) => <CurrencyValue compactDust value={value} suffix={commonCopy.rep} />
 	const label = (value: ReportingOutcomeKey | undefined) => (value === undefined ? commonCopy.metricUnavailablePlaceholder : getReportingOutcomeLabel(value))
 	const rows = [
 		{ label: reportingCopy.reportComparisonPayout, before: rep(comparison.payoutBefore), after: rep(comparison.payoutAfter) },

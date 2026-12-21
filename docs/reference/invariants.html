@@ -587,7 +587,7 @@
 							<td>
 								<a href="#i-payout-split"><code>I-PAYOUT-SPLIT</code></a>
 							</td>
-							<td>Partitioned ordinary payouts</td>
+							<td>Partitioned winning payouts</td>
 							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
@@ -1108,7 +1108,7 @@
 					<details class="invariant-entry" id="i-reporter-claims">
 						<summary><code>I-REPORTER-CLAIMS</code><span class="invariant-title">Reporter liabilities and carried claims</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Ordinary settlement fixes winning payout liabilities and required burns before paying individual claims. Inherited claims read the deposit from a game in the continuation's source chain, whose deposit list is complete once its universe forks, and reject deposit identities this game already consumed. Replaying a consumed claim cannot pay again.</div>
+							<div class="invariant-property">Settlement fixes winning payout liabilities and required burns before paying individual claims, in ordinary games and continuations alike. Unclaimed deposits never delay it. Inherited claims read the deposit from a game in the continuation's source chain, whose deposit list is complete once its universe forks, and reject deposit identities this game already consumed. Replaying a consumed claim cannot pay again.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2092,9 +2092,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-payout-split">
-						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned ordinary payouts</span></summary>
+						<summary><code>I-PAYOUT-SPLIT</code><span class="invariant-title">Partitioned winning payouts</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For ordinary winning deposits, both REP paid and REP burned are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly.</div>
+							<div class="invariant-property">For winning deposits, local or carried, both the payout and the assessed haircut are differences on fixed cumulative curves. Partitioning a winning interval at the reward-window edge or a haircut rounding boundary preserves both totals exactly. A claim burns its assessed haircut unless the fork already paid it.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
