@@ -1037,7 +1037,7 @@
 					<details class="invariant-entry" id="i-capital-health">
 						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, claiming a winning repair-auction bid pledges the owner’s free principal too, unless the position is liquidating. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
+							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a <a href="#i-claim-before-fork">separate bid position</a> leave it free. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1831,7 +1831,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner’s fork choice cannot be exported while the owner has any unclaimed repair-auction bid, winning or losing. Each submitted bid adds one to its bidder’s unclaimed count. Settling a bid removes one from the count. A <a href="./contracts/questionforker.html#auction-claims">distressed win held separately</a> stays in the count until a repeat claim settles it. The bidder receives the winning lots only once. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. A bidder with a healthy position can claim distressed lots early when the combined position meets the required backing at a fresh price. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

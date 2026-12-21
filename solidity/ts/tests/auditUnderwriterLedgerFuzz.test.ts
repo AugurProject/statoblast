@@ -1079,15 +1079,17 @@ const principalOf = (a: Snapshot, o: number) => {
 	}, a.collaterals[o]?.[0] ?? 0n)
 }
 
+type BidClaim = { owner: number; principal: bigint; sourceId: bigint }
+
 /** Independent transition properties over the chain state before and after one successful step. */
-const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: { owner: number; principal: bigint; auctionPositionId: bigint } | undefined) => {
+const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: number, result: TakeoverResult | undefined, unmaterialized: (o: number) => boolean, queueOrder: ReadonlyMap<bigint, bigint>, claimed: BidClaim | undefined) => {
 	const issues: string[] = []
 	if (op.c === 'beginImport' || op.c === 'installRepairAuction' || op.c === 'setBid' || op.c === 'importChoice' || op.c === 'finishImport') return issues
 	// A bid can be isolated if either the bid or the primary is distressed.
-	// Demand is unchanged; only the bidder and auction position explain the backing delta.
+	// Demand is unchanged; the source, bidder and any takeover receiver explain the backing delta.
 	if (claimed !== undefined) {
 		if (after.demand !== before.demand) issues.push(`SOLVENCY.claimDemand: ${op.c} changed demand`)
-		const affected = new Set([claimed.auctionPositionId])
+		const affected = new Set([claimed.sourceId])
 		const affectedOwners = [claimed.owner]
 		// A combined claim/takeover also changes the receiver's position.
 		if (op.c === 'takeoverBid') affectedOwners.push(op.o)
@@ -1270,7 +1272,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 	}
 
 	/** Run fixed operations (replay or shrink) or generate them from the seed while running. */
-	const run = async (seed: number, steps: number, fixed: Operation[] | undefined): Promise<Outcome> => {
+	const run = async (seed: number, steps: number, fixed: Operation[] | undefined, requireSuccess = false): Promise<Outcome> => {
 		await reset()
 		const random = createRandom(seed)
 		const scenario = createScenario(random, steps, genesis)
@@ -1328,7 +1330,15 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			}
 			const queueOrder = new Map(op.c === 'tryExecuteReduction' ? live(m).map(position => [position.id, position.order] as const) : [])
 			const claimBid = op.c === 'materialize' || op.c === 'takeoverBid' ? m.bids[op.bid.toString()] : undefined
-			const claimed = claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.auctionPositionId !== 0n ? { owner: claimBid.owner, principal: claimBid.lots * m.repPerLot, auctionPositionId: m.auctionPositionId } : undefined
+			let claimed: BidClaim | undefined
+			if (claimBid !== undefined && !claimBid.claimed && claimBid.lots !== 0n && m.auctionPositionId !== 0n) {
+				claimed = { owner: claimBid.owner, principal: claimBid.lots * m.repPerLot, sourceId: m.auctionPositionId }
+			} else if (op.c === 'materialize' && m.forkTime !== 0n && claimBid?.isolated) {
+				// A post-fork merge can move healthy parked lots into an unhealthy primary. The bidder
+				// already owns the principal, so check the backing delta without a second transfer.
+				const primary = ownerOf(m, claimBid.owner).positionId
+				if (primary !== 0n && inTree(positionOf(m, claimBid.positionId))) claimed = { owner: claimBid.owner, principal: 0n, sourceId: claimBid.positionId }
+			}
 			const next = structuredClone(m)
 			let expected: string | undefined
 			let result: TakeoverResult | undefined
@@ -1350,6 +1360,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			}
 			const issues: string[] = []
 			if (exportIssue !== undefined) issues.push(exportIssue)
+			if (requireSuccess && actual !== undefined) issues.push(`REPLAY: ${op.c} reverted with '${actual}'`)
 			// (e) liveness and revert classification.
 			if (expected === 'TOKEN' && actual !== undefined) actual = expected
 			if (actual?.startsWith('UNKNOWN')) issues.push(`UNKNOWN-REVERT: ${op.c} reverted with ${actual}`)
@@ -1431,6 +1442,35 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			expect(outcome.failure?.issues).toBeUndefined()
 		})
 	}
+
+	// Owner 0 is liquidating at 2 WAD, so its three healthy lots stay in a separate position.
+	const parkedBid = (until: bigint): Operation[] => [
+		{ c: 'beginImport' },
+		{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS) },
+		{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
+		{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, batch: 0n, remaining: 0n, target: BPS },
+		{ c: 'finishImport', demand: 10n * MINC },
+		{ c: 'price', price: 2n * WAD, until },
+		{ c: 'materialize', o: 1, bid: 1n },
+	]
+
+	test('#2097 takeover of a claimed bid cuts at its locked price after recovery', async () => {
+		baseline = ''
+		const until = genesis + DAY
+		const trace: Operation[] = [
+			...parkedBid(until),
+			{ c: 'price', price: 3n * WAD, until },
+			{ c: 'price', price: 2n * WAD, until },
+			{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n } },
+		]
+		expect((await run(1, trace.length, trace, true)).failure).toBeUndefined()
+	})
+
+	test('#2097 a post-fork claim merges healthy parked lots into a liquidating position', async () => {
+		baseline = ''
+		const trace: Operation[] = [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }]
+		expect((await run(1, trace.length, trace, true)).failure).toBeUndefined()
+	})
 
 	test('random operation sequences keep the ledger equal to the reference model and every invariant intact', async () => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.

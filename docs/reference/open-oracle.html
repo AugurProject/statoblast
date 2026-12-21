@@ -127,8 +127,8 @@
 						</tr>
 						<tr>
 							<td><code>initialReportPriorityFeeAttoEthPerGas</code></td>
-							<td>Origin question ledger parameter; the UI defaults to <code>10 nanoETH</code></td>
-							<td>Immutable lineage configuration inherited by child question ledgers</td>
+							<td>Security pool origin parameter. The UI defaults to <code>10 nanoETH</code></td>
+							<td>Each feed reads the fee from its security pool, which validates it at creation.</td>
 						</tr>
 						<tr>
 							<td><code>aggregateExposureRawCollateral</code></td>
@@ -201,7 +201,7 @@
 				<ul>
 					<li>for a shared feed, the security pool reporting window is closed: 1, <code>ReportingClosed</code>, “Security pool reporting window closed”;</li>
 					<li><code>storedGame(reportId).numReports</code> is saturated at the <code>uint24</code> maximum: 2, <code>CounterSaturated</code>, “Counter saturated”;</li>
-					<li><code>numReports</code> is zero, or the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 3, <code>Uneconomic</code>, “Report uneconomic”;</li>
+					<li>the settled collateral amount is below the configured floor plus <code>⌈live aggregate exposure / 100⌉</code>: 3, <code>Uneconomic</code>, “Report uneconomic”;</li>
 					<li>final REP funding is below the live REP exposure minimum: 4, <code>RepBudgetInsufficient</code>, “Report REP inventory budget insufficient”;</li>
 					<li>for a shared feed, settlement eligibility is earlier than the accepted observation: 5, <code>NotNewer</code>, “Report timestamp not newer”;</li>
 					<li>the freshness window measured from settlement eligibility has already closed: 6, <code>Stale</code>, “Report stale”;</li>
@@ -223,7 +223,7 @@
 
 				<h3 id="report-funding-withdrawal">Withdrawing released report funding</h3>
 
-				<p>OpenOracle credits released REP and collateral to the sponsor’s internal balance per token across reports, including funds released by disputes before settlement. Only the sponsor can call <code>withdraw(token, amount)</code> or <code>withdrawTo(token, amount, recipient)</code>. An oversized amount withdraws the balance. Contracts without either call cannot retrieve their credits.</p>
+				<p>OpenOracle credits released REP and collateral to the sponsor’s internal balance per token across reports, including funds released by disputes before settlement. Only the sponsor can withdraw these credits with <code>withdraw(token, amount)</code> or <code>withdrawTo(token, amount, recipient)</code>. Both calls preserve a virtual one-unit sentinel. They send at most the stored token balance minus one raw unit and send nothing if the balance is at most one. Contracts without either call cannot retrieve their credits.</p>
 			</section>
 
 			<section id="intentional-economic-tradeoffs">
