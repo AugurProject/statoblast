@@ -38,7 +38,7 @@ describe('ERC20 security pool collateral', () => {
 		const rep = getRepTokenAddress(fixture.base.genesisUniverse)
 		await approveToken(owner, token, address)
 		await approveToken(owner, rep, address)
-		const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+		const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 		const bounty = 3n * (await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await owner.getBlock()).timestamp
 		const minimum = await owner.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
@@ -47,7 +47,7 @@ describe('ERC20 security pool collateral', () => {
 				abi: batchAbi,
 				address,
 				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [unit, minimum + 100n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
+				args: [unit, minimum + 100n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
 				value: bounty,
 			}),
 		)
@@ -121,7 +121,7 @@ describe('ERC20 security pool collateral', () => {
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, minimum + 100n * unit, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, minimum + 100n * unit, bounty, MAX_UINT256], value: bounty }))
 		const report = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)
@@ -130,7 +130,7 @@ describe('ERC20 security pool collateral', () => {
 		if (mode === 'burn-blocked') {
 			// Distressed backing leaves subsequent prepaid income unassigned, exercising
 			// the capital burn queue.
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [8n * unit, 50n * unit, bounty], value: bounty }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [8n * unit, 50n * unit, bounty, MAX_UINT256], value: bounty }))
 			const adverseReport = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 			await fixture.base.mockWindow.advanceTime(481n)
 			await openOracleSettle(owner, adverseReport)
@@ -188,7 +188,7 @@ describe('ERC20 security pool collateral', () => {
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, minimum + 100n * unit, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, minimum + 100n * unit, bounty, MAX_UINT256], value: bounty }))
 		const report = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)
@@ -231,7 +231,7 @@ describe('ERC20 security pool collateral', () => {
 		// One REP backs 1e12 collateral tokens, so underwriting exceeds the collateral state limit.
 		const price = 10n ** 6n
 		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, minimum + 10n ** 31n, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, minimum + 10n ** 31n, bounty, MAX_UINT256], value: bounty }))
 		const report = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)
@@ -263,7 +263,7 @@ describe('ERC20 security pool collateral', () => {
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		const price = 10n ** 30n // 1 REP per whole six-decimal token, scaled raw-unit ratio.
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, 2_000_000n + floor, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, 2_000_000n + floor, bounty, MAX_UINT256], value: bounty }))
 		const report = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)

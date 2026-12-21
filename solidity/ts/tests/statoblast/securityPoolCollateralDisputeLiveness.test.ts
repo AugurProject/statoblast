@@ -64,7 +64,7 @@ describe('collateral-independent outcome disputes', () => {
 			owner.writeContract({
 				...feed,
 				functionName: 'requestSecurityPoolPrice',
-				args: [unit, 500n * unit, bounty],
+				args: [unit, 500n * unit, bounty, MAX_UINT256],
 				value: bounty,
 			}),
 		)

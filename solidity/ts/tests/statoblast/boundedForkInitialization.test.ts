@@ -5,7 +5,7 @@ import { priceFeedCloneBindings } from '../../testSupport/boundClones'
 import { decodeEventLog, getAddress, parseAbiItem, toFunctionSelector, zeroAddress, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { SystemState } from '../../testSupport/simulator/types/statoblastTypes'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
@@ -199,7 +199,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			expect(await owner().readContract({ ...feedRef, functionName: 'reputationToken' })).toBe(token)
 			await expect(other().call({ to: address, value: 1n, gas: 500_000n })).rejects.toThrow()
 		}
-		await expect(other().simulateContract({ abi: feedArtifact.abi, address: feedImplementation, functionName: 'requestSecurityPoolPrice', args: [1n, 0n, 0n] })).rejects.toThrow('Module requires a clone')
+		await expect(other().simulateContract({ abi: feedArtifact.abi, address: feedImplementation, functionName: 'requestSecurityPoolPrice', args: [1n, 0n, 0n, MAX_UINT256] })).rejects.toThrow('Module requires a clone')
 		expect(await owner().readContract({ abi: feedArtifact.abi, address: feed, functionName: 'universeId' })).toBe(childUniverse)
 		expect(await owner().readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reputationToken' })).toBe(getRepTokenAddress(childUniverse))
 		await expect(other().simulateContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [parent, childUniverse, false] })).rejects.toThrow('Fork activation window still open')

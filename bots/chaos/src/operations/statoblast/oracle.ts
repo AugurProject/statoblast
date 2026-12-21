@@ -10,6 +10,8 @@ import { assertOracleRequestFundingEnvelope, isOracleRequestFundingError, poolOr
 
 import { getAddress } from '@zoltar/bot-shared/ethereum'
 
+import { requiredTimestampSafetySeconds, timestampDeadlineHasRequiredSafety } from '../timing.ts'
+
 import { maximumFeePerGas } from '@zoltar/bot-shared/execution/transaction-submission'
 
 const ORACLE_REQUEST_DEFINITION_ID = 'statoblast.oracle.request-price'
@@ -38,7 +40,7 @@ function oracleRequestMetadata(snapshot: EcosystemSnapshot, pool: PoolSnapshot, 
 	}
 }
 
-function oracleRequestSteps(snapshot: EcosystemSnapshot, coordinator: `0x${string}`, priceFeed: `0x${string}`, weth: `0x${string}`, repToken: `0x${string}`, prepared: PreparedOracleRequest) {
+function oracleRequestSteps(snapshot: EcosystemSnapshot, coordinator: `0x${string}`, priceFeed: `0x${string}`, weth: `0x${string}`, repToken: `0x${string}`, prepared: PreparedOracleRequest, options: PlanningOptions) {
 	const initialWethAttoEth = amount(prepared.envelope.maximumInitialAttoWeth)
 	const initialRepAttoRep = amount(prepared.envelope.maximumInitialAttoRep)
 	const requestCostAttoEth = amount(prepared.envelope.maximumRequestPriceCostAttoEth)
@@ -49,10 +51,14 @@ function oracleRequestSteps(snapshot: EcosystemSnapshot, coordinator: `0x${strin
 	if (allowance(tokenInventory(snapshot, repToken), coordinator) < initialRepAttoRep) {
 		steps.push(approveCoordinatorToken(snapshot, coordinator, repToken, initialRepAttoRep, 'approve-oracle-rep', 'Approve exact REP oracle funding'))
 	}
+	// Reserve finality time for prerequisite approvals only when first planning the request.
+	const now = amount(snapshot.anchor.timestamp)
+	const deadline = options.reviewedDeadlineTimestamp === undefined ? now + requiredTimestampSafetySeconds(options, steps.length) + 60n : amount(options.reviewedDeadlineTimestamp)
+	if (!timestampDeadlineHasRequiredSafety(now, deadline, options, steps.length)) return undefined
 	steps.push(
 		encodeStep({
 			abi: sharedPoolPriceFeedAbi,
-			args: [prepared.price, initialWethAttoEth, requestCostAttoEth],
+			args: [prepared.price, initialWethAttoEth, requestCostAttoEth, deadline],
 			evidence: [
 				eventEvidence(priceFeed, 'PriceRequested(uint256,uint256)'),
 				eventEvidence(priceFeed, 'ReportFundingAssigned(uint256,address)'),
@@ -69,14 +75,17 @@ function oracleRequestSteps(snapshot: EcosystemSnapshot, coordinator: `0x${strin
 			walletAssetDebits: [erc20WalletDebit(weth, initialWethAttoEth, 'weth'), erc20WalletDebit(repToken, initialRepAttoRep, 'rep')],
 		}),
 	)
-	return steps
+	return { steps, deadline }
 }
 
-function buildPreparedOracleRequestPlan(snapshot: EcosystemSnapshot, pool: PoolSnapshot, prepared: PreparedOracleRequest, metadata: OperationPlan['metadata'], confirmedCleanupCount = 0) {
-	const steps = oracleRequestSteps(snapshot, pool.coordinator, pool.priceFeed, snapshot.deployments.weth, pool.repToken, prepared)
+function buildPreparedOracleRequestPlan(snapshot: EcosystemSnapshot, pool: PoolSnapshot, prepared: PreparedOracleRequest, metadata: OperationPlan['metadata'], options: PlanningOptions, confirmedCleanupCount = 0) {
+	const request = oracleRequestSteps(snapshot, pool.coordinator, pool.priceFeed, snapshot.deployments.weth, pool.repToken, prepared, options)
+	if (request === undefined) return undefined
+	const { steps, deadline } = request
 	const plannedApprovalCount = steps.filter(step => step.id === 'approve-oracle-weth' || step.id === 'approve-oracle-rep').length
 	const maximumCleanupTransactionCount = confirmedCleanupCount + plannedApprovalCount
 	return planBase({
+		deadlineTimestamp: deadline.toString(),
 		definitionId: ORACLE_REQUEST_DEFINITION_ID,
 		ecosystem: 'statoblast',
 		label: 'Request oracle price',
@@ -220,18 +229,21 @@ export const requestOraclePrice: OperationDefinition = {
 			mixSeed(options.seed, requestOraclePrice.id),
 		)
 		if (candidate === undefined) return undefined
-		return buildPreparedOracleRequestPlan(snapshot, candidate.pool, candidate.prepared, oracleRequestMetadata(snapshot, candidate.pool, candidate.prepared))
+		return buildPreparedOracleRequestPlan(snapshot, candidate.pool, candidate.prepared, oracleRequestMetadata(snapshot, candidate.pool, candidate.prepared), options)
 	},
 	buildContinuationPlan(snapshot, options, context) {
 		const persisted = persistedOracleRequest(context.previousPlan)
-		if (context.continuationDisposition === 'cleanup-only') {
+		if (context.continuationDisposition === 'cleanup-only' || context.previousPlan.deadlineTimestamp === undefined) {
 			return buildOracleRequestCleanupPlan(snapshot, context, persisted)
 		}
 		const pool = snapshot.pools.find(candidate => candidate.address.toLowerCase() === persisted.pool.toLowerCase() && candidate.coordinator.toLowerCase() === persisted.coordinator.toLowerCase())
 		if (pool === undefined || !oracleRequestContinuationIsSafe(snapshot, pool, options, context, persisted)) {
 			return buildOracleRequestCleanupPlan(snapshot, context, persisted)
 		}
-		return buildPreparedOracleRequestPlan(snapshot, pool, persisted.prepared, context.previousPlan.metadata, confirmedOracleApprovalRequirements(snapshot, context, persisted).length)
+		return (
+			buildPreparedOracleRequestPlan(snapshot, pool, persisted.prepared, context.previousPlan.metadata, { ...options, reviewedDeadlineTimestamp: context.previousPlan.deadlineTimestamp }, confirmedOracleApprovalRequirements(snapshot, context, persisted).length) ??
+			buildOracleRequestCleanupPlan(snapshot, context, persisted)
+		)
 	},
 	classification: 'selectable',
 	contract: 'SharedPoolPriceFeed',
