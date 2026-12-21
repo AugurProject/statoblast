@@ -114,28 +114,17 @@ function StressResults({ snapshot: latest, own, drop, setDrop }: StressProps & {
 export function SecurityPoolStressPanel({ snapshot, own, current }: StressProps & { current: boolean }) {
 	const [open, setOpen] = useState(false)
 	const [drop, setDrop] = useState('50')
+	const amount = (value: bigint) => <CurrencyValue value={value} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
 	return (
 		<>
 			{current ? (
-				<>
-					<MetricGrid>
-						<MetricField label={copy.reservePrice(snapshot.collateral.symbol)}>
-							<CurrencyValue value={snapshot.reservePrice} units={36 - snapshot.collateral.decimals} exactWhenRoundedToZero />
-						</MetricField>
-						<MetricField label={copy.reserveBacking}>
-							<CurrencyValue value={snapshot.reserveBackingRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
-						</MetricField>
-						<MetricField label={copy.reserveRetained}>
-							<CurrencyValue value={snapshot.reserveActiveRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
-						</MetricField>
-						<MetricField label={copy.reserveCapacity}>
-							<CurrencyValue value={snapshot.availableMintCapacityRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
-						</MetricField>
-					</MetricGrid>
-					<p className='detail'>{copy.reserveRule}</p>
-				</>
+				<MetricGrid>
+					<MetricField label={copy.currentBacking}>{amount(snapshot.healthyCommitmentRawCollateral)}</MetricField>
+					<MetricField label={copy.stressDemand}>{amount(snapshot.demandRawCollateral)}</MetricField>
+					<MetricField label={copy.availableForSales}>{amount(snapshot.availableMintCapacityRawCollateral)}</MetricField>
+				</MetricGrid>
 			) : (
-				<p className='detail'>{copy.reserveStale}</p>
+				<UserMessage detail={copy.salesPaused} />
 			)}
 			<details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
 				<summary>{copy.stressTitle}</summary>

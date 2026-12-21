@@ -157,7 +157,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await context.closingQuote()
 		await context.finalize()
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
-		// Fund the lots above the reserve price so the reduction clears before the adverse report.
+		// Fund the lots with enough backing so the reduction clears before the adverse report.
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [5n * unit] }))
 		expect((await readOwnerCollateral(context.owner, ledger.address, context.owner.account.address))[1]).toBe(5n * unit)
 		const reportId = await context.report(5n * unit)

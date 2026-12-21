@@ -129,7 +129,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(owner.positionId);
 			uint256 multiplier = securityMultiplierBps();
 			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(ownerAddress, position.commitment, _target(owner), multiplier), 'Owner collateral too low');
-			require(position.rep - pledged >= commitmentIndex.reservePrincipal(owner.positionId, position.commitment, demandRawCollateral), 'Reserve backing insufficient');
 			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
 			// A zero commitment prices at the maximum, so it also clears the liquidation.
 			_replaceAndClear(owner.positionId, position.rep - pledged, position.commitment, maxPrice);

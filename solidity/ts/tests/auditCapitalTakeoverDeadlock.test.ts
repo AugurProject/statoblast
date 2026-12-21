@@ -23,8 +23,6 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 		const a = await fixture.authorize(alice, 100n * E)
 		const b = await fixture.authorize(bob, 100n * E)
 		// Traders hold 150 ETH of claims: spare commitment above demand is 50 ETH.
-		// At 0.6 REP per ETH the stressed sale price is exactly 1 REP per ETH.
-		await fixture.price((3n * E) / 5n)
 		await setDemandForPurchase(150n * E)
 		// REP halves in value. Each owner's 105 REP now backs only 50 ETH: each has a 50 ETH deficit.
 		await fixture.price(2n * E)

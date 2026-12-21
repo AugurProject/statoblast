@@ -395,14 +395,11 @@ export const coreContractReferences: ContractReference[] = [
 				],
 			},
 			{
-				title: 'Reserve price',
+				title: 'Purchase capacity',
 				paragraphs: [
-					'For the latest conservative price `P` in REP per unit of collateral, the lens reports `reservePrice` as the larger of `⌈5 × P / 3⌉` and the highest conservative price in the current and previous two-hour intervals. The calculation saturates at the largest `uint256`. Each recorded observation counts both the outgoing and incoming prices in the current interval. Intervals begin at multiples of 7,200 seconds since the Unix epoch. Only a new observation advances the intervals. Each child starts its own history at activation if its cached price is fresh, or with the next accepted price otherwise.',
-					'With a fresh price, `healthyCommitmentForNewDemand` limits total demand after a purchase. The lens reports the larger of two amounts at the reserve price as `reserveActiveRawCollateral`. Both calculations treat negative results as zero.',
-					'The first amount is [pool backing](#liquidation-bounds) (`reserveBackingRawCollateral`) minus the full reductions requested in both queues.',
+					'With a fresh report, `healthyCommitmentForNewDemand` limits total demand after a purchase. At the current conservative price, it takes the larger of two amounts. Both calculations treat negative results as zero.',
+					'The first amount is [pool backing](#liquidation-bounds) minus the full reductions requested in both queues.',
 					'For the second amount, add the retained targets of fully backed queued positions to active backing. Allow one raw collateral unit for rounding per other queued position. Apply the rounding deductions for active and queued positions together before flooring the result at zero.',
-					'Fees, liquidation and forced repairs still use the ordinary price bounds.',
-					'An owner can voluntarily increase commitment against REP already pledged to cover a shortfall at the reserve price. Only the increase that the pledge can back at that price helps close the gap. The usual authorization, health and report coverage checks still apply.',
 				],
 			},
 			{
@@ -410,7 +407,6 @@ export const coreContractReferences: ContractReference[] = [
 				paragraphs: [
 					'`withdrawPrincipal(amount, recipient)` releases idle principal without a price check. Pledged withdrawals require an unforked position, a fresh price, healthy commitment covering demand and enough remaining REP at `ownerConservativePrice(owner)` to meet the owner’s target.',
 					'A reduction through `setCommitment` may remove unbacked commitment immediately at a fresh price when the minimum and capacity allow. When measured backing falls short of demand, the price is stale or the deficit is below the minimum, the full reduction queues without a free cut. Zero requests a full exit. A nonzero residual and a queued reduction must each meet `minimumCommitmentRawCollateral`. A pending request cannot be changed or cancelled through this call.',
-					'A voluntary reduction or pledged withdrawal that lowers backing at the [reserve price](#reserve-price) must leave enough at that price for demand and preserve queue priority. A change that leaves this backing intact can proceed during a reserve shortfall if it passes the ordinary checks.',
 					'An explicit `tryExecuteReduction` first moves matured claims out of demand. Execution still requires a fresh price. The commitment index’s `previewReduction` gives earlier requests priority for their full amounts. Both total commitment and measured backing must still cover demand and earlier requests after the exit. A position in liquidation can complete a queued full exit only if its REP supports less than the minimum commitment and those checks pass. Anyone may call `tryExecuteReduction(positionId)` for a position. A successful call can leave the request pending if the price is stale or the request is not ready. Withdrawal also attempts the owner’s ready request. A partial exit keeps all principal behind the remaining commitment. A full exit releases it to the owner. Backing top-ups and fork imports preserve queue order. A takeover into a queued receiver moves its request to the tail.',
 				],
 			},

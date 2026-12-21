@@ -2,7 +2,7 @@ import { useOldActionDataNotice } from '../../useStatoblastPageRefresh.js'
 import * as pageCopy from '../../../copy/securityPoolPage.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useId } from 'preact/hooks'
-import { formatAmount, withApproximateMarker, formatCurrencyBalanceWithUnit, formatDuration, formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
+import { formatCurrencyBalanceWithUnit, formatDuration, formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -99,10 +99,8 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	let estimatedWithdrawal: bigint | undefined
 	const changing = increasing || targetChanged || addRep
 	if (previewReady && previewRep !== undefined) {
-		const reserveRep = requiredSecurityPoolCollateral(snapshot, previewCommitment, snapshot.reservePrice, minimumSecurityPoolHealthFactorBps)
-		const retained = reserveRep > previewRep ? reserveRep : previewRep
 		const demandCovered = snapshot.healthyCommitmentRawCollateral + previewCommitment - snapshot.ownerCommitmentRawCollateral >= snapshot.demandRawCollateral
-		const surplus = demandCovered && previewPrincipal > retained ? previewPrincipal - retained : 0n
+		const surplus = demandCovered && previewPrincipal > previewRep ? previewPrincipal - previewRep : 0n
 		estimatedWithdrawal = changing ? surplus : snapshot.withdrawableAttoRep
 	}
 	const currentRep = priceCurrent && snapshot !== undefined ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral) : undefined
@@ -118,15 +116,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				{ label: copy.previewMaximum, before: collateral(currentMaximum), after: collateral(previewMaximum) },
 			]
 	const opportunity = model.opportunity
-	const collateralText = (amount: bigint) => {
-		const symbol = snapshot?.collateral.symbol ?? collateralCopy.fallback
-		const units = snapshot?.collateral.decimals ?? 0
-		if (opportunity?.kind === 'reserve') {
-			const display = formatAmount(amount, { units, rounding: 'down', decimals: 4 })
-			if (display.approximate) return formatValueWithUnit(withApproximateMarker(display), symbol)
-		}
-		return formatCurrencyBalanceWithUnit(amount, symbol, units)
-	}
+	const collateralText = (amount: bigint) => formatCurrencyBalanceWithUnit(amount, snapshot?.collateral.symbol ?? collateralCopy.fallback, snapshot?.collateral.decimals ?? 0)
 	const depositApproval = (
 		<TokenApprovalControl
 			actionLabel={copy.deposit}
@@ -235,11 +225,11 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			<SectionBlock headingId={`${capitalId}-commitment`} title={pageCopy.commitmentSection} description={oldActionData}>
 				{positionMode === 'own' && snapshot !== undefined && opportunity !== undefined && priceCurrent && (
 					<UserMessage
-						title={opportunity.kind === 'reserve' ? copy.reserveIncrease(collateralText(opportunity.increase)) : copy.backingShortage(collateralText(opportunity.shortageRawCollateral))}
-						detail={<p>{opportunity.kind === 'reserve' ? copy.reserveTradeoff(formatUnits(opportunity.feeShareBeforeBps, 2), formatUnits(opportunity.feeShareAfterBps, 2)) : copy.backingSummary(collateralText(snapshot.healthyCommitmentRawCollateral), collateralText(snapshot.demandRawCollateral))}</p>}
+						title={copy.backingShortage(collateralText(opportunity.shortageRawCollateral))}
+						detail={<p>{copy.backingSummary(collateralText(snapshot.healthyCommitmentRawCollateral), collateralText(snapshot.demandRawCollateral))}</p>}
 						actionHint={
 							<>
-								{copy.suggestedTotal(collateralText(opportunity.suggestedCommitmentRawCollateral), opportunity.kind === 'shortage' && opportunity.suggestedCommitmentRawCollateral > snapshot.ownerCommitmentRawCollateral + opportunity.shortageRawCollateral)}
+								{copy.suggestedTotal(collateralText(opportunity.suggestedCommitmentRawCollateral), opportunity.suggestedCommitmentRawCollateral > snapshot.ownerCommitmentRawCollateral + opportunity.shortageRawCollateral)}
 								{opportunity.requiresFundedReport && (model.proofPrice === undefined || model.commitmentRawCollateral !== opportunity.suggestedCommitmentRawCollateral) && ` ${copy.largerReportRequired}`}
 							</>
 						}
@@ -307,7 +297,6 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						</table>
 					)}
 				</div>
-				{changing && !queued && !reducing && estimatedWithdrawal !== undefined && <p className='detail'>{copy.reserveWithdrawal}</p>}
 				{snapshot !== undefined && previewCommitment !== undefined && previewCommitment >= snapshot.economics.minimumCommitmentRawCollateral && previewCommitment < 2n * snapshot.economics.minimumCommitmentRawCollateral && <UserMessage tone='warning' detail={copy.smallCommitmentRisk} />}
 				{reducing && <UserMessage detail={copy.reductionHint} />}
 				{(addRep || targetChanged || increasing || reducing) && (

@@ -33,7 +33,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
 	}
 	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
-	// Selling at this price stresses the pledge at exactly one REP per collateral.
+	// Start below one REP per collateral to exercise a later adverse report.
 	const salePrice = (3n * E) / 5n
 	const sellBeforeDecline = async (amount: bigint) => {
 		await price(salePrice)
@@ -242,7 +242,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		const capacity = () => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'remainingActiveCapacity' })
-		expect(await capacity()).toBe((100n * E * E) / ((5n * E + 2n) / 3n))
+		expect(await capacity()).toBe(100n * E)
 		const forkTime = (await alice.getBlock()).timestamp
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
 		expect(await capacity()).toBe(0n)
@@ -315,9 +315,6 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await expect(withdraw(bob, 90n * E)).rejects.toThrow('Security pool backing insufficient')
 		await deposit(keeper, 210n * E)
 		await authorize(keeper, 100n * E)
-		// At the reserve price the three positions would cover exactly 200 before the pooled rounding haircut.
-		await expect(withdraw(bob, 90n * E)).rejects.toThrow('Reserve backing insufficient')
-		await deposit(keeper, E)
 		await withdraw(bob, 90n * E)
 		expect((await position(a)).rep).toBe(105n * E)
 		expect((await account(bob)).freeAttoRep).toBe(0n)
@@ -681,8 +678,6 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(E - 1n)
 		const id = await authorize(alice, 100n * E)
 		const receiver = await authorize(keeper, E)
-		// Expire the original one-WAD observation before selling the last atto-unit.
-		await getAnvilWindowEthereum().advanceTime(14_400n)
 		await price(salePrice - 1n)
 		await demand(101n * E)
 		await price(E)

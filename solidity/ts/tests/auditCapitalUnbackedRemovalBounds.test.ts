@@ -33,8 +33,6 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		const required = await admin().readContract({ ...fixture.capital, functionName: 'requiredRep', args: [commitment, 10_000n] })
 		await fixture.deposit(bob, required)
 		const id = await fixture.authorize(bob, commitment)
-		// At 0.6 REP per ETH the stressed sale price is exactly 1 REP per ETH.
-		await fixture.price((3n * E) / 5n)
 		await harnessWrite('setDemandForPurchase', demand)
 		await fixture.price(price)
 		const supported = (((required * 10_000n) / 10_500n) * E) / price

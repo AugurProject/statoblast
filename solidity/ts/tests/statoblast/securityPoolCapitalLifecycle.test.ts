@@ -264,9 +264,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					price = E
 				},
 			)
-			await ethereum.advanceTime(14_400n)
-			price = (3n * E) / 5n
-			await action('renew after recovery to restore reserve cover', () => fixture.price(price))
 			await action('demand release leaves requests for their owners', () => demand(150n * U))
 			const keeperId = (await fixture.owner(2)).positionId
 			await action(

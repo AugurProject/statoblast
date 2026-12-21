@@ -14,6 +14,7 @@ import {
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
+	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
 	type SecurityPoolCapitalSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -26,7 +27,7 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
-import { capitalOpportunity, capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
+import { capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
@@ -94,7 +95,7 @@ export function useSecurityPoolAggregate(
 	const withdrawalAmount = useSignal('')
 	const healthPercent = useSignal('100')
 	const commitmentAmount = useSignal<string>()
-	const suggested = useSignal<'reserve' | 'shortage'>()
+	const suggested = useSignal(false)
 	const healthDepositAmount = useSignal('')
 	const reportInput = useSignal('')
 	const draftContext = useRef<{ key: string; savedHealth: bigint }>()
@@ -122,11 +123,11 @@ export function useSecurityPoolAggregate(
 	const healthDepositAttoRep = securityPoolAmountOrUndefined(healthDepositAmount.value)
 	const sizingRep = (snapshot?.ownerPrincipalAttoRep ?? 0n) + (healthDepositAttoRep ?? 0n)
 	const targetCapacity = snapshot === undefined ? undefined : maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: sizingRep }, healthBps, sizingProofPrice)
-	const opportunity = model.snapshot === undefined || ownerReason !== undefined || admissionReason !== undefined ? undefined : capitalOpportunity(model.snapshot)
+	const opportunity = model.snapshot === undefined || ownerReason !== undefined || admissionReason !== undefined ? undefined : securityPoolBackingOpportunity(model.snapshot)
 	const displayedCommitment = commitmentAmount.value ?? (snapshot === undefined ? '' : formatUnits(snapshot.ownerCommitmentRawCollateral, snapshot.collateral.decimals))
 	const commitmentRawCollateral = securityPoolAmountOrUndefined(displayedCommitment, snapshot?.collateral.decimals ?? 18)
 	const usingSuggestion = suggested.value
-	const changedSuggestion = usingSuggestion !== undefined && (opportunity?.kind !== usingSuggestion || opportunity.suggestedCommitmentRawCollateral !== commitmentRawCollateral) ? capitalCopy.backingChanged : undefined
+	const changedSuggestion = usingSuggestion && opportunity?.suggestedCommitmentRawCollateral !== commitmentRawCollateral ? capitalCopy.backingChanged : undefined
 	const livePositions = snapshot?.positions.filter(position => position.commitment > 0n) ?? []
 	const activePosition = livePositions.find(position => position.id === snapshot?.ownerAccount.positionId)
 	const pendingReduction = livePositions.find(position => position.batch !== 0n)
@@ -170,7 +171,7 @@ export function useSecurityPoolAggregate(
 		depositAmount.value = ''
 		withdrawalAmount.value = ''
 		commitmentAmount.value = undefined
-		suggested.value = undefined
+		suggested.value = false
 		healthDepositAmount.value = ''
 		reportInput.value = ''
 	}, [snapshot?.chainId, snapshot?.securityPool, snapshot?.owner, snapshot?.universeId, snapshot?.ownerAccount.targetHealthFactorBps])
@@ -290,10 +291,10 @@ export function useSecurityPoolAggregate(
 		useSuggestedCommitment: () => {
 			if (opportunity === undefined || snapshot === undefined) return
 			commitmentAmount.value = formatUnits(opportunity.suggestedCommitmentRawCollateral, snapshot.collateral.decimals)
-			suggested.value = opportunity.kind
+			suggested.value = true
 		},
 		setCommitmentAmount: (value: string) => {
-			suggested.value = undefined
+			suggested.value = false
 			commitmentAmount.value = value
 		},
 		useTargetCapacity: () => {
@@ -305,7 +306,7 @@ export function useSecurityPoolAggregate(
 				if (amount > maximumResidual) amount = maximumResidual
 				if (amount < minimum) amount = 0n
 			}
-			suggested.value = undefined
+			suggested.value = false
 			commitmentAmount.value = formatUnits(amount, snapshot.collateral.decimals)
 		},
 		targetCapacity,
@@ -439,10 +440,7 @@ export function useSecurityPoolAggregate(
 					}
 				},
 				async latest => {
-					if (usingSuggestion !== undefined) {
-						const fresh = capitalOpportunity(latest)
-						if (fresh?.kind !== usingSuggestion || fresh.suggestedCommitmentRawCollateral !== commitmentRawCollateral) throw new Error(capitalCopy.backingChanged)
-					}
+					if (usingSuggestion && securityPoolBackingOpportunity(latest)?.suggestedCommitmentRawCollateral !== commitmentRawCollateral) throw new Error(capitalCopy.backingChanged)
 					if (latest.ownerAccount.targetHealthFactorBps !== snapshot?.ownerAccount.targetHealthFactorBps) throw new Error(transactionCopy.targetChanged)
 					if (latest.ownerPrincipalAttoRep !== snapshot?.ownerPrincipalAttoRep) throw new Error(transactionCopy.pledgedRepChanged)
 					const freshProofPrice = reportId !== undefined && commitmentRawCollateral !== undefined ? await readAuthorizationProof(latest, reportId, commitmentRawCollateral) : undefined

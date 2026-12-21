@@ -95,7 +95,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
 	}
 
-	/// @notice Unused active commitment at the reserve price while the accepted price is fresh.
+	/// @notice Unused active commitment at the conservative price while the accepted price is fresh.
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
@@ -103,12 +103,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return _remainingActiveCapacity();
 	}
 
-	function reservePrice() public view returns (uint256) {
-		return commitmentIndex.reservePrice();
-	}
-
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(reservePrice());
+		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(conservativePrice);
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
 	}
 
@@ -276,7 +272,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
-	/// increase consumes active capacity at the fresh reserve price.
+	/// increase consumes active capacity at the fresh conservative price.
 	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();

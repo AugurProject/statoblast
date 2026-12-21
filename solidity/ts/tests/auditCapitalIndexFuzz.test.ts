@@ -1,4 +1,3 @@
-import { reserveFromHistory } from './auditUnderwriterLedgerModel'
 import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -179,13 +178,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
 		const total = live(m).reduce((sum, p) => sum + p.k, 0n)
-		if (spare - ahead < max(0n, supportAt(p, price) - p.remaining) || total - demand < ahead + reduction) return 'InsufficientSpare'
-		const stress = reserveFromHistory(m.history)
-		if (demand !== 0n && stress > price) {
-			const supported = min(p.k, (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / stress)
-			if (supported - p.remaining > max(0n, eligible(m, stress) - demand - ahead)) return 'InsufficientSpare'
-		}
-		return 'Ready'
+		return spare - ahead < max(0n, supportAt(p, price) - p.remaining) || total - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
 	}
 	const status = statusOf()
 	return { status, reduction, ahead, effective }

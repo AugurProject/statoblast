@@ -33,9 +33,6 @@ contract SecurityPoolCapitalLens {
 		uint256 securityMultiplierBps;
 		uint256 acceptedPrice;
 		uint256 conservativePrice;
-		uint256 reservePrice;
-		uint256 reserveBackingRawCollateral;
-		uint256 reserveActiveRawCollateral;
 		uint256 liquidationPrice;
 		uint256 acceptedPriceEpoch;
 		uint48 priceValidUntil;
@@ -82,11 +79,6 @@ contract SecurityPoolCapitalLens {
 		result.securityMultiplierBps = host.securityMultiplierBps();
 		result.acceptedPrice = host.acceptedPrice();
 		result.conservativePrice = host.conservativePrice();
-		result.reservePrice = host.reservePrice();
-		if (result.reservePrice != 0) {
-			result.reserveBackingRawCollateral = result.commitmentIndex.healthyCommitment(result.reservePrice);
-			result.reserveActiveRawCollateral = result.commitmentIndex.healthyCommitmentForNewDemand(result.reservePrice);
-		}
 		result.liquidationPrice = host.liquidationPrice();
 		result.acceptedPriceEpoch = host.acceptedPriceEpoch();
 		result.priceValidUntil = host.priceValidUntil();
@@ -143,8 +135,6 @@ contract SecurityPoolCapitalLens {
 		uint256 withdrawalCommitment = commitment;
 		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;
 		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
-		uint256 reserve = index.reservePrincipal(owner.positionId, withdrawalCommitment, host.demandRawCollateral());
-		if (reserve > required) required = reserve;
 		if (position.rep > required) withdrawable += position.rep - required;
 	}
 	/// @notice Original principal and commitment per winning bid. Claimed bids retain

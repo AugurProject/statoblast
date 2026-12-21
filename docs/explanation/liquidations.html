@@ -39,8 +39,8 @@
 			<section id="demand-before-price">
 				<h2>Purchases and exits around an adverse price</h2>
 				<p>A pending report can warn buyers and providers that REP is about to lose value. Buying complete sets adds demand, and leaving the pool removes backing. Either can leave too little spare commitment to repair a position for free once the new price lands.</p>
-				<p>The pool limits both actions using a <a href="../reference/contracts/securitypoolfactory.html#reserve-price">reserve price</a> that assumes REP has already fallen. This leaves room for a drop even while the last accepted price is fresh. A pending report alone cannot freeze exits, so opening a report cannot lock providers in.</p>
-				<p>The reserve can still fall short if REP drops further. A receiver can then earn a takeover reward. The reserve itself never triggers liquidation or changes the reward calculation.</p>
+				<p>The pool checks <a href="../reference/contracts/securitypoolfactory.html#purchase-capacity">available backing</a> at the latest accepted conservative price. A pending report alone cannot freeze exits. When REP falls, providers who pledged extra REP can absorb part of the drop. Unused commitment can also allow a free cut.</p>
+				<p>Neither margin is guaranteed. If the pool has sold all its capacity and providers pledged only the minimum, even a small drop can leave demand short of backing. A new accepted price can also restore capacity immediately.</p>
 			</section>
 			<section id="protecting-a-position">
 				<h2>How owners can protect a position</h2>
