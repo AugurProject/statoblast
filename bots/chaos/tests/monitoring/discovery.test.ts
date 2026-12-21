@@ -406,7 +406,7 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					if (typeof universeId !== 'bigint' || typeof start !== 'bigint' || typeof count !== 'bigint') throw new Error('Child-universe page arguments required')
 					const outcomes = [...(graph.childOutcomesByUniverse?.[universeId.toString()] ?? [])].slice(Number(start), Number(start + count))
 					const childIds = outcomes.map(outcome => (universeId === 0n ? outcome : universeId * 100n + outcome))
-					return [outcomes, childIds, childIds.map(() => ({}))]
+					return [childIds, outcomes.map(forkingOutcomeIndex => ({ forkingOutcomeIndex }))]
 				}
 				case 'getQuestionCount':
 					return BigInt(graph.questionIds?.length ?? 0)

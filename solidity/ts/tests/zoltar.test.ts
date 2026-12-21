@@ -91,6 +91,7 @@ describe('Contract Test Suite', () => {
 		expect(BigInt(await client.readContract({ ...protocol, functionName: 'getRepToken', args: [unknown] }))).toBe(0n)
 		expect(await client.readContract({ ...protocol, functionName: 'getForkTime', args: [0n] })).toBe(0n)
 		const page = await client.readContract({ ...protocol, functionName: 'getDeployedChildUniverses', args: [0n, 0n, 1n] })
+		expect(page).toHaveLength(2)
 		for (const entries of page) expect(entries).toHaveLength(0)
 	})
 
@@ -1040,29 +1041,39 @@ describe('Contract Test Suite', () => {
 			args: [GENESIS_UNIVERSE, 4n, 2n],
 		})
 
-		assert.deepStrictEqual(firstPage[0], [0n, 1n], 'first page should include the first two child outcomes')
-		assert.deepStrictEqual(firstPage[1], [getChildUniverseId(GENESIS_UNIVERSE, 0), getChildUniverseId(GENESIS_UNIVERSE, 1)], 'first page child ids should match deployed children')
 		assert.deepStrictEqual(
-			firstPage[2].map((child: { parentUniverseId: bigint }) => child.parentUniverseId),
+			firstPage[1].map(child => child.forkingOutcomeIndex),
+			[0n, 1n],
+			'first page should include the first two child outcomes',
+		)
+		assert.deepStrictEqual(firstPage[0], [getChildUniverseId(GENESIS_UNIVERSE, 0), getChildUniverseId(GENESIS_UNIVERSE, 1)], 'first page child ids should match deployed children')
+		assert.deepStrictEqual(
+			firstPage[1].map((child: { parentUniverseId: bigint }) => child.parentUniverseId),
 			[GENESIS_UNIVERSE, GENESIS_UNIVERSE],
 			'first page child universes should point back to genesis',
 		)
 
-		assert.deepStrictEqual(secondPage[0], [3n], 'second page should include the remaining child outcome')
-		assert.deepStrictEqual(secondPage[1], [getChildUniverseId(GENESIS_UNIVERSE, 3)], 'second page child id should match the deployed child')
-		assert.strictEqual(secondPage[2][0]?.forkingOutcomeIndex, 3n, 'second page child universe should retain the outcome index')
-
-		assert.deepStrictEqual(maxCountPage[0], [1n, 3n], 'max-count paging should clamp to the remaining child outcomes')
-		assert.deepStrictEqual(maxCountPage[1], [getChildUniverseId(GENESIS_UNIVERSE, 1), getChildUniverseId(GENESIS_UNIVERSE, 3)], 'max-count paging should return matching child ids')
 		assert.deepStrictEqual(
-			maxCountPage[2].map((child: { parentUniverseId: bigint }) => child.parentUniverseId),
+			secondPage[1].map(child => child.forkingOutcomeIndex),
+			[3n],
+			'second page should include the remaining child outcome',
+		)
+		assert.deepStrictEqual(secondPage[0], [getChildUniverseId(GENESIS_UNIVERSE, 3)], 'second page child id should match the deployed child')
+
+		assert.deepStrictEqual(
+			maxCountPage[1].map(child => child.forkingOutcomeIndex),
+			[1n, 3n],
+			'max-count paging should clamp to the remaining child outcomes',
+		)
+		assert.deepStrictEqual(maxCountPage[0], [getChildUniverseId(GENESIS_UNIVERSE, 1), getChildUniverseId(GENESIS_UNIVERSE, 3)], 'max-count paging should return matching child ids')
+		assert.deepStrictEqual(
+			maxCountPage[1].map((child: { parentUniverseId: bigint }) => child.parentUniverseId),
 			[GENESIS_UNIVERSE, GENESIS_UNIVERSE],
 			'max-count child universes should point back to genesis',
 		)
 
-		assert.deepStrictEqual(emptyPage[0], [], 'out of range paging should return no outcome indexes')
-		assert.deepStrictEqual(emptyPage[1], [], 'out of range paging should return no child universe ids')
-		assert.deepStrictEqual(emptyPage[2], [], 'out of range paging should return no child universes')
+		assert.deepStrictEqual(emptyPage[0], [], 'out of range paging should return no child universe ids')
+		assert.deepStrictEqual(emptyPage[1], [], 'out of range paging should return no child universes')
 	})
 
 	test('all child universes from a single fork inherit the same theoretical supply regardless of deployment order', async () => {

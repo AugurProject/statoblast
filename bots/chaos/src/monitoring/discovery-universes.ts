@@ -61,12 +61,12 @@ export async function discoverUniverses({ context, blockNumber, limits, topology
 			for (let start = BigInt(outcomes.length); ; ) {
 				const remainingSlots = limits.maxUniverses - retainedUniverseIds.size
 				const requestedPageSize = BigInt(Math.max(1, Math.min(limits.maxUniverses, remainingSlots + 1)))
-				const [pageOutcomes, pageChildIds, pageChildren] = await client.readContract({ abi: abis.zoltarAbi, address: deployments.zoltar, args: [universeId, start, requestedPageSize], blockNumber, functionName: 'getDeployedChildUniverses' })
-				if (pageOutcomes.length !== pageChildIds.length || pageOutcomes.length !== pageChildren.length) throw new Error(`Universe ${universeId.toString()} returned mismatched child arrays`)
-				if (BigInt(pageOutcomes.length) > requestedPageSize) throw new Error(`Universe ${universeId.toString()} exceeded the requested child page size`)
-				const accepted = Math.min(pageOutcomes.length, remainingSlots)
+				const [pageChildIds, pageChildren] = await client.readContract({ abi: abis.zoltarAbi, address: deployments.zoltar, args: [universeId, start, requestedPageSize], blockNumber, functionName: 'getDeployedChildUniverses' })
+				if (pageChildIds.length !== pageChildren.length) throw new Error(`Universe ${universeId.toString()} returned mismatched child arrays`)
+				if (BigInt(pageChildIds.length) > requestedPageSize) throw new Error(`Universe ${universeId.toString()} exceeded the requested child page size`)
+				const accepted = Math.min(pageChildIds.length, remainingSlots)
 				for (let index = 0; index < accepted; index += 1) {
-					const outcome = pageOutcomes[index]
+					const outcome = pageChildren[index]?.forkingOutcomeIndex
 					const childId = pageChildIds[index]
 					if (outcome === undefined || childId === undefined) throw new Error(`Universe ${universeId.toString()} omitted a retained child route`)
 					outcomes.push(outcome)
@@ -74,12 +74,12 @@ export async function discoverUniverses({ context, blockNumber, limits, topology
 					retainedUniverseIds.add(childId.toString())
 				}
 				if (accepted > 0) mutation.changed = true
-				if (accepted < pageOutcomes.length) {
+				if (accepted < pageChildIds.length) {
 					truncated = true
 					break
 				}
-				if (BigInt(pageOutcomes.length) < requestedPageSize) break
-				start += BigInt(pageOutcomes.length)
+				if (BigInt(pageChildIds.length) < requestedPageSize) break
+				start += BigInt(pageChildIds.length)
 			}
 		}
 		if (new Set(outcomes.map(outcome => outcome.toString())).size !== outcomes.length || new Set(childIds.map(childId => childId.toString())).size !== childIds.length) throw new Error(`Universe ${universeId.toString()} returned duplicate immutable child routes`)

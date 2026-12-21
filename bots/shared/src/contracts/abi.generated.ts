@@ -290,7 +290,6 @@ export const zoltarAbi = [
 			{ name: 'count', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [
-			{ name: 'outcomeIndexes', type: 'uint256[]', internalType: 'uint256[]' },
 			{ name: 'childUniverseIds', type: 'uint256[]', internalType: 'uint256[]' },
 			{
 				name: 'childUniverses',
@@ -396,7 +395,6 @@ export const zoltarAbi = [
 				components: [
 					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken' },
-					{ name: 'needsDeployment', type: 'bool', internalType: 'bool' },
 					{ name: 'mintedAttoRep', type: 'uint256', internalType: 'uint256' },
 					{ name: 'remainingAttoRep', type: 'uint256', internalType: 'uint256' },
 				],
@@ -5176,7 +5174,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x1d34b450878b8f681bdcb571e3055b2f7fe6c033d927eb7b50b388eb1042ff05',
 		runtimeCodeLength: 15608,
 		immutableReferences: {
-			'31435': [
+			'31394': [
 				{ length: 32, start: 2203 },
 				{ length: 32, start: 2355 },
 				{ length: 32, start: 3692 },
@@ -5184,7 +5182,7 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 11474 },
 				{ length: 32, start: 11997 },
 			],
-			'31438': [
+			'31397': [
 				{ length: 32, start: 4602 },
 				{ length: 32, start: 8636 },
 				{ length: 32, start: 9740 },
@@ -5192,53 +5190,53 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 12120 },
 				{ length: 32, start: 12586 },
 			],
-			'31462': [
+			'31421': [
 				{ length: 32, start: 7457 },
 				{ length: 32, start: 10022 },
 			],
-			'31464': [
+			'31423': [
 				{ length: 32, start: 4275 },
 				{ length: 32, start: 12956 },
 			],
-			'31466': [
+			'31425': [
 				{ length: 32, start: 7751 },
 				{ length: 32, start: 12793 },
 			],
-			'31468': [
+			'31427': [
 				{ length: 32, start: 7709 },
 				{ length: 32, start: 13033 },
 			],
-			'31470': [
+			'31429': [
 				{ length: 32, start: 7667 },
 				{ length: 32, start: 13157 },
 			],
-			'31472': [
+			'31431': [
 				{ length: 32, start: 5420 },
 				{ length: 32, start: 7625 },
 				{ length: 32, start: 14909 },
 			],
-			'31474': [
+			'31433': [
 				{ length: 32, start: 5101 },
 				{ length: 32, start: 7583 },
 			],
-			'31476': [
+			'31435': [
 				{ length: 32, start: 5199 },
 				{ length: 32, start: 7541 },
 			],
-			'31478': [
+			'31437': [
 				{ length: 32, start: 5304 },
 				{ length: 32, start: 7499 },
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x08b160f7ca287a30f46e150f1d1219031219384f7933333cfc3d70f67c1ea9b2', runtimeCodeLength: 21269, immutableReferences: { '36543': [{ length: 32, start: 11382 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x08b160f7ca287a30f46e150f1d1219031219384f7933333cfc3d70f67c1ea9b2', runtimeCodeLength: 21269, immutableReferences: { '36502': [{ length: 32, start: 11382 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x1011b806503294badfa81ea4e7cca87e5596d3aaa86d23f39ecd73cc9b6df324', runtimeCodeLength: 19967, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'58205': [
+			'58164': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5267,7 +5265,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x4fcadc3cb5672985f1b59eee3802b0884de3df43a718f12ecae3faf3fa49ae52',
 		runtimeCodeLength: 16367,
 		immutableReferences: {
-			'39237': [
+			'39196': [
 				{ length: 32, start: 543 },
 				{ length: 32, start: 837 },
 				{ length: 32, start: 1698 },

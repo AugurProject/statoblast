@@ -52,15 +52,14 @@ contract ZoltarQuestionData {
 			require(outcomeOptions.length == 2 && keccak256(bytes(outcomeOptions[0])) == keccak256('Lower') && keccak256(bytes(outcomeOptions[1])) == keccak256('Upper'), 'Range metadata requires Lower and Upper');
 			require(questionData.displayValueMax > questionData.displayValueMin, 'Scalar question display max must be greater than display min');
 		} else {
-			uint256 previousOrderingHash = type(uint256).max;
-			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
-			for (uint256 index = 0; index < outcomeOptions.length; index++) {
-				bytes32 identityHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
-				for (uint256 previousIndex; previousIndex < index; previousIndex++) require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
-				identityHashes[index] = identityHash;
-				uint256 orderingHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
-				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
-				previousOrderingHash = orderingHash;
+			bytes32 previous;
+			for (uint256 index; index < outcomeOptions.length; index++) {
+				bytes32 identity = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
+				if (index != 0) {
+					require(identity != previous, 'Outcome labels must be unique ignoring case');
+					require(identity < previous, 'Outcome option hashes must be provided in descending sorted order');
+				}
+				previous = identity;
 			}
 		}
 		outcomeLabels[questionId] = outcomeOptions;
@@ -136,6 +135,10 @@ contract ZoltarQuestionData {
 		return answer > maxAnswer[questionId];
 	}
 
+	function _requireAnswer(uint256 questionId, uint256 answer) private view {
+		require(answer <= maxAnswer[questionId], 'Malformed answer');
+	}
+
 	/// @notice Payouts begin with Invalid, followed by labels in stored order. All amounts are in question ticks.
 	function encodeAnswer(uint256 questionId, uint256[] calldata payouts) external view returns (uint256) {
 		_requireQuestion(questionId);
@@ -143,9 +146,9 @@ contract ZoltarQuestionData {
 	}
 
 	/// @notice Returns tick payouts in the same order as encodeAnswer.
-	function decodeAnswer(uint256 questionId, uint256 answer) public view returns (uint256[] memory) {
+	function decodeAnswer(uint256 questionId, uint256 answer) external view returns (uint256[] memory) {
 		_requireQuestion(questionId);
-		require(answer <= maxAnswer[questionId], 'Malformed answer');
+		_requireAnswer(questionId, answer);
 		return ConstantSumOutcomes.decode(questions[questionId].numTicks, outcomeLabels[questionId].length, answer);
 	}
 
@@ -153,7 +156,7 @@ contract ZoltarQuestionData {
 		_requireQuestion(questionId);
 		uint256 count = outcomeLabels[questionId].length;
 		require(outcomeIndex <= count, 'Unknown outcome');
-		require(answer <= maxAnswer[questionId], 'Malformed answer');
+		_requireAnswer(questionId, answer);
 		return ConstantSumOutcomes.payout(questions[questionId].numTicks, count, answer, outcomeIndex);
 	}
 
@@ -165,7 +168,7 @@ contract ZoltarQuestionData {
 		string[] storage labels = outcomeLabels[questionId];
 		if (question.displayValueMax > question.displayValueMin) return ScalarOutcomes.getScalarOutcomeName(answer - 1, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
 		if (question.numTicks == 1) return labels[answer - 1];
-		uint256[] memory payouts = decodeAnswer(questionId, answer);
+		uint256[] memory payouts = ConstantSumOutcomes.decode(question.numTicks, labels.length, answer);
 		string memory name;
 		for (uint256 i = 0; i < labels.length; i++) {
 			name = string.concat(name, i == 0 ? '' : ', ', labels[i], ': ', DecimalStrings.toString(payouts[i + 1]));

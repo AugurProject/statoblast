@@ -81,7 +81,7 @@ describe('Zoltar migration accounting', () => {
 		)
 		expect(await snapshot()).toEqual(before)
 		expect(await getERC20Balance(client, genesis, owner)).toBe(wallet)
-		for (const answer of [0n, 1n, 2n]) expect(await preview(answer)).toEqual({ childUniverseId: getChildUniverseId(0n, answer), reputationToken: addressString(0n), needsDeployment: true, mintedAttoRep: 0n, remainingAttoRep: 0n })
+		for (const answer of [0n, 1n, 2n]) expect(await preview(answer)).toEqual({ childUniverseId: getChildUniverseId(0n, answer), reputationToken: addressString(0n), mintedAttoRep: 0n, remainingAttoRep: 0n })
 		await migrate(10n, [
 			[0n, 10n],
 			[1n, 4n],
@@ -102,7 +102,7 @@ describe('Zoltar migration accounting', () => {
 		for (const answer of [0n, 1n, 2n]) {
 			const childUniverseId = getChildUniverseId(0n, answer)
 			const reputationToken = getRepTokenAddress(childUniverseId)
-			expect(await preview(answer)).toEqual({ childUniverseId, reputationToken, needsDeployment: false, mintedAttoRep: 10n, remainingAttoRep: 0n })
+			expect(await preview(answer)).toEqual({ childUniverseId, reputationToken, mintedAttoRep: 10n, remainingAttoRep: 0n })
 			expect(await getERC20Balance(client, reputationToken, owner)).toBe(10n)
 		}
 	})
@@ -128,6 +128,7 @@ describe('Zoltar migration accounting', () => {
 		}
 		let parent = 0n
 		let supply = await getUniverseTheoreticalSupplyAttoRep(client, parent)
+		const grossGenesis = supply
 		let actual = await client.readContract({ abi: ReputationToken_ReputationToken.abi, address: genesis, functionName: 'totalSupply' })
 		let wallet = await getERC20Balance(client, genesis, account)
 		const { forkThresholdDivisor, forkBurnDivisor } = DEFAULT_PROTOCOL_CONFIG
@@ -159,6 +160,7 @@ describe('Zoltar migration accounting', () => {
 			const child = getChildUniverseId(parent, branch)
 			const parentTotals = await accounting(parent)
 			expect(parentTotals).toEqual({ theoreticalSupplyAttoRep: supply - threshold - extraBurn - preparation, tokenTotalSupplyAttoRep: parent === 0n ? actual : 0n, migrationCreditAttoRep: credit, permanentBurnAttoRep: direct + extraBurn + haircut, forkHaircutAttoRep: haircut, childSupplyCapAttoRep: cap })
+			if (parent === 0n) expect(parentTotals.theoreticalSupplyAttoRep + parentTotals.permanentBurnAttoRep + parentTotals.migrationCreditAttoRep).toBe(grossGenesis)
 			ancestors.set(parent, parentTotals)
 			for (const [id, answer, minted] of [
 				[early, sibling, small],

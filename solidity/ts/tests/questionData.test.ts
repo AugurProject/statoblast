@@ -567,7 +567,7 @@ describe('Question Data', () => {
 		// Duplicate entries: ['Yes', 'Yes']
 		await assert.rejects(createQuestion(client, question, ['Yes', 'Yes']), { message: /Outcome labels must be unique ignoring case/i })
 		// Duplicate entries with more options
-		await assert.rejects(createQuestion(client, question, ['Yes', 'No', 'Yes']), { message: /Outcome labels must be unique ignoring case/i })
+		await assert.rejects(createQuestion(client, question, ['Yes', 'No', 'Yes']), { message: /descending sorted order/i })
 	})
 
 	test('createQuestion rejects questions whose end time is before the start time', async () => {
@@ -621,6 +621,14 @@ describe('Question Data', () => {
 		})
 	})
 
+	test('canonical ordering hashes lowercase label bytes while preserving spelling', async () => {
+		const question = await futureQuestion({ title: 'Case-independent ordering' })
+		const labels = ['Beta', 'Alpha', 'ZETA', '10']
+		await createQuestion(client, question, labels)
+		assert.deepStrictEqual(await getOutcomeLabels(client, getQuestionId(question, labels)), labels)
+		assert.deepStrictEqual(sortStringArrayByKeccak(['Alpha', '10', 'Beta', 'ZETA']), labels)
+	})
+
 	test('createQuestion enforces binary outcome order', async () => {
 		const question = await futureQuestion({ title: 'Test Binary Order', description: 'Testing binary order requirement' })
 		// Correct order ['Yes','No'] is accepted
@@ -644,7 +652,7 @@ describe('Question Data', () => {
 
 	test('createQuestion accepts unique outcome options once sorted into the contract order', async () => {
 		const question = await futureQuestion({ title: 'Test Valid', description: 'Testing valid options' })
-		// Unique options in arbitrary order are accepted (order not enforced)
+		// Sort arbitrary input before submission.
 		await createQuestion(client, question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
 		const questionId = getQuestionId(question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
 		const labels = await getOutcomeLabels(client, questionId)

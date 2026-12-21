@@ -20,7 +20,7 @@
 
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.</p>
-				<!-- Validated read ABI fingerprint: 70c345049e1591866a328ae1114d1e8a69eaf5aba06c7b0cbed138e7f82c21a1 -->
+				<!-- Validated read ABI fingerprint: 2df27c387f01fdaf7b90afeec9f9e190aac08b05c93cfcac1050d52f80c824c1 -->
 				<!-- Validated complete compiled ABI fingerprint: 1d7cf2c3c9f7bc98852787d0310de55b73c7c3f10af31f747ceb30e4e9791a31 -->
 				<table>
 					<thead>
@@ -36,7 +36,7 @@
 						<tr>
 							<td><code>createQuestion(questionData, outcomeOptions)</code><wbr /></td>
 							<td>Anyone</td>
-							<td>Question ID not already created; end time is on or after start time. Set <code>numTicks</code> above zero. The maximum answer must fit uint256. Supply at least two labels. A scalar uses exactly <code>Lower</code>, <code>Upper</code> in that order and requires the display maximum to exceed the minimum. Its tick limit is 2²⁵⁶ − 2 because both endpoints and Invalid need distinct answers. For other questions, set <code>displayValueMin</code> and <code>displayValueMax</code> to zero and leave <code>answerUnit</code> empty. Labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (<code>Reserved protocol outcome label</code>). Outside the scalar template, <code>keccak256(abi.encode(label))</code> values must be strictly descending.</td>
+							<td>Question ID not already created; end time is on or after start time. Set <code>numTicks</code> above zero. The maximum answer must fit uint256. Supply at least two labels. A scalar uses exactly <code>Lower</code>, <code>Upper</code> in that order and requires the display maximum to exceed the minimum. Its tick limit is 2²⁵⁶ − 2 because both endpoints and Invalid need distinct answers. For other questions, set <code>displayValueMin</code> and <code>displayValueMax</code> to zero and leave <code>answerUnit</code> empty. Labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (<code>Reserved protocol outcome label</code>). Outside the scalar template, sort labels by strictly descending <code>keccak256</code> of the lowercase ASCII bytes, including interior spaces and without ABI padding. Preserve the original spelling when computing the question ID.</td>
 							<td>Stores the question at its deterministic content hash, records the creation timestamp, appends it to discovery order, and stores all ordinary payout labels.</td>
 							<td><code>QuestionCreated</code></td>
 						</tr>

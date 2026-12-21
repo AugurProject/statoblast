@@ -105,9 +105,9 @@ async function targetWithCanonicalPool(client: PublicClient, market: Pick<LiveMa
 async function loadScalarTargets(client: PublicClient, zoltar: Address, questionData: Address, market: Pick<LiveMarket, 'shareToken' | 'universeId'>, isBranchActive: BranchReadiness, questionId: bigint, account: Address | undefined) {
 	const targets: ForkTarget[] = []
 	for (let start = 0n; ; start += FORK_PAGE_SIZE) {
-		const page = await client.readContract({ abi: zoltarForkAbi, address: zoltar, functionName: 'getDeployedChildUniverses', args: [market.universeId, start, FORK_PAGE_SIZE] })
-		const outcomeIndexes = page[0]
-		const childUniverseIds = page[1]
+		const [childUniverseIds, children] = await client.readContract({ abi: zoltarForkAbi, address: zoltar, functionName: 'getDeployedChildUniverses', args: [market.universeId, start, FORK_PAGE_SIZE] })
+		if (childUniverseIds.length !== children.length) throw new Error('Malformed deployed child universe page')
+		const outcomeIndexes = children.map(child => child.forkingOutcomeIndex)
 		const labels = await Promise.all(outcomeIndexes.map(async outcomeIndex => await client.readContract({ abi: forkQuestionAbi, address: questionData, functionName: 'getAnswerOptionName', args: [questionId, outcomeIndex] })))
 		const pageTargets = await Promise.all(
 			outcomeIndexes.map(async (outcomeIndex, index) => {
