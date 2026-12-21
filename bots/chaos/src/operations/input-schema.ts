@@ -1,5 +1,6 @@
 import { MAX_TICKS } from '@zoltar/zoltar-shared/questions/constantSum'
-import { encodeAbiParameters, keccak256, getAddress } from '@zoltar/bot-shared/ethereum'
+import { sortStringArrayByKeccak } from '@zoltar/core-shared/serialization/sortStringArrayByKeccak'
+import { getAddress } from '@zoltar/bot-shared/ethereum'
 import type { EcosystemSnapshot, OperationPlan } from './types.ts'
 import type { ManualInputs } from './manual-inputs.ts'
 import { decodedTransaction } from './transaction-description.ts'
@@ -204,16 +205,11 @@ export function resolveOperationInputs(id: string, inputs: ManualInputs, snapsho
 		if (field.kind === 'address') getAddress(value)
 		if (field.kind === 'list') {
 			const list: unknown = JSON.parse(value)
-			if (!Array.isArray(list) || list.length < 2 || list.length > 256 || !list.every(entry => typeof entry === 'string' && entry.length > 0 && entry.length <= 256 && !/[\r\n]/.test(entry)) || new Set(list).size !== list.length) throw new Error(`${field.label} must contain 2–256 distinct, non-empty labels`)
+			if (!Array.isArray(list) || list.length < 2 || list.length > 256 || !list.every(entry => typeof entry === 'string' && entry.length > 0 && entry.length <= 256 && !/[\r\n]/.test(entry)) || new Set(list.map(label => label.toLowerCase())).size !== list.length)
+				throw new Error(`${field.label} must contain 2–256 distinct, non-empty labels`)
 			if (id.endsWith('create-binary') && list.length !== 2) throw new Error('Binary questions require exactly two labels')
 			if (id.endsWith('create-categorical') && list.length < 3) throw new Error('Categorical questions require at least three labels')
-			const sorted = [...list].sort((left, right) => {
-				const a = keccak256(encodeAbiParameters([{ type: 'string' }], [left]))
-				const b = keccak256(encodeAbiParameters([{ type: 'string' }], [right]))
-				if (a === b) return 0
-				return a > b ? -1 : 1
-			})
-			values[field.key] = JSON.stringify(sorted)
+			values[field.key] = JSON.stringify(sortStringArrayByKeccak(list))
 		} else values[field.key] = value
 	}
 	return values

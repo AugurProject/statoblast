@@ -15,7 +15,7 @@ const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
 
 // Send the view calls as independent transactions to measure actual gas used,
 // including calldata, intrinsic gas and cold storage reads. No gas estimation.
-test('benchmarks cold constant-sum decoding and individual payout reads', async () => {
+test('benchmarks cold constant-sum decoding and individual outcome weight reads', async () => {
 	const node = getAnvilWindowEthereum()
 	await setupTestAccounts(node)
 	const client = createWriteClient(node, TEST_ADDRESSES[0])
@@ -30,6 +30,7 @@ test('benchmarks cold constant-sum decoding and individual payout reads', async 
 	for (const [count, numTicks] of [
 		[2, 1n],
 		[2, MAX_TICKS],
+		[26, 1n],
 		[3, 100n],
 		[5, 10n ** 18n],
 		[26, 10_000n],
@@ -45,14 +46,18 @@ test('benchmarks cold constant-sum decoding and individual payout reads', async 
 		for (const answer of new Set([0n, 1n, maximum / 2n, maximum])) {
 			const expected = decodeAnswer(numTicks, count, answer)
 			const decode = { ...contract, functionName: 'decodeAnswer', args: [id, answer] } as const
-			const payout = { ...contract, functionName: 'getPayout', args: [id, answer, BigInt(count)] } as const
+			const weight = { ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(count)] } as const
 			expect(await client.readContract(decode)).toEqual(expected)
-			const lastPayout = expected[count]
-			if (lastPayout === undefined) throw new Error('Missing final outcome payout')
-			expect(await client.readContract(payout)).toBe(lastPayout)
+			const lastWeight = expected[count]
+			if (lastWeight === undefined) throw new Error('Missing final outcome weight')
+			expect(await client.readContract(weight)).toBe(lastWeight)
 			const decodeGas = await measure(encodeFunctionData(decode))
-			const payoutGas = await measure(encodeFunctionData(payout))
-			console.log('constant-sum gas', { count, numTicks, answer, decodeGas, payoutGas })
+			const weightGas = await measure(encodeFunctionData(weight))
+			const firstWeightGas = await measure(encodeFunctionData({ ...weight, args: [id, answer, 1n] }))
+			// Single-winner and two-label reads should remain independent of vector size and tick precision.
+			if (count === 2 || numTicks === 1n || answer === 0n) expect(weightGas).toBeLessThan(40000n)
+			if (numTicks > 1n && count >= 26 && answer === maximum / 2n) expect(firstWeightGas).toBeLessThan(weightGas)
+			console.log('constant-sum gas', { count, numTicks, answer, decodeGas, firstWeightGas, weightGas })
 		}
 	}
 })

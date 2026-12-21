@@ -46,8 +46,8 @@ function registryClient(invalidChild = false) {
 				reads.push(parameters.blockNumber)
 				const root = { forkQuestionId: 1n, forkTime: 10n, forkingOutcomeIndex: 0n, parentUniverseId: 0n, reputationToken: universe(0n, undefined).repToken }
 				if (parameters.functionName === 'universes') return root
-				if (parameters.functionName === 'getDeployedChildUniverses' && parameters.args[0] === 0n) return [[1n], [1n], [{ ...root, forkTime: 0n, forkingOutcomeIndex: 1n, reputationToken: invalidChild ? zeroAddress : universe(1n, 0n).repToken }]]
-				if (parameters.functionName === 'getDeployedChildUniverses') return [[], [], []]
+				if (parameters.functionName === 'getDeployedChildUniverses' && parameters.args[0] === 0n) return [[1n], [{ ...root, forkTime: 0n, forkingOutcomeIndex: 1n, reputationToken: invalidChild ? zeroAddress : universe(1n, 0n).repToken }]]
+				if (parameters.functionName === 'getDeployedChildUniverses') return [[], []]
 				throw new Error('Unexpected contract read')
 			}
 		},
@@ -91,9 +91,9 @@ function batchedRegistryClient(childrenOfRoot: number) {
 				return parameters.contracts.map(contract => {
 					if (contract.functionName === 'universes') return root
 					const [universeId, start] = contract.args
-					if (universeId !== 0n || start === undefined || start >= BigInt(childrenOfRoot)) return [[], [], []]
+					if (universeId !== 0n || start === undefined || start >= BigInt(childrenOfRoot)) return [[], []]
 					const ids = Array.from({ length: Math.min(100, childrenOfRoot - Number(start)) }, (_, index) => BigInt(index) + 1n + start)
-					return [ids, ids, ids.map(id => ({ ...root, forkTime: 0n, forkingOutcomeIndex: id, reputationToken: universe(id, 0n).repToken }))]
+					return [ids, ids.map(id => ({ ...root, forkTime: 0n, forkingOutcomeIndex: id, reputationToken: universe(id, 0n).repToken }))]
 				})
 			}
 		},

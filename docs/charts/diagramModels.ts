@@ -143,7 +143,7 @@ export const diagramGraphSpecs = {
 	),
 	'fig-zoltar-packed-scalar-answer': diagram(
 		{
-			ariaDescription: 'Zero pays Invalid. For answers 1 through 101, subtract one for the Upper payout and give the remainder to Lower. Larger answers are malformed.',
+			ariaDescription: 'Zero assigns all 100 ticks to Invalid. For answers 1 through 101, subtract one to get the scalar tick index. This is the weight of Upper. The remaining ticks are the weight of Lower. Larger answers are malformed.',
 			ariaLabel: 'Scalar answers for a question with 100 ticks',
 			height: 640,
 			width: 920,
@@ -156,8 +156,8 @@ export const diagramGraphSpecs = {
 					node('valid', 'Valid answer', 'teal', ['1 through 101']),
 					node('malformed', 'Malformed', 'red', ['above 101']),
 					node('invalid', 'Invalid', 'red', ['answer 0']),
-					node('lower', 'Lower payout', 'gold', ['101 minus answer']),
-					node('upper', 'Upper payout', 'blue', ['answer minus 1']),
+					node('lower', 'Lower weight', 'gold', ['101 minus answer']),
+					node('upper', 'Upper weight', 'blue', ['answer minus 1']),
 				],
 				[edge('answer-valid', 'answer', 'valid'), edge('answer-invalid', 'answer', 'invalid'), edge('answer-malformed', 'answer', 'malformed'), edge('valid-lower', 'valid', 'lower'), edge('valid-upper', 'valid', 'upper')],
 				{ direction: 'DOWN' },

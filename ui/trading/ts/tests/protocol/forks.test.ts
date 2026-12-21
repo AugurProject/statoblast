@@ -34,7 +34,6 @@ const questionOutputs = [
 ] as const
 
 const deployedChildOutputs = [
-	{ name: 'outcomeIndexes', type: 'uint256[]' },
 	{ name: 'childUniverseIds', type: 'uint256[]' },
 	{ name: 'childUniverses', type: 'tuple[]', components: universeOutputs },
 ] as const
@@ -182,7 +181,7 @@ describe('fork protocol helpers', () => {
 		let canonicalPoolRead = 0
 		const firstOutcomes = Array.from({ length: 30 }, (_, index) => BigInt(index + 1))
 		const secondOutcomes = [75n]
-		const childPageResult = (outcomeIndexes: readonly bigint[]) => encodeAbiParameters(deployedChildOutputs, [outcomeIndexes, outcomeIndexes.map(outcomeIndex => getChildUniverseId(market.universeId, outcomeIndex)), outcomeIndexes.map(outcomeIndex => [1n, 99n, outcomeIndex, zeroAddress, market.universeId])])
+		const childPageResult = (outcomeIndexes: readonly bigint[]) => encodeAbiParameters(deployedChildOutputs, [outcomeIndexes.map(outcomeIndex => getChildUniverseId(market.universeId, outcomeIndex)), outcomeIndexes.map(outcomeIndex => [1n, 99n, outcomeIndex, zeroAddress, market.universeId])])
 		const client = publicClient(callSelector => {
 			const common = commonResponse(callSelector, encodedQuestion('Temperature fork', 100n, -50n * 10n ** 18n, 50n * 10n ** 18n, '°C'))
 			if (common !== undefined) return common
@@ -268,7 +267,7 @@ describe('fork protocol helpers', () => {
 			const common = commonResponse(callSelector, encodedQuestion('Malformed fork', 10n, 0n, 10n))
 			if (common !== undefined) return common
 			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Lower', 'Upper']])
-			if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], [], []])
+			if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], []])
 			if (callSelector === selectors.answerOptionName) return encodeAbiParameters([{ type: 'string' }], ['One'])
 			throw new Error(`Unexpected function selector: ${callSelector}`)
 		})

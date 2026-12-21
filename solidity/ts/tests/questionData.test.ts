@@ -9,7 +9,7 @@ import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/de
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
 import { createQuestion, getAnswerOptionName, getOutcomeLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
-import { encodeAnswer, decodeAnswer, formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
+import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
 import { ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
@@ -274,21 +274,21 @@ describe('Question Data', () => {
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
 		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
-		const encode = (payouts: bigint[]) => client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, payouts] })
+		const encode = (weights: bigint[]) => client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })
 		const decode = (answer: bigint) => client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
 		expect(await encode([4n, 0n, 0n, 0n])).toBe(0n)
 		expect(await decode(0n)).toEqual([4n, 0n, 0n, 0n])
 		let answer = 0n
 		for (let first = 4n; first >= 0n; first--) {
 			for (let second = 4n - first; second >= 0n; second--) {
-				const payouts = [0n, first, second, 4n - first - second]
+				const weights = [0n, first, second, 4n - first - second]
 				answer++
-				expect(await encode(payouts)).toBe(answer)
-				expect(await decode(answer)).toEqual(payouts)
-				expect(encodeAnswer(4n, payouts)).toBe(answer)
-				expect(decodeAnswer(4n, 3, answer)).toEqual(payouts)
+				expect(await encode(weights)).toBe(answer)
+				expect(await decode(answer)).toEqual(weights)
+				expect(encodeAnswer(4n, weights)).toBe(answer)
+				expect(decodeAnswer(4n, 3, answer)).toEqual(weights)
 				expect(await getAnswerOptionName(client, id, answer)).toBe(formatDistribution(labels, 4n, answer))
-				expect(await client.readContract({ ...contract, functionName: 'getPayout', args: [id, answer, 2n] })).toBe(second)
+				expect(await client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, 2n] })).toBe(second)
 			}
 		}
 		expect(answer).toBe(15n)
@@ -305,6 +305,46 @@ describe('Question Data', () => {
 		await expect(createQuestion(client, question, ['Only'])).rejects.toThrow('at least two outcomes')
 	})
 
+	test('question shape and individual outcome weights match the full vector, including early exits and full-width answers', async () => {
+		const contract = { address: getInfraContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi }
+		const shape = (id: bigint) => client.readContract({ ...contract, functionName: 'getQuestionShape', args: [id] })
+		await expect(shape(0n)).rejects.toThrow('Question does not exist')
+		let seed = 120937n
+		for (const [count, numTicks] of [
+			[2, 1n],
+			[5, 1n],
+			[2, 30n],
+			[2, MAX_UINT256 - 1n],
+			[3, 5n],
+			[6, 1024n],
+			[7, 100000n],
+		] as const) {
+			const hasDisplayRange = numTicks === MAX_UINT256 - 1n
+			const labels = hasDisplayRange ? ['Lower', 'Upper'] : sortStringArrayByKeccak(Array.from({ length: count }, (_, i) => 'Choice ' + i))
+			const question = await futureQuestion({ title: 'Outcome weight lookup ' + count + '/' + numTicks, numTicks, displayValueMax: hasDisplayRange ? 100n : 0n })
+			const id = getQuestionId(question, labels)
+			await createQuestion(client, question, labels)
+			const maximum = maxAnswer(numTicks, count)
+			expect(await shape(id)).toEqual({ outcomeCount: BigInt(count), numTicks, maxAnswer: maximum, hasDisplayRange })
+			const weight = (answer: bigint, index: number) => client.readContract({ ...contract, functionName: 'getOutcomeWeight', args: [id, answer, BigInt(index)] })
+			await expect(weight(0n, count + 1)).rejects.toThrow('Unknown outcome')
+			if (maximum < MAX_UINT256) await expect(weight(maximum + 1n, 0)).rejects.toThrow('Malformed answer')
+			const ranks = new Set([0n, 1n, 2n, maximum / 2n, maximum - 1n, maximum])
+			for (let i = 0; i < 10; i++) {
+				seed = (1664525n * seed + 1013904223n) % (1n << 32n)
+				ranks.add((seed * maximum) >> 32n)
+			}
+			for (const answer of ranks) {
+				const vector = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
+				expect(vector).toEqual(decodeAnswer(numTicks, count, answer))
+				expect(vector.reduce((sum, value) => sum + value, 0n)).toBe(numTicks)
+				expect(vector[0]).toBe(answer === 0n ? numTicks : 0n)
+				expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, vector] })).toBe(answer)
+				expect(await Promise.all(vector.map((_, i) => weight(answer, i)))).toEqual([...vector])
+			}
+		}
+	})
+
 	test('accepts the last four-outcome denominator fitting uint256 and rejects the next', async () => {
 		const labels = sortStringArrayByKeccak(['A', 'B', 'C', 'D'])
 		const ticks = 88567974649812873577190200n
@@ -315,9 +355,9 @@ describe('Question Data', () => {
 		const maximum = ((ticks + 1n) * (ticks + 2n) * (ticks + 3n)) / 6n
 		expect(await client.readContract({ ...contract, functionName: 'maxAnswer', args: [id] })).toBe(maximum)
 		for (const answer of [1n, 2n, 1n << 255n, maximum - 1n, maximum]) {
-			const payouts = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
-			expect(payouts).toEqual(decodeAnswer(ticks, 4, answer))
-			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, payouts] })).toBe(answer)
+			const weights = await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [id, answer] })
+			expect(weights).toEqual(decodeAnswer(ticks, 4, answer))
+			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [id, weights] })).toBe(answer)
 		}
 		expect(await isMalformedAnswerOption(client, id, maximum + 1n)).toBe(true)
 		await expect(createQuestion(client, { ...question, numTicks: ticks + 1n }, labels)).rejects.toThrow('Answer count exceeds uint256')
@@ -450,7 +490,7 @@ describe('Question Data', () => {
 			expect(await client.readContract({ ...contract, functionName: 'decodeAnswer', args: [questionId, answer] })).toEqual(vector)
 			expect(await client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, vector] })).toBe(answer)
 		}
-		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, [0n, MAX_UINT256, MAX_UINT256]] })).rejects.toThrow('Payouts exceed numTicks')
+		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [questionId, [0n, MAX_UINT256, MAX_UINT256]] })).rejects.toThrow('Weights exceed numTicks')
 		assert.strictEqual(await getAnswerOptionName(client, questionId, 1n), '0', 'bottom endpoint should remain encodable at the boundary')
 		assert.strictEqual(await getAnswerOptionName(client, questionId, maxScalarNumTicks + 1n), '0.000000000000000001', 'top endpoint should remain encodable at the boundary')
 	})
@@ -527,7 +567,7 @@ describe('Question Data', () => {
 		// Duplicate entries: ['Yes', 'Yes']
 		await assert.rejects(createQuestion(client, question, ['Yes', 'Yes']), { message: /Outcome labels must be unique ignoring case/i })
 		// Duplicate entries with more options
-		await assert.rejects(createQuestion(client, question, ['Yes', 'No', 'Yes']), { message: /Outcome labels must be unique ignoring case/i })
+		await assert.rejects(createQuestion(client, question, ['Yes', 'No', 'Yes']), { message: /descending sorted order/i })
 	})
 
 	test('createQuestion rejects questions whose end time is before the start time', async () => {
@@ -581,6 +621,14 @@ describe('Question Data', () => {
 		})
 	})
 
+	test('canonical ordering hashes lowercase label bytes while preserving spelling', async () => {
+		const question = await futureQuestion({ title: 'Case-independent ordering' })
+		const labels = ['Beta', 'Alpha', 'ZETA', '10']
+		await createQuestion(client, question, labels)
+		assert.deepStrictEqual(await getOutcomeLabels(client, getQuestionId(question, labels)), labels)
+		assert.deepStrictEqual(sortStringArrayByKeccak(['Alpha', '10', 'Beta', 'ZETA']), labels)
+	})
+
 	test('createQuestion enforces binary outcome order', async () => {
 		const question = await futureQuestion({ title: 'Test Binary Order', description: 'Testing binary order requirement' })
 		// Correct order ['Yes','No'] is accepted
@@ -604,7 +652,7 @@ describe('Question Data', () => {
 
 	test('createQuestion accepts unique outcome options once sorted into the contract order', async () => {
 		const question = await futureQuestion({ title: 'Test Valid', description: 'Testing valid options' })
-		// Unique options in arbitrary order are accepted (order not enforced)
+		// Sort arbitrary input before submission.
 		await createQuestion(client, question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
 		const questionId = getQuestionId(question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
 		const labels = await getOutcomeLabels(client, questionId)

@@ -10,7 +10,7 @@ import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkPr
 import { createBlockWithTimestamp } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 
 describe('combined REP split submission', () => {
-	test('forwards the exact preparation amount and selected destination order', async () => {
+	test('forwards the exact preparation amount and sorts destinations without mutating the selection', async () => {
 		let data: Hex | undefined
 		const client = asWriteClient(
 			createMockWriteClient(request => {
@@ -22,8 +22,8 @@ describe('combined REP split submission', () => {
 		if (data === undefined) throw new Error('Expected split transaction data')
 		const decoded = decodeFunctionData({ abi: Zoltar_Zoltar.abi, data })
 		expect(decoded.functionName).toBe('splitMigrationRep')
-		expect(decoded.args).toEqual([1n, 20n, [10n, 2n, 0n], 5n])
-		expect(result.outcomeIndexes).toEqual([10n, 2n, 0n])
+		expect(decoded.args).toEqual([1n, 20n, [0n, 2n, 10n], 5n])
+		expect(result.outcomeIndexes).toEqual([0n, 2n, 10n])
 		expect(selected).toEqual([10n, 2n, 0n])
 	})
 

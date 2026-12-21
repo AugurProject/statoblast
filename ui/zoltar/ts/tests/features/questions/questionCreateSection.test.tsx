@@ -350,6 +350,7 @@ describe('QuestionCreateSection', () => {
 	test('explains the disabled remove buttons at the two-outcome minimum without asking for more outcomes', async () => {
 		await renderSection({ questionForm: createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['First', 'Second'] }) })
 
+		expect(within(document.body).getByLabelText('Total ticks')).toBeDefined()
 		const reason = document.getElementById('minimum-outcomes-reason')
 		expect(reason?.textContent).toBe('Remove is unavailable: keep at least 2 outcomes.')
 		expect(reason?.classList.contains('field-hint')).toBe(true)

@@ -162,12 +162,13 @@ test('question text, timing, labels, and scalar bounds are encoded before comput
 		} else {
 			const labels = transaction(plan).args[1]
 			if (!Array.isArray(labels)) throw new Error('Missing labels')
-			expect(new Set(labels)).toEqual(new Set(kind === 'binary' ? ['Cold', 'Hot'] : ['Cold', 'Warm', 'Hot']))
+			expect(labels).toEqual(kind === 'binary' ? ['Hot', 'Cold'] : ['Hot', 'Warm', 'Cold'])
 		}
 	}
 	expect(() => build('zoltar.question.create-scalar', { displayValueMin: '200', displayValueMax: '100' })).toThrow('maximum')
 	expect(() => build('zoltar.question.create-binary', { startTime: '200', endTime: '100' })).toThrow('end time')
 	expect(() => build('zoltar.question.create-binary', { labels: '["Same","Same"]' })).toThrow('distinct')
+	expect(() => build('zoltar.question.create-binary', { labels: '["Same","SAME"]' })).toThrow('distinct')
 })
 
 test('trading controls affect amounts, direction, quote bounds, and deadlines', () => {

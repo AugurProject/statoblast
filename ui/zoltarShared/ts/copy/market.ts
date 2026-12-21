@@ -41,7 +41,7 @@ export const formatRemoveOutcomeLabel = (outcomeNumber: number) => `Remove outco
 export const yesNoOutcomesMakeBinaryError = 'Yes and No outcomes make a Binary question. Choose Binary.'
 export const malformedOutcomeReservedError = 'Malformed is reserved by the protocol. Use another outcome name.'
 export const invalidOutcomeReservedError = 'Invalid is added to every question. Use another outcome name.'
-export const categoricalOutcomeLabelsHelpText = 'Use one tick for a single winner. More ticks allow split payouts. Invalid always takes all ticks or none.'
+export const categoricalOutcomeLabelsHelpText = 'With one tick, select a single outcome. With more ticks, you can split the weight across outcomes. Invalid always has all ticks or none.'
 export const questionDetailsUnavailable = 'Question details are unavailable.'
 export const scalarResolutionHelpText = 'Scalar questions settle to a numeric result inside the range above. Use a unit that matches the public source you expect to cite.'
 export const scalarIncrement = 'Scalar increment'
@@ -74,5 +74,6 @@ export const formatUniverseAlreadyForkedLabel = (questionTitle: string, question
 
 export const categoricalOutcomeLabelFormatError = 'Use 1–64 printable ASCII characters with single spaces between words for each outcome.'
 export const tickCountError = 'Enter a positive whole number of ticks that leaves room for Invalid in a 256-bit answer.'
-export const payoutTicks = 'Payout ticks'
-export const payoutTotal = (total: bigint, ticks: bigint) => `Allocated ${total.toString()} of ${ticks.toString()} ticks`
+export const totalTicks = 'Total ticks'
+export const outcomeWeights = 'Outcome weights (ticks)'
+export const weightTotal = (total: bigint, ticks: bigint) => `Allocated ${total.toString()} of ${ticks.toString()} ticks`
