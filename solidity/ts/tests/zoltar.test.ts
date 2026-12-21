@@ -64,6 +64,12 @@ describe('Contract Test Suite', () => {
 		await ensureZoltarDeployed(client)
 	})
 
+	test('the Invalid child of genesis has a nonzero universe ID', async () => {
+		const child = await client.readContract({ address: getZoltarAddress(), abi: Zoltar_Zoltar.abi, functionName: 'getChildUniverseId', args: [GENESIS_UNIVERSE, 0n] })
+		expect(child).not.toBe(GENESIS_UNIVERSE)
+		expect(child).toBe(getChildUniverseId(GENESIS_UNIVERSE, 0n))
+	})
+
 	test('child universe IDs retain all 256 hash bits across generations', async () => {
 		let parent = 0n
 		for (const outcome of [1n, MAX_UINT256, 0n]) {

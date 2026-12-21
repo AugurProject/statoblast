@@ -250,10 +250,9 @@ contract Zoltar {
 
 	function _validatedChildId(uint256 universeId, uint256 outcomeIndex) private view returns (uint256 childUniverseId) {
 		childUniverseId = getChildUniverseId(universeId, outcomeIndex);
-		// Zero is genesis. Never reuse a namespace belonging to another branch.
-		require(childUniverseId != 0, 'Child universe conflicts with genesis');
 		Universe storage existing = universes[childUniverseId];
 		if (address(existing.reputationToken) != address(0)) {
+			// Genesis also has an entry. Its (0, 0) pair derives a nonzero child ID.
 			require(existing.parentUniverseId == universeId && existing.forkingOutcomeIndex == outcomeIndex, 'Child universe already assigned');
 			return childUniverseId;
 		}
