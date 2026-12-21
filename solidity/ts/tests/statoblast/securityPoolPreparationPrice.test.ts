@@ -14,7 +14,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -63,7 +63,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		await approveToken(owner, token, feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		const request = async (price = unit) => {
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, 10n * unit, bounty], value: bounty }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, 10n * unit, bounty, MAX_UINT256], value: bounty }))
 			return owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		}
 		const start = async () => {
@@ -176,7 +176,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		const context = await prepare()
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
 		const sourceFeed = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [context.source] })
-		await expect(context.owner.simulateContract({ abi: feedArtifact.abi, address: sourceFeed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, context.bounty], value: context.bounty })).rejects.toThrow('Security pool reporting window closed')
+		await expect(context.owner.simulateContract({ abi: feedArtifact.abi, address: sourceFeed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, context.bounty, MAX_UINT256], value: context.bounty })).rejects.toThrow('Security pool reporting window closed')
 	})
 
 	test('a child that natively forked before activation still closes with fees disabled', async () => {
@@ -245,7 +245,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		const repBefore = await balance(rep)
 		const pendingBefore = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
-		await expect(writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, budget, bounty], value: bounty }))).rejects.toThrow('Report funding below minimum')
+		await expect(writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [unit, budget, bounty, MAX_UINT256], value: bounty }))).rejects.toThrow('Report funding below minimum')
 		expect(await balance(weth)).toBe(wethBefore)
 		expect(await balance(rep)).toBe(repBefore)
 		expect(await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })).toBe(pendingBefore)
@@ -265,7 +265,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		await approveToken(owner, weth, feed)
 		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), feed)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, budget, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, budget, bounty, MAX_UINT256], value: bounty }))
 		const report = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		const [sponsor] = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportCandidates', args: [report] })
 		expect(sponsor).toBe(owner.account.address)

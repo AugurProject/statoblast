@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256, parseAbi } from '@zoltar/core-shared/evm/ethereum'
@@ -10,7 +11,7 @@ import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 // At this proposed price, pledged REP is funded and collateral exposure remains the binding budget.
 const candidatePrice = 10n * unit
 
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 
 // Renewals cover live exposure. Concurrent growth can reject an exact-minimum report;
 // explicit funding headroom can cover that growth without freezing other users.
@@ -38,7 +39,9 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }))
+		await writeContractAndWait(sponsor, () =>
+			sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }),
+		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		const lastSettlementBefore = await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 
@@ -88,7 +91,9 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const bounty = 2n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }))
+		await writeContractAndWait(sponsor, () =>
+			sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }),
+		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 
 		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
@@ -99,7 +104,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'weth' }), address)
 		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'reputationToken' }), address)
 		const freshBounty = await griefer.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, freshFunding, freshBounty], value: freshBounty }))
+		await writeContractAndWait(griefer, () => griefer.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, freshFunding, freshBounty, MAX_UINT256], value: freshBounty }))
 		const fresh = await griefer.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(griefer, fresh)
@@ -126,7 +131,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)
 		const minimum = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [candidatePrice] })
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, minimum + 1n, bounty], value: bounty }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, minimum + 1n, bounty, MAX_UINT256], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
 		await fixture.base.mockWindow.advanceTime(481n)

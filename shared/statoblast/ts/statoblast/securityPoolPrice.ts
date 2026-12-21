@@ -36,8 +36,8 @@ const abi = parseAbi([
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
-	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
+	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -195,10 +195,13 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolPriceSnapshot) {
 	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
 }
+// Anchor both sponsor paths to the reviewed block, including time spent waiting for a signature.
+const REPORT_INCLUSION_SECONDS = 120n
+
 export function buildSecurityPoolPriceRequest(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral = 0n) {
 	const funding = quoteSecurityPoolPriceFunding(snapshot, proposedRepPerCollateral, requestedRawCollateral)
 	if (!snapshot.reportingOpen) throw new Error('The branch price reporting window is closed.')
-	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty] }) }
+	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS] }) }
 }
 export function buildSecurityPoolPriceApprovalRequest(snapshot: SecurityPoolPriceSnapshot, token: 'collateral' | 'rep', amount: bigint) {
 	if (snapshot.observation === undefined) throw new Error('Prepare the branch price feed first.')
@@ -252,5 +255,5 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 	}
 	if (requiredGas > batch.gasLimit) throw new Error('Operation gas budget insufficient.')
 	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for operation settlement bounty.')
-	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, batch] }) }
+	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS, batch] }) }
 }
