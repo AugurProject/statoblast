@@ -165,6 +165,46 @@ function cannotWin(config: Config, bids: readonly ModelBid[], bid: ModelBid) {
 	return modelClearing(config, [...others, bid], config.target, 0n).fills.get(bid.id) === 0n
 }
 
+async function sendAuctionTransaction(raw: (method: string, params: unknown[]) => Promise<unknown>, from: Address, to: Address | undefined, data: Hex) {
+	// Sends are serial, so use the mined nonce even when Anvil's pending count runs ahead.
+	const nonce = await raw('eth_getTransactionCount', [from, 'latest'])
+	if (typeof nonce !== 'string') throw new Error(`Missing mined nonce for ${from}`)
+	const hash = await raw('eth_sendTransaction', [{ from, to, data, gas: '0x1000000', nonce }])
+	return waitForRawReceipt(hash, async () => {
+		const receipt = await raw('eth_getTransactionReceipt', [hash])
+		if (receipt !== null || (await raw('eth_getTransactionByHash', [hash])) !== null) return receipt
+		const latest = await raw('eth_getTransactionCount', [from, 'latest'])
+		const pending = await raw('eth_getTransactionCount', [from, 'pending'])
+		throw new Error(`Dropped transaction ${String(hash)} from ${from} (latest nonce ${String(latest)}, pending nonce ${String(pending)})`)
+	})
+}
+
+test('#2103 auction sends use the mined nonce and report dropped transactions immediately', async () => {
+	const from = addressString(0xb001n)
+	let submitted: unknown
+	let receiptReads = 0
+	const raw = async (method: string, params: unknown[]) => {
+		switch (method) {
+			case 'eth_getTransactionCount':
+				expect(params[0]).toBe(from)
+				return params[1] === 'latest' ? '0x1cb' : '0x1cd'
+			case 'eth_sendTransaction':
+				submitted = params[0]
+				return '0xabc'
+			case 'eth_getTransactionReceipt':
+				if (++receiptReads > 1) throw new Error('Retried a dropped transaction')
+				return null
+			case 'eth_getTransactionByHash':
+				expect(params).toEqual(['0xabc'])
+				return null
+			default:
+				throw new Error(`Unexpected RPC ${method}`)
+		}
+	}
+	await expect(sendAuctionTransaction(raw, from, undefined, '0x')).rejects.toThrow(`Dropped transaction 0xabc from ${from} (latest nonce 0x1cb, pending nonce 0x1cd)`)
+	expect(submitted).toMatchObject({ from, nonce: '0x1cb' })
+})
+
 describe('audit fuzz: repair auction bid book versus a brute-force model', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
@@ -180,8 +220,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	const sendRaw = async (from: Address, to: Address | undefined, data: Hex) => {
 		clock += 1n
 		await raw('evm_setNextBlockTimestamp', [`0x${clock.toString(16)}`])
-		const hash = await raw('eth_sendTransaction', [to === undefined ? { from, data, gas: '0x1000000' } : { from, to, data, gas: '0x1000000' }])
-		const receipt = await waitForRawReceipt(hash, () => raw('eth_getTransactionReceipt', [hash]))
+		const receipt = await sendAuctionTransaction(raw, from, to, data)
 		const created = 'contractAddress' in receipt && typeof receipt.contractAddress === 'string' ? receipt.contractAddress : undefined
 		return { succeeded: receipt.status === '0x1', created }
 	}

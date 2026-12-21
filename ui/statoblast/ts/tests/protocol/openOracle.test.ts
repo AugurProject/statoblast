@@ -94,6 +94,16 @@ function encodedLogTopics(parameters: Parameters<typeof encodeEventTopics>[0]) {
 	})
 }
 
+async function waitForFinalReview() {
+	for (let attempt = 0; attempt < 100; attempt += 1) {
+		const workflow = transactionSteps.value
+		const step = workflow?.steps.at(-1)
+		if (step?.phase === 'review' && workflow?.reviewCheck === undefined) return step.reviewRows
+		await new Promise(resolve => setTimeout(resolve, 1))
+	}
+	throw new Error('Expected the final transaction review')
+}
+
 describe('openOracle protocol client', () => {
 	for (const nativeSide of ['token1', 'token2'] as const) {
 		for (const self of [false, true]) {
@@ -116,8 +126,12 @@ describe('openOracle protocol client', () => {
 			test(`dispute checks ${remaining} remaining ${timeType ? 'seconds' : 'blocks'} before sending`, async () => {
 				const preimage = createDisputePreimage(timeType)
 				let sent = 0
+				let data: Hex | undefined
 				const writer = createMockWriteClient(
-					() => sent++,
+					request => {
+						sent++
+						data = request.data
+					},
 					async request => readStoredOracleFixture(request.functionName, preimage),
 				)
 				const { extend: _extend, ...reader } = createMockLoaderClient({ getBlock: async () => ({ timestamp: timeType ? 1_100n - remaining : 1n, number: timeType ? 1n : 1_100n - remaining }), multicall: async () => [], readContract: async request => readStoredOracleFixture(request.functionName, preimage) })
@@ -126,6 +140,8 @@ describe('openOracle protocol client', () => {
 				if (remaining > (timeType ? 60n : 2n)) {
 					await attempt
 					expect(sent).toBe(1)
+					const decoded = decodeFunctionData({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, data: data ?? '0x' })
+					expect(decoded.args?.[8]).toEqual(timeType ? { blockNumber: 1n, blockNumberBound: 100n, blockTimestamp: 1039n, blockTimestampBound: 60n } : { blockNumber: 1097n, blockNumberBound: 2n, blockTimestamp: 1n, blockTimestampBound: 1200n })
 				} else {
 					await expect(attempt).rejects.toThrow('Dispute window ends too soon')
 					expect(sent).toBe(0)
@@ -152,6 +168,9 @@ describe('openOracle protocol client', () => {
 					if (++validations === 2) currentClock = 1_100n - remaining
 				})
 				const attempt = disputeOracleReport(reviewed, getOpenOracleAddress(), 1n, token2Address, 101n, 11n, 10n, hashOpenOracleStatePreimage(preimage))
+				const rows = await waitForFinalReview()
+				expect(rows).toContainEqual({ label: 'Last valid block', value: timeType ? '101' : '1099' })
+				transactionSteps.value?.confirm()
 				if (remaining > reserve) {
 					await attempt
 					expect(sent).toBe(1)
@@ -160,9 +179,42 @@ describe('openOracle protocol client', () => {
 					expect(sent).toBe(0)
 				}
 				expect(validations).toBe(2)
+				transactionSteps.value?.cancel()
 			})
 		}
 	}
+
+	test('only a fresh dispute review can replace expired calldata', async () => {
+		const preimage = createDisputePreimage(true)
+		preimage.game.settlementTime = 10_000n
+		let block = { timestamp: 200n, number: 10n }
+		const sent: Hex[] = []
+		const writer = createMockWriteClient(request => sent.push(request.data ?? '0x'))
+		const { extend: _extend, ...reader } = createMockLoaderClient({ getBlock: async () => block, multicall: async () => [], readContract: async request => readStoredOracleFixture(request.functionName, preimage) })
+		const wallet = createOfflineReporterWallet()
+		const reviewed = createReviewedClient({ ...wallet, ...asWriteClient(writer), ...reader, account: wallet.account, chain: wallet.chain, call: async () => ({ data: toHex(0n) }) }, undefined, undefined, undefined, true)
+		const pending = disputeOracleReport(reviewed, getOpenOracleAddress(), 1n, token2Address, 101n, 11n, 10n, hashOpenOracleStatePreimage(preimage))
+		try {
+			expect(await waitForFinalReview()).toContainEqual({ label: 'Last valid block', value: '110' })
+			block = { timestamp: 1412n, number: 111n }
+			transactionSteps.value?.confirm()
+			for (let attempt = 0; attempt < 100 && transactionSteps.value?.reviewCheck?.status !== 'changed'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1))
+			const check = transactionSteps.value?.reviewCheck
+			if (check?.status !== 'changed') throw new Error('Expected expired review to require confirmation again')
+			check.retry()
+			expect(await waitForFinalReview()).toContainEqual({ label: 'Last valid block', value: '211' })
+			expect(sent).toHaveLength(0)
+			block = { timestamp: 1424n, number: 112n }
+			transactionSteps.value?.confirm()
+			await pending
+			expect(sent).toHaveLength(1)
+			const decoded = decodeFunctionData({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, data: sent[0] ?? '0x' })
+			expect(decoded.args?.[8]).toEqual({ blockNumber: 111n, blockNumberBound: 100n, blockTimestamp: 1412n, blockTimestampBound: 1200n })
+		} finally {
+			transactionSteps.value?.cancel()
+			await pending.catch(() => undefined)
+		}
+	})
 
 	test('normalizes displayed report prices for different token decimals', async () => {
 		const preimage = createOpenOraclePreimage()
@@ -591,15 +643,17 @@ describe('openOracle protocol client', () => {
 	})
 })
 
-for (const change of ['settlement preimage', 'settled report', 'withdraw balance', 'create ETH', 'settlement unchanged', 'settlement price expiry', 'settlement stale unchanged', 'withdraw unchanged', 'create unchanged'] as const) {
+for (const change of ['settlement preimage', 'settled report', 'withdraw balance', 'create ETH', 'settlement unchanged', 'settlement price expiry', 'settlement stale unchanged', 'withdraw unchanged', 'create unchanged', 'create expired time', 'create expired block'] as const) {
 	test(`refreshes OpenOracle ${change} after application review`, async () => {
 		const preimage = createOpenOraclePreimage()
 		const coordinatorReport = change === 'settlement price expiry' || change === 'settlement stale unchanged'
 		if (coordinatorReport) preimage.game.callbackContract = vaultAddress
 		let changed = false
 		let submitted = 0
+		let submittedData: Hex | undefined
 		const writer = createMockWriteClient(
-			() => {
+			request => {
+				submittedData = request.data
 				submitted += 1
 			},
 			async request => {
@@ -634,7 +688,11 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 						return failure()
 					}),
 				),
-				getBlock: async () => createBlockWithTimestamp(change === 'settlement stale unchanged' || (changed && change === 'settlement price expiry') ? 3611n : 1000n),
+				getBlock: async () => {
+					if (change === 'settlement stale unchanged' || (changed && change === 'settlement price expiry')) return createBlockWithTimestamp(3611n)
+					if (!changed) return { ...createBlockWithTimestamp(1000n), number: 10n }
+					return { ...createBlockWithTimestamp(change === 'create expired time' ? 2200n : 1012n), number: change === 'create expired block' ? 110n : 11n }
+				},
 				getBalance: async () => (changed && change === 'create ETH' ? 0n : 1000n),
 			},
 			undefined,
@@ -663,8 +721,12 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				return settleOracleReport(reviewed, getOpenOracleAddress(), 1n)
 			}
 			const action = execute().catch(error => error)
-			for (let attempt = 0; attempt < 100 && transactionSteps.value?.steps.at(-1)?.phase !== 'review'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1))
-			expect(transactionSteps.value?.steps.at(-1)?.phase).toBe('review')
+			const rows = await waitForFinalReview()
+			if (change.startsWith('create'))
+				expect(rows).toEqual([
+					{ label: 'Include by', value: '1970-01-01 00:36:40 UTC' },
+					{ label: 'Last valid block', value: '110' },
+				])
 			if (change === 'settlement stale unchanged') expect(transactionSteps.value?.steps.at(-1)?.description).toBe('Settlement will clear this report, but the security pool will reject its price.')
 			changed = true
 			if (change === 'settlement preimage') preimage.game.currentAmount1 = 101n
@@ -674,10 +736,15 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 			if (change.endsWith('unchanged')) {
 				expect(result).toHaveProperty('hash')
 				expect(submitted).toBe(1)
+				if (change === 'create unchanged') {
+					const decoded = decodeFunctionData({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, data: submittedData ?? '0x' })
+					expect(decoded.args?.[3]).toEqual({ blockNumber: 10n, blockNumberBound: 100n, blockTimestamp: 1000n, blockTimestampBound: 1200n })
+				}
 				if (change === 'settlement stale unchanged') expect(result).toHaveProperty('priceSettlement', { status: 'unconfirmed' })
 			} else {
 				expect(result).toBeInstanceOf(Error)
 				expect(submitted).toBe(0)
+				if (change.startsWith('create expired')) expect(result.message).toContain('Changed since you reviewed')
 				if (change === 'settlement price expiry') expect(result.message).toContain('Price expired while reviewing')
 			}
 		} finally {
