@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import { Math } from '../../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
+import { SecurityPoolPriceHistory } from '../../statoblast/securityPool/commitments/SecurityPoolPriceHistory.sol';
 import { SecurityPoolCommitmentTree } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
@@ -14,6 +15,30 @@ interface ICommitmentTreeValidation {
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
+
+	/// Exercise synthetic cuts independently of a funded transfer, including
+	/// arbitrary multipliers and minimums which a production ledger cannot supply.
+	function testRemoval(uint96 id, uint256 price, uint256 multiplier, uint256 minimum, uint256 demand, uint256 target, bool ownerExit, uint256 maximumCut) external onlyUnderwriterLedger operational returns (uint256 removed, uint256 freedRep) {
+		uint64 epoch = _distressObservation(id);
+		Node storage leaf = nodes[positions[id].node];
+		require(!leaf.released && leaf.commitment > target, 'Position is not live');
+		uint256 rep = leaf.rep;
+		uint256 current = SecurityPoolPriceHistory.repairPrice(liquidationPrices, latestObservationEpoch);
+		uint256 spare = healthyCommitment(current) >= demand ? _spare(demand) : 0;
+		if (epoch != 0) {
+			price = current;
+			uint256 deficit = Math.saturatingSub(leaf.commitment, CapitalMath.repBackedAmount(rep, backingMultiplierBps, price));
+			if (!ownerExit && target == 0) {
+				spare = _allowance(deficit, 1, price, demand);
+				uint256 supported = CapitalMath.repBackedAmount(rep, multiplier, price);
+				if (supported < minimum && supported < leaf.commitment) require(Math.min(spare, maximumCut) < leaf.commitment - supported, 'Backing already covers demand');
+			} else if (healthyCommitment(current) >= demand) {
+				spare = ownerExit ? Math.min(deficit, Math.saturatingSub(leaf.commitment, minimum)) : deficit;
+			}
+		}
+		removed = _reduceUnbacked(id, epoch, price, multiplier, minimum, target, ownerExit, Math.min(spare, maximumCut));
+		freedRep = rep - leaf.rep;
+	}
 
 	/// Ordering tests intentionally supply arbitrary health keys unrelated to
 	/// the collateral. Such keys still select the fully covered suffix but
@@ -188,7 +213,7 @@ contract CommitmentIndexHarness {
 		index.clearLiquidation(id);
 	}
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
+		index.testRemoval(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
 	}
 	function credit(uint256 amountRawCollateral) external {
 		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);

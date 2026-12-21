@@ -116,7 +116,13 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 
 	/// @notice The last materialized source game and exact escrow needed by a lazy child.
 	function question(uint248 universeId, uint256 questionId) external view returns (Question memory state, bool finalClaim) {
-		return _question(universeId, questionId);
+		_book(universeId);
+		(state, finalClaim) = _question(universeId, questionId);
+		// A registered game proves membership. Before the first report, even a lazy child has an origin ledger.
+		if (state.sourceGame == address(0)) {
+			ISecurityPool pool = ISecurityPool(securityPool());
+			pool.getQuestionLedger(questionId, pool.originUniverseId());
+		}
 	}
 
 	function balanceOfGame(address game) external view returns (uint256) {

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as artifact, test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as harnessArtifact } from '../../types/contractArtifact'
+import { statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as artifact, test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as harnessArtifact, test_statoblast_CommitmentIndexHarness_InspectableCommitmentIndex as inspectable } from '../../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -216,6 +216,22 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [20n] })).toBe(6n)
 		await credit(6n)
 		expect(await account(id)).toMatchObject({ feesRawCollateral: 16n })
+		await validate()
+	})
+
+	test.each([true, false])('only the batch retaining commitment contributes its healthy targets (older=%s)', async older => {
+		const healthy = await create(100n, 10n, 20n)
+		const empty = await create(0n, 10n, 0n)
+		const partial = () => requestPartial(healthy, 6n)
+		const full = () => request(empty)
+		await (older ? partial() : full())
+		await tryExecutePositionReduction(older ? healthy : empty, 10n, 20n)
+		await (older ? full() : partial())
+		expect((await account(healthy)).batch).not.toBe((await account(empty)).batch)
+		// Nominal requests exceed backing. Only the six retained units less
+		// the one-unit rounding allowance for the unsupported exit are available.
+		expect(await eligible(10n)).toBe(10n)
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(5n)
 		await validate()
 	})
 
@@ -902,6 +918,37 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await liquidationStarted(second)).toBe(later)
 	})
 
+	test('owner reductions agree with the bounded cut model on either side of a shortage', async () => {
+		const unit = 10n ** 18n
+		const id = await create(105n * unit, 100n * unit, unit)
+		await observe(2n * unit)
+		// The production entry point must use the current repair price during
+		// distress, even though the supplied owner price would cover everything.
+		for (const demand of [0n, 50n * unit, 50n * unit + 1n, 100n * unit]) {
+			for (const target of [0n, 25n * unit, 75n * unit]) {
+				const actual = await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args: [id, unit, demand, target], account: harness })
+				const bounded = await client.simulateContract({ abi: inspectable.abi, address, functionName: 'testRemoval', args: [id, unit, 10_500n, 1n, demand, target, target === 0n, 100n * unit], account: harness })
+				const expected = demand > 50n * unit ? 0n : 100n * unit - (target > 50n * unit ? target : 50n * unit)
+				expect(actual.result).toBe(expected)
+				expect([...bounded.result]).toEqual([actual.result, 0n])
+			}
+		}
+	})
+
+	test('the repair snapshot agrees with public terms across recovery and relapse', async () => {
+		const unit = 10n ** 18n
+		const id = await create(105n * unit, 100n * unit, unit)
+		const snapshot = () => client.readContract({ abi: artifact.abi, address, functionName: 'repairSource', args: [id] })
+		await observe(2n * unit)
+		const source = await snapshot()
+		expect(source).toMatchObject({ epoch: 1n, rep: 105n * unit, commitment: 100n * unit, supported: 50n * unit, spare: 50n * unit })
+		expect([...(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))]).toEqual([2n * unit, source.price, source.spare, source.elapsed, source.paidAttoRep])
+		await observe(unit)
+		expect((await snapshot()).epoch).toBe(0n)
+		await observe(4n * unit)
+		expect(await snapshot()).toMatchObject({ epoch: 3n, supported: 25n * unit, spare: 75n * unit, paidAttoRep: 0n })
+	})
+
 	test('partial removal of unbacked commitment preserves distress until enough unused commitment is removed', async () => {
 		const unit = 10n ** 18n
 		const id = await create(105n * unit, 100n * unit, unit)
@@ -946,9 +993,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const unbacked = await create(0n, 40n * unit, unit)
 		const backed = await create(105n * unit, 100n * unit, unit)
 		const args = [unbacked, 2n * unit, 10_500n, 10n * unit, 0n, 0n, false] as const
-		const quote = async (maximumCut: bigint) => (await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args: [...args, maximumCut], account: harness })).result
-		expect(await quote(12n * unit)).toMatchObject({ removed: 12n * unit, freedRep: 0n })
-		expect(await quote(40n * unit)).toMatchObject({ removed: 40n * unit, freedRep: 0n })
+		const quote = async (maximumCut: bigint) => (await client.simulateContract({ abi: inspectable.abi, address, functionName: 'testRemoval', args: [...args, maximumCut], account: harness })).result
+		expect([...(await quote(12n * unit))]).toEqual([12n * unit, 0n])
+		expect([...(await quote(40n * unit))]).toEqual([40n * unit, 0n])
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args }))
 		expect(await account(unbacked)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect(await account(backed)).toMatchObject({ rep: 105n * unit, commitment: 100n * unit })

@@ -209,10 +209,11 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 members;
 		uint256 total;
 		uint256 fullBacking;
+		bool collectTargets;
 	}
 
-	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view {
-		if (cursor == 0) return;
+	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view returns (uint256 retained) {
+		if (cursor == 0) return 0;
 		result.total += nodes[cursor].commitment;
 		if (cursor == roots[ACTIVE_BATCH] && auctionId != 0) {
 			Node storage auction = nodes[positions[auctionId].node];
@@ -224,6 +225,7 @@ abstract contract SecurityPoolCommitmentTree {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
 				result.fullBacking += node.commitment;
+				if (result.collectTargets) retained += node.targetCommitment;
 				break;
 			}
 			if (node.highestMaxHealthyPrice < price) {
@@ -239,6 +241,7 @@ abstract contract SecurityPoolCommitmentTree {
 				cursor = node.right;
 			} else {
 				result.fullBacking += right.commitment;
+				if (result.collectTargets) retained += right.targetCommitment;
 				cursor = node.left;
 			}
 		}
@@ -246,24 +249,10 @@ abstract contract SecurityPoolCommitmentTree {
 
 	/// @dev The sum of n individual floors is at least the floor of their sum
 	/// minus n - 1 raw collateral units, irrespective of the cut budget.
-	function _backed(Coverage memory group, uint256 price) internal pure returns (uint256) {
+	function _backed(Coverage memory group, uint256 price) private pure returns (uint256) {
 		if (group.members == 0) return group.fullBacking;
 		uint256 support = Math.saturatingSub(Math.mulDiv(group.units, 1e18, price), group.members - 1);
 		return group.fullBacking + Math.min(group.total - group.fullBacking, support);
-	}
-
-	function _healthyRetained(uint256 cursor, uint256 price) private view returns (uint256 amount) {
-		while (cursor != 0) {
-			Node storage node = nodes[cursor];
-			if (node.targetCommitment == 0 || node.highestMaxHealthyPrice < price) return amount;
-			if (node.lowestMaxHealthyPrice >= price) return amount + node.targetCommitment;
-			if (nodes[node.right].lowestMaxHealthyPrice < price) {
-				cursor = node.right;
-			} else {
-				amount += nodes[node.right].targetCommitment;
-				cursor = node.left;
-			}
-		}
 	}
 
 	enum Weight {
@@ -450,13 +439,11 @@ abstract contract SecurityPoolCommitmentTree {
 	/// @notice Existing demand counts the covered portion of each live
 	/// commitment. Round once so joining the queue cannot change the result.
 	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
-		return _backed(_poolCoverage(conservativePrice), conservativePrice);
-	}
-
-	function _poolCoverage(uint256 conservativePrice) internal view returns (Coverage memory group) {
+		Coverage memory group;
 		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
 		_coverage(_currentRoot(), conservativePrice, group);
 		_coverage(roots[nextBatch], conservativePrice, group);
+		return _backed(group, conservativePrice);
 	}
 
 	/// @notice Limit demand to backing that survives queued reductions at this price.
@@ -476,11 +463,14 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 activeMembers = group.members;
 		uint256 active = group.fullBacking;
 		if (activeMembers != 0) active += Math.mulDiv(group.units, 1e18, conservativePrice);
-		_coverage(current, conservativePrice, group);
-		_coverage(next, conservativePrice, group);
+		// Only purchase capacity needs targets from the fully covered suffix.
+		// A zero aggregate target means the whole batch requested full exits.
+		group.collectTargets = nodes[current].targetCommitment != 0;
+		uint256 retained = _coverage(current, conservativePrice, group);
+		group.collectTargets = nodes[next].targetCommitment != 0;
+		retained += _coverage(next, conservativePrice, group);
 		uint256 queued = (nodes[current].commitment - nodes[current].targetCommitment) + (nodes[next].commitment - nodes[next].targetCommitment);
 		uint256 afterRequests = Math.saturatingSub(_backed(group, conservativePrice), queued);
-		uint256 retained = _healthyRetained(current, conservativePrice) + _healthyRetained(next, conservativePrice);
 		// Without partially backed queued positions, afterRequests already
 		// includes all retained targets and floors partial support separately.
 		if (group.members == activeMembers) return afterRequests;

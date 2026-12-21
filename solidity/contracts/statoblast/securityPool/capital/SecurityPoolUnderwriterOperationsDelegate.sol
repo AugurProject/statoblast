@@ -28,6 +28,9 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	struct TakeoverPlan {
+		address sourceOwner;
+		uint96 batch;
+		uint256 cut;
 		uint256 commitment;
 		uint256 debit;
 		uint256 reward;
@@ -149,64 +152,54 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		emit EarningsClaimed(ownerAddress, collateralFees);
 	}
 
-	function removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
-		// The ledger passes only the caller's own live position, never the unclaimed auction position.
-		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, targetCommitment, ownerExit, type(uint256).max);
-		removed = result.removed;
-		_recordUnbackedRemoval(id, result);
-	}
-
 	/// @dev Quote the transfer at the post-cut size after checkpointing fees.
 	/// A funded fill takes the same fraction of the cut and the reward.
 	/// A failed receiver bound reverts the entire operation.
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
-		(SecurityPoolCommitmentIndex.Account memory source, TakeoverPlan memory plan) = _prepareTakeover(id, receiverOwner, commitment, minimumCommitment, multiplier);
-		require(plan.reward >= minimumTakeoverReward, 'Takeover reward below minimum');
+		TakeoverPlan memory plan = _prepareTakeover(id, receiverOwner, commitment, minimumCommitment, multiplier, minimumTakeoverReward);
 		if (plan.commitment == 0) return 0;
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
-		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
+		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, plan.batch, bounds, allowUnspecifiedEpoch);
 		plan.freePrincipal = receiver.freeAttoRep;
 		_checkAndPriceTransfer(plan, receiverOwner, existing, maximumOwnAttoRep, multiplier, minimumCommitment, bounds);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
-		_reconcilePrincipal(receiver, source.owner, plan);
+		_reconcilePrincipal(receiver, plan.sourceOwner, plan);
 		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
+	}
+
+	function _prepareTakeover(uint96 id, address receiverOwner, uint256 commitment, uint256 minimumCommitment, uint256 multiplier, uint256 minimumTakeoverReward) private returns (TakeoverPlan memory plan) {
+		SecurityPoolCommitmentIndex.RepairSource memory source = commitmentIndex.repairSource(id);
+		require(source.epoch != 0, 'Adverse observation missing');
+		require(commitment != 0 && commitment <= source.commitment, 'Invalid takeover commitment');
+		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
+		plan = _planTakeover(source, receiverOwner, commitment, minimumCommitment, multiplier);
+		require(plan.reward >= minimumTakeoverReward, 'Takeover reward below minimum');
+		plan.batch = commitmentIndex.recordTakeover(id, source.epoch, plan.cut, plan.remainingMaxPrice, plan.reward);
+		if (plan.cut != 0) emit UnbackedCommitmentRemoved(id, plan.cut);
+		plan.sourceOwner = source.owner;
 	}
 
 	/// Quote against the size after a complete repair's cut. A partial fill
 	/// removes the same fraction of the current cut as of the quoted commitment.
 	/// Each later fill recomputes spare from the remaining deficit.
-	function _prepareTakeover(uint96 id, address receiver, uint256 requested, uint256 minimum, uint256 multiplier) private returns (SecurityPoolCommitmentIndex.Account memory source, TakeoverPlan memory plan) {
-		(, uint256 repairPrice, uint256 spare, uint256 elapsed, uint256 paid) = commitmentIndex.liquidationTerms(id);
-		require(repairPrice != 0, 'Adverse observation missing');
-		source = commitmentIndex.accountOf(id);
-		require(requested != 0 && requested <= source.commitment, 'Invalid takeover commitment');
-		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
-		uint256 supported = CapitalMath.repBackedAmount(source.rep, multiplier, repairPrice);
-		uint256 cut = CapitalMath.removableUnbackedCommitment({ commitment: source.commitment, amountAttoRep: source.rep, supported: supported, targetCommitment: 0, minimumCommitment: minimum, spare: spare, ownerExit: false });
-		uint256 outstanding = source.commitment - cut;
-		uint256 fullCommitment;
-		if (outstanding > supported) {
-			require(supported >= minimum || spare < source.commitment - supported, 'Backing already covers demand');
+	function _planTakeover(SecurityPoolCommitmentIndex.RepairSource memory source, address receiver, uint256 requested, uint256 minimum, uint256 multiplier) private pure returns (TakeoverPlan memory plan) {
+		plan.cut = CapitalMath.removableUnbackedCommitment({ commitment: source.commitment, amountAttoRep: source.rep, supported: source.supported, targetCommitment: 0, minimumCommitment: minimum, spare: source.spare, ownerExit: false });
+		uint256 outstanding = source.commitment - plan.cut;
+		if (outstanding > source.supported) {
+			require(source.supported >= minimum || source.spare < source.commitment - source.supported, 'Backing already covers demand');
 			require(source.owner != receiver, 'Cannot take over own position');
-			// Do not reward the extra commitment transferred solely to meet
-			// the size floor. The guard above leaves a positive net deficit.
-			uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - spare, repairPrice, multiplier);
-			uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, paid, elapsed, shortfall);
-			CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: repairPrice });
+			// A size floor may reduce the cut, but must never increase the reward.
+			uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
+			uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall);
+			CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
+			uint256 fullCommitment;
 			(plan.commitment, plan.reward, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, outstanding, requested, unpaid, terms);
-			cut = Math.mulDiv(cut, plan.commitment, fullCommitment);
+			plan.cut = Math.mulDiv(plan.cut, plan.commitment, fullCommitment);
 		}
-		if (cut != 0) {
-			SecurityPoolCommitmentIndex.UnbackedRemoval memory removal = commitmentIndex.removeUnbackedCommitment({ id: id, price: repairPrice, multiplier: multiplier, minimumCommitment: minimum, demand: demandRawCollateral, targetCommitment: 0, ownerExit: false, maximumCut: cut });
-			_recordUnbackedRemoval(id, removal);
-			source = commitmentIndex.accountOf(id);
-			if (plan.commitment == 0) return (source, plan);
-		}
-		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
-		commitmentIndex.recordTakeover(id, plan.remainingMaxPrice, plan.reward);
+		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.cut - plan.commitment, multiplier);
 	}
 
 	/// @dev Price both post-transfer positions before the first index write
@@ -263,13 +256,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// threshold applies from now, never to the receiver's earlier history.
 		commitmentIndex.updatePosition(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitment, plan.receiverMaxPrice);
 		commitmentIndex.clearLiquidation(receiverId);
-	}
-
-	function _recordUnbackedRemoval(uint96 id, SecurityPoolCommitmentIndex.UnbackedRemoval memory result) private {
-		if (result.removed == 0) return;
-		owners[result.owner].account.freeAttoRep += result.freedRep;
-		totalFreeAttoRep += result.freedRep;
-		emit UnbackedCommitmentRemoved(id, result.removed);
 	}
 
 	function _requiredRep(address ownerAddress, uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {

@@ -226,15 +226,13 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// and preserve an existing request's place when its owner retries.
 	function _reduceCommitment(uint96 id, uint256 current, uint256 targetCommitment, bool pending) private {
 		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
-		if (isPriceValid()) current -= _removeUnbackedCommitment(id, targetCommitment, targetCommitment == 0);
+		if (isPriceValid()) {
+			uint256 removed = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, demandRawCollateral, targetCommitment);
+			if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
+			current -= removed;
+		}
 		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment, minimumCommitmentRawCollateral());
 		_tryExecuteReduction(id);
-	}
-
-	/// @dev Remove unbacked commitment toward `targetCommitment`. Only the owner's own
-	/// `setCommitment` and a takeover, which needs an adverse observation, do this.
-	function _removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) private returns (uint256) {
-		return abi.decode(_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.removeUnbackedCommitment, (id, targetCommitment, ownerExit))), (uint256));
 	}
 
 	/// @dev Authorization binds the new commitment to the position read after settlement.

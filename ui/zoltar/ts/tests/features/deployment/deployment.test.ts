@@ -215,7 +215,7 @@ void describe('deployment helpers', () => {
 		const mockReadClient = testDouble<ReadClient>({
 			multicall: async () => {
 				callCount += 1
-				return [zeroAddress, [0n, 0n, 0n, zeroAddress, 0n], 0n, 0n, 5n, 0n]
+				return [[0n, 0n, 0n, zeroAddress, 0n], 5n]
 			},
 		})
 

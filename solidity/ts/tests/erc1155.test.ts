@@ -402,19 +402,11 @@ describe('ERC1155 Compliance Test Suite', () => {
 		const shareTokenAddress = await deployShareToken(1n, false)
 		const tokenAbi = statoblast_tokens_ShareToken_ShareToken.abi
 		const sourceTokenId = await readTokenId(shareTokenAddress, 1)
-		const unforkedTokenId = (999n << 8n) | 1n
+		const unknownUniverseTokenId = (999n << 8n) | 1n
+		const migrate = (tokenId: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'migrate', args: [tokenId, [1n]] }))
 
-		await assert.rejects(
-			writeContractAndWait(client, () =>
-				client.writeContract({
-					abi: tokenAbi,
-					address: shareTokenAddress,
-					functionName: 'migrate',
-					args: [unforkedTokenId, [1n]],
-				}),
-			),
-			/ShareToken universe has not forked, so shares cannot migrate/,
-		)
+		await assert.rejects(migrate(unknownUniverseTokenId), /Unknown universe/)
+		await assert.rejects(migrate(sourceTokenId), /ShareToken universe has not forked, so shares cannot migrate/)
 
 		const questionData = makeQuestion('ERC1155 migration guard question')
 		const outcomes = sortStringArrayByKeccak(['Yes', 'No'])
