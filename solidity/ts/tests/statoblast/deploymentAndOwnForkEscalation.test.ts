@@ -1,4 +1,5 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { expectedWinningClaim } from '../auditE2EHarness'
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
@@ -254,7 +255,8 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			const before = balances.get(sender.account.address)
 			if (amount === undefined || before === undefined) throw new Error('Missing reporter accounting')
 			const payout = (await getERC20Balance(owner, getRepTokenAddress(child), sender.account.address)) - before
-			expect(payout).toBe(amount + (amount * 3n) / 5n)
+			// The two winners' payouts are consecutive intervals of one curve over the whole side.
+			expect(payout).toBe(expectedWinningClaim(amount, index === 0 ? amount : threshold, threshold, threshold).payout)
 			paid += payout
 			expect((await readOwnerCollateral(owner, capital, sender.account.address))[0]).toBe(0n)
 		}

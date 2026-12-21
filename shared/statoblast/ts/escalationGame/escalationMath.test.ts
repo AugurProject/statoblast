@@ -7,20 +7,19 @@ import {
 	ESCALATION_ACTIVATION_DELAY,
 	ESCALATION_DURATION,
 	getWinningEscalationDepositClaimAmount,
-	getWinningImportedEscalationDepositClaimAmount,
 	hasReachedNonDecision,
 	projectEscalationDeposit,
 	projectEscalationEndTime,
 } from './escalationMath'
 
 describe('escalation math', () => {
-	test('only a new ordinary game requires 1.3 times the start bond', () => {
+	test('only the first report of a new game requires 1.3 times the start bond', () => {
 		const opening = { startBondAttoRep: 11n * 10n ** 17n, nonDecisionThresholdAttoRep: 275000n * 10n ** 18n, balancesAttoRep: [0n, 0n, 0n], outcome: 'yes' } as const
 		const minimum = 1430000000000000000n
 		expect(minimumFirstReportAttoRep(opening.startBondAttoRep, opening.nonDecisionThresholdAttoRep)).toBe(minimum)
 		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum - 1n })).toBeUndefined()
 		expect(projectEscalationDeposit({ ...opening, amountAttoRep: minimum })?.acceptedAmountAttoRep).toBe(minimum)
-		expect(projectEscalationDeposit({ ...opening, forkContinuation: true, amountAttoRep: opening.startBondAttoRep })?.acceptedAmountAttoRep).toBe(opening.startBondAttoRep)
+		expect(projectEscalationDeposit({ ...opening, forkContinuation: true, amountAttoRep: 1n })?.acceptedAmountAttoRep).toBe(1n)
 		expect(minimumFirstReportAttoRep(11n, 100n)).toBe(15n)
 		expect(minimumFirstReportAttoRep(5n, 5n)).toBe(5n)
 		expect(minimumFirstReportAttoRep(5n, 1n)).toBeUndefined()
@@ -41,8 +40,8 @@ describe('escalation math', () => {
 		expect(computeEscalationFinalityElapsed(bond, 10n * bond, 0n)).toBe(0n)
 		expect(computeEscalationFinalityElapsed(bond, 10n * bond, 10n * bond)).toBe(ESCALATION_DURATION)
 	})
-	test('ordinary intervals preserve total payout through reward rounding', () => {
-		const base = { bindingCapitalAttoRep: 7n, winningOutcomeBalanceAttoRep: 11n, ordinarySettlement: true }
+	test('claim intervals preserve total payout through reward rounding', () => {
+		const base = { bindingCapitalAttoRep: 7n, winningOutcomeBalanceAttoRep: 11n }
 		let total = 0n
 		for (let end = 1n; end <= 11n; end++) total += getWinningEscalationDepositClaimAmount({ ...base, depositAmountAttoRep: 1n, cumulativeAmountAttoRep: end })
 		expect(total).toBe(getWinningEscalationDepositClaimAmount({ ...base, depositAmountAttoRep: 11n, cumulativeAmountAttoRep: 11n }))
@@ -73,24 +72,21 @@ describe('escalation math', () => {
 	})
 
 	test('shares the contract forward curve and deposit projection', () => {
+		expect(computeEscalationCurveAttoRep(1n, 8n, 0n)).toBe(0n)
+		expect(computeEscalationCurveAttoRep(1n, 8n, ESCALATION_DURATION / 3n)).toBe(2n)
 		expect(computeEscalationAttritionCostAttoRep(1n, 8n, 0n)).toBe(1n)
 		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_DURATION / 3n)).toBe(2n)
 		expect(computeEscalationAttritionCostAttoRep(1n, 8n, ESCALATION_DURATION)).toBe(8n)
 		expect(projectEscalationDeposit({ amountAttoRep: 1n, balancesAttoRep: [0n, 1n, 1n], nonDecisionThresholdAttoRep: 3n, outcome: 'yes', startBondAttoRep: 1n })).toMatchObject({ acceptedAmountAttoRep: 1n, projectedBalancesAttoRep: [0n, 2n, 1n], tieAdjusted: false })
 	})
 
-	test('applies the start bond to the offered amount, before the tie adjustment', () => {
-		expect(projectEscalationDeposit({ amountAttoRep: 10n, balancesAttoRep: [0n, 0n, 10n], nonDecisionThresholdAttoRep: 100n, outcome: 'yes', startBondAttoRep: 10n })).toMatchObject({ acceptedAmountAttoRep: 9n, projectedBalancesAttoRep: [0n, 9n, 10n], tieAdjusted: true })
-		expect(projectEscalationDeposit({ amountAttoRep: 9n, balancesAttoRep: [0n, 0n, 10n], nonDecisionThresholdAttoRep: 100n, outcome: 'yes', startBondAttoRep: 10n })).toBeUndefined()
-	})
-
-	test('accepts any deposit of at least the start bond, whatever the curve', () => {
-		expect(computeEscalationCurveAttoRep(1n, 8n, 0n)).toBe(0n)
-		expect(computeEscalationCurveAttoRep(1n, 8n, ESCALATION_DURATION / 3n)).toBe(2n)
-		const base = { balancesAttoRep: [0n, 10n, 4n], nonDecisionThresholdAttoRep: 100n, outcome: 'no', startBondAttoRep: 2n } as const
-		expect(projectEscalationDeposit({ ...base, amountAttoRep: 2n })).toMatchObject({ acceptedAmountAttoRep: 2n, projectedBalancesAttoRep: [0n, 10n, 6n] })
-		expect(projectEscalationDeposit({ ...base, outcome: 'invalid', amountAttoRep: 2n })).toMatchObject({ projectedBalancesAttoRep: [2n, 10n, 4n] })
-		expect(projectEscalationDeposit({ ...base, amountAttoRep: 1n })).toBeUndefined()
+	test('accepts any positive amount after the first report', () => {
+		const base = { balancesAttoRep: [0n, 10n, 4n], nonDecisionThresholdAttoRep: 100n, outcome: 'no', startBondAttoRep: 10n } as const
+		expect(projectEscalationDeposit({ ...base, amountAttoRep: 1n })).toMatchObject({ acceptedAmountAttoRep: 1n, projectedBalancesAttoRep: [0n, 10n, 5n], tieAdjusted: false })
+		expect(projectEscalationDeposit({ ...base, outcome: 'invalid', amountAttoRep: 1n })).toMatchObject({ projectedBalancesAttoRep: [1n, 10n, 4n] })
+		expect(projectEscalationDeposit({ ...base, amountAttoRep: 6n })).toMatchObject({ acceptedAmountAttoRep: 5n, projectedBalancesAttoRep: [0n, 10n, 9n], tieAdjusted: true })
+		expect(projectEscalationDeposit({ ...base, amountAttoRep: 0n })).toBeUndefined()
+		expect(projectEscalationDeposit({ ...base, amountAttoRep: -1n })).toBeUndefined()
 	})
 
 	test('projects the end time as the curve crossing of the median balance', () => {
@@ -120,14 +116,9 @@ describe('escalation math', () => {
 	})
 })
 
-void test('inherited rewards retain the canonical principal after distinct ancestry haircuts', () => {
-	expect(getWinningImportedEscalationDepositClaimAmount({ bindingCapitalAttoRep: 100n, depositAmountAttoRep: 10n, principalAttoRep: 4n, postDepositCumulativeAmountAttoRep: 10n, winningOutcomeBalanceAttoRep: 100n })).toBe(10n)
-})
-
-test('the offered deposit must meet the start bond even when only a smaller threshold remainder fits', () => {
+test('an offer above the remaining threshold room is accepted for that room only', () => {
 	const base = { balancesAttoRep: [0n, 99n, 4n], nonDecisionThresholdAttoRep: 100n, outcome: 'yes', startBondAttoRep: 10n } as const
-	expect(projectEscalationDeposit({ ...base, amountAttoRep: 1n })).toBeUndefined()
-	expect(projectEscalationDeposit({ ...base, amountAttoRep: 10n })).toMatchObject({ acceptedAmountAttoRep: 1n, projectedBalancesAttoRep: [0n, 100n, 4n] })
+	for (const amountAttoRep of [1n, 10n]) expect(projectEscalationDeposit({ ...base, amountAttoRep })).toMatchObject({ acceptedAmountAttoRep: 1n, projectedBalancesAttoRep: [0n, 100n, 4n] })
 })
 
 test('a tie adjustment that consumes the whole offered amount is rejected like the contract preview', () => {

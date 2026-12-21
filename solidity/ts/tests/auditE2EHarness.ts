@@ -48,16 +48,14 @@ export type CarryLeaf = {
 
 const depositIdOf = (game: Address, outcome: number | bigint, index: bigint) => (BigInt(game) << 96n) | (BigInt(outcome) << 88n) | index
 
-/** Mirror of `EscalationGameMath.computeAllocatedWinningWithdrawal`. */
+/** Mirror of `EscalationGameMath.computeWinningWithdrawal`: the difference between two points on the cumulative payout curve. */
 export const expectedWinningClaim = (amount: bigint, cumulative: bigint, binding: bigint, winningBalance: bigint) => {
 	const cap = binding + binding / 2n
 	const eligiblePrincipal = winningBalance < cap ? winningBalance : cap
 	if (eligiblePrincipal === 0n) return { payout: amount, burn: 0n }
-	const start = cumulative - amount
-	const end = cumulative < cap ? cumulative : cap
-	let eligible = end > start ? end - start : 0n
-	if (eligible > amount) eligible = amount
-	return { payout: amount + (eligible * ((binding * 3n) / 5n)) / eligiblePrincipal, burn: (eligible * ((binding * 2n) / 5n)) / eligiblePrincipal }
+	const share = (end: bigint, pool: bigint) => ((end < cap ? end : cap) * pool) / eligiblePrincipal
+	const difference = (pool: bigint) => share(cumulative, pool) - share(cumulative - amount, pool)
+	return { payout: amount + difference((binding * 3n) / 5n), burn: difference((binding * 2n) / 5n) }
 }
 
 export const median = (values: readonly [bigint, bigint, bigint]) => {

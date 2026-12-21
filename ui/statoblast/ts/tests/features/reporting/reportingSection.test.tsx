@@ -436,7 +436,7 @@ describe('ReportingSection', () => {
 		const queries = within(document.body)
 		expect(document.body.querySelector('[aria-current=step]')).toBeNull()
 		expect(queries.getByRole('radio', { name: /^Yes/ })).toHaveProperty('checked', true)
-		expect(queries.getByRole('button', { name: /^Min \(/ })).toBeDefined()
+		expect(queries.queryByRole('button', { name: /^Min/ })).toBeNull()
 		expect(queries.getByRole('button', { name: /^Take the lead/ })).toBeDefined()
 		expect(queries.getByRole('button', { name: /^Full reward share/ })).toBeDefined()
 		expect(queries.queryByRole('heading', { name: 'Claim your REP' })).toBeNull()
@@ -1237,7 +1237,7 @@ describe('ReportingSection', () => {
 		expect(document.body.textContent?.includes('Load reporting details before using presets.')).toBe(false)
 	})
 
-	test('shows one associated blocker when contribution capacity disables Min and Full reward share', async () => {
+	test('shows one associated blocker when contribution capacity disables Take the lead and Full reward share', async () => {
 		const renderedComponent = await renderIntoDocument(
 			h(
 				ReportingSection,
@@ -1261,12 +1261,12 @@ describe('ReportingSection', () => {
 
 		const documentQueries = within(document.body)
 		const blocker = documentQueries.getByText('The selected side has no remaining capacity.')
-		const minimumButton = requireButton(documentQueries.getByRole('button', { name: 'Min' }))
+		const takeLeadButton = requireButton(documentQueries.getByRole('button', { name: /^Take the lead/ }))
 		const maxProfitButton = requireButton(documentQueries.getByRole('button', { name: /^Full reward share/ }))
-		expect(minimumButton.disabled).toBe(true)
+		expect(takeLeadButton.disabled).toBe(true)
 		expect(maxProfitButton.disabled).toBe(true)
 		expect(blocker.id).not.toBe('')
-		expect(minimumButton.getAttribute('aria-describedby')).toBe(blocker.id)
+		expect(takeLeadButton.getAttribute('aria-describedby')).toBe(blocker.id)
 		expect(maxProfitButton.getAttribute('aria-describedby')).toBe(blocker.id)
 	})
 

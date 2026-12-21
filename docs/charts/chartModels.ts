@@ -59,7 +59,7 @@ export function computeCanonicalEscalationDeadlineDays(startBondRep: number, non
 /**
  * Projects a deposit made `elapsedDays` after the first report. The game is closed, as in the
  * contract, once the curve has passed the median and one outcome strictly leads; while it is
- * open any deposit of at least the start bond is accepted.
+ * open any deposit the first-report minimum allows is accepted.
  */
 export function projectDocumentationEscalationDeposit(input: { amountRep: number; balances: EscalationBalanceTuple; elapsedDays: number; nonDecisionThresholdRep: number; outcome: EscalationOutcomeKey; startBondRep: number }) {
 	const startBondAttoRep = toAttoRep(input.startBondRep)

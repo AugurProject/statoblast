@@ -36,8 +36,8 @@ export type EscalationPayout = {
 	payoutAttoRep: bigint
 }
 
-// Ordinary settlement takes differences of cumulative allocations.
-export function computeOrdinaryWinningWithdrawal(input: EscalationPayoutInput, rules = escalationRules): EscalationPayout {
+// Claims take differences of cumulative allocations.
+export function computeWinningWithdrawal(input: EscalationPayoutInput, rules = escalationRules): EscalationPayout {
 	const rewardEligibleCapAttoRep = input.bindingCapitalAttoRep + input.bindingCapitalAttoRep / rules.excessRewardWindowDivisor
 	const rewardPoolAttoRep = (input.bindingCapitalAttoRep * rules.rewardPoolNumerator) / rules.poolDenominator
 	const haircutPoolAttoRep = (input.bindingCapitalAttoRep * rules.haircutPoolNumerator) / rules.poolDenominator

@@ -34,30 +34,20 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 			let start = 0n
 			let paid = 0n
 			let burned = 0n
-			let ordinaryPaid = 0n
-			let ordinaryBurned = 0n
 			for (const end of ends) {
 				const amount = end - start
-				const [payout, burn] = await owner.readContract({ ...math, functionName: 'computeAllocatedWinningWithdrawal', args: [amount, end, binding, winning] })
+				const [payout, burn] = await owner.readContract({ ...math, functionName: 'computeWinningWithdrawal', args: [amount, end, binding, winning] })
 				expect({ payout, burn }).toEqual(expectedWinningClaim(amount, end, binding, winning))
 				expect(payout).toBeGreaterThanOrEqual(amount)
-				const [ordinaryPayout, ordinaryBurn] = await owner.readContract({ ...math, functionName: 'computeOrdinaryWinningWithdrawal', args: [amount, end, binding, winning] })
 				paid += payout
 				burned += burn
-				ordinaryPaid += ordinaryPayout
-				ordinaryBurned += ordinaryBurn
 				start = end
 			}
-			const [wholePayout, wholeBurn] = await owner.readContract({ ...math, functionName: 'computeAllocatedWinningWithdrawal', args: [winning, winning, binding, winning] })
+			const [wholePayout, wholeBurn] = await owner.readContract({ ...math, functionName: 'computeCumulativeWinningWithdrawal', args: [winning, binding, winning] })
 			const context = `round ${round}: winning ${winning}, binding ${binding}, non-decision ${nonDecision}, parts ${ends.length}`
-			// Ordinary claims telescope to the reserve exactly.
-			expect(ordinaryPaid, context).toBe(wholePayout)
-			expect(ordinaryBurned, context).toBe(wholeBurn)
-			// Continuation claims floor their rewards individually: never more than the whole, short by at most one unit per claim.
-			expect(paid, context).toBeLessThanOrEqual(wholePayout)
-			expect(wholePayout - paid, context).toBeLessThanOrEqual(BigInt(ends.length))
-			expect(burned, context).toBeLessThanOrEqual(wholeBurn)
-			expect(wholeBurn - burned, context).toBeLessThanOrEqual(BigInt(ends.length))
+			// Claims add up to the reserve exactly, however the winning side is split.
+			expect(paid, context).toBe(wholePayout)
+			expect(burned, context).toBe(wholeBurn)
 			expect(wholePayout + wholeBurn, context).toBeLessThanOrEqual(winning + binding)
 		}
 	})
@@ -127,6 +117,13 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		paid += firstExpected.payout
 		burned += firstExpected.burn
 
+		// What the winners are not owed burns at once, while two winning deposits and a losing one are still untouched.
+		const residual = (await e2e.gameBalance(child.game)) - (await owner.readContract({ ...g, functionName: 'winningReserveAttoRep' }))
+		expect(residual).toBe(25n * K)
+		await e2e.sweep(r6, child.game)
+		expect(await e2e.gameBalance(child.game)).toBe(backing - paid - burned - residual)
+		await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+
 		// 2. Holders burn until the universe's fork threshold is below the game's non-decision threshold.
 		for (const holder of everyone) {
 			if ((await threshold()) < nonDecision) break
@@ -157,13 +154,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		paid += thirdExpected.payout
 		burned += thirdExpected.burn
 
-		// 4. What the winners are not owed is neither stuck nor paid twice: it burns in the terminal sweep.
-		expect(await e2e.gameBalance(child.game)).toBe(backing - paid - burned)
-		await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Principal remains')
-		expect(await e2e.claimLocal(r6, child.pool, NO, [0n], r3.account.address)).toBe(0n)
-		const residual = await e2e.gameBalance(child.game)
-		expect(residual).toBeGreaterThanOrEqual(25n * K)
-		await e2e.sweep(r6, child.game)
+		// 4. The surplus was already burned, so the claims empty custody exactly.
 		expect(await e2e.gameBalance(child.game)).toBe(0n)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(await e2e.rep(A, child.pool)).toBe(0n)

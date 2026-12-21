@@ -146,7 +146,7 @@ function setBalanceAtIndex(balancesAttoRep: EscalationBalanceTuple, index: numbe
 
 /**
  * Projects the deposit an open game accepts, or undefined when it rejects the amount.
- * The first ordinary offer must cover 1.3 times the effective start bond, rounded up to whole attoREP and capped at the threshold.
+ * The first ordinary offer must cover 1.3 times the effective start bond, rounded up to whole attoREP and capped at the threshold. Later offers have no minimum.
  */
 export function projectEscalationDeposit({
 	forkContinuation = false,
@@ -165,7 +165,7 @@ export function projectEscalationDeposit({
 }): ProjectedEscalationDeposit | undefined {
 	const outcomeIndex = getEscalationOutcomeIndex(outcome)
 	const currentBalanceAttoRep = balancesAttoRep[outcomeIndex]
-	if (currentBalanceAttoRep >= nonDecisionThresholdAttoRep || amountAttoRep < startBondAttoRep) return undefined
+	if (currentBalanceAttoRep >= nonDecisionThresholdAttoRep || amountAttoRep <= 0n) return undefined
 	if (!forkContinuation && balancesAttoRep.every(balance => balance === 0n)) {
 		const minimum = minimumFirstReportAttoRep(startBondAttoRep, nonDecisionThresholdAttoRep)
 		if (minimum === undefined || amountAttoRep < minimum) return undefined
@@ -209,82 +209,23 @@ export function projectEscalationEndTime({ activationTime, balancesAttoRep, nonD
 	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
 }
 
-function getWinningWithdrawalAmount({
-	bindingCapitalAttoRep,
-	depositAmountAttoRep,
-	principalAttoRep = depositAmountAttoRep,
-	depositEndAttoRep,
-	depositStartAttoRep,
-	winningOutcomeBalanceAttoRep,
-}: {
-	bindingCapitalAttoRep: bigint
-	depositAmountAttoRep: bigint
-	principalAttoRep?: bigint
-	depositEndAttoRep: bigint
-	depositStartAttoRep: bigint
-	winningOutcomeBalanceAttoRep: bigint
-}) {
+type WinningEscalationDeposit = { bindingCapitalAttoRep: bigint; depositAmountAttoRep: bigint; cumulativeAmountAttoRep: bigint; winningOutcomeBalanceAttoRep: bigint }
+
+/**
+ * Mirrors `EscalationGameMath.computeWinningWithdrawal`: claims partition one cumulative payout curve and one
+ * cumulative haircut curve, so rounding never leaves a remainder. A fork that prepaid the haircut burns nothing at the claim.
+ */
+export function getWinningEscalationDepositClaim({ bindingCapitalAttoRep, depositAmountAttoRep, cumulativeAmountAttoRep, winningOutcomeBalanceAttoRep }: WinningEscalationDeposit) {
 	const rewardEligibleCapAttoRep = bindingCapitalAttoRep + bindingCapitalAttoRep / 2n
 	const rewardEligiblePrincipalAttoRep = winningOutcomeBalanceAttoRep < rewardEligibleCapAttoRep ? winningOutcomeBalanceAttoRep : rewardEligibleCapAttoRep
-	let amountToWithdrawAttoRep: bigint
-	if (rewardEligiblePrincipalAttoRep === 0n) {
-		amountToWithdrawAttoRep = principalAttoRep
-	} else {
-		const eligibleEndAttoRep = depositEndAttoRep < rewardEligibleCapAttoRep ? depositEndAttoRep : rewardEligibleCapAttoRep
-		const rewardEligibleDepositAttoRep = eligibleEndAttoRep > depositStartAttoRep ? eligibleEndAttoRep - depositStartAttoRep : 0n
-		const cappedRewardEligibleDepositAttoRep = rewardEligibleDepositAttoRep > depositAmountAttoRep ? depositAmountAttoRep : rewardEligibleDepositAttoRep
-		const rewardPoolAttoRep = (bindingCapitalAttoRep * 3n) / 5n
-		const rewardAttoRep = (cappedRewardEligibleDepositAttoRep * rewardPoolAttoRep) / rewardEligiblePrincipalAttoRep
-		amountToWithdrawAttoRep = principalAttoRep + rewardAttoRep
+	if (rewardEligiblePrincipalAttoRep === 0n) return { payoutAttoRep: depositAmountAttoRep, haircutAttoRep: 0n }
+	const share = (poolAttoRep: bigint) => {
+		const cumulative = (end: bigint) => ((end < rewardEligibleCapAttoRep ? end : rewardEligibleCapAttoRep) * poolAttoRep) / rewardEligiblePrincipalAttoRep
+		return cumulative(cumulativeAmountAttoRep) - cumulative(cumulativeAmountAttoRep - depositAmountAttoRep)
 	}
-	return amountToWithdrawAttoRep
+	return { payoutAttoRep: depositAmountAttoRep + share((bindingCapitalAttoRep * 3n) / 5n), haircutAttoRep: share((bindingCapitalAttoRep * 2n) / 5n) }
 }
 
-export function getWinningEscalationDepositClaimAmount({
-	bindingCapitalAttoRep,
-	depositAmountAttoRep,
-	cumulativeAmountAttoRep,
-	winningOutcomeBalanceAttoRep,
-	ordinarySettlement = false,
-}: {
-	bindingCapitalAttoRep: bigint
-	depositAmountAttoRep: bigint
-	cumulativeAmountAttoRep: bigint
-	winningOutcomeBalanceAttoRep: bigint
-	ordinarySettlement?: boolean
-}) {
-	if (ordinarySettlement) {
-		const cumulativePayout = (end: bigint) => getWinningWithdrawalAmount({ bindingCapitalAttoRep, depositAmountAttoRep: end, depositEndAttoRep: end, depositStartAttoRep: 0n, winningOutcomeBalanceAttoRep })
-		return cumulativePayout(cumulativeAmountAttoRep) - cumulativePayout(cumulativeAmountAttoRep - depositAmountAttoRep)
-	}
-	return getWinningWithdrawalAmount({
-		bindingCapitalAttoRep,
-		depositAmountAttoRep,
-		depositEndAttoRep: cumulativeAmountAttoRep,
-		depositStartAttoRep: cumulativeAmountAttoRep - depositAmountAttoRep,
-		winningOutcomeBalanceAttoRep,
-	})
-}
-
-export function getWinningImportedEscalationDepositClaimAmount({
-	bindingCapitalAttoRep,
-	depositAmountAttoRep,
-	principalAttoRep,
-	postDepositCumulativeAmountAttoRep,
-	winningOutcomeBalanceAttoRep,
-}: {
-	bindingCapitalAttoRep: bigint
-	depositAmountAttoRep: bigint
-	principalAttoRep?: bigint
-	postDepositCumulativeAmountAttoRep: bigint
-	winningOutcomeBalanceAttoRep: bigint
-}) {
-	return getWinningWithdrawalAmount({
-		bindingCapitalAttoRep,
-		depositAmountAttoRep,
-		principalAttoRep: principalAttoRep ?? depositAmountAttoRep,
-		depositEndAttoRep: postDepositCumulativeAmountAttoRep,
-		depositStartAttoRep: postDepositCumulativeAmountAttoRep - depositAmountAttoRep,
-		winningOutcomeBalanceAttoRep,
-	})
+export function getWinningEscalationDepositClaimAmount(deposit: WinningEscalationDeposit) {
+	return getWinningEscalationDepositClaim(deposit).payoutAttoRep
 }

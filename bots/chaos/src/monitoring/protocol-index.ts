@@ -85,9 +85,8 @@ const BID_SUBMITTED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSubmitted'
 const BID_SETTLED = abiEventTopic(securityPoolRepairAuctionAbi, 'BidSettled')
 const REFUND_WITHDRAWN = abiEventTopic(securityPoolRepairAuctionAbi, 'RefundWithdrawn')
 const DEPOSIT_ON_OUTCOME = abiEventTopic(escalationGameAbi, 'DepositOnOutcome')
-const ORDINARY_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'OrdinarySettlementInitialized')
+const GAME_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'GameSettlementInitialized')
 const CLAIM_DEPOSIT = abiEventTopic(escalationGameAbi, 'ClaimDeposit')
-const LOSING_DEPOSIT_SETTLED = abiEventTopic(escalationGameAbi, 'LosingDepositSettled')
 const MIGRATION_REP_SPLIT = abiEventTopic(zoltarAbi, 'MigrationRepSplit')
 const UINT248_LIMIT = 1n << 248n
 const MAXIMUM_ACTIVE_SIGNER_REPORTS = 64
@@ -383,7 +382,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 			fetchProtocolLogs(context.client, { address: context.openOracle, fromBlock, toBlock, topics: [REPORT_SUBMITTED, REPORT_DISPUTED, REPORT_SETTLED] }),
 			fetchProtocolLogs(context.client, { address: context.zoltar, fromBlock, toBlock, topics: [MIGRATION_REP_SPLIT] }),
 			context.auctionAddresses.length === 0 ? [] : fetchProtocolLogs(context.client, { address: [...context.auctionAddresses], fromBlock, toBlock, topics: [BID_SUBMITTED, BID_SETTLED, REFUND_WITHDRAWN] }),
-			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, LOSING_DEPOSIT_SETTLED, ORDINARY_SETTLEMENT_INITIALIZED] }),
+			context.escalationGames.length === 0 ? [] : fetchProtocolLogs(context.client, { address: context.escalationGames.map(route => route.escalationGame), fromBlock, toBlock, topics: [DEPOSIT_ON_OUTCOME, CLAIM_DEPOSIT, GAME_SETTLEMENT_INITIALIZED] }),
 		])
 		const oracleLogs = orderedCanonicalLogs(rawOracleLogs, fromBlock, toBlock, 'OpenOracle report index')
 		for (const log of oracleLogs) {
@@ -484,7 +483,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 		if (context.escalationGames.length > 0) {
 			const routeByGame = new Map(context.escalationGames.map(route => [route.escalationGame.toLowerCase(), route]))
 			const escalationLogs = orderedCanonicalLogs(rawEscalationLogs, fromBlock, toBlock, 'Escalation deposit index')
-			// Claims and losing settlements name a game's own deposit by its packed id.
+			// Claims name a game's own deposit by its packed id.
 			const consume = (game: Address, depositId: string) => {
 				const deposit = escalationDeposits.find(candidate => sameAddress(candidate.escalationGame, game) && candidate.depositId === depositId)
 				if (deposit !== undefined) deposit.claimed = true
@@ -504,17 +503,15 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 					const deposit: EscalationDepositSnapshot = { amountAttoRep, claimed: false, depositId: escalationDepositId(route.escalationGame, outcome, depositIndex).toString(), depositIndex: depositIndex.toString(), escalationGame: route.escalationGame, outcome, pool: route.pool, vault }
 					if (existing === undefined) escalationDeposits.push(deposit)
 					else Object.assign(existing, deposit)
-				} else if (topic0 === ORDINARY_SETTLEMENT_INITIALIZED) {
-					const winningOutcome = bigintToSafeNumber(topicUnsigned(log.topics[1], 'Ordinary settlement outcome'), 'Ordinary settlement outcome')
-					if (winningOutcome > 2) throw new Error('Ordinary settlement outcome is out of range')
+				} else if (topic0 === GAME_SETTLEMENT_INITIALIZED) {
+					const winningOutcome = bigintToSafeNumber(topicUnsigned(log.topics[1], 'Game settlement outcome'), 'Game settlement outcome')
+					if (winningOutcome > 2) throw new Error('Game settlement outcome is out of range')
 					// Retired losing rights are terminal without individual claim/consumption logs.
 					for (const deposit of escalationDeposits) {
 						if (sameAddress(deposit.escalationGame, route.escalationGame) && deposit.outcome !== winningOutcome) deposit.claimed = true
 					}
 				} else if (topic0 === CLAIM_DEPOSIT) {
 					consume(route.escalationGame, topicUnsigned(log.topics[3], 'Claimed deposit id').toString())
-				} else if (topic0 === LOSING_DEPOSIT_SETTLED) {
-					consume(route.escalationGame, topicUnsigned(log.topics[1], 'Settled deposit id').toString())
 				}
 			}
 		}

@@ -1,7 +1,7 @@
 import { escalationDepositId, type ForkedCarryWithdrawalPresenceSnapshot, type ForkedCarryWithdrawalSnapshot } from '../operations/carry-types.ts'
 import { getAddress, keccak256, toHex, zeroAddress, type Address, type Hash } from '@zoltar/bot-shared/ethereum'
 import { escalationGameAbi, questionLedgerAbi, questionForkerAbi } from '@zoltar/bot-shared/contracts/abi'
-import { computeWinningEconomics } from './carry-withdrawal-economics.ts'
+import { getWinningEscalationDepositClaim } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { DISCOVERY_RPC_CONCURRENCY, drainConcurrent, mapWithConcurrency, type ChaosReadClient } from './discovery-client.ts'
 
 const PAGE_SIZE = 30n
@@ -116,7 +116,7 @@ export async function scanCarriedDeposits(context: {
 	// Rotate which bounded subset is simulated so every candidate is eventually verified.
 	const start = candidates.length === 0 ? 0 : Number(blockNumber % BigInt(candidates.length))
 	const selected = candidates.filter((_, position) => (position - start + candidates.length) % candidates.length < CARRIED_DEPOSIT_MAXIMUM_WITHDRAWALS)
-	const bindingCapitalByGame = new Map<string, Promise<bigint>>()
+	const claimTermsByGame = new Map<string, Promise<readonly [bigint, boolean]>>()
 	const verified = await mapWithConcurrency(selected, Math.min(2, DISCOVERY_RPC_CONCURRENCY), async (candidate): Promise<ForkedCarryWithdrawalSnapshot | undefined> => {
 		if (candidate.forker.toLowerCase() !== context.questionForker.toLowerCase()) throw new Error('Carried deposit pool uses an unexpected forker')
 		const [poolState, resolved, resolution, poolOutcome] = await drainConcurrent([
@@ -128,24 +128,24 @@ export async function scanCarriedDeposits(context: {
 		if (Number(poolState) !== 0 || !resolved || Number(resolution) !== candidate.outcome || Number(poolOutcome) !== candidate.outcome) return undefined
 		const claim = { originGame: candidate.originGame, depositIndex: BigInt(candidate.depositIndex) }
 		const key = candidate.game.toLowerCase()
-		let gameBindingCapital = bindingCapitalByGame.get(key)
-		if (gameBindingCapital === undefined) {
-			gameBindingCapital = client.readContract({ abi: escalationGameAbi, address: candidate.game, blockNumber, functionName: 'getBindingCapitalAttoRep' })
-			bindingCapitalByGame.set(key, gameBindingCapital)
+		let claimTerms = claimTermsByGame.get(key)
+		if (claimTerms === undefined) {
+			claimTerms = drainConcurrent([client.readContract({ abi: escalationGameAbi, address: candidate.game, blockNumber, functionName: 'getBindingCapitalAttoRep' }), client.readContract({ abi: escalationGameAbi, address: candidate.game, blockNumber, functionName: 'winnerHaircutPaidByFork' })])
+			claimTermsByGame.set(key, claimTerms)
 		}
-		const [bindingCapital, gameWithdrawal, simulation] = await drainConcurrent([
-			gameBindingCapital,
+		const [[bindingCapital, haircutPaidByFork], gameWithdrawal, simulation] = await drainConcurrent([
+			claimTerms,
 			client.simulateContract({ abi: escalationGameAbi, address: candidate.game, account: candidate.pool, args: [claim.originGame, candidate.outcome, claim.depositIndex], blockNumber, functionName: 'claimCarriedDeposit' }),
 			client.simulateContract({ abi: questionLedgerAbi, address: candidate.pool, account: context.wallet, args: [candidate.outcome, [claim]], blockNumber, functionName: 'withdrawForkedEscalationDeposits' }),
 		])
-		const economics = computeWinningEconomics({
+		const economics = getWinningEscalationDepositClaim({
 			bindingCapitalAttoRep: bindingCapital,
 			cumulativeAmountAttoRep: candidate.cumulativeAmountAttoRep,
 			depositAmountAttoRep: candidate.amountAttoRep,
 			winningOutcomeBalanceAttoRep: candidate.winningBalanceAttoRep,
 		})
 		const [depositor, amountToWithdrawAttoRep, originalDepositAmountAttoRep] = gameWithdrawal.result
-		if (simulation.result !== undefined || depositor.toLowerCase() !== candidate.depositor.toLowerCase() || originalDepositAmountAttoRep !== candidate.amountAttoRep || amountToWithdrawAttoRep !== economics.amountToWithdrawAttoRep) throw new Error('Carried deposit withdrawal simulation differs from derived economics')
+		if (simulation.result !== undefined || depositor.toLowerCase() !== candidate.depositor.toLowerCase() || originalDepositAmountAttoRep !== candidate.amountAttoRep || amountToWithdrawAttoRep !== economics.payoutAttoRep) throw new Error('Carried deposit withdrawal simulation differs from derived economics')
 		return {
 			pool: candidate.pool,
 			game: candidate.game,
@@ -156,8 +156,9 @@ export async function scanCarriedDeposits(context: {
 			amountAttoRep: candidate.amountAttoRep.toString(),
 			depositIndex: candidate.depositIndex,
 			depositId: candidate.depositId,
-			amountToWithdrawAttoRep: economics.amountToWithdrawAttoRep.toString(),
-			burnAmountAttoRep: economics.burnAmountAttoRep.toString(),
+			amountToWithdrawAttoRep: economics.payoutAttoRep.toString(),
+			// `ClaimDeposit` reports only REP burned by the claim itself.
+			burnAmountAttoRep: (haircutPaidByFork ? 0n : economics.haircutAttoRep).toString(),
 			preflightExpectedResult: '0x',
 		}
 	})

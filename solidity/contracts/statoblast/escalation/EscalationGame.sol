@@ -44,21 +44,21 @@ contract EscalationGame is IEscalationGameEvents {
 	bool public winnerHaircutPaidByFork;
 	BinaryOutcomes.BinaryOutcome public fixedQuestionOutcome;
 	NonDecisionState public nonDecisionState;
-	bool public ordinarySettlementInitialized;
-	BinaryOutcomes.BinaryOutcome internal ordinarySettlementOutcome;
-	uint256 public ordinaryWinningReserveAttoRep;
+	bool public settlementInitialized;
+	BinaryOutcomes.BinaryOutcome internal settlementOutcome;
+	uint256 public winningReserveAttoRep;
 	// The curve second at which the current binding capital is crossed; the deadline is `startTime` plus it.
 	uint256 internal cachedBindingCapitalAttoRep;
 	uint256 internal cachedFinalityElapsed;
 
 	function _escrowedRepOfDepositor(address depositor) internal view returns (uint256 amountAttoRep) {
 		uint256[3] storage principal = localUnresolvedPrincipalByDepositor[depositor];
-		if (ordinarySettlementInitialized) return principal[uint8(ordinarySettlementOutcome)];
+		if (settlementInitialized) return principal[uint8(settlementOutcome)];
 		return principal[0] + principal[1] + principal[2];
 	}
 
-	function _isRetiredOrdinaryOutcome(uint8 outcomeIndex) internal view returns (bool) {
-		return ordinarySettlementInitialized && outcomeIndex != uint8(ordinarySettlementOutcome);
+	function _isRetiredOutcome(uint8 outcomeIndex) internal view returns (bool) {
+		return settlementInitialized && outcomeIndex != uint8(settlementOutcome);
 	}
 
 	// Bindings, authorization, and REP custody
@@ -75,10 +75,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @notice A winning deposit was claimed. `depositId` names the game that accepted it, its outcome and its
 	/// index there. burnAmountAttoRep is the REP actually burned by this claim, excluding prepaid haircuts.
 	event ClaimDeposit(address indexed depositor, BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 originalDepositAmountAttoRep, uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep, bool transferredRep);
-	/// @notice A fork continuation released the escrow of its own deposit `depositId` on a losing outcome.
-	event LosingDepositSettled(uint256 indexed depositId, address indexed depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep);
 	event VaultEscrowUpdated(address indexed vault, uint256 disputeStakedRepByVaultAttoRep);
-	event ForkContinuationResidualRepBurned(uint256 amountAttoRep);
 
 	modifier onlyQuestionLedger() {
 		require(msg.sender == address(questionLedger()), 'Only question ledger');
@@ -255,15 +252,6 @@ contract EscalationGame is IEscalationGameEvents {
 		return EscalationGameMath.medianBalanceAttoRep(getOutcomeBalancesAttoRep());
 	}
 
-	/// @dev Ordinary claims partition one cumulative payout curve. Continuation claims, local or
-	/// carried, pay the recorded deposit's principal and reward coordinates directly.
-	function _computeWinningWithdrawal(uint8 outcomeIndex, uint256 depositAmountAttoRep, uint256 cumulativeAmountAttoRep) internal view returns (uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep) {
-		uint256 bindingCapitalAttoRep = getBindingCapitalAttoRep();
-		uint256 winningOutcomeBalanceAttoRep = outcomeState[outcomeIndex].balanceAttoRep;
-		if (ordinarySettlementInitialized) return EscalationGameMath.computeOrdinaryWinningWithdrawal(depositAmountAttoRep, cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
-		return EscalationGameMath.computeAllocatedWinningWithdrawal(depositAmountAttoRep, cumulativeAmountAttoRep, bindingCapitalAttoRep, winningOutcomeBalanceAttoRep);
-	}
-
 	function getOutcomeBalancesAttoRep() public view returns (uint256[3] memory balancesAttoRep) {
 		balancesAttoRep[0] = outcomeState[0].balanceAttoRep;
 		balancesAttoRep[1] = outcomeState[1].balanceAttoRep;
@@ -277,7 +265,7 @@ contract EscalationGame is IEscalationGameEvents {
 		OutcomeState storage state = outcomeState[outcomeIndex];
 		stateView.balanceAttoRep = state.balanceAttoRep;
 		stateView.inheritedUnresolvedTotalAttoRep = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, getFinalQuestionResolution());
-		stateView.localUnresolvedTotalAttoRep = _isRetiredOrdinaryOutcome(outcomeIndex) ? 0 : state.localUnresolvedTotalAttoRep;
+		stateView.localUnresolvedTotalAttoRep = _isRetiredOutcome(outcomeIndex) ? 0 : state.localUnresolvedTotalAttoRep;
 		stateView.depositCount = state.deposits.length;
 	}
 
@@ -285,7 +273,7 @@ contract EscalationGame is IEscalationGameEvents {
 	function getCarryTotalsAttoRep() public view returns (uint256[3] memory carryTotalsAttoRep) {
 		BinaryOutcomes.BinaryOutcome finalResolution = getFinalQuestionResolution();
 		for (uint8 outcomeIndex = 0; outcomeIndex < 3; outcomeIndex++) {
-			if (_isRetiredOrdinaryOutcome(outcomeIndex)) continue;
+			if (_isRetiredOutcome(outcomeIndex)) continue;
 			carryTotalsAttoRep[outcomeIndex] = _getEffectiveInheritedUnresolvedTotalAttoRep(outcomeIndex, finalResolution) + outcomeState[outcomeIndex].localUnresolvedTotalAttoRep;
 		}
 	}
@@ -314,7 +302,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @notice Whether a claim or settlement in this game consumed `depositId`, one of its own deposits or a carried one.
-	/// @dev A losing deposit of a settled ordinary game is retired without being consumed.
+	/// @dev A losing deposit of a settled game is retired without being consumed.
 	function isConsumed(uint256 depositId) external view returns (bool) {
 		return consumedDeposits[depositId];
 	}
@@ -360,34 +348,33 @@ contract EscalationGame is IEscalationGameEvents {
 		return state.inheritedUnresolvedTotalAttoRep;
 	}
 
-	/// @dev Ordinary settlement retires all losing principal at once. A claim
-	/// reserves the winners' REP without sweeping the residual to the ledger.
-	function _reserveOrdinaryWinnings(address ledger) private returns (ISecurityPoolReporterLedger custody) {
+	/// @dev Settlement retires all losing principal at once and reserves the winners' REP. Winning deposits, local and
+	/// carried, partition the winning balance, so the reserve needs no visit to any of them.
+	/// The payout and burn together never exceed the winning balance plus the median, which custody holds until a fork
+	/// prepays the burn from it.
+	function _reserveWinnings(address ledger) private returns (ISecurityPoolReporterLedger custody) {
 		BinaryOutcomes.BinaryOutcome outcome = getFinalQuestionResolution();
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		uint256 winningPrincipal = outcomeState[uint8(outcome)].balanceAttoRep;
-		(uint256 payout, uint256 burn) = EscalationGameMath.computeOrdinaryWinningWithdrawal(winningPrincipal, winningPrincipal, getBindingCapitalAttoRep(), winningPrincipal);
-		ordinaryWinningReserveAttoRep = payout + burn;
+		(uint256 payout, uint256 burn) = EscalationGameMath.computeCumulativeWinningWithdrawal(winningPrincipal, getBindingCapitalAttoRep(), winningPrincipal);
+		// A prepaid haircut never exceeds the burn it replaces, rounded up, so custody still covers the payout.
+		winningReserveAttoRep = winnerHaircutPaidByFork ? payout : payout + burn;
 		custody = EscalationGameRepCustody.ledger(ledger);
-		require(EscalationGameRepCustody.balance(custody) >= ordinaryWinningReserveAttoRep, 'Winner reserve underfunded');
-		ordinarySettlementOutcome = outcome;
-		ordinarySettlementInitialized = true;
-		emit OrdinarySettlementInitialized(outcome, winningPrincipal, ordinaryWinningReserveAttoRep);
+		require(EscalationGameRepCustody.balance(custody) >= winningReserveAttoRep, 'Winner reserve underfunded');
+		settlementOutcome = outcome;
+		settlementInitialized = true;
+		emit GameSettlementInitialized(outcome, winningPrincipal, winningReserveAttoRep);
 	}
 
-	function _settleOrdinaryGame(bool releaseSurplus) internal returns (uint256) {
-		require(!forkContinuation && nonDecisionState == NonDecisionState.None, 'Not ordinary settlement');
+	/// @dev Burns everything in custody above the winners' reserve, without waiting for any claim.
+	function _settleGame() private returns (uint256 amount) {
 		address ledger = address(questionLedger());
-		// Once the reserve is fixed, later claims need no custody lookup here.
-		if (ordinarySettlementInitialized && !releaseSurplus) return 0;
-		ISecurityPoolReporterLedger custody = ordinarySettlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveOrdinaryWinnings(ledger);
-		if (!releaseSurplus) return 0;
-		uint256 amount = EscalationGameRepCustody.balance(custody) - ordinaryWinningReserveAttoRep;
+		ISecurityPoolReporterLedger custody = settlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveWinnings(ledger);
+		amount = EscalationGameRepCustody.balance(custody) - winningReserveAttoRep;
 		if (amount == 0) return 0;
 		EscalationGameRepCustody.transfer(custody, ledger, amount);
 		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
-		emit OrdinaryResidualRepBurned(amount);
-		return amount;
+		emit ResidualRepBurned(amount);
 	}
 
 	/// @dev Copies per-outcome carry and resolution balances from the source named by the forker's reporter ledger lookup.
@@ -410,7 +397,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev The question ledger has transferred the REP and previewed this exact deposit in the same call,
-	/// enforcing the open game, start bond, remaining room and tie trim. Records it and returns its id.
+	/// enforcing the open game, opening minimum, remaining room and tie trim. Records it and returns its id.
 	function _recordDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeRepAmountAttoRep) internal returns (uint256 depositId) {
 		address ledger = address(questionLedger());
 		// Indexing outcomeState panics for None.
@@ -517,97 +504,61 @@ contract EscalationGame is IEscalationGameEvents {
 	// Settlement and claims
 	function getLocalUnresolvedPrincipalByVaultAndOutcome(address vault, BinaryOutcomes.BinaryOutcome outcome) external view returns (uint256) {
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'No outcome');
-		if (_isRetiredOrdinaryOutcome(uint8(outcome))) return 0;
+		if (_isRetiredOutcome(uint8(outcome))) return 0;
 		return localUnresolvedPrincipalByDepositor[vault][uint8(outcome)];
 	}
 
 	/// @notice Pays a winning claim of `originGame`'s deposit `depositIndex` on `outcome`, carried into this continuation.
 	function claimCarriedDeposit(address originGame, BinaryOutcomes.BinaryOutcome outcome, uint256 depositIndex) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
-		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		require(outcome == questionResolution, 'Not winning outcome');
-		uint8 outcomeIndex = uint8(outcome);
-		(Deposit memory deposit, uint256 depositId) = _consumeCarriedDeposit(outcomeIndex, originGame, depositIndex);
-		depositor = deposit.depositor;
-		originalDepositAmountAttoRep = deposit.amountAttoRep;
-		uint256 burnAmountAttoRep;
-		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(outcomeIndex, deposit.amountAttoRep, deposit.cumulativeAmountAttoRep);
-		_payCarriedClaim(depositor, amountToWithdrawAttoRep, burnAmountAttoRep);
-		if (winnerHaircutPaidByFork) {
-			emit WinningHaircutPrepaid(outcome, depositId, burnAmountAttoRep);
-		} else {
-			_burnRep(burnAmountAttoRep);
-		}
-		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, winnerHaircutPaidByFork ? 0 : burnAmountAttoRep, true);
+		require(_settledOutcome() == outcome, 'Not winning outcome');
+		(Deposit memory deposit, uint256 depositId) = _consumeCarriedDeposit(uint8(outcome), originGame, depositIndex);
+		return _payWinningDeposit(deposit, depositId, outcome);
 	}
 
-	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) public onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
+	/// @notice Pays this game's own winning deposit. Settlement retired the losing deposits together, so claiming one
+	/// changes nothing and returns a zero payout every time.
+	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		require(nonDecisionState == NonDecisionState.None, 'Non-decision done');
-		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
-		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		if (!forkContinuation) _settleOrdinaryGame({ releaseSurplus: false });
-		if (outcome == questionResolution) return _claimDepositForWinning(depositIndex, outcome);
-		return _settleLosingDeposit(depositIndex, outcome);
-	}
-
-	/// @dev Ordinary losers were retired in aggregate. Reading their receipt
-	/// again is harmless. Continuations still settle each local loser once.
-	function _settleLosingDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) private returns (address, uint256, uint256) {
-		if (!forkContinuation) {
+		if (_settledOutcome() != outcome) {
 			Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
 			require(depositIndex < deposits.length, 'Bad deposit index');
 			return (deposits[depositIndex].depositor, 0, deposits[depositIndex].amountAttoRep);
 		}
 		(Deposit memory deposit, uint256 depositId) = _consumeLocalDeposit(uint8(outcome), depositIndex);
-		emit LosingDepositSettled(depositId, deposit.depositor, outcome, deposit.amountAttoRep);
 		_emitVaultEscrowUpdated(deposit.depositor);
-		return (deposit.depositor, 0, deposit.amountAttoRep);
+		return _payWinningDeposit(deposit, depositId, outcome);
 	}
 
-	function sweepResidualRepToQuestionLedger() external {
-		BinaryOutcomes.BinaryOutcome questionResolution = getFinalQuestionResolution();
-		require(questionResolution != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
-		if (!forkContinuation) {
-			require(_settleOrdinaryGame({ releaseSurplus: true }) > 0, 'No sweepable REP');
-			return;
-		}
-		// A continuation never settles as an ordinary game, and once final only the
-		// resolved outcome keeps its inherited principal.
-		require(outcomeState[uint8(questionResolution)].inheritedUnresolvedTotalAttoRep + outcomeState[0].localUnresolvedTotalAttoRep + outcomeState[1].localUnresolvedTotalAttoRep + outcomeState[2].localUnresolvedTotalAttoRep == 0, 'Principal remains');
-		// No principal remains, so all REP still in custody is inherited backing no claim can spend.
-		uint256 amountAttoRep = getDisputeBackingAttoRep();
-		require(amountAttoRep > 0, 'No sweepable REP');
-		// Continuation backing predates every child-local owner class. Burning its
-		// terminal residual prevents both late capture and ownerless stranding.
-		_burnRep(amountAttoRep);
-		emit ForkContinuationResidualRepBurned(amountAttoRep);
+	/// @dev The winning outcome, reserving its payouts on the first claim. Surplus stays for `settleGame`.
+	function _settledOutcome() private returns (BinaryOutcomes.BinaryOutcome) {
+		if (!settlementInitialized) _reserveWinnings(address(questionLedger()));
+		return settlementOutcome;
 	}
 
-	function settleOrdinaryGame() external {
-		_settleOrdinaryGame({ releaseSurplus: true });
-	}
-
-	/// @dev Ordinary games were settled by the caller, so their winning outcome is already fixed.
-	function _claimDepositForWinning(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) private returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		(Deposit memory deposit, uint256 depositId) = _consumeLocalDeposit(uint8(outcome), depositIndex);
+	/// @dev Pays a consumed winning deposit and its burn from the reserve; a haircut the fork prepaid spends nothing.
+	function _payWinningDeposit(Deposit memory deposit, uint256 depositId, BinaryOutcomes.BinaryOutcome outcome) private returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
 		depositor = deposit.depositor;
 		originalDepositAmountAttoRep = deposit.amountAttoRep;
 		uint256 burnAmountAttoRep;
-		(amountToWithdrawAttoRep, burnAmountAttoRep) = _computeWinningWithdrawal(uint8(outcome), deposit.amountAttoRep, deposit.cumulativeAmountAttoRep);
-		if (ordinarySettlementInitialized) ordinaryWinningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
-		_emitVaultEscrowUpdated(depositor);
+		(amountToWithdrawAttoRep, burnAmountAttoRep) = EscalationGameMath.computeWinningWithdrawal(deposit.amountAttoRep, deposit.cumulativeAmountAttoRep, getBindingCapitalAttoRep(), outcomeState[uint8(outcome)].balanceAttoRep);
+		if (winnerHaircutPaidByFork) {
+			emit WinningHaircutPrepaid(outcome, depositId, burnAmountAttoRep);
+			burnAmountAttoRep = 0;
+		}
+		winningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
 		_burnRep(burnAmountAttoRep);
 		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep, true);
 		_transferRep(depositor, amountToWithdrawAttoRep);
 	}
 
-	/// @dev Pays a carried claim from custody, which must hold its payout and any haircut it burns;
-	/// a prepaid haircut spends nothing.
-	function _payCarriedClaim(address depositor, uint256 amountAttoRep, uint256 burnAmountAttoRep) private {
-		// Losing local principal may already be settled while its tokens still fund this reward.
-		ISecurityPoolReporterLedger custody = EscalationGameRepCustody.ledger(address(questionLedger()));
-		require(EscalationGameRepCustody.balance(custody) >= amountAttoRep + (winnerHaircutPaidByFork ? 0 : burnAmountAttoRep), 'Escrow low');
-		EscalationGameRepCustody.transfer(custody, depositor, amountAttoRep);
+	/// @notice Reserves the winners' REP once the question is final and burns the rest. Succeeds when nothing is left to burn.
+	function settleGame() external {
+		_settleGame();
+	}
+
+	/// @notice `settleGame`, but reverts when there is nothing to burn.
+	function sweepResidualRepToQuestionLedger() external {
+		require(_settleGame() > 0, 'No sweepable REP');
 	}
 
 	// Initialization and deposit entrypoints
@@ -636,8 +587,9 @@ contract EscalationGame is IEscalationGameEvents {
 		_resumeFromFork();
 	}
 
-	function _minimumDepositAttoRep() private view returns (uint256) {
-		if (!_isFirstOrdinaryDeposit()) return startBondAttoRep;
+	/// @dev Only a new game's first report has a minimum: it starts the clock and must buy its reporter time to reply.
+	/// Any later deposit moves the deadline by what it adds to the median, so its size needs no minimum.
+	function _openingMinimumAttoRep() private view returns (uint256) {
 		// At the reference 1.1 REP bond and 275,000 REP threshold, one day on the 49-day
 		// curve costs (275,000 / 1.1)^(1/49) ≈ 1.289 bonds. Round to a fixed 1.3×.
 		// Round up to whole attoREP, capped at the most an outcome can accept.
@@ -650,8 +602,8 @@ contract EscalationGame is IEscalationGameEvents {
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes the median and a provisional leader exists.
 		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
-		require(amountAttoRep >= _minimumDepositAttoRep(), 'Invalid deposit preview');
-		// A full outcome has no room, so the math accepts nothing and the check below rejects it.
+		require(amountAttoRep != 0 && (!_isFirstOrdinaryDeposit() || amountAttoRep >= _openingMinimumAttoRep()), 'Invalid deposit preview');
+		// A full outcome has no room and a one-attoREP tie is trimmed away: the math accepts nothing and the check below rejects both.
 		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());
 		require(acceptedAmountAttoRep != 0, 'Invalid deposit preview');
 	}
