@@ -33,7 +33,7 @@ function getDisplayNumber({ compactDust, decimals, exactWhenRoundedToZero, notat
 	const absoluteValue = value < 0n ? -value : value
 	if (exactWhenRoundedToZero && absoluteValue < 10n ** BigInt(Math.max(units - decimals, 0))) return { approximate: false, text: formatCurrencyBalance(value, units) }
 	const smallestShown = 10n ** BigInt(Math.max(units - decimals, 0))
-	if (compactDust && value > 0n && value < smallestShown) return { approximate: true, text: `< ${formatCurrencyBalance(smallestShown, units)}` }
+	if (compactDust && value > 0n && value < smallestShown) return { approximate: true, text: commonCopy.formatBelowValue(formatCurrencyBalance(smallestShown, units)) }
 	const formatted = formatAmount(value, { decimals, notation, rounding, units })
 	return { approximate: formatted.approximate, text: withApproximateMarker(formatted) }
 }
