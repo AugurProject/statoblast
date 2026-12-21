@@ -8,7 +8,6 @@ import { getReportingMaxContribution } from '../lib/reportingMaxContribution.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as reportingCopy from '../../../copy/reporting.js'
 import { useId, useRef } from 'preact/hooks'
-import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import { RepAmount } from './RepAmount.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
 import { AmountField } from '@zoltar/ui-core-shared/components/AmountField.js'
@@ -382,7 +381,7 @@ export function ReportingSection({
 									detail={
 										<>
 											{reportingCopy.currentEscalationDisputeStakeLead}
-											<CurrencyValue value={actualReportDepositAmount} suffix={commonCopy.rep} />
+											<RepAmount value={actualReportDepositAmount} />
 											{reportingCopy.formatAcceptedAmountTail(reportContributionPreview?.tieAdjusted === true)}
 										</>
 									}

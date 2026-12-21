@@ -185,6 +185,12 @@ describe('redesigned question report', () => {
 		expect(text(takeLead)).toContain('(< 0.01 REP')
 		await act(() => fireEvent.click(takeLead))
 		expect(amounts).toEqual(['0.000000000000000002'])
+		await view.cleanup()
+
+		// Two attoREP would tie, so the offer is trimmed to one.
+		const trimmed = await renderIntoDocument(<Harness dependencies={dependencies} details={{ ...details, sides: [side('invalid', 'Invalid', 0n), side('yes', 'Yes', 10n * ATTO_REP - 2n), side('no', 'No', 10n * ATTO_REP)] }} reportAmount='0.000000000000000002' />)
+		trackCleanup(trimmed.cleanup)
+		expect(text(trimmed.container)).toContain('would stake < 0.01 REP(exact 0.000000000000000001 REP)')
 	})
 
 	test('previews the wallet payout, accepted stake, new leader, and response deadline', async () => {
