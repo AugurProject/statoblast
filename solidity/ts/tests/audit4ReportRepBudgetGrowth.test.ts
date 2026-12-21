@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256 } from '@zoltar/core-shared/evm/ethereum'
@@ -39,7 +40,9 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum + headroomAttoEth, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }))
+		await writeContractAndWait(sponsor, () =>
+			sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, minimum + headroomAttoEth, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations }], value: bounty }),
+		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		return { sponsor, feed, address, report }
 	}

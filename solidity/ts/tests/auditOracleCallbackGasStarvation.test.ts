@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -13,7 +14,7 @@ import { getOpenOracleGameTuple, getOpenOracleHelperTuple, type OpenOracleGame }
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 
 // Audit regression: OpenOracle.settle only reverts with InvalidGasLimit when little gas is LEFT after
 // the callback. A callback that failed early on a gas-dependent `require` handed its unused gas back, so
@@ -64,7 +65,9 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }))
+		await writeContractAndWait(sponsor, () =>
+			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
+		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 
@@ -85,7 +88,7 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const bounty = 5n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 6_000_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
+			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 6_000_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
 		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
@@ -101,9 +104,9 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [sponsor.account.address] }) }]
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
-		await expect(sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 6_000_001, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty })).rejects.toThrow(
-			'Callback gas exceeds limit',
-		)
+		await expect(
+			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 6_000_001, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
+		).rejects.toThrow('Callback gas exceeds limit')
 	})
 
 	// Stored operation data is read back from storage inside the callback before the operation runs.
@@ -117,7 +120,13 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const request = (data: Hex) =>
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [{ gasLimit: 500_000n, data }] }], value: bounty })
+			sponsor.writeContract({
+				abi: batchAbi,
+				address: feed.address,
+				functionName: 'requestSecurityPoolPriceWithOperations',
+				args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [{ gasLimit: 500_000n, data }] }],
+				value: bounty,
+			})
 		await expect(request(`${claimEarnings}${'00'.repeat(96_000)}`)).rejects.toThrow('Operation data too large')
 		await expect(request(`${claimEarnings}${'00'.repeat(477)}`)).rejects.toThrow('Operation data too large')
 
@@ -135,7 +144,7 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const { sponsor, feed } = await prepare()
 		const attacker = fixture.owner()
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty], value: bounty }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty, MAX_UINT256], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 		const { gas } = await settleWithLeastGas(attacker, report, 100_000n, 4_200_000n, 10_000n)
@@ -149,7 +158,7 @@ describe('audit: an under-gassed settlement cannot void a shared-feed report', (
 		const attacker = fixture.owner()
 		const openOracle = getInfraContractAddresses().openOracle
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty], value: bounty }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty, MAX_UINT256], value: bounty }))
 		const candidate = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		const lastPrice = await sponsor.readContract({ ...feed, functionName: 'lastPrice' })
 		const relay = await sponsor.readContract({ ...feed, functionName: 'reportCallback' })

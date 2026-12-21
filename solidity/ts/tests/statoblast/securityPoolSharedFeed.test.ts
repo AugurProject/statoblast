@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { join } from 'node:path'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -195,7 +196,7 @@ describe('Statoblast: central capital shared price feed', () => {
 				const data = encodeFunctionData({
 					...target,
 					functionName: 'requestSecurityPoolPriceWithOperations',
-					args: [price, 100n * unit, bounty, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: 2n * unit, deadline, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
+					args: [price, 100n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: 2n * unit, deadline, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
 				})
 				const hash = await fixture.base.mockWindow.requestRaw({ method: 'eth_sendTransaction', params: [{ from: sponsor.account.address, to: target.address, data, value: `0x${bounty.toString(16)}`, gas: '0x7a1200' }] })
 				if (typeof hash !== 'string' || !isHex(hash) || hash.length !== 66) throw new Error('Missing report transaction hash')
@@ -256,9 +257,9 @@ describe('Statoblast: central capital shared price feed', () => {
 		const request = { abi: coordinatorArtifact.abi, address: coordinator, functionName: 'requestSecurityPoolPrice', value: bounty } as const
 		const pendingBefore = await getPendingReportId(owner, coordinator)
 
-		await expect(owner.simulateContract({ ...request, args: [unit, minimum - 1n, bounty] })).rejects.toThrow('Report funding below minimum')
+		await expect(owner.simulateContract({ ...request, args: [unit, minimum - 1n, bounty, MAX_UINT256] })).rejects.toThrow('Report funding below minimum')
 		expect(await getPendingReportId(owner, coordinator)).toBe(pendingBefore)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...request, args: [unit, minimum, bounty] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...request, args: [unit, minimum, bounty, MAX_UINT256] }))
 		const reportId = await getPendingReportId(owner, coordinator)
 		expect((await loadOpenOracleEventState(owner, reportId)).latest.game.currentAmount1).toBe(minimum)
 	})
@@ -298,7 +299,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const funding = 10n * unit
 		await fundCoordinatorInitialReport(owner, target.address, unit, 65n * funding)
 		for (let i = 0; i < 65; i++) {
-			await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty }))
+			await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty, MAX_UINT256], value: bounty }))
 		}
 		expect(await owner.estimateContractGas(quote)).toBe(before)
 		expect(await owner.readContract(quote)).toBe(200n * unit)

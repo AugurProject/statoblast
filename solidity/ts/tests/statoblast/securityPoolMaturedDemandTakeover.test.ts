@@ -20,7 +20,7 @@ import { createE2E, YES } from '../auditE2EHarness'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
-const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const removedDonationAbi = parseAbi(['function topUp(uint248 universeId,uint256 maximumCash) returns (uint256)'])
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much of it takeovers may use to
@@ -154,7 +154,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 					const bounty = 3n * (await keeper.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 					const deadline = (await keeper.getBlock()).timestamp + 1_000n
 					await writeContractAndWait(keeper, () =>
-						keeper.writeContract({ abi: requestAbi, address: context.feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, 10n * unit, bounty, { gasLimit: 3_100_000n, minimumPrice: price, maximumPrice: price, deadline, operations: [{ gasLimit: 3_000_000n, data }] }], value: bounty }),
+						keeper.writeContract({ abi: requestAbi, address: context.feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, 10n * unit, bounty, MAX_UINT256, { gasLimit: 3_100_000n, minimumPrice: price, maximumPrice: price, deadline, operations: [{ gasLimit: 3_000_000n, data }] }], value: bounty }),
 					)
 					const reportId = await keeper.readContract({ ...feed, functionName: 'pendingReportId' })
 					await context.mock.advanceTime(481n)

@@ -61,7 +61,7 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 		const minimum = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
 		const funding = budget ?? (minimum > 10n * unit ? minimum : 10n * unit)
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, funding, bounty], value: bounty }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, funding, bounty, MAX_UINT256], value: bounty }))
 		const id = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
 		await mock.advanceTime(481n)
 		await openOracleSettle(owner, id)
