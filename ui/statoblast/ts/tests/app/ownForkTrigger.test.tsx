@@ -166,6 +166,27 @@ describe('redesigned question report', () => {
 		expect(within(bothCovered.container).getAllByText(/to reply if overtaken/)).toHaveLength(1)
 	})
 
+	test('shows a dust shortfall compactly and fills the exact amount', async () => {
+		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
+		const details = {
+			...reportingDetails,
+			hasReachedNonDecision: false,
+			startBondAttoRep: ATTO_REP,
+			nonDecisionThresholdAttoRep: 275_000n * ATTO_REP,
+			sides: [side('invalid', 'Invalid', 0n), { ...side('yes', 'Yes', 10n * ATTO_REP - 1n), userDeposits: [{ amountAttoRep: ATTO_REP, cumulativeAmountAttoRep: ATTO_REP, depositIndex: 0n, depositor: zeroAddress }] }, side('no', 'No', 10n * ATTO_REP)],
+		}
+		const amounts: (string | undefined)[] = []
+		const view = await renderIntoDocument(<Harness dependencies={dependencies} details={details} onReportingFormChange={patch => amounts.push(patch.reportAmount)} />)
+		trackCleanup(view.cleanup)
+		const queries = within(view.container)
+		const text = (element: Element) => element.textContent?.replaceAll('\u00a0', ' ')
+		expect(text(queries.getByRole('radio', { name: /^Yes/ }).closest('label') ?? view.container)).toContain('· < 0.01 REP(exact 0.000000000000000002 REP) more to lead')
+		const takeLead = queries.getByRole('button', { name: /^Take the lead \(/ })
+		expect(text(takeLead)).toContain('(< 0.01 REP')
+		await act(() => fireEvent.click(takeLead))
+		expect(amounts).toEqual(['0.000000000000000002'])
+	})
+
 	test('previews the wallet payout, accepted stake, new leader, and response deadline', async () => {
 		const { dependencies } = createDependencies({ allowanceAttoRep: 0n, recommendedApprovalAttoRep: 0n, shortfallAttoRep: 0n })
 		const details: ActiveReportingDetails = {

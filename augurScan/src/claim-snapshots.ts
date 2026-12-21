@@ -35,7 +35,8 @@ type Deposit = { depositor: Address; amountAttoRep: bigint; cumulativeAmountAtto
 const PAGE_SIZE = 100n
 
 // All calls inherit the sampler's one canonical block tag. The budget fails closed
-// instead of returning valid-looking evidence from a truncated deposit list.
+// instead of returning valid-looking evidence. Deposits have no minimum, so a list anyone can lengthen is
+// truncated and flagged instead: it must not hide every other depositor's evidence.
 export const sampleClaimPositions = async (gameAddress: Address, read: StateRead, state: Readonly<Record<string, unknown>>, limits = runtimeConfig.claimReconstruction) => {
 	const cache = new Map<string, Promise<unknown>>()
 	let reads = 0
@@ -59,24 +60,25 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 		if (lineage.includes(game) || lineage.length >= limits.maxGenerations) throw new Error(`Carry ancestry cycle or ${limits.maxGenerations}-generation limit exceeded`)
 		lineage.push(game)
 	}
+	let truncated = false
 	const deposits = async (game: Address, outcome: number): Promise<Deposit[]> => {
 		const count = uint(await call(game, 'escalationGame', 'getDepositCount', [outcome]))
-		if (count > BigInt(limits.maxLeaves)) throw new Error(`Deposit list exceeds the ${limits.maxLeaves}-deposit limit`)
+		const readable = count < BigInt(limits.maxLeaves) ? count : BigInt(limits.maxLeaves)
+		if (readable < count) truncated = true
 		const result: Deposit[] = []
-		for (let start = 0n; start < count; start += PAGE_SIZE) {
-			for (const item of array(await call(game, 'escalationGame', 'getDeposits', [outcome, start, PAGE_SIZE]))) {
+		for (let start = 0n; start < readable; start += PAGE_SIZE) {
+			for (const item of array(await call(game, 'escalationGame', 'getDeposits', [outcome, start, readable - start < PAGE_SIZE ? readable - start : PAGE_SIZE]))) {
 				const deposit = object(item)
 				result.push({ depositor: address(deposit['depositor']), amountAttoRep: uint(deposit['amountAttoRep']), cumulativeAmountAttoRep: uint(deposit['cumulativeAmountAttoRep']) })
 			}
 		}
-		if (BigInt(result.length) !== count) throw new Error('Deposit list is incomplete')
+		if (BigInt(result.length) !== readable) throw new Error('Deposit list is incomplete')
 		return result
 	}
 	const resolution = uint(state['finalQuestionResolution'])
 	const poolResolution = uint(await call(forker, 'questionForker', 'getQuestionOutcome', [pool]))
 	const positions: Record<string, unknown>[] = []
-	let truncated = false
-	for (let outcome = 0; outcome < 3; outcome++) {
+	collect: for (let outcome = 0; outcome < 3; outcome++) {
 		const view = object(await call(gameAddress, 'escalationGame', 'getOutcomeState', [outcome]))
 		// A settled game retires its losing deposits without consuming them one by one.
 		const localRetired = uint(view['localUnresolvedTotalAttoRep']) === 0n
@@ -90,7 +92,8 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 				if (flag(await call(gameAddress, 'escalationGame', 'isConsumed', [depositId]))) continue
 				if (positions.length >= 250) {
 					truncated = true
-					continue
+					// Checking the rest would only spend the read budget.
+					break collect
 				}
 				let status = 'pending'
 				if (resolution !== 3n && resolution === poolResolution) status = resolution === BigInt(outcome) ? 'claimable' : 'losing'

@@ -168,8 +168,20 @@ test('ancestry reconstruction accepts 32 games including the sampled game and re
 	await expect(sampleClaimPositions(game(0), read, state, { maxReads: 1, maxGenerations: 33, maxLeaves: 256 })).rejects.toThrow('1-read budget')
 })
 
-test('rejects deposit lists larger than the operator deposit budget', async () => {
-	await expect(sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })).rejects.toThrow('1-deposit limit')
+test('truncates deposit lists larger than the operator deposit budget', async () => {
+	const result = await sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions.map(position => position['deposit_index'])).toEqual(['0'])
+})
+
+test('dust deposits past every limit leave earlier claim evidence available and flagged', async () => {
+	const many = Array.from({ length: 2000 }, (_, index) => ({ depositor: owner, amountAttoRep: 1n, cumulativeAmountAttoRep: BigInt(index + 1) }))
+	const result = await sampleClaimPositions(child, fixtureRead({ rootDeposits: many }), state)
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions).toHaveLength(250)
+	expect(result.reads).toBeLessThan(300)
 })
 
 test('carried claims need no ancestor preparation', async () => {

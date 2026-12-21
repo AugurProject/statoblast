@@ -209,12 +209,23 @@ export function projectEscalationEndTime({ activationTime, balancesAttoRep, nonD
 	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
 }
 
-/** Mirrors `EscalationGameMath.computeWinningWithdrawal`: claims partition one cumulative payout curve, so rounding never leaves a remainder. */
-export function getWinningEscalationDepositClaimAmount({ bindingCapitalAttoRep, depositAmountAttoRep, cumulativeAmountAttoRep, winningOutcomeBalanceAttoRep }: { bindingCapitalAttoRep: bigint; depositAmountAttoRep: bigint; cumulativeAmountAttoRep: bigint; winningOutcomeBalanceAttoRep: bigint }) {
+type WinningEscalationDeposit = { bindingCapitalAttoRep: bigint; depositAmountAttoRep: bigint; cumulativeAmountAttoRep: bigint; winningOutcomeBalanceAttoRep: bigint }
+
+/**
+ * Mirrors `EscalationGameMath.computeWinningWithdrawal`: claims partition one cumulative payout curve and one
+ * cumulative haircut curve, so rounding never leaves a remainder. A fork that prepaid the haircut burns nothing at the claim.
+ */
+export function getWinningEscalationDepositClaim({ bindingCapitalAttoRep, depositAmountAttoRep, cumulativeAmountAttoRep, winningOutcomeBalanceAttoRep }: WinningEscalationDeposit) {
 	const rewardEligibleCapAttoRep = bindingCapitalAttoRep + bindingCapitalAttoRep / 2n
 	const rewardEligiblePrincipalAttoRep = winningOutcomeBalanceAttoRep < rewardEligibleCapAttoRep ? winningOutcomeBalanceAttoRep : rewardEligibleCapAttoRep
-	if (rewardEligiblePrincipalAttoRep === 0n) return depositAmountAttoRep
-	const rewardPoolAttoRep = (bindingCapitalAttoRep * 3n) / 5n
-	const cumulativeReward = (end: bigint) => ((end < rewardEligibleCapAttoRep ? end : rewardEligibleCapAttoRep) * rewardPoolAttoRep) / rewardEligiblePrincipalAttoRep
-	return depositAmountAttoRep + cumulativeReward(cumulativeAmountAttoRep) - cumulativeReward(cumulativeAmountAttoRep - depositAmountAttoRep)
+	if (rewardEligiblePrincipalAttoRep === 0n) return { payoutAttoRep: depositAmountAttoRep, haircutAttoRep: 0n }
+	const share = (poolAttoRep: bigint) => {
+		const cumulative = (end: bigint) => ((end < rewardEligibleCapAttoRep ? end : rewardEligibleCapAttoRep) * poolAttoRep) / rewardEligiblePrincipalAttoRep
+		return cumulative(cumulativeAmountAttoRep) - cumulative(cumulativeAmountAttoRep - depositAmountAttoRep)
+	}
+	return { payoutAttoRep: depositAmountAttoRep + share((bindingCapitalAttoRep * 3n) / 5n), haircutAttoRep: share((bindingCapitalAttoRep * 2n) / 5n) }
+}
+
+export function getWinningEscalationDepositClaimAmount(deposit: WinningEscalationDeposit) {
+	return getWinningEscalationDepositClaim(deposit).payoutAttoRep
 }

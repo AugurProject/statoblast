@@ -8,7 +8,7 @@ import { DAY } from '../testSupport/simulator/utils/constants'
 import { getActivationTime, getBalances, getEscalationGameDeposits, readCarryTotal } from '../testSupport/simulator/utils/contracts/escalationGame'
 import { QuestionOutcome } from '../testSupport/simulator/types/types'
 import { test_statoblast_EscalationGameMathHarness_EscalationGameMathHarness as mathHarnessArtifact, statoblast_escalation_EscalationGame_EscalationGame, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../types/contractArtifact'
-import { computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_DURATION, getWinningEscalationDepositClaimAmount, projectEscalationDeposit, projectEscalationEndTime } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
+import { computeEscalationCurveAttoRep, computeEscalationFinalityElapsed, ESCALATION_DURATION, getWinningEscalationDepositClaim, getWinningEscalationDepositClaimAmount, projectEscalationDeposit, projectEscalationEndTime } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { requireContractAddress } from './escalationGame/carryHelpers'
 import { useEscalationGameFixture } from './escalationGame/fixture'
 
@@ -64,6 +64,7 @@ describe('Escalation math parity', () => {
 		const abi = mathHarnessArtifact.abi
 		for (const [amount, cumulative, binding, winningBalance] of [
 			[33n, 75n, 100n, 160n],
+			[8n, 15n, 10n, 15n],
 			[77n, 160n, 100n, 160n],
 			[1n, 1000n, 0n, 1000n],
 			[7n * 10n ** 18n + 1n, 19n * 10n ** 18n + 3n, 11n * 10n ** 18n, 20n * 10n ** 18n],
@@ -72,7 +73,7 @@ describe('Escalation math parity', () => {
 			const scanner = winningPayout({ amount, cumulative, binding, winningBalance })
 			assert.strictEqual(scanner.payout, expected.amountToWithdrawAttoRep)
 			assert.strictEqual(scanner.burn, expected.burnAmountAttoRep)
-			assert.strictEqual(getWinningEscalationDepositClaimAmount({ depositAmountAttoRep: amount, cumulativeAmountAttoRep: cumulative, bindingCapitalAttoRep: binding, winningOutcomeBalanceAttoRep: winningBalance }), expected.amountToWithdrawAttoRep)
+			assert.deepStrictEqual(getWinningEscalationDepositClaim({ depositAmountAttoRep: amount, cumulativeAmountAttoRep: cumulative, bindingCapitalAttoRep: binding, winningOutcomeBalanceAttoRep: winningBalance }), { payoutAttoRep: expected.amountToWithdrawAttoRep, haircutAttoRep: expected.burnAmountAttoRep })
 		}
 	})
 
