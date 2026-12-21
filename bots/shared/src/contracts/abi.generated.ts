@@ -1064,6 +1064,7 @@ export const sharedPoolPriceFeedAbi = [
 			{ name: 'proposedRepPerCollateralPrice', type: 'uint256', internalType: 'uint256' },
 			{ name: 'requestedInitialRawCollateral', type: 'uint256', internalType: 'uint256' },
 			{ name: 'bountyAttoEth', type: 'uint256', internalType: 'uint256' },
+			{ name: 'inclusionDeadline', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'reportId', type: 'uint256', internalType: 'uint256' }],
 	},
@@ -1075,6 +1076,7 @@ export const sharedPoolPriceFeedAbi = [
 			{ name: 'proposedRepPerCollateralPrice', type: 'uint256', internalType: 'uint256' },
 			{ name: 'requestedInitialRawCollateral', type: 'uint256', internalType: 'uint256' },
 			{ name: 'bountyAttoEth', type: 'uint256', internalType: 'uint256' },
+			{ name: 'inclusionDeadline', type: 'uint256', internalType: 'uint256' },
 			{
 				name: 'batch',
 				type: 'tuple',
@@ -5038,7 +5040,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x23f7a8e10117f1461531745b2eff10d5fc308766669a6673a0c2082b064591f6',
 		runtimeCodeLength: 16126,
 		immutableReferences: {
-			'30148': [
+			'30164': [
 				{ length: 32, start: 2185 },
 				{ length: 32, start: 2316 },
 				{ length: 32, start: 4149 },
@@ -5046,7 +5048,7 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 11637 },
 				{ length: 32, start: 12431 },
 			],
-			'30151': [
+			'30167': [
 				{ length: 32, start: 2410 },
 				{ length: 32, start: 5083 },
 				{ length: 32, start: 8912 },
@@ -5054,53 +5056,53 @@ export const securityPoolRuntimeIdentities = {
 				{ length: 32, start: 12554 },
 				{ length: 32, start: 13032 },
 			],
-			'30175': [
+			'30191': [
 				{ length: 32, start: 8028 },
 				{ length: 32, start: 9211 },
 			],
-			'30177': [
+			'30193': [
 				{ length: 32, start: 4740 },
 				{ length: 32, start: 13411 },
 			],
-			'30179': [
+			'30195': [
 				{ length: 32, start: 8322 },
 				{ length: 32, start: 13239 },
 			],
-			'30181': [
+			'30197': [
 				{ length: 32, start: 8280 },
 				{ length: 32, start: 13488 },
 			],
-			'30183': [
+			'30199': [
 				{ length: 32, start: 8238 },
 				{ length: 32, start: 13612 },
 			],
-			'30185': [
+			'30201': [
 				{ length: 32, start: 5904 },
 				{ length: 32, start: 8196 },
 				{ length: 32, start: 15427 },
 			],
-			'30187': [
+			'30203': [
 				{ length: 32, start: 5584 },
 				{ length: 32, start: 8154 },
 			],
-			'30189': [
+			'30205': [
 				{ length: 32, start: 5682 },
 				{ length: 32, start: 8112 },
 			],
-			'30191': [
+			'30207': [
 				{ length: 32, start: 5795 },
 				{ length: 32, start: 8070 },
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xdfa8573e88daf203d903ee798f41ef14b264b57c6a8f25d337becaf740845ca8', runtimeCodeLength: 21393, immutableReferences: { '35264': [{ length: 32, start: 11447 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xdfa8573e88daf203d903ee798f41ef14b264b57c6a8f25d337becaf740845ca8', runtimeCodeLength: 21393, immutableReferences: { '35280': [{ length: 32, start: 11447 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x1011b806503294badfa81ea4e7cca87e5596d3aaa86d23f39ecd73cc9b6df324', runtimeCodeLength: 19967, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
 		runtimeCodeLength: 18075,
 		immutableReferences: {
-			'56876': [
+			'56892': [
 				{ length: 32, start: 11983 },
 				{ length: 32, start: 13551 },
 				{ length: 32, start: 14260 },
@@ -5129,7 +5131,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0xe1e7577140a91d0abf7f55a710495d22705e614fe74860d50786615b78bbc55d',
 		runtimeCodeLength: 16427,
 		immutableReferences: {
-			'37958': [
+			'37974': [
 				{ length: 32, start: 543 },
 				{ length: 32, start: 837 },
 				{ length: 32, start: 1698 },

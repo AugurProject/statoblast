@@ -20,7 +20,7 @@ import { priceFixture, priceFeed, priceOracle, priceWeth } from './priceFixture.
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 const abi = parseAbi([
 	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
+	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -106,7 +106,7 @@ test('wrapping and editable approvals remain independent from requesting a funde
 	const request = lastRequest(state.requests)
 	expect(request.reviewDescription).toContain('Disputes may change')
 	expect(request.value).toBe(15_804_573n * 10_000_000_001n + 101n)
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [2n * unit, (21n * unit) / 10n, 15_804_573n * 10_000_000_001n + 101n] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [2n * unit, (21n * unit) / 10n, 15_804_573n * 10_000_000_001n + 101n, 1_120n] })
 	expect(request.readReviewRows?.()).toEqual([])
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toContainEqual({ label: 'Wallet WETH', value: '2.1 WETH → 0 WETH' })
@@ -446,8 +446,10 @@ test('an open account funds its own universe price with no preparation step or b
 	expect(request.account).toBe(owner)
 	expect(request.reviewDescription).toContain('renews the shared price for this universe')
 	expect(request.reviewDescription).not.toContain('branch')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [2n * unit, (21n * unit) / 10n, 15_804_573n * 10_000_000_001n + 101n] })
+	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'requestSecurityPoolPrice', args: [2n * unit, (21n * unit) / 10n, 15_804_573n * 10_000_000_001n + 101n, 2_820n] })
+	state.source.setSnapshot(capitalSnapshot({ timestamp: 2_800n }))
 	await request.validateBeforeSubmit?.()
+	expect(decodeFunctionData({ abi, data: request.data }).args.at(-1)).toBe(2_820n)
 	await act(() => state.hook.state().approve('rep', 4n * unit))
 	expect(lastRequest(state.requests).reviewDescription).toContain('4 REP')
 	expect(lastRequest(state.requests).reviewDescription).not.toContain('branch')

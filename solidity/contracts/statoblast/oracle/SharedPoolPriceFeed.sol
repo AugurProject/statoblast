@@ -231,19 +231,21 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @notice Fund a shared observation without first deploying a child question.
+	/// The signed inclusion deadline is the last block timestamp at which the report may open.
 	/// The caller approves this feed for the configured collateral and the branch's REP; only that caller
 	/// receives the candidate's returned funding, as OpenOracle internal balance it withdraws
 	/// from OpenOracle. No pool collateral funds reports. A sponsor contract must be able to call
 	/// `OpenOracle.withdraw` or `withdrawTo`; otherwise its returned funding stays in OpenOracle.
-	function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth) external payable returns (uint256 reportId) {
-		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, getSettlementCallbackGasLimit());
+	function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint256 inclusionDeadline) external payable returns (uint256 reportId) {
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, getSettlementCallbackGasLimit());
 		_refundExcessBounty(bountyAttoEth);
 	}
 
 	/// @notice Anyone may settle, but these ordered operations retain the funding sponsor.
 	/// Returned funding follows `requestSecurityPoolPrice`, including its sponsor contract requirement.
+	/// The inclusion deadline bounds opening the report. The batch deadline bounds execution after settlement.
 	/// Count is limited only by the declared gas budget and transaction gas limits.
-	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
+	function requestSecurityPoolPriceWithOperations(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint256 inclusionDeadline, IReportOperations.Batch calldata batch) external payable returns (uint256 reportId) {
 		require(batch.deadline >= block.timestamp + settlementTime, 'Report operations expire before settlement');
 		require(batch.maximumPrice >= batch.minimumPrice && batch.maximumPrice != 0, 'Invalid operation price bounds');
 		require(batch.operations.length != 0, 'No report operations');
@@ -256,7 +258,7 @@ contract SharedPoolPriceFeed {
 		require(requiredGas <= batch.gasLimit, 'Operation gas budget insufficient');
 		uint256 callbackGas = uint256(getSettlementCallbackGasLimit()) + batch.gasLimit;
 		require(callbackGas <= MAXIMUM_REPORT_CALLBACK_GAS, 'Callback gas exceeds limit');
-		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, uint32(callbackGas));
+		reportId = _requestPrice(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, uint32(callbackGas));
 		IReportOperations.Batch storage stored = operationBatches[reportId];
 		stored.gasLimit = batch.gasLimit;
 		stored.minimumPrice = batch.minimumPrice;
@@ -276,7 +278,8 @@ contract SharedPoolPriceFeed {
 	}
 
 	/// @dev The caller funds the report and becomes its sponsor.
-	function _requestPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint32 callbackGasLimit) private returns (uint256 reportId) {
+	function _requestPrice(uint256 proposedRepPerCollateralPrice, uint256 requestedInitialRawCollateral, uint256 bountyAttoEth, uint256 inclusionDeadline, uint32 callbackGasLimit) private returns (uint256 reportId) {
+		require(block.timestamp <= inclusionDeadline, 'Price request expired');
 		require(securityPool().forkController().isPriceReportingOpen(universeId()), 'Security pool reporting window closed');
 		require(bountyAttoEth >= _minimumSettlementBounty(callbackGasLimit), 'Oracle bounty too small');
 		require(msg.value >= bountyAttoEth, 'Not enough ETH for oracle bounty');

@@ -243,6 +243,8 @@ describe('oracle request funding bounds', () => {
 		const decoded = decodeFunctionData({ abi: sharedPoolPriceFeedAbi, data: request.data })
 		expect(decoded.functionName).toBe('requestSecurityPoolPrice')
 		expect(decoded.args[1]).toBe(6n)
+		expect(decoded.args[3]).toBe(BigInt(snapshot.anchor.timestamp) + 120n)
+		expect(plan.deadlineTimestamp).toBe(decoded.args[3]?.toString())
 		expect(request.value).toBe('999999999922756')
 		expect(plan.lastValidBlockNumber).toBeUndefined()
 		expect(plan.terminalSubmission).toEqual({ kind: 'private-next-block', maximumFeePerGas: '2551000884' })
@@ -308,10 +310,13 @@ describe('oracle request funding bounds', () => {
 		weth.allowances[pool.coordinator] = initialWethAttoEth
 		rep.allowances[pool.coordinator] = '0'
 		snapshot.anchor.blockNumber = '130'
+		snapshot.anchor.timestamp = (BigInt(snapshot.anchor.timestamp) + 60n).toString()
 		const oneConfirmedContinuation = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: ['approve-oracle-weth'] })
 		expect(oneConfirmedContinuation.plan?.continuationDisposition).toBeUndefined()
 		expect(oneConfirmedContinuation.plan?.steps.map(step => step.id)).toEqual(['approve-oracle-rep', 'request-price'])
 		expect(oneConfirmedContinuation.plan?.maximumCleanupTransactionCount).toBe(2)
+		expect(oneConfirmedContinuation.plan?.deadlineTimestamp).toBe(initial.deadlineTimestamp)
+		expect(oneConfirmedContinuation.plan?.steps.at(-1)?.data).toBe(initial.steps.at(-1)?.data)
 		const remainingApproval = oneConfirmedContinuation.plan?.steps[0]
 		if (remainingApproval === undefined) throw new Error('Remaining REP approval missing')
 		expect(decodeFunctionData({ abi: genesisReputationTokenAbi, data: remainingApproval.data }).args).toEqual([pool.coordinator, BigInt(initialRepAttoRep)])
@@ -370,6 +375,12 @@ describe('oracle request funding bounds', () => {
 		expect(publicCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
 		const reducedCapCleanup = reevaluateOperationContinuation(snapshot, initial, { ...options, maxEthSpendAttoEth: 1n.toString() }, { confirmedStepIds: ['approve-oracle-weth', 'approve-oracle-rep'] })
 		expect(reducedCapCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
+		if (initial.deadlineTimestamp === undefined) throw new Error('Missing reviewed inclusion deadline')
+		const beforeExpiry = snapshot.anchor.timestamp
+		snapshot.anchor.timestamp = initial.deadlineTimestamp
+		const late = reevaluateOperationContinuation(snapshot, initial, options, { confirmedStepIds: ['approve-oracle-weth', 'approve-oracle-rep'] })
+		expect(late.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])
+		snapshot.anchor.timestamp = beforeExpiry
 		snapshot.anchor.blockNumber = '201'
 		const expiredCleanup = reevaluateOperationContinuation(snapshot, initial, { ...options, workflowValidForBlocks: 100 }, { confirmedStepIds: ['approve-oracle-weth', 'approve-oracle-rep'] })
 		expect(expiredCleanup.plan?.steps.map(step => step.id).sort()).toEqual(['revoke-oracle-rep', 'revoke-oracle-weth'])

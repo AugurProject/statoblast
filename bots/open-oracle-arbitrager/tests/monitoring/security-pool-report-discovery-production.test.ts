@@ -63,7 +63,8 @@ describe('native security pool report discovery', () => {
 				const bounty = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'getRequestPriceCostAttoEth' })
 				const minimum = await context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 				const funding = minimum > 10n * unit ? minimum : 10n * unit
-				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty], value: bounty }))
+				const inclusionDeadline = (await context.owner.getBlock()).timestamp + 120n
+				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty, inclusionDeadline], value: bounty }))
 				return context.owner.readContract({ address: context.feed, abi: sharedPoolPriceFeedAbi, functionName: 'pendingReportId' })
 			}
 			const first = await request()

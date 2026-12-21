@@ -1,3 +1,4 @@
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeFunctionData, keccak256, maxUint256, parseAbi, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -12,7 +13,7 @@ import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
+const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const attoEthPerNanoEth = 10n ** 9n
 const REPORT_PENDING = 0n
 const REPORT_ACCEPTED = 1n
@@ -59,7 +60,14 @@ describe('Statoblast: shared price feed defers settlements above the report base
 		// Requested at a 1 nanoETH per gas base fee with the default 10 nanoETH per gas report priority fee: a 33 nanoETH per gas ceiling.
 		await setNextBlockBaseFee(1n * attoEthPerNanoEth)
 		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, reportWeth, bounty, { gasLimit: 600_000, minimumPrice: unit, maximumPrice: unit, deadline: Number(timestamp + 5_000n), operations }], value: bounty, gasPrice: 2n * attoEthPerNanoEth }),
+			sponsor.writeContract({
+				abi: batchAbi,
+				address,
+				functionName: 'requestSecurityPoolPriceWithOperations',
+				args: [unit, reportWeth, bounty, MAX_UINT256, { gasLimit: 600_000, minimumPrice: unit, maximumPrice: unit, deadline: Number(timestamp + 5_000n), operations }],
+				value: bounty,
+				gasPrice: 2n * attoEthPerNanoEth,
+			}),
 		)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
