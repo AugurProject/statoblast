@@ -344,14 +344,20 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 	})
 
 	test('chosen commitment carries unchosen collateral only up to the limit', async () => {
-		// Half the pool is used, so each owner's own share is 50 and Alice may carry 100 x 1.05 x 0.6 = 63.
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 100n * E, buyer.account.address] }))
+		// Just under half the pool is used. Alice alone may carry 100 x 1.05 x 0.6 = 63.
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 100n * E + 1n, buyer.account.address] }))
 		await choose(alice, 1n)
 		const branch = async (outcome: bigint) => (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })).parentCash
-		expect([await branch(1n), await lockedForkCash()]).toEqual([63n * E, 37n * E])
-		// The projection follows later choices: every branch carries the same collateral per unit of commitment.
+		expect([await branch(1n), await lockedForkCash()]).toEqual([63n * E, 37n * E - 1n])
+		// With both owners choosing, each half of the odd cash balance falls below the limit and rounds down.
 		await choose(bob, 2n)
-		expect([await branch(1n), await branch(2n), await lockedForkCash()]).toEqual([50n * E, 50n * E, 0n])
+		const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
+		expect(fork.chosenCommitment).toBe(fork.commitment)
+		const first = await branch(1n)
+		const second = await branch(2n)
+		expect([first, second]).toEqual([fork.cash / 2n, fork.cash / 2n])
+		expect(fork.cash - first - second).toBe(1n)
+		expect(await lockedForkCash()).toBe(0n)
 	})
 
 	test('a fork nobody chooses locks all of its collateral', async () => {

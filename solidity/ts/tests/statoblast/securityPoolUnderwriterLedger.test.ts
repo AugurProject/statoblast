@@ -474,6 +474,41 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await position(receiver)).toMatchObject({ rep: (105n * E) / 2n, commitment: 50n * E })
 	})
 
+	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and renewal', async () => {
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPriceError', args: [500_000n] }))
+		await price(E)
+		await deposit(alice, 130n * E)
+		const id = await authorize(alice, 100n * E)
+		await deposit(keeper, 1_000n * E)
+		await authorize(keeper, 15n * E)
+		await deposit(bob, 1_000n * E)
+		await demand(100n * E)
+
+		const read = (functionName: 'liquidationStarted' | 'takeoverRewardPaidAttoRep') => alice.readContract({ abi: artifact.abi, address: ledger, functionName, args: [id] })
+		const terms = () => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationTerms', args: [id] })
+		await price((143n * E) / 100n, 60)
+		const started = await read('liquidationStarted')
+		expect(started).toBeGreaterThan(0n)
+		const [liquidation, conservative] = await terms()
+		await getAnvilWindowEthereum().advanceTime(10n)
+		await writeContractAndWait(bob, async () => bob.sendTransaction(await takeoverRequest(bob, ledger, id, 2n * E, 0n, 1_000n * E)))
+
+		// The remainder would no longer trigger liquidation, but it is still below the repair threshold.
+		const { maxHealthyPrice } = await position(id)
+		expect(maxHealthyPrice).toBeGreaterThanOrEqual(liquidation)
+		expect(maxHealthyPrice).toBeLessThan(conservative)
+		expect(await read('liquidationStarted')).toBe(started)
+		const paid = await read('takeoverRewardPaidAttoRep')
+		expect(paid).toBeGreaterThan(0n)
+		await getAnvilWindowEthereum().advanceTime(600n)
+		expect(await read('liquidationStarted')).toBe(started)
+		await price(2n * E)
+		expect(await read('liquidationStarted')).toBe(started)
+		expect(await read('takeoverRewardPaidAttoRep')).toBe(paid)
+		expect([...(await terms())]).toEqual([liquidation, conservative, 0n])
+		await expect(deposit(alice, 50n * E)).rejects.toThrow('Liquidation active')
+	})
+
 	test('an adverse renewal preserves the original prices and elapsed time', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
