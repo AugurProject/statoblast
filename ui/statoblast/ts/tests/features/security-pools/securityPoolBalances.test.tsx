@@ -162,7 +162,9 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
-	expect(view.container.textContent).toContain(copy.auctionInProgress)
+	expect(view.container.textContent).toContain('The reward clock keeps running while the pool remains short of backing.')
+	expect(view.container.textContent).toContain('If the pool covers demand and a later price report creates a shortage, the clock restarts.')
+	expect(view.container.textContent).toContain('Liquidation ends when your position is fully backed.')
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	const text = queue?.textContent?.replaceAll('\u00a0', ' ')
 	expect(text).toContain(copy.queueAhead)

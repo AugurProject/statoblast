@@ -158,7 +158,7 @@ export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
 export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand, earlier exits and the reserve.'
-export const auctionInProgress = 'Liquidation is in progress. A new price updates the backing required without restarting the clock. Full backing ends liquidation.'
+export const auctionInProgress = 'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
 
 export const reserveRule = `New sales and exits must keep demand backed if REP falls ${formatUnits(securityPoolReserveDropBps, 2)}% or returns to a worse recent price. Queued exits reduce capacity for new sales.`
 export const reserveStale = 'New sales pause until the pool has a current REP price.'
