@@ -41,6 +41,7 @@ describe('security pool absolute configuration bounds', () => {
 		const encodeWords = (values: bigint[]) => concatHex(values.map(value => toHex(value, { size: 32 })))
 		const simulate = (values: bigint[]) => client.simulateContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'deploySecurityPool', args: [encodeWords(values)] })
 		await expect(simulate(words)).resolves.toBeDefined()
+		await expect(simulate(words.map((word, index) => (index === 5 ? 0n : word)))).rejects.toThrow('Admission policy has no code')
 		for (const values of [words.slice(0, 11), [...words, 0n]]) await expect(simulate(values)).rejects.toThrow('Security pool configuration length invalid')
 		for (const [index, bits] of [
 			[0, 160],

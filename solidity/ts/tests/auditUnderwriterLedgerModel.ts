@@ -423,6 +423,7 @@ export type Operation =
 	| { c: 'price'; price: bigint; until: bigint }
 	| { c: 'price2'; first: bigint; second: bigint; until: bigint }
 	| { c: 'demand'; value: bigint }
+	| { c: 'holdingFees'; value: bigint; earned: bigint }
 	| { c: 'syncDemand'; value: bigint }
 	| { c: 'deposit'; o: number; amount: bigint; sponsored?: boolean }
 	| { c: 'depositTarget'; o: number; amount: bigint; target: bigint }
@@ -677,6 +678,14 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			}
 			return undefined
 		}
+		case 'holdingFees':
+			requireModel(op.value <= m.demand, 'Cannot increase demand during release')
+			requireModel(!m.importing, 'Checkpoint not consumed')
+			creditEarnings(m, op.earned)
+			m.fundedEth += op.earned
+			m.demand = op.value
+			checkpoint(m)
+			return undefined
 		case 'demand':
 			requireOpen(m)
 			checkpoint(m)

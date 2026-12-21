@@ -28,7 +28,7 @@ const ceilDiv = (n: bigint, d: bigint) => (n + d - 1n) / d
 const UNIT_BOUND = 1n << 128n
 const RESPONSE = 259_200
 const START = 1_000
-const MAX_COLLATERAL_STATES = 8
+const MAX_COLLATERAL_STATES = 16
 
 const makeRandom = (seed: number) => {
 	let state = BigInt(seed) * 0x9e3779b97f4a7c15n + 1n
@@ -209,7 +209,7 @@ const isMature = (collateralState: ModelCollateralState, state: ModelQuestion) =
 
 // Reference semantics. Mutates `model`; callers clone first and discard on rejection.
 const advance = (model: Model, collateralStateId: number, collateralState: ModelCollateralState, ts: number, frozenTouched: number[], maturity?: number | 'all', carryDust = true): string | undefined => {
-	if (ts < collateralState.ts) return 'clock backwards'
+	if (ts < collateralState.ts) return 'Invalid settlement clock'
 	const before = collateralState.ts + collateralState.offset
 	const after = ts + collateralState.offset
 	if (isFunded(collateralState) && after > before) {
@@ -248,36 +248,37 @@ const advance = (model: Model, collateralStateId: number, collateralState: Model
 
 const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 	const collateralState = model.collateralStates.get(op.b)
-	if (collateralState === undefined) return reject('unknown collateral state')
+	if (collateralState === undefined) return reject('Unknown collateral state')
 	const frozenTouched: number[] = []
 	const touched = [op.b]
-	const active = () => (collateralState.isSealed ? 'sealed' : undefined)
+	const active = () => (collateralState.isSealed ? 'Collateral state sealed' : undefined)
 	switch (op.k) {
 		case 'mint': {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
-			if (!isCashFunded(collateralState)) return reject('runoff')
-			if (op.cash === 0n) return reject('zero funding')
+			if (op.cash === 0n) return reject('Zero settlement funding')
+			if (!isCashFunded(collateralState)) return reject('Settlement in runoff')
 			const state = questionOf(collateralState, op.q)
-			if (state.frozen !== 0 || state.finalAfter !== 0) return reject('mint closed')
+			if (state.frozen !== 0 || state.finalAfter !== 0) return reject('Settlement mint closed')
+			if (collateralState.cash + op.cash >= UNIT_BOUND) return reject('Settlement cash too large')
 			const added = collateralState.units === 0n ? op.cash * UNIT_SCALE : (op.cash * UNIT_SCALE * collateralState.units) / netCash(collateralState)
-			if (added === 0n || (collateralState.units !== 0n && (added * netCash(collateralState)) / collateralState.units < (op.cash - 1n) * UNIT_SCALE)) return reject('unit precision')
+			if (added === 0n || (collateralState.units !== 0n && (added * netCash(collateralState)) / collateralState.units < (op.cash - 1n) * UNIT_SCALE)) return reject('Settlement purchase below unit precision')
+			if (collateralState.units + added >= UNIT_BOUND) return reject('Settlement units too large')
 			let shares: bigint
 			if (state.supply === 0n) {
 				if (state.units !== 0n) throw new Error('MODEL: units without supply')
 				shares = op.cash
 			} else {
-				if (state.units === 0n) return reject('exhausted')
-				if ((((state.units * netCash(collateralState)) / collateralState.units) * (SCALE / UNIT_SCALE)) / state.supply < model.minimum) return reject('below minimum')
+				if (state.units === 0n) return reject('Outcome exchange below minimum')
+				if ((((state.units * netCash(collateralState)) / collateralState.units) * (SCALE / UNIT_SCALE)) / state.supply < model.minimum) return reject('Outcome exchange below minimum')
 				shares = (added * state.supply) / state.units
 			}
-			if (shares === 0n) return reject('no shares')
+			if (shares === 0n) return reject('Insufficient outcome shares')
 			// #1832: an existing question credits only what its whole new shares are worth, rounded up for the incumbents.
 			const credited = state.supply === 0n ? added : ceilDiv(shares * state.units, state.supply)
 			// A fee-eroded question mints many shares per weight, so its principal can outgrow the bound.
 			const principal = state.principal + (state.supply === 0n ? added : ceilDiv(state.principal * shares, state.supply))
-			if (principal >= UNIT_BOUND) return reject('principal precision bound')
-			if (collateralState.units + added >= UNIT_BOUND || collateralState.cash + op.cash >= UNIT_BOUND) return reject('precision bound')
+			if (principal >= UNIT_BOUND) return reject('Principal above precision bound')
 			const dust = collateralState.units === 0n ? 0n : op.cash * UNIT_SCALE - ceilDiv(credited * netCash(collateralState), collateralState.units)
 			// I-SHARE-ROUNDING: the mint raises the question's units per share by under one scaled unit.
 			if ((state.units + credited) * state.supply - state.units * (state.supply + shares) >= (state.supply === 0n ? 1n : state.supply)) throw new Error('MODEL: mint raised units per share')
@@ -296,18 +297,19 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 				if (problem !== undefined) return reject(problem)
 			}
 			const state = questionOf(collateralState, op.q)
-			if (op.shares === 0n || op.shares > state.supply) return reject('invalid burn')
+			if (op.shares === 0n || state.supply === 0n) return reject('Invalid outcome burn')
+			if (state.frozen !== 0 && model.frozen.get(state.frozen)?.source !== op.b) return reject('Use source final claim')
+			if (state.frozen === 0 && collateralState.isSealed) return reject('Use child collateral state')
+			if (op.shares > state.supply) return reject('Invalid outcome burn')
 			const burned = op.shares === state.supply ? state.units : (state.units * op.shares) / state.supply
 			let cash: bigint
 			let availableCash: bigint
 			if (state.frozen === 0) {
-				if (collateralState.isSealed) return reject('use child')
 				availableCash = collateralState.cash
 				cash = releaseUnits(collateralState, burned)
 			} else {
 				const frozen = model.frozen.get(state.frozen)
 				if (frozen === undefined) throw new Error('MODEL: missing frozen collateral state')
-				if (frozen.source !== op.b) return reject('use source final claim')
 				availableCash = frozen.cash
 				cash = cashFor(frozen.cash, frozen.units, burned)
 				frozen.cash -= cash
@@ -327,12 +329,12 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
 			const state = questionOf(collateralState, op.q)
-			if (state.frozen !== 0) return reject('final claim fees closed')
+			if (state.frozen !== 0) return reject('Final claim fees closed')
 			const clock = collateralState.ts + collateralState.offset
 			let rate = op.rate
 			let end = op.end
 			if (rate !== 0n) {
-				if (state.finalAfter !== 0 || end <= clock) return reject('invalid interval')
+				if (state.finalAfter !== 0 || end <= clock) return reject('Invalid question fee interval')
 				const affordable = BigInt(clock) + feeBudget(model, collateralState, state) / rate
 				const requested = BigInt(end) < FEE_END_LIMIT ? BigInt(end) : FEE_END_LIMIT - 1n
 				let last = requested < affordable ? requested : affordable
@@ -348,9 +350,9 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
 			const state = questionOf(collateralState, op.q)
-			if (state.frozen !== 0) return reject('final claim fees closed')
-			if (isMature(collateralState, state)) return reject('final claim immutable')
-			if (op.finalAfter !== 0 && op.finalAfter < op.ts) return reject('finality elapsed')
+			if (state.frozen !== 0) return reject('Final claim fees closed')
+			if (isMature(collateralState, state)) return reject('Final claim immutable')
+			if (op.finalAfter !== 0 && op.finalAfter < op.ts) return reject('Finality already elapsed')
 			// Scheduling stops the question's fee stream.
 			state.rate = 0n
 			state.feeEnd = 0
@@ -371,19 +373,19 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 		case 'enable': {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
-			if (op.on && collateralState.ts + collateralState.offset > blockTime) return reject('fee activation in the future')
+			if (op.on && collateralState.ts + collateralState.offset > blockTime) return reject('Fee activation is in the future')
 			collateralState.enabled = op.on
 			return { ok: true, touched, frozenTouched }
 		}
 		case 'clock': {
-			if (collateralState.isSealed) return reject('sealed')
-			if (collateralState.enabled) return reject('pause first')
-			if (op.native < collateralState.ts + collateralState.offset) return reject('fee clock backwards')
+			if (collateralState.isSealed) return reject('Collateral state sealed')
+			if (collateralState.enabled) return reject('Pause fees before clock change')
+			if (op.native < collateralState.ts + collateralState.offset) return reject('Fee clock cannot go backwards')
 			collateralState.offset = op.native - collateralState.ts
 			return { ok: true, touched, frozenTouched }
 		}
 		case 'collect': {
-			if (op.amount > collateralState.feeCash) return reject('fee escrow insufficient')
+			if (op.amount > collateralState.feeCash) return reject('Fee escrow insufficient')
 			collateralState.feeCash -= op.amount
 			return { ok: true, touched, frozenTouched }
 		}
@@ -394,10 +396,10 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			return { ok: true, touched, frozenTouched }
 		}
 		case 'child': {
-			if (!collateralState.isSealed) return reject('source not sealed')
+			if (!collateralState.isSealed) return reject('Settlement source not sealed')
 			const targetNumerator = collateralState.units !== 0n && isCashFunded(collateralState) ? collateralState.cash * UNIT_SCALE : collateralState.targetNumerator
 			const targetDenominator = collateralState.units !== 0n && isCashFunded(collateralState) ? collateralState.units : collateralState.targetDenominator
-			if (op.cash > ceilDiv(ceilDiv(collateralState.units * targetNumerator, targetDenominator), UNIT_SCALE)) return reject('child cash exceeds liabilities')
+			if (op.cash > ceilDiv(ceilDiv(collateralState.units * targetNumerator, targetDenominator), UNIT_SCALE)) return reject('Child cash exceeds liabilities')
 			const childId = model.collateralStates.size + 1
 			model.collateralStates.set(childId, {
 				cash: op.cash,
@@ -474,7 +476,7 @@ const generate = (model: Model, random: Random, blockStart: number, index: numbe
 		const source = model.collateralStates.get(b)
 		if (source === undefined) throw new Error('unreachable')
 		const limit = source.units !== 0n && isCashFunded(source) ? source.cash : ceilDiv(ceilDiv(source.units * source.targetNumerator, source.targetDenominator), UNIT_SCALE)
-		const cash = random.pick([0n, limit, limit, limit, source.units, source.units, source.units === 0n ? 0n : source.units - 1n, random.big(limit), limit / 2n, 1n, limit + 1n])
+		const cash = random.pick([0n, limit, limit, limit, limit, limit, random.big(limit), limit + 1n])
 		// Former recovery REP draws, still consumed so each seed keeps its operation stream.
 		if (source.units !== 0n && random.int(4) === 0) random.pick([1n, 3n, 10n ** 6n, random.big(10n ** 18n), 0n])
 		return [{ k: 'child', b, cash }]
@@ -547,7 +549,7 @@ const generate = (model: Model, random: Random, blockStart: number, index: numbe
 		return [{ k: 'clock', b, native: random.int(10) === 0 ? Math.max(0, native - 2) : native }]
 	}
 	if (choice < 94) return [{ k: 'collect', b, amount: random.pick([collateralState.feeCash, random.big(collateralState.feeCash), collateralState.feeCash + 1n]) }]
-	if (collateralState.depth <= 1 && model.collateralStates.size + 2 <= MAX_COLLATERAL_STATES && index >= 35 * (collateralState.depth + 1)) return [{ k: 'seal', b, ts }]
+	if (collateralState.depth <= 3 && model.collateralStates.size + 2 <= MAX_COLLATERAL_STATES && index >= 20 * (collateralState.depth + 1)) return [{ k: 'seal', b, ts }]
 	return [{ k: 'freeze', b, ts }]
 }
 
@@ -805,6 +807,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			const result = await send(op)
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`
+			if (!outcome.ok && result.reverted !== undefined && !result.reverted.includes(outcome.why)) return `REVERT-REASON: expected ${outcome.why}, received ${result.reverted} at ${show(op)}${context()}`
 			if (!outcome.ok) return undefined
 			const after = next.collateralStates.get(op.b)
 			if (collateralState !== undefined && after !== undefined) {
@@ -918,7 +921,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			// The model predicts the final mint's revert; the chain replay must agree with every step.
 			const model = initialModel(1n, 1n)
 			const outcomes = trace.map(op => apply(model, op, 0))
-			expect(outcomes.at(-1)).toEqual({ ok: false, why: 'principal precision bound' })
+			expect(outcomes.at(-1)).toEqual({ ok: false, why: 'Principal above precision bound' })
 			expect(outcomes.slice(0, -1).every(outcome => outcome.ok)).toBe(true)
 			expect(await run(1n, 1n, (_model, index) => (index < trace.length ? trace.slice(index, index + 1) : undefined), undefined)).toBeUndefined()
 		}

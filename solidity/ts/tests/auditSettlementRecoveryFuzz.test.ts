@@ -8,7 +8,7 @@ import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './statoblast/claimLedgerFees'
 
-// Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem and two
+// Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem and three
 // fork levels. Every valid redemption succeeds, and draining leaves no live or frozen cash or units.
 // The default run is short. To cover more seeds, for example:
 //   RECOVERY_FUZZ_FIRST_SEED=1 RECOVERY_FUZZ_SEEDS=24 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
@@ -63,6 +63,18 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			throw new Error(`seed ${seed}: ${text}\n${log.slice(-60).join('\n')}`)
 		}
 		const sealedCollateralStates = new Set<bigint>()
+		const expectedCash = new Map<bigint, bigint>([[1n, 0n]])
+		const accountFor = (id: bigint, delta: bigint) => expectedCash.set(id, (expectedCash.get(id) ?? 0n) + delta)
+		const checkCash = async (id: bigint) => {
+			const [cash, , fees] = await client.readContract({ ...target(), functionName: 'totals', args: [id] })
+			let accounted = cash + fees
+			const count = await client.readContract({ ...target(), functionName: 'lastFrozenStateId' })
+			for (let frozen = 1n; frozen <= count; frozen++) {
+				const [reserve, , source] = await client.readContract({ ...target(), functionName: 'frozenStates', args: [frozen] })
+				if (source === id) accounted += reserve
+			}
+			if (accounted !== expectedCash.get(id)) fail(`branch ${id}: active, fees and reserves total ${accounted}, expected ${expectedCash.get(id)}`)
+		}
 
 		const now = async (collateralStateId: bigint) => Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] }))[3])
 		const collateralState = async (collateralStateId: bigint) => {
@@ -84,7 +96,9 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			if (state.finalAfter !== 0 || state.frozenStateId !== 0n) return
 			const cash = random.pick([1n, 7n, 1000n, 10n ** 9n, 10n ** 18n, 3n * 10n ** 20n]) + random.big(1000n)
 			note(`mint b${collateralStateId} q${questionId} ${cash}`)
-			await mintAt(collateralStateId, questionId, cash, await now(collateralStateId)).catch(error => note(`  mint rejected: ${String(error).slice(0, 120)}`))
+			await mintAt(collateralStateId, questionId, cash, await now(collateralStateId))
+				.then(() => accountFor(collateralStateId, cash))
+				.catch(error => note(`  mint rejected: ${String(error).slice(0, 120)}`))
 		}
 		const tryFee = async (collateralStateId: bigint) => {
 			const questionId = random.pick(QUESTIONS)
@@ -116,7 +130,10 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			const before = await questionState(collateralStateId, questionId)
 			const timestamp = await now(collateralStateId)
 			note(`redeem b${collateralStateId} q${questionId} ${shares}/${before.supply} units ${before.units} frozen ${before.frozenStateId}`)
-			await send(() => client.writeContract({ ...target(), functionName: 'redeem', args: [collateralStateId, questionId, shares, timestamp] })).catch(error => fail(`REDEEM REVERTED b${collateralStateId} q${questionId} ${shares}/${before.supply}: ${String(error)}`))
+			const request = { ...target(), functionName: 'redeem', args: [collateralStateId, questionId, shares, timestamp] } as const
+			const { result } = await client.simulateContract(request)
+			accountFor(collateralStateId, -result[0])
+			await send(() => client.writeContract(request)).catch(error => fail(`REDEEM REVERTED b${collateralStateId} q${questionId} ${shares}/${before.supply}: ${String(error)}`))
 		}
 		const tryRedeem = async (collateralStateId: bigint, everything = false) => {
 			const questionId = random.pick(QUESTIONS)
@@ -132,16 +149,20 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			note(`seal b${sourceStateId} at ${timestamp}`)
 			await send(() => client.writeContract({ ...target(), functionName: 'sealForFork', args: [sourceStateId, timestamp] })).catch(error => fail(`sealForFork reverted: ${String(error)}`))
 			sealedCollateralStates.add(sourceStateId)
+			await checkCash(sourceStateId)
 			const source = await collateralState(sourceStateId)
 			const capacity = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [sourceStateId] })
 			const created: bigint[] = []
 			for (let index = 0; index < children; index++) {
-				const cash = random.pick([0n, capacity, random.big(capacity), capacity / 2n])
+				const cash = random.pick([0n, capacity, capacity, capacity, capacity, random.big(capacity)])
 				// Former recovery REP draws, still consumed so each seed keeps its operation stream.
 				if (source.units !== 0n) random.pick([0n, 0n, 1n, 3n, 10n ** 6n, random.big(10n ** 18n), random.big(10n ** 20n), 0n])
 				note(`child of b${sourceStateId}: cash ${cash}/${source.units}`)
 				await createChildCollateralStateWithSourceFees(client, address, sourceStateId, cash).catch(error => fail(`createChildCollateralState reverted: ${String(error)}`))
-				created.push(await client.readContract({ ...target(), functionName: 'lastCollateralStateId' }))
+				const child = await client.readContract({ ...target(), functionName: 'lastCollateralStateId' })
+				created.push(child)
+				accountFor(child, cash)
+				await checkCash(child)
 			}
 			return created
 		}
@@ -153,6 +174,7 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 				else if (choice < 6) await trySchedule(collateralStateId)
 				else if (choice < 8) await advance(collateralStateId, random.pick([1, 1, 2, 5, 9]))
 				else await tryRedeem(collateralStateId)
+				await checkCash(collateralStateId)
 			}
 		}
 		const drain = async (collateralStateId: bigint) => {
@@ -186,7 +208,16 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			if (random.int(2) === 0) await advance(collateralStateId, 259_200 + random.int(10))
 			await operate(collateralStateId, 8)
 		}
-		for (const collateralStateId of [1n, ...children, ...grandchildren]) await drain(collateralStateId)
+		const greatGrandchildren: bigint[] = []
+		const first = grandchildren[0]
+		if (first !== undefined) {
+			greatGrandchildren.push(...(await fork(first, 2)))
+			for (const id of greatGrandchildren) await operate(id, 12)
+		}
+		for (const collateralStateId of [1n, ...children, ...grandchildren, ...greatGrandchildren]) {
+			await drain(collateralStateId)
+			await checkCash(collateralStateId)
+		}
 		// Frozen claims: every frozen collateral state is fully paid out.
 		const frozenCount = await client.readContract({ ...target(), functionName: 'lastFrozenStateId' })
 		for (let id = 1n; id <= frozenCount; id++) {

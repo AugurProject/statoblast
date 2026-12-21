@@ -166,6 +166,35 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(await owner.readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'observedCompleteAccounting' })).toBe(false)
 		await fixture.mint(unit)
 	})
+	test('a complete set can be redeemed through the deadline second', async () => {
+		await fixture.prepare()
+		const buyer = fixture.other()
+		await fixture.mint(unit, fixture.base.questionId, { sender: buyer })
+		const deadline = (await buyer.getBlock()).timestamp
+		const redeem = () => buyer.simulateContract({ ...pool(), functionName: 'redeemCompleteSet', args: [unit, 0n, deadline] })
+		expect((await redeem()).result).toBeGreaterThan(0n)
+		await fixture.base.mockWindow.setTime(deadline + 1n)
+		await expect(redeem()).rejects.toThrow('Execution deadline passed')
+	})
+
+	test('the end second closes minting and opens reporting', async () => {
+		await fixture.prepare()
+		const buyer = fixture.other()
+		const end = fixture.base.questionData.endTime
+		await fixture.base.mockWindow.setTime(end - 86_400n)
+		await fixture.refreshPrice()
+		await approveToken(buyer, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
+		await approveToken(buyer, await buyer.readContract({ ...securityPool(), functionName: 'collateralToken' }), (await service()).address)
+		const mint = () => buyer.simulateContract({ ...securityPool(), functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, unit, buyer.account.address, 0n, 2n * unit] })
+		const open = () => buyer.simulateContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] })
+		await fixture.base.mockWindow.setTime(end - 1n)
+		await mint()
+		await expect(open()).rejects.toThrow('Question active')
+		await fixture.base.mockWindow.setTime(end)
+		await expect(mint()).rejects.toThrow('Question ended')
+		await open()
+	})
+
 	test('ended-question rejection stays within an early-validation gas budget', async () => {
 		await fixture.prepare()
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)

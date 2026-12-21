@@ -164,7 +164,8 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 		}
 
 		for (let step = 0; step < STEPS; step++) {
-			const universe = random.pick(universes)
+			const open = universes.filter(entry => !entry.isSealed)
+			const universe = random.pick(open.length > 0 && random.int(2) === 0 ? open : universes)
 			const collateralState = await readCollateralState(universe.collateralStateId)
 			const question = random.pick(QUESTIONS)
 			const [state, frozenStateId] = await client.readContract({ ...ledgerTarget, functionName: 'question', args: [universe.collateralStateId, BigInt(question)] })
@@ -176,11 +177,12 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 			if (universe.isSealed) {
 				const choice = random.int(20)
 				const available = (await client.readContract({ ...custodyTarget, functionName: 'universes', args: [universe.id] }))[1]
-				if (choice < 7 && universes.length < 7 && universe.children < 3) {
+				if (choice < 7 && universes.length < 15 && universe.children < 3) {
 					const childId = BigInt(universes.length)
 					const contribution = random.pick([0n, available, available / 2n, random.big(available)])
-					const room = collateralState.units > contribution ? collateralState.units - contribution : 0n
-					const auction = random.pick([0n, room, room, room / 2n, random.big(room), room === 0n ? 0n : room - 1n])
+					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCash', args: [universe.collateralStateId] })
+					const room = required > contribution ? required - contribution : 0n
+					const auction = random.pick([room, room, room, room, 0n, random.big(room), room + 1n])
 					// Former recovery REP draws, still consumed so each seed keeps its operation stream.
 					if (collateralState.units !== 0n && random.int(2) !== 0) random.pick([1n, random.big(10n ** 18n), 0n])
 					// The child's fee clock starts at or after the source's, and half the children fix an inherited question.
@@ -225,7 +227,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				} else if (choice < 74) problem = await attempt(`checkpointUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointUniverse', args: [universe.id, ts] }))
 				else if (choice < 80) problem = await attempt(`checkpointQuestion u${universe.id} q${question} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'checkpointQuestion', args: [poolAddress, ts] }))
 				else if (choice < 88) problem = await attempt(`setFeesEnabled u${universe.id} ${!collateralState.enabled} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'setFeesEnabled', args: [universe.id, !collateralState.enabled || random.int(3) === 0, ts] }))
-				else if (step >= 20 * (universe.depth + 1) && universe.depth <= 1 && universes.length <= 5)
+				else if (step >= 20 * (universe.depth + 1) && universe.depth <= 3 && universes.length <= 13)
 					problem = await attempt(`sealUniverse u${universe.id} ts ${ts}`, encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'sealUniverse', args: [universe.id, ts] }), async () => {
 						universe.isSealed = true
 						return checkCustody()

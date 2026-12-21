@@ -137,7 +137,9 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'liquidationStarted', args: [id] })).toBe(started)
 		expect(await bidPosition(2n)).toMatchObject({ principal: REP, commitment: LOT, liquidationStarted: started, claimed: false })
 		await expect(writeContractAndWait(caller, async () => caller.sendTransaction(await takeoverRequest(caller, capital, 1n, LOT, 0n, 0n)))).rejects.toThrow('Claim an individual repair auction bid')
-		await expect(writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'exportChoice', args: [adapter] }))).rejects.toThrow()
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		await expect(writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'exportChoice', args: [adapter] }))).rejects.toThrow('Claim an individual repair auction bid')
 	})
 
 	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'setCommitment', args: [commitment] }))
@@ -301,6 +303,24 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		for (const earned of earnedByOrder) expect(earned).toEqual([33n, 16n, 49n])
 	})
 
+	test('a non-dividing fee remainder carries into the next accrual after a claim', async () => {
+		await activate()
+		const auction = () => caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' })
+		const scale = 10n ** 18n
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditFees', value: 1n }))
+		await materialize(1n)
+		expect((await auction()).slice(5)).toEqual([1n, scale / 3n, scale % 3n])
+		// Two lots now belong to the first owner. The remaining lot gets one of three new units.
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditFees', value: 3n }))
+		await materialize(2n)
+		const [, , , , , unallocated, perLot, carry] = await auction()
+		expect(perLot).toBe(scale / 3n + scale + (scale % 3n))
+		expect(carry).toBe(0n)
+		const firstAccount = await owner(first.account.address)
+		const secondAccount = await owner(second.account.address)
+		expect(firstAccount.feesRawCollateral + (await position(firstAccount.positionId)).feesRawCollateral + secondAccount.feesRawCollateral + unallocated).toBe(4n)
+	})
+
 	test('new income keeps its original ownership when another bidder claims first', async () => {
 		await activate()
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditFees', value: 30n }))
@@ -407,6 +427,12 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await position(existing)).toMatchObject({ rep: 3n * REP, commitment: LOT })
 		expect(await liquidationStarted(existing)).toBe(0n)
 		expect(await liquidationElapsed(id)).toBeGreaterThanOrEqual(3600n)
+		// The owner is healthy, but the isolated lots still have their own liquidation.
+		await materialize(1n)
+		expect(await isolated(1n)).toBe(id)
+		expect(await unclaimed(first.account.address)).toBe(1n)
+		expect(await position(existing)).toMatchObject({ rep: 3n * REP, commitment: LOT })
+		expect(await position(id)).toMatchObject({ rep: 2n * REP, commitment: 2n * LOT })
 		await fundKeeper(10n * REP)
 		const hash = await writeContractAndWait(caller, async () => caller.sendTransaction(await takeoverRequest(caller, capital, id, 2n * LOT, 0n, 10n * REP)))
 		expect(await takeoverReward(hash)).toBe(2n * REP)

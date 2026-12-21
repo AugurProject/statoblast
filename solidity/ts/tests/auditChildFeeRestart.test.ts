@@ -1,8 +1,10 @@
 import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
-import { parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { deployContract } from '../testSupport/deployContract'
+import { encodeDeployData, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
+	test_statoblast_ForkerSourceSpoof_ForkerSourceSpoof as spoofArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
@@ -18,6 +20,7 @@ import { getInfraContractAddresses } from '../testSupport/simulator/utils/contra
 import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { createE2E } from './auditE2EHarness'
 import { sourceGameOf } from '../testSupport/securityPoolModules'
 
 const feeStreamAbi = parseAbi(['function feeStream(address questionLedger) view returns (uint128 rate, uint48 stop)'])
@@ -60,6 +63,30 @@ describe('audit: a holding fee does not restart in a fork child for a question u
 		const child = getChildUniverseId(base.genesisUniverse, 1)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'activateBranch', args: [child] }))
+		// A second fork before materialization leaves a prepared ledger without a local game.
+		// Only the reporter book records that holding fees already stopped.
+		const snapshot = await base.mockWindow.anvilSnapshot()
+		try {
+			const e2e = createE2E(fixture)
+			const migrator = e2e.account(5)
+			const threshold = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [child] })
+			await e2e.migrateWalletRep(migrator, base.genesisUniverse, threshold, [1])
+			await base.mockWindow.setTime(forkTime + 71n * DAY)
+			await e2e.forkOn(migrator, child, await e2e.unrelatedQuestion('Unrelated fork before continuation'))
+			await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.forker(), functionName: 'prepare', args: [parent, child] }))
+			const prepared = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
+			expect(await owner.readContract({ abi: poolArtifact.abi, address: prepared, functionName: 'escalationGame' })).toBe(zeroAddress)
+			expect(await sourceGameOf(owner, securityPool.address, child, base.questionId)).toBe(parentGame)
+			expect(await owner.readContract({ abi: feeStreamAbi, address: await e2e.settlement(), functionName: 'feeStream', args: [prepared] })).toEqual([0n, 0n])
+			const state = () => owner.readContract({ abi: poolArtifact.abi, address: prepared, functionName: 'systemState' })
+			const preparedState = await state()
+			expect(preparedState).not.toBe(0n)
+			const source = await deployContract(owner, encodeDeployData({ abi: spoofArtifact.abi, bytecode: `0x${spoofArtifact.evm.bytecode.object}`, args: [base.genesisUniverse, prepared] }))
+			await expect(owner.simulateContract({ ...e2e.forker(), functionName: 'materialize', args: [source, child, true] })).rejects.toThrow('Child pool is not from the source factory')
+			expect(await state()).toBe(preparedState)
+		} finally {
+			await base.mockWindow.anvilRevert(snapshot)
+		}
 		// Preparing the child in its live universe activates it at once with the continuation of the parent's game.
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent, child, false] }))
 		const childPool = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })

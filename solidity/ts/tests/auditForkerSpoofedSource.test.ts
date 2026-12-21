@@ -56,6 +56,11 @@ describe('audit: the forker rejects a child pool resolved through a spoofed sour
 		expect(await systemState()).toBe(0n)
 
 		const spoof = await deployContract(owner, encodeDeployData({ abi: spoofArtifact.abi, bytecode: `0x${spoofArtifact.evm.bytecode.object}`, args: [child, pool().address] }))
+		// A source in genesis can resolve the actual child through its factory. The returned
+		// ledger belongs to the canonical factory, so the forker must reject the mismatch.
+		const source = await deployContract(owner, encodeDeployData({ abi: spoofArtifact.abi, bytecode: `0x${spoofArtifact.evm.bytecode.object}`, args: [genesis, pool().address] }))
+		await expect(owner.simulateContract({ ...forker(), functionName: 'materialize', args: [source, child, true] })).rejects.toThrow('Child pool is not from the source factory')
+		expect(await systemState()).toBe(0n)
 		// Genesis lies above the spoof's claimed origin, so no ancestor ledger can parent it and the forker refuses before deploying.
 		await expect(owner.writeContract({ ...forker(), functionName: 'materialize', args: [spoof, genesis, false] })).rejects.toThrow('Question has no source ledger')
 		await expect(owner.writeContract({ ...forker(), functionName: 'materialize', args: [spoof, genesis, true] })).rejects.toThrow('Question has no source ledger')

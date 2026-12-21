@@ -97,7 +97,9 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(0);
 	}
 
-	/// @dev Native time, stopped at the universe's native fork; a continuation's clock pauses until resume.
+	/// @dev This isolated game fixture has no branch activation. It resumes at startTime + continuationElapsed,
+	/// without the coordinator’s first-active-second increment. A fixed answer therefore matures one second
+	/// after resume here. Real branches mature it at activation and run independently of game installation.
 	function securityPoolTime(uint248) external view virtual returns (uint48) {
 		uint256 forkTime = zoltar.getForkTime(universeId);
 		uint256 wall = forkTime == 0 || forkTime > block.timestamp ? block.timestamp : forkTime;

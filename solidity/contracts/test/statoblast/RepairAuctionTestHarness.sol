@@ -17,6 +17,10 @@ contract RepairAuctionTestHarness {
 	uint256 public conservativePrice;
 	uint256 public lastSettlementTimestamp;
 	uint256 public registeredBids;
+	uint256 public priceValidUntil;
+	uint256 public acceptedExposureLimitRawCollateral;
+	uint256 public acceptedRepExposureLimitAttoRep;
+	uint256 private exposure;
 
 	constructor(IERC20 token, address auctionImplementation) {
 		collateralToken = token;
@@ -33,6 +37,10 @@ contract RepairAuctionTestHarness {
 		auction.initialize();
 		conservativePrice = lot < 1e18 ? 1e18 / lot : 1;
 		lastSettlementTimestamp = block.timestamp;
+		priceValidUntil = closesAt;
+		exposure = lot * target;
+		acceptedExposureLimitRawCollateral = exposure;
+		acceptedRepExposureLimitAttoRep = inventory;
 		auction.open();
 		require(auction.targetLots() == target && auction.lotRawCollateral() == lot, 'Harness auction lots were resized');
 	}
@@ -41,6 +49,7 @@ contract RepairAuctionTestHarness {
 	/// Zero units make the closing quote stale, which cancels the sale.
 	function finalize(SecurityPoolRepairAuction auction, uint256 floorUnits) external returns (SecurityPoolRepairAuction.Clearing memory) {
 		lastSettlementTimestamp = floorUnits == 0 ? 0 : auction.closesAt();
+		acceptedRepExposureLimitAttoRep = auction.inventoryAttoRep();
 		// ceil(lot * price / 1e18) is then exactly `floorUnits`.
 		conservativePrice = (floorUnits * 1e18) / auction.lotRawCollateral();
 		return auction.finalize();
@@ -57,17 +66,17 @@ contract RepairAuctionTestHarness {
 	function priceFeed(uint248) external view returns (address) {
 		return address(this);
 	}
-	function oracleExposure(uint248) external pure returns (uint256) {
-		return 0;
+	function oracleExposure(uint248) external view returns (uint256) {
+		return exposure;
 	}
-	function priceValidUntil() external pure returns (uint256) {
-		return type(uint256).max;
+	function setClosingQuote(uint256 timestamp, uint256 validUntil, uint256 collateralLimit, uint256 repLimit) external {
+		lastSettlementTimestamp = timestamp;
+		priceValidUntil = validUntil;
+		acceptedExposureLimitRawCollateral = collateralLimit;
+		acceptedRepExposureLimitAttoRep = repLimit;
 	}
-	function acceptedExposureLimitRawCollateral() external pure returns (uint256) {
-		return type(uint256).max;
-	}
-	function acceptedRepExposureLimitAttoRep() external pure returns (uint256) {
-		return type(uint256).max;
+	function settleQuote(SecurityPoolRepairAuction auction) external {
+		auction.finalize();
 	}
 	function registerRepairAuctionBidder(address) external {
 		registeredBids += 1;

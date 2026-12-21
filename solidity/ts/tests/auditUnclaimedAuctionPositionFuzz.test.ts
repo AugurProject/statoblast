@@ -221,7 +221,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				for (const entry of batch) entry.claimed = true
 			}
 			await check('installed')
-			const operations = 6 + below(8)
+			const operations = 15 + below(30)
 			for (let step = 0; step < operations; step++) {
 				const choice = below(exactFees ? 4 : 8)
 				const bid = pick(bids)
@@ -238,10 +238,10 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, auctionPositionId, LOT, 0n, 0n)))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [auctionPositionId] }))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'registerRepairAuctionBidder', args: [keeper.account.address] }))).toContain('Only the repair auction')
-				} else if (choice === 5 && !forked && !owners.some(holder => holder.takenOver)) {
-					// Distress every winner, wait out the takeover reward ramp, and let a keeper take over one bidder.
+				} else if (choice === 5 && !forked && !bid.owner.takenOver) {
+					// Distress every winner, sample the takeover reward ramp, and let a keeper take over one bidder.
 					await setPrice(10n * UNIT)
-					await getAnvilWindowEthereum().advanceTime(3601n)
+					await getAnvilWindowEthereum().advanceTime(pick([1n, 600n, 3601n, 7200n, 86400n]))
 					const holder = bid.owner
 					const principal = lotsOf(holder) * repPerLot
 					// The keeper takes over at most this bid's commitment at its own 100% target, so it funds that requirement.
@@ -251,7 +251,13 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [deposit] }))
 					keeperDeposit += deposit
 					const target = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })).targetHealthFactorBps
-					const bounds = { maximumOwnerPrincipal: 100n * principal, maximumOwnerCommitment: lotsOf(holder) * LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }), expectedSourceBatch: 0n }
+					const bounds = {
+						maximumOwnerPrincipal: keeperDeposit + totalLots * repPerLot + principal,
+						maximumOwnerCommitment: totalLots * LOT,
+						expectedTargetHealthFactorBps: 10_000n,
+						expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }),
+						expectedSourceBatch: 0n,
+					}
 					expect(target === 0n || target === 10_000n).toBe(true)
 					let takeoverHash: Hex | undefined
 					const outcome = await reasonOf(async () => {

@@ -46,6 +46,21 @@ describe('REP token authorizations', () => {
 	const signTypedData = async (typedData: object, signer = owner) => await signTypedDataV4(ethereum, signer, typedData)
 	const domain = () => tokenDomain(token, tokenName)
 
+	test('a permit is valid through its deadline and an unlimited allowance survives spending', async () => {
+		const deadline = (await relayer.getBlock()).timestamp + 60n
+		const value = (1n << 256n) - 1n
+		const signature = await signTypedData({ domain: domain(), primaryType: 'Permit', types: PERMIT_TYPES, message: { owner, spender: relayer.account.address, value: value.toString(), nonce: '0', deadline: deadline.toString() } })
+		await ethereum.setTime(deadline)
+		const permit = { abi, address: token, functionName: 'permit', args: [owner, relayer.account.address, value, deadline, signature.v, signature.r, signature.s] } as const
+		await assert.rejects(relayer.simulateContract({ ...permit, args: [owner, relayer.account.address, value, deadline, signature.v, signature.r, repeatedNonce('ff')] }), /Authorization signature has invalid s/)
+		await relayer.simulateContract(permit)
+		const later = deadline + 60n
+		const next = await signTypedData({ domain: domain(), primaryType: 'Permit', types: PERMIT_TYPES, message: { owner, spender: relayer.account.address, value: value.toString(), nonce: '0', deadline: later.toString() } })
+		await writeContractAndWait(relayer, () => relayer.writeContract({ ...permit, args: [owner, relayer.account.address, value, later, next.v, next.r, next.s] }))
+		await writeContractAndWait(relayer, () => relayer.writeContract({ abi, address: token, functionName: 'transferFrom', args: [owner, other, 1n] }))
+		assert.strictEqual(await relayer.readContract({ abi, address: token, functionName: 'allowance', args: [owner, relayer.account.address] }), value)
+	})
+
 	test('ERC-2612 permits exact allowance, rejects expiry and replay, and keeps pre-submitted allowance usable', async () => {
 		const deadline = 9_000_000_000n
 		const message = { owner, spender: relayer.account.address, value: '25', nonce: '0', deadline: deadline.toString() }
@@ -156,6 +171,18 @@ describe('REP token authorizations', () => {
 	test('ERC-3009 enforces validity windows and signed cancellation', async () => {
 		const recipient = addressString(TEST_ADDRESSES[2])
 		const signWindow = async (nonce: Hex, validAfter: bigint, validBefore: bigint) => await signTransfer({ nonce, to: recipient, value: 3n, validAfter, validBefore })
+		const start = (await relayer.getBlock()).timestamp + 60n
+		const end = start + 2n
+		const nonce = repeatedNonce('60')
+		const signed = await signWindow(nonce, start, end)
+		const simulate = () => relayer.simulateContract({ abi, address: token, functionName: 'transferWithAuthorization', args: [owner, recipient, 3n, start, end, nonce, signed.v, signed.r, signed.s] })
+		await ethereum.setTime(start)
+		await assert.rejects(simulate(), /ERC3009 authorization not yet valid/)
+		await ethereum.setTime(start + 1n)
+		await assert.rejects(relayer.simulateContract({ abi, address: token, functionName: 'transferWithAuthorization', args: [owner, recipient, 3n, start, end, nonce, signed.v, signed.r, repeatedNonce('ff')] }), /Authorization signature has invalid s/)
+		await simulate()
+		await ethereum.setTime(end)
+		await assert.rejects(simulate(), /ERC3009 authorization expired/)
 		const futureNonce = repeatedNonce('61')
 		const future = await signWindow(futureNonce, 9_000_000_000n, 10_000_000_000n)
 		await assert.rejects(relayer.writeContract({ abi, address: token, functionName: 'transferWithAuthorization', args: [owner, recipient, 3n, 9_000_000_000n, 10_000_000_000n, futureNonce, future.v, future.r, future.s] }), /not yet valid|reverted/i)
