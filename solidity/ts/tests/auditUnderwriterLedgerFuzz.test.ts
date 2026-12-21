@@ -964,14 +964,18 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	if (a.conservative > 0n) {
 		let backed = 0n
 		let retained = 0n
+		let reserveRetained = 0n
 		let rounding = 0n
 		for (const [offset, account] of a.accounts.entries()) {
 			const lots = !m.importing && a.auctionId === BigInt(offset + 1) && a.lots !== 0n ? a.lots : 1n
 			const supported = lots * (((((account.rep / lots) * BPS) / MULTIPLIER) * WAD) / a.conservative)
 			if (account.commitment > supported) rounding += lots
 			backed += min(account.commitment, supported)
-			retained += min(account.batch === 0n ? account.commitment : account.targetCommitment, supported)
+			const target = account.batch === 0n ? account.commitment : account.targetCommitment
+			retained += min(target, supported)
+			if (a.reserve > 0n) reserveRetained += min(target, lots * (((((account.rep / lots) * BPS) / MULTIPLIER) * WAD) / a.reserve))
 		}
+		if (a.reserve > 0n && a.stressedActive > reserveRetained) issues.push(`RESERVE.retained: ${a.stressedActive} exceeds retained backing ${reserveRetained}`)
 		if (a.healthyCommitment + max(0n, rounding - 1n) < backed) issues.push(`SOLVENCY.haircut: ${a.healthyCommitment} loses more than rounding against ${backed}`)
 		if (a.healthyCommitment > backed) issues.push(`SOLVENCY.healthy: ${a.healthyCommitment} exceeds backed commitment ${backed}`)
 		if (a.healthyCommitmentForNewDemand > retained) issues.push(`SOLVENCY.newDemand: ${a.healthyCommitmentForNewDemand} exceeds retained backing ${retained}`)
@@ -1438,39 +1442,10 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			// Each test starts from the shared fixture's snapshot.
 			baseline = ''
 			const trace = scenario.trace(genesis)
-			const outcome = await run(1, trace.length, trace)
+			const outcome = await run(1, trace.length, trace, scenario.requireSuccess)
 			expect(outcome.failure?.issues).toBeUndefined()
 		})
 	}
-
-	// Owner 0 is liquidating at 2 WAD, so its three healthy lots stay in a separate position.
-	const parkedBid = (until: bigint): Operation[] => [
-		{ c: 'beginImport' },
-		{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS) },
-		{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
-		{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, batch: 0n, remaining: 0n, target: BPS },
-		{ c: 'finishImport', demand: 10n * MINC },
-		{ c: 'price', price: 2n * WAD, until },
-		{ c: 'materialize', o: 1, bid: 1n },
-	]
-
-	test('#2097 takeover of a claimed bid cuts at its locked price after recovery', async () => {
-		baseline = ''
-		const until = genesis + DAY
-		const trace: Operation[] = [
-			...parkedBid(until),
-			{ c: 'price', price: 3n * WAD, until },
-			{ c: 'price', price: 2n * WAD, until },
-			{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n } },
-		]
-		expect((await run(1, trace.length, trace, true)).failure).toBeUndefined()
-	})
-
-	test('#2097 a post-fork claim merges healthy parked lots into a liquidating position', async () => {
-		baseline = ''
-		const trace: Operation[] = [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }]
-		expect((await run(1, trace.length, trace, true)).failure).toBeUndefined()
-	})
 
 	test('random operation sequences keep the ledger equal to the reference model and every invariant intact', async () => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.

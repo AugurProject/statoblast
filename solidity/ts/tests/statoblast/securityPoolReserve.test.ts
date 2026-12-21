@@ -9,6 +9,7 @@ describe('Statoblast: underwriting reserve', () => {
 	const retainedBps = 10_000n - securityPoolReserveDropBps
 	const price = (p: bigint) => (p * 10_000n + retainedBps - 1n) / retainedBps
 	const backing = (p: bigint) => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [p] })
+	const reserve = () => f.client().readContract({ ...f.capital, functionName: 'reservePrice' })
 	const available = () => f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })
 	const demand = (d: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [d] }))
 	const withdraw = (amount: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'withdrawPrincipal', args: [amount, f.client().account.address] }))
@@ -20,6 +21,69 @@ describe('Statoblast: underwriting reserve', () => {
 		}
 		return backing(price(E))
 	}
+	const execute = (id: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [id] }))
+	const buyToLimit = async (limit: bigint) => {
+		expect(await available()).toBe(limit)
+		await expect(demand(limit + 1n)).rejects.toThrow('Healthy commitment insufficient')
+		await demand(limit)
+	}
+
+	test.each([false, true])('a queued position backing 80 of 100 supports 60 of demand after reserving 20 (price shock %s)', async shock => {
+		await f.fundOwners()
+		await f.deposit(0, 210n * E)
+		await f.authorize(0, 100n * E)
+		await demand(100n * E)
+		await f.authorize(0, 80n * E)
+		await demand(0n)
+		await f.price((3n * E) / 2n)
+		expect(await backing(await reserve())).toBe(80n * E)
+		expect((await f.position(1n)).batch).not.toBe(0n)
+		await buyToLimit(60n * E)
+		if (shock) {
+			// A 40% drop takes the ordinary price to the previous reserve price.
+			await f.price((5n * E) / 2n)
+			expect(await backing((5n * E) / 2n)).toBe(80n * E)
+			await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [1n] }))
+		} else {
+			await execute(1n)
+		}
+		expect(await f.position(1n)).toMatchObject({ commitment: 80n * E, rep: 210n * E, batch: 0n })
+	})
+
+	test.each([false, true])('the maximum purchase leaves both reduction batches executable (reverse %s)', async reverse => {
+		const initial = await setup()
+		await demand(initial)
+		await f.authorize(0, 70n * E)
+		await f.authorize(1, 60n * E)
+		const first = await f.position(1n)
+		const second = await f.position(2n)
+		expect(first.batch).not.toBe(0n)
+		expect(second.batch).not.toBe(0n)
+		expect(first.batch).not.toBe(second.batch)
+		await demand(0n)
+		const limit = initial - 70n * E
+		await buyToLimit(limit)
+		for (const id of reverse ? [2n, 1n] : [1n, 2n]) {
+			await execute(id)
+			expect((await f.position(id)).commitment).toBe(id === 1n ? 70n * E : 60n * E)
+			expect(await backing(await reserve())).toBeGreaterThanOrEqual(limit)
+		}
+	})
+
+	test('a purchase leaves the last raw unit needed for a fully queued exit', async () => {
+		const initial = await setup()
+		await demand(initial)
+		await f.authorize(0, 0n)
+		await demand(0n)
+		// The individual exit charges its own floored backing. Pooling three
+		// positions rounds down one unit further than pooling the two that stay.
+		const exiting = (150n * E * E) / price(E)
+		await buyToLimit(initial - exiting)
+		await execute(1n)
+		expect((await f.position(1n)).commitment).toBe(0n)
+		expect(await backing(await reserve())).toBeGreaterThanOrEqual(initial - exiting)
+	})
+
 	test('sales preserve a 40% downside buffer and queued exits stay ahead', async () => {
 		const limit = await setup()
 		expect(securityPoolReserveDropBps).toBe(4_000n)
@@ -47,7 +111,6 @@ describe('Statoblast: underwriting reserve', () => {
 		expect((await f.position(1n)).commitment).toBe(100n * E)
 	})
 
-	const reserve = () => f.client().readContract({ ...f.capital, functionName: 'reservePrice' })
 	test('a single favorable report after a quiet period cannot release the old high', async () => {
 		await setup()
 		const clock = f.getAnvilWindowEthereum()

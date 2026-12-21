@@ -459,17 +459,34 @@ abstract contract SecurityPoolCommitmentTree {
 		_coverage(roots[nextBatch], conservativePrice, group);
 	}
 
-	/// @notice Queued positions can back new purchases only to the extent
-	/// retained by owners whose full commitments remain covered.
+	/// @notice Limit demand to backing that survives queued reductions at this price.
+	/// @dev Each reduction costs at most its nominal amount, so pooled backing
+	/// less all requests protects both batches even if no queued leaf is fully
+	/// covered. When that is too conservative, count active backing and only
+	/// fully covered targets. Each other queued leaf can add one raw unit to
+	/// the pooled rounding deduction in _backed. Apply the whole deduction
+	/// before flooring at zero so an exit never pays for active rounding.
 	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
 		Coverage memory group;
 		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
-		uint256 active = _backed(group, conservativePrice);
-		if (_currentRoot() == 0 && roots[nextBatch] == 0) return active;
-		uint256 retained = _healthyRetained(_currentRoot(), conservativePrice) + _healthyRetained(roots[nextBatch], conservativePrice);
-		_coverage(_currentRoot(), conservativePrice, group);
-		_coverage(roots[nextBatch], conservativePrice, group);
-		return Math.min(active + retained, _backed(group, conservativePrice));
+		uint256 current = _currentRoot();
+		uint256 next = roots[nextBatch];
+		if (current == 0 && next == 0) return _backed(group, conservativePrice);
+
+		uint256 activeMembers = group.members;
+		uint256 active = group.fullBacking;
+		if (activeMembers != 0) active += Math.mulDiv(group.units, 1e18, conservativePrice);
+		_coverage(current, conservativePrice, group);
+		_coverage(next, conservativePrice, group);
+		uint256 queued = (nodes[current].commitment - nodes[current].targetCommitment) + (nodes[next].commitment - nodes[next].targetCommitment);
+		uint256 afterRequests = Math.saturatingSub(_backed(group, conservativePrice), queued);
+		uint256 retained = _healthyRetained(current, conservativePrice) + _healthyRetained(next, conservativePrice);
+		// Without partially backed queued positions, afterRequests already
+		// includes all retained targets and floors partial support separately.
+		if (group.members == activeMembers) return afterRequests;
+		uint256 rounding = group.members;
+		if (activeMembers != 0) --rounding;
+		return Math.max(afterRequests, Math.saturatingSub(active + retained, rounding));
 	}
 
 	function _spare(uint256 demand) internal view returns (uint256) {

@@ -438,6 +438,20 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
+	test('queued backing cannot absorb rounding left over from active positions with zero support', async () => {
+		const price = 10n ** 18n
+		await create(11n, 10n, price)
+		for (let i = 0; i < 3; i++) await create(1n, 10n, 0n)
+		const exiting = await create(6n, 10n, price / 2n)
+		await request(exiting)
+		// 10 fully backed + 5 queued - 3 pooled rounding units. Exiting costs 5.
+		expect(await eligible(price)).toBe(12n)
+		const limit = await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [price] })
+		expect(limit).toBe(7n)
+		await tryExecutePositionReduction(exiting, price, limit)
+		expect((await account(exiting)).commitment).toBe(0n)
+	})
+
 	test('new-demand capacity includes healthy retained commitments from both batches without borrowing their queued reductions', async () => {
 		await create(50n, 5n, 15n)
 		await create(100n, 10n, 10n)
@@ -452,9 +466,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect((await account(5n)).batch).not.toBe((await account(2n)).batch)
 		for (const [price, expected] of [
 			[0n, 26n],
-			[11n, 23n],
-			[16n, 18n],
-			[21n, 11n],
+			[11n, 22n],
+			[16n, 17n],
+			[21n, 9n],
 			[41n, 0n],
 		]) {
 			if (price === undefined || expected === undefined) throw new Error('Missing retained-capacity expectation')

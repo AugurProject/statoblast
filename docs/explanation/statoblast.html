@@ -181,7 +181,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>For new purchases, the pool asks how much demand it could still back if REP lost value. It uses a <a href="../reference/contracts/securitypoolfactory.html#reserve-price">reserve price</a> that assumes at least a 40% fall in the collateral value of REP from the latest conservative valuation. Only backing above existing demand is available. A queued position contributes only the amount its owner plans to keep, and only if the whole commitment is backed at that price. Returning complete sets reduces demand.</p>
+				<p>For new purchases, the pool asks how much demand it could still back if REP lost value. It uses a <a href="../reference/contracts/securitypoolfactory.html#reserve-price">reserve price</a> that assumes at least a 40% fall in the collateral value of REP from the latest conservative valuation. Only backing above existing demand is available. The pool also accounts for queued reductions. Even if a position is only partly backed at the reserve price, some of its backing can still support new purchases after allowing for the reduction. Returning complete sets reduces demand.</p>
 			</section>
 			<section class="paper-section" id="question-security-pools">
 				<div class="section-heading">

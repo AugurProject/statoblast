@@ -610,7 +610,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-kept-commitment",
     "heading": "I-KEPT-COMMITMENT Retained commitment",
     "path": "reference/invariants.html",
-    "text": "A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand. Type Safety Enforcement status Tested property Primary evidence securityPoolCommitmentIndex.test.ts"
+    "text": "New purchases can use backing that will remain after queued reductions . They cannot count backing needed for those reductions. Completing a reduction cannot withdraw capital already needed to back live demand. Type Safety Enforcement status Tested property Primary evidence securityPoolCommitmentIndex.test.ts"
   },
   {
     "fragment": "i-distress-age",

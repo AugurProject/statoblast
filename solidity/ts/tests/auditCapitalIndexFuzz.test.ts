@@ -93,9 +93,23 @@ const coverage = (positions: Position[], price: bigint) => {
 }
 const eligible = (m: Model, price: bigint) => coverage(live(m), price).covered
 const eligibleActive = (m: Model, price: bigint) => {
-	const active = coverage(batchMembers(m, 0n), price).covered
-	const retained = live(m).reduce((sum, p) => sum + (p.batch !== 0n && p.price >= price ? p.remaining : 0n), 0n)
-	return min(eligible(m, price), active + retained)
+	let retained = 0n
+	let requested = 0n
+	let activeUnits = 0n
+	let activeMembers = 0n
+	for (const p of live(m)) {
+		if (p.batch !== 0n) {
+			requested += p.k - p.remaining
+			retained += p.price >= price ? p.remaining : -1n
+		} else if (p.price >= price) retained += p.k
+		else {
+			activeUnits += unitsOf(p)
+			activeMembers += 1n
+		}
+	}
+	// Keep any negative rounding balance until after adding retained targets.
+	if (activeMembers !== 0n) retained += (activeUnits * WAD) / price - (activeMembers - 1n)
+	return max(0n, max(retained, eligible(m, price) - requested))
 }
 const trigger = (m: Model, p: Position) => {
 	// Equal trigger and conservative prices in this harness. Walk the

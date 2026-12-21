@@ -28,7 +28,7 @@ describe('Statoblast: currently backed commitment', () => {
 		expect(await backed(E)).toBe(300n * E)
 	})
 
-	test('queue membership preserves backing but only covered retained commitments support new demand', async () => {
+	test('queue membership preserves backing but nominal queued reductions stay protected', async () => {
 		await f.fundOwners()
 		for (const owner of [0, 1, 2]) {
 			await f.deposit(owner, owner === 2 ? 210n * E : 105n * E)
@@ -42,7 +42,7 @@ describe('Statoblast: currently backed commitment', () => {
 		await f.authorize(2, 70n * E)
 		expect(await backed(2n * E)).toBe(before)
 		const saleLimit = (price: bigint) => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })
-		expect(await saleLimit(2n * E)).toBe(120n * E)
+		expect(await saleLimit(2n * E)).toBe(before - 70n * E)
 		await f.price(E)
 		expect(await saleLimit(E)).toBe(230n * E)
 	})

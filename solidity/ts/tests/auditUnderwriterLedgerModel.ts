@@ -205,9 +205,23 @@ const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 }
 export const eligible = (m: Model, price: bigint) => capacity(m, live(m), price)
 export const eligibleActive = (m: Model, price: bigint) => {
-	const active = capacity(m, batchMembers(m, 0n), price)
-	const retained = live(m).reduce((sum, p) => sum + (p.batch !== 0n && p.price >= price ? p.remaining : 0n), 0n)
-	return min(active + retained, eligible(m, price))
+	let retained = 0n
+	let requested = 0n
+	let activeUnits = 0n
+	let activeMembers = 0n
+	for (const p of live(m)) {
+		if (p.batch !== 0n) {
+			requested += p.k - p.remaining
+			retained += p.price >= price ? p.remaining : -1n
+		} else if (p.price >= price) retained += p.k
+		else {
+			activeUnits += units(p)
+			activeMembers += lotsOf(m, p)
+		}
+	}
+	// Keep any negative rounding balance until after adding retained targets.
+	if (activeMembers !== 0n) retained += (activeUnits * WAD) / price - (activeMembers - 1n)
+	return max(0n, max(retained, eligible(m, price) - requested))
 }
 // Only price acceptance rolls the window. Scan report history independently of the on-chain bucket storage.
 export const reserveFromHistory = (history: Model['observations']) => {
@@ -1032,7 +1046,37 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 const salePrice = (3n * WAD) / 5n
 
 // Fixed model inputs cover price and queue transitions the random generator rarely combines.
-export const ledgerRegressionScenarios: { name: string; trace: (genesis: bigint) => Operation[] }[] = [
+// Owner 0 is liquidating at 2 WAD, so its three healthy lots stay in a separate position.
+const parkedBid = (until: bigint): Operation[] => [
+	{ c: 'beginImport' },
+	{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
+	{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
+	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, batch: 0n, remaining: 0n, target: BPS },
+	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, batch: 0n, remaining: 0n, target: BPS },
+	{ c: 'finishImport', demand: 10n * MINC },
+	{ c: 'price', price: 2n * WAD, until },
+	{ c: 'materialize', o: 1, bid: 1n },
+]
+
+export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean; trace: (genesis: bigint) => Operation[] }[] = [
+	{
+		name: '#2097 takeover of a claimed bid uses the latest price after partial recovery',
+		requireSuccess: true,
+		trace: genesis => {
+			const until = genesis + DAY
+			return [
+				...parkedBid(until),
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'price', price: (5n * WAD) / 2n, until },
+				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n } },
+			]
+		},
+	},
+	{
+		name: '#2097 a post-fork claim merges healthy parked lots into a liquidating position',
+		requireSuccess: true,
+		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }],
+	},
 	{
 		name: 'a transient adverse report restricts sales and withdrawals until two accepted bucket transitions',
 		trace: genesis => {

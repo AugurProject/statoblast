@@ -398,7 +398,10 @@ export const coreContractReferences: ContractReference[] = [
 				title: 'Reserve price',
 				paragraphs: [
 					'For the latest conservative price `P` in REP per unit of collateral, the lens reports `reservePrice` as the larger of `⌈5 × P / 3⌉` and the highest conservative price in the current and previous two-hour intervals. The calculation saturates at the largest `uint256`. Each recorded observation counts both the outgoing and incoming prices in the current interval. Intervals begin at multiples of 7,200 seconds since the Unix epoch. Only a new observation advances the intervals. Each child starts its own history at activation if its cached price is fresh, or with the next accepted price otherwise.',
-					'With a fresh price, `healthyCommitmentForNewDemand` applies the [backing calculation](#liquidation-bounds) at the reserve price to active positions and adds the retained targets of queued positions fully backed at that price. The lens reports this limit as `reserveActiveRawCollateral`, capped at total backing at the reserve price (`reserveBackingRawCollateral`). Demand may grow only up to this limit. Fees, liquidation and forced repairs still use the ordinary price bounds.',
+					'With a fresh price, `healthyCommitmentForNewDemand` limits total demand after a purchase. The lens reports the larger of two amounts at the reserve price as `reserveActiveRawCollateral`. Both calculations treat negative results as zero.',
+					'The first amount is [pool backing](#liquidation-bounds) (`reserveBackingRawCollateral`) minus the full reductions requested in both queues.',
+					'For the second amount, add the retained targets of fully backed queued positions to active backing. Allow one raw collateral unit for rounding per other queued position. Apply the rounding deductions for active and queued positions together before flooring the result at zero.',
+					'Fees, liquidation and forced repairs still use the ordinary price bounds.',
 					'An owner can voluntarily increase commitment against REP already pledged to cover a shortfall at the reserve price. Only the increase that the pledge can back at that price helps close the gap. The usual authorization, health and report coverage checks still apply.',
 				],
 			},
