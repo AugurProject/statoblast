@@ -56,6 +56,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 10n * unit, batch)).toThrow('before settlement')
 		const now = (await sponsor.getBlock()).timestamp
 		const challenge = await sponsor.readContract({ ...feed, functionName: 'settlementTime' })
+		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { ...batch, deadline: now + challenge, minimumPrice: 0n, maximumPrice: 0n }], value: bounty })).rejects.toThrow('Invalid operation price bounds')
 		await expect(sponsor.simulateContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, { ...batch, deadline: now + challenge }], value: bounty })).resolves.toBeDefined()
 	})
 
@@ -71,7 +72,9 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const request = buildSecurityPoolPriceOperationsRequest(snapshot, unit, 10n * unit, batch)
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [toHex(baseFee)] })
 		await writeContractAndWait(sponsor, () => sponsor.sendTransaction({ ...request, gasPrice: 2n * baseFee }))
-		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBeGreaterThan(0n)
+		const reportId = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		expect(reportId).toBeGreaterThan(0n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'sponsorOperationReport', args: [sponsor.account.address] })).toBe(reportId)
 	})
 
 	test('#1252 the SDK funds attached work and the feed rejects an ordinary-only settlement bounty', async () => {
@@ -89,7 +92,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 	})
 
-	const run = async (context: Awaited<ReturnType<typeof prepare>>, operations: { gasLimit: bigint; data: `0x${string}` }[], price = unit, submit?: (data: Hex, value: bigint) => Promise<Hash>, beforeSettlement?: () => Promise<void>) => {
+	const run = async (context: Awaited<ReturnType<typeof prepare>>, operations: { gasLimit: bigint; data: `0x${string}` }[], price = unit, submit?: (data: Hex, value: bigint) => Promise<Hash>, beforeSettlement?: (deadline: bigint) => Promise<void>) => {
 		const { sponsor, feed } = context
 		const gasLimit = operations.reduce((sum, operation) => sum + operation.gasLimit + 100_000n, 0n)
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -101,7 +104,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		if (submit === undefined) await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args, value: bounty }))
 		else await submit(encodeFunctionData({ abi: batchAbi, functionName: 'requestSecurityPoolPriceWithOperations', args }), bounty)
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		await beforeSettlement?.()
+		await beforeSettlement?.(args[3].deadline)
 		await fixture.base.mockWindow.advanceTime(481n)
 		const hash = await openOracleSettle(fixture.owner(), report)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash })
@@ -116,6 +119,15 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		return attempts
 	}
+
+	test('a report operation still executes at its deadline', async () => {
+		const context = await prepare()
+		const attempts = await run(context, [withdraw(unit, context.sponsor.account.address)], unit, undefined, async deadline => {
+			// The runner advances 481 seconds, then mines settlement in the next block.
+			await fixture.base.mockWindow.setTime(deadline - 482n)
+		})
+		expect(attempts.map(event => event.success)).toEqual([true])
+	})
 
 	test.each([false, true])('#1466 sponsor deposit at 1.25x estimated gas respects liquidation before batch execution (adverse=%s)', async adverse => {
 		// A bystander, the sponsor's 100 ETH position on 400 REP, and two 3 ETH positions that queue reductions.

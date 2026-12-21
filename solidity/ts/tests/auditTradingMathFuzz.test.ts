@@ -12,7 +12,6 @@ import {
 	trading_test_TwoWayConstantProductMathHarness_TwoWayConstantProductMathHarness as mathArtifact,
 	trading_TwoWayConstantProductFactory_TwoWayConstantProductFactory as factoryArtifact,
 	trading_TwoWayConstantProductPair_TwoWayConstantProductPair as pairArtifact,
-	trading_TwoWayConstantProductRouter_TwoWayConstantProductRouter as routerArtifact,
 	trading_test_TradingProtocolMocks_TradingMockCoreFactory as coreFactoryArtifact,
 	trading_test_TradingProtocolMocks_TradingMockForker as forkerArtifact,
 	trading_test_TradingProtocolMocks_TradingMockQuestionData as questionDataArtifact,
@@ -134,8 +133,8 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 	let pool: Address
 	let coreFactory: Address
 	const raw = (method: string, params: unknown[]) => getAnvilWindowEthereum().requestRaw({ method, params })
-	const sendRaw = async (to: Address | undefined, data: Hex) => {
-		const hash = await raw('eth_sendTransaction', [to === undefined ? { from: account, data, gas: '0x1000000' } : { from: account, to, data, gas: '0x1000000' }])
+	const sendRaw = async (to: Address | undefined, data: Hex, from = account) => {
+		const hash = await raw('eth_sendTransaction', [to === undefined ? { from, data, gas: '0x1000000' } : { from, to, data, gas: '0x1000000' }])
 		const receipt = await waitForRawReceipt(hash, () => raw('eth_getTransactionReceipt', [hash]))
 		return { succeeded: receipt.status === '0x1', created: 'contractAddress' in receipt && typeof receipt.contractAddress === 'string' ? receipt.contractAddress : undefined }
 	}
@@ -285,7 +284,9 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 			const baseline = await snapshot()
 			const feeBps = pick([0n, 1n, 30n, 300n, 5_000n, 9_999n])
 			const factory = await deploy(factoryArtifact, [coreFactory, feeBps])
-			await deploy(routerArtifact, [factory])
+			const second = addressString(TEST_ADDRESSES[1])
+			await getAnvilWindowEthereum().impersonateAccount(second)
+			await getAnvilWindowEthereum().setBalance(second, 10n ** 20n)
 			await send(factory, encodeFunctionData({ abi: factoryArtifact.abi, functionName: 'createPair', args: [pool] }))
 			const pair = getAddress(await client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [pool] }))
 			await send(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'setApprovalForAll', args: [pair, true] }))
@@ -298,9 +299,14 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 			let supply = yes < no ? yes : no
 			await send(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'initialize', args: [yes, no, 0n, account, NO_DEADLINE] }))
 			let ownLiquidity = supply - 1000n
+			let secondLiquidity = 0n
+			let secondYes = 0n
+			let secondNo = 0n
 			const context = () => `fee=${feeBps} yes=${yes} no=${no} supply=${supply}`
 			const assertState = async (label: string) => {
 				const [reserves, total, yesBalance, noBalance] = await Promise.all([client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'getReserves' }), client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'totalSupply' }), balance(pair, yesId), balance(pair, noId)])
+				const lp = (holder: Address) => client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'balanceOf', args: [holder] })
+				expect(await Promise.all([lp(account), lp(second), balance(second, yesId), balance(second, noId), balance(pair, 17n << 8n)])).toEqual([ownLiquidity, secondLiquidity, secondYes, secondNo, 0n])
 				if (reserves[0] !== yes || reserves[1] !== no || total !== supply || yesBalance !== yes || noBalance !== no) throw new Error(`${label}: pair holds ${reserves[0]}/${reserves[1]} supply ${total}, model ${context()}`)
 			}
 			// Value per liquidity token never decreases: k1 * s0^2 >= k0 * s1^2.
@@ -312,6 +318,16 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				if (yes * no * before.supply * before.supply < before.yes * before.no * supply * supply) throw new Error(`${label}: liquidity value fell from ${before.yes}/${before.no}/${before.supply} to ${context()}`)
 			}
 			await assertState('initialize')
+			// A second provider funds exactly one proportional deposit and has no spare inventory.
+			await mint(second, yesId, yes)
+			await mint(second, noId, no)
+			expect((await sendRaw(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'setApprovalForAll', args: [pair, true] }), second)).succeeded).toBe(true)
+			expect((await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'addLiquidity', args: [yes, no, supply, second, NO_DEADLINE] }), second)).succeeded).toBe(true)
+			secondLiquidity = supply
+			supply *= 2n
+			yes *= 2n
+			no *= 2n
+			await assertState('second provider')
 			const operations = 10 + below(10)
 			for (let step = 0; step < operations; step++) {
 				const before = { yes, no, supply }
@@ -341,17 +357,23 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 						if (result[0] > yesIn || result[1] > noIn) throw new Error(`add then remove profits: deposited ${yesIn}/${noIn}, withdrew ${result[0]}/${result[1]}: ${context()}`)
 						await revert(saved)
 					}
-				} else if (choice === 1 && ownLiquidity > 0n) {
-					const liquidity = below(4) === 0 ? ownLiquidity : 1n + (randomBits(1 + below(magnitude)) % ownLiquidity)
+				} else if (choice === 1 && ownLiquidity + secondLiquidity > 0n) {
+					const holder = ownLiquidity === 0n || (secondLiquidity > 0n && below(2) === 0) ? second : account
+					const available = holder === second ? secondLiquidity : ownLiquidity
+					const liquidity = below(4) === 0 ? available : 1n + (randomBits(1 + below(magnitude)) % available)
 					const yesOut = (yes * liquidity) / supply
 					const noOut = (no * liquidity) / supply
-					const accepted = (await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'removeLiquidity', args: [liquidity, 0n, 0n, account, 10n ** 12n] }))).succeeded
+					const accepted = (await sendRaw(pair, encodeFunctionData({ abi: pairArtifact.abi, functionName: 'removeLiquidity', args: [liquidity, 0n, 0n, holder, 10n ** 12n] }), holder)).succeeded
 					if (accepted !== (yesOut > 0n || noOut > 0n)) throw new Error(`removeLiquidity(${liquidity}) ${accepted ? 'accepted' : 'rejected'} against the model: ${context()}`)
 					if (accepted) {
 						yes -= yesOut
 						no -= noOut
 						supply -= liquidity
-						ownLiquidity -= liquidity
+						if (holder === second) {
+							secondLiquidity -= liquidity
+							secondYes += yesOut
+							secondNo += noOut
+						} else ownLiquidity -= liquidity
 					}
 				} else if (choice === 2 || choice === 3) {
 					const yesForNo = below(2) === 0

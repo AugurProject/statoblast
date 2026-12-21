@@ -136,10 +136,12 @@ const reinsert = (p: Position) => {
 		p.batch = 0n
 	}
 }
-const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
+const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, order: batch === 0n ? 0n : ++m.lastOrder, batch, rep, k, price, remaining, released: false, repClaimed: false, boundary: m.history.length, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
+	const order = batch === 0n ? 0n : importedOrder || m.lastOrder + 1n
+	if (order > m.lastOrder) m.lastOrder = order
+	m.positions.push({ id, order, batch, rep, k, price, remaining, released: false, repClaimed: false, boundary: m.history.length, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -237,14 +239,14 @@ type Operation =
 	| { c: 'updatePosition'; id: bigint; rep: bigint; k: bigint; price: bigint; recover: boolean }
 	| { c: 'request'; id: bigint; remaining: bigint; minimum: bigint }
 	| { c: 'tryExecuteReduction'; id: bigint; price: bigint; demand: bigint }
-	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
-	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
+	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint; minimum?: bigint }
+	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint; minimum?: bigint }
 	| { c: 'removeUnbacked'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
 	| { c: 'initBatches' }
-	| { c: 'import'; rep: bigint; k: bigint; price: bigint; batch: bigint; remaining: bigint }
+	| { c: 'import'; order: bigint; rep: bigint; k: bigint; price: bigint; batch: bigint; remaining: bigint }
 	| { c: 'seal' }
 
 const apply = (m: Model, op: Operation) => {
@@ -286,7 +288,7 @@ const apply = (m: Model, op: Operation) => {
 				source.remaining = source.k
 			}
 			reinsert(source)
-			create(m, batch, op.rep, op.k, op.newPrice, transferred)
+			create(m, batch, op.rep, op.k, op.newPrice, transferred < (op.minimum ?? 0n) ? 0n : transferred)
 			return
 		}
 		case 'transfer': {
@@ -306,7 +308,8 @@ const apply = (m: Model, op: Operation) => {
 			receiver.k += op.k
 			receiver.price = op.newPrice
 			if (source.remaining > source.k) {
-				if (receiver.batch !== 0n) receiver.remaining += source.remaining - source.k
+				const combined = receiver.remaining + source.remaining - source.k
+				if (receiver.batch !== 0n && combined >= (op.minimum ?? 0n)) receiver.remaining = combined
 				source.remaining = source.k
 			}
 			reinsert(source)
@@ -394,7 +397,7 @@ const apply = (m: Model, op: Operation) => {
 			requireModel(m.importsOpen, 'Commitment imports are sealed')
 			requireModel(op.batch === 0n || op.batch === m.currentBatch || op.batch === m.nextBatch, 'Unknown imported batch')
 			requireModel(op.remaining < op.k && (op.batch !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
-			create(m, op.batch, op.rep, op.k, op.price, op.remaining)
+			create(m, op.batch, op.rep, op.k, op.price, op.remaining, op.order)
 			return
 		case 'seal':
 			requireModel(m.importsOpen, 'Commitment imports are sealed')
@@ -479,7 +482,9 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const k = randomCommitment(random)
 		const batch = BigInt(random.int(4))
 		const strayRemaining = () => (random.chance(0.05) ? 1n : 0n)
-		return { c: 'import', rep: k * BigInt(random.int(9)), k, price: price(), batch, remaining: batch !== 0n && random.chance(0.5) ? (k * BigInt(random.int(1001))) / 1000n : strayRemaining() }
+		// Disjoint ranges preserve uniqueness even when a failing trace is shrunk.
+		const order = batch === 0n ? 0n : BigInt(m.positions.length + 1) + (random.chance(0.5) ? 1n << 48n : 0n)
+		return { c: 'import', order, rep: k * BigInt(random.int(9)), k, price: price(), batch, remaining: batch !== 0n && random.chance(0.5) ? (k * BigInt(random.int(1001))) / 1000n : strayRemaining() }
 	}
 	const roll = random.int(100)
 	const createBelow = () => {
@@ -506,9 +511,8 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const capacityAt = price()
 		const healthy = eligible(m, capacityAt)
 		const demand = random.pick([0n, 0n, healthy, healthy + 1n, (healthy * BigInt(random.int(1001))) / 1000n, (healthy * BigInt(900 + random.int(101))) / 1000n])
-		const targeted = queued.length !== 0 && random.chance(0.5)
-		const untargeted = () => (random.chance(0.06) ? anyId() : 0n)
-		return { c: 'tryExecuteReduction', id: targeted ? random.pick(queued).id : untargeted(), price: capacityAt, demand }
+		const targeted = queued.length !== 0 && !random.chance(0.06)
+		return { c: 'tryExecuteReduction', id: targeted ? random.pick(queued).id : anyId(), price: capacityAt, demand }
 	}
 	if (roll < 72) {
 		const p = find(m, liveId())
@@ -516,7 +520,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const partial = (k: bigint) => (random.chance(0.05) ? k + 1n : (k * BigInt(1 + random.int(1000))) / 1000n)
 		const k = random.chance(0.3) ? p.k : partial(p.k)
 		const rep = k === p.k && random.chance(0.9) ? p.rep : (p.rep * BigInt(random.int(1001))) / 1000n
-		return { c: 'transferToNewPosition', id: p.id, rep, k, oldPrice: price(), newPrice: price() }
+		return { c: 'transferToNewPosition', id: p.id, rep, k, oldPrice: price(), newPrice: price(), minimum: random.pick([1n, k / 2n, k]) }
 	}
 	if (roll < 80) {
 		const source = find(m, liveId())
@@ -525,7 +529,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const receiver = peers.length !== 0 && random.chance(0.9) ? random.pick(peers).id : liveId()
 		const k = random.chance(0.3) ? source.k : (source.k * BigInt(1 + random.int(1000))) / 1000n
 		const rep = k === source.k && random.chance(0.9) ? source.rep : (source.rep * BigInt(random.int(1001))) / 1000n
-		return { c: 'transfer', from: source.id, to: receiver, rep, k, oldPrice: price(), newPrice: price() }
+		return { c: 'transfer', from: source.id, to: receiver, rep, k, oldPrice: price(), newPrice: price(), minimum: random.pick([1n, k / 2n, k]) }
 	}
 	if (roll < 84) {
 		const p = find(m, liveId())
@@ -621,11 +625,11 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'request':
 					return encodeFunctionData({ abi, functionName: 'requestWithMinimum', args: [op.id, op.remaining, op.minimum] })
 				case 'tryExecuteReduction':
-					return op.id === 0n ? encodeFunctionData({ abi, functionName: 'tryExecuteReduction', args: [op.price, op.demand] }) : encodeFunctionData({ abi, functionName: 'tryExecutePositionReduction', args: [op.id, op.price, op.demand] })
+					return encodeFunctionData({ abi, functionName: 'tryExecutePositionReduction', args: [op.id, op.price, op.demand] })
 				case 'transferToNewPosition':
-					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
+					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice, op.minimum ?? 0n] })
 				case 'transfer':
-					return encodeFunctionData({ abi, functionName: 'transferToExistingPosition', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice] })
+					return encodeFunctionData({ abi, functionName: 'transferToExistingPosition', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice, op.minimum ?? 0n] })
 				case 'removeUnbacked':
 					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
 				case 'observe':
@@ -637,7 +641,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'initBatches':
 					return encodeFunctionData({ abi, functionName: 'initBatches', args: [1n, 2n] })
 				case 'import':
-					return encodeFunctionData({ abi, functionName: 'importPartial', args: [owner, op.rep, op.k, op.price, op.batch, op.remaining] })
+					return encodeFunctionData({ abi, functionName: 'importPartial', args: [owner, op.rep, op.k, op.price, op.batch, op.remaining, op.order] })
 				case 'seal':
 					return encodeFunctionData({ abi, functionName: 'sealImports' })
 				default:
@@ -687,6 +691,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		)
 		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [price] })))
 		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [price] })))
+		const orders = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'reductionOrder', args: [probe.id] })))
 		const previews = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'previewReduction', args: [probe.id, probe.price, probe.demand] })))
 		const [returned, snapshots] = await Promise.all([client().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), client().readContract({ abi: harnessAbi, address: harness, functionName: 'positionSnapshots', args: [BigInt(positions)] })])
 		const data = (offset: number) => {
@@ -705,6 +710,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			eligible: eligibleAt.map(first),
 			active: activeAt.map(first),
 			snapshots,
+			orders: orders.map(first),
 			previews: previews.map(offset => {
 				const bytes = data(offset).returnData
 				return { status: STATUS[Number(word(bytes, 0))], effective: word(bytes, 1), ahead: word(bytes, 4), reduction: word(bytes, 5) }
@@ -768,6 +774,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			}
 			if (issues.length === 0) {
 				check('CLOCK', a.timestamp, m.now)
+				for (const [i, probe] of probes.entries()) check('ORDER', a.orders[i], known(m, probe.id).order)
 				check('STRUCTURE', a.structure, true)
 				check(
 					'TOTALS.rep',
@@ -986,7 +993,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test.each(auditFuzzSeeds([1, 2, 3, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
+	test.each(auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 260)
@@ -1010,7 +1017,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 	test('random funding and release schedules pay each stream exactly its linear amount', async () => {
 		baseline = ''
 		const from = client().account.address
-		const seeds = auditFuzzSeeds([1, 2, 3, 19, 37, 54])
+		const seeds = auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54])
 		for (const seed of seeds) {
 			await reset()
 			const random = createRandom(seed)

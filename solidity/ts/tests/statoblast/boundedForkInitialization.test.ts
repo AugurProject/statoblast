@@ -135,7 +135,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		})
 		expect((await owner().getCode({ address: childLedger }))?.toLowerCase()).toBe(boundCloneRuntimeCode(ledgerImplementation, childBindings).toLowerCase())
 		await expect(securityPoolCaller.simulateContract({ ...ledger, functionName: 'initialize', args: emptyModules })).rejects.toThrow('Capital already initialized')
-		await expect(other().call({ to: childLedger, value: 1n, gas: 23_300n })).rejects.toThrow()
+		await expect(other().call({ to: childLedger, value: 1n, gas: 500_000n })).rejects.toThrow()
 		const index = { abi: indexArtifact.abi, address: await owner().readContract({ ...ledger, functionName: 'commitmentIndex' }) } as const
 		const streams = { abi: streamsArtifact.abi, address: await owner().readContract({ ...ledger, functionName: 'feeStreams' }) } as const
 		if (process.env['REPORT_BOUNDED_FORK_GAS'] === '1') {
@@ -164,7 +164,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			expect((await owner().getCode({ address }))?.toLowerCase()).toBe(boundCloneRuntimeCode(implementation, bindings).toLowerCase())
 			expect(await owner().readContract({ ...index, address, functionName: 'underwriterLedger' })).toBe(childLedger)
 			await expect(owner().readContract({ ...index, address: implementation, functionName: 'underwriterLedger' })).rejects.toThrow('Module requires a clone')
-			await expect(other().call({ to: address, value: 1n, gas: 23_300n })).rejects.toThrow()
+			await expect(other().call({ to: address, value: 1n, gas: 500_000n })).rejects.toThrow()
 		}
 		await expect(other().simulateContract({ ...index, functionName: 'initialize', args: [10_500n, 1n] })).rejects.toThrow('Only underwriter ledger')
 		await expect(ledgerCaller.simulateContract({ ...index, functionName: 'initialize', args: [10_500n, 1n] })).rejects.toThrow('Commitment index initialized')
@@ -197,7 +197,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			expect((await owner().getCode({ address }))?.toLowerCase()).toBe(boundCloneRuntimeCode(feedImplementation, priceFeedCloneBindings({ securityPool: fixture.securityPool, universeId: universe, repToken: token })).toLowerCase())
 			expect(await owner().readContract({ ...feedRef, functionName: 'universeId' })).toBe(universe)
 			expect(await owner().readContract({ ...feedRef, functionName: 'reputationToken' })).toBe(token)
-			await expect(other().call({ to: address, value: 1n, gas: 23_300n })).rejects.toThrow()
+			await expect(other().call({ to: address, value: 1n, gas: 500_000n })).rejects.toThrow()
 		}
 		await expect(other().simulateContract({ abi: feedArtifact.abi, address: feedImplementation, functionName: 'requestSecurityPoolPrice', args: [1n, 0n, 0n] })).rejects.toThrow('Module requires a clone')
 		expect(await owner().readContract({ abi: feedArtifact.abi, address: feed, functionName: 'universeId' })).toBe(childUniverse)

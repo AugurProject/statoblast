@@ -66,6 +66,22 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await setBaselineSnapshot()
 	})
 
+	test('imported capacity cannot back purchases before the first accepted price', async () => {
+		const fresh = await deployUnderwriterLedgerHarness(alice)
+		const controller = { abi: harnessArtifact.abi, address: fresh.harness }
+		await writeContractAndWait(alice, () => alice.writeContract({ ...controller, functionName: 'beginImport' }))
+		await writeContractAndWait(alice, () => alice.writeContract({ ...controller, functionName: 'importChoices', args: [0n, 1n, false] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ ...controller, functionName: 'finishImport', args: [0n] }))
+		const price = await alice.readContract({ abi: artifact.abi, address: fresh.ledger, functionName: 'conservativePrice' })
+		expect(price).toBe(0n)
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: fresh.index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(20n * E)
+		const purchase = () => alice.simulateContract({ ...controller, functionName: 'setDemandForPurchase', args: [E] })
+		await expect(purchase()).rejects.toThrow('Healthy commitment insufficient')
+		const until = Number((await alice.getBlock()).timestamp + 100_000n)
+		await writeContractAndWait(alice, () => alice.writeContract({ ...controller, functionName: 'setPrice', args: [E, until] }))
+		await purchase()
+	})
+
 	test('remaining active capacity tracks demand, queued reductions and price expiry', async () => {
 		const capacity = () => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'remainingActiveCapacity' })
 		await deposit(alice, 210n * E)

@@ -7,6 +7,7 @@ contract CollateralTestToken {
 	string public symbol = 'TEST';
 	uint8 public immutable decimals;
 	uint256 public feeBps;
+	bool public senderPays;
 	bool public paused;
 	mapping(address => bool) public blocked;
 	uint256 public totalSupply;
@@ -25,6 +26,9 @@ contract CollateralTestToken {
 	function setFee(uint256 fee) external {
 		require(fee <= 10_000, 'Invalid fee');
 		feeBps = fee;
+	}
+	function setSenderPays(bool enabled) external {
+		senderPays = enabled;
 	}
 	function setPaused(bool value) external {
 		paused = value;
@@ -53,11 +57,13 @@ contract CollateralTestToken {
 	function _transfer(address from, address to, uint256 amount) private {
 		require(!paused, 'Collateral paused');
 		require(!blocked[from] && !blocked[to], 'Collateral account blocked');
-		require(balanceOf[from] >= amount, 'Insufficient collateral');
-		balanceOf[from] -= amount;
-		uint256 received = amount - (amount * feeBps) / 10_000;
+		uint256 fee = (amount * feeBps) / 10_000;
+		uint256 debit = senderPays ? amount + fee : amount;
+		require(balanceOf[from] >= debit, 'Insufficient collateral');
+		balanceOf[from] -= debit;
+		uint256 received = senderPays ? amount : amount - fee;
 		balanceOf[to] += received;
-		totalSupply -= amount - received;
+		totalSupply -= fee;
 		emit Transfer(from, to, received);
 	}
 }

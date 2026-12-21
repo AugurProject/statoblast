@@ -98,8 +98,21 @@ contract UnderwriterLedgerHarness {
 	function mint(address owner, uint256 amount) external {
 		zoltar.mint(owner, amount);
 	}
-	function checkpointCapitalFees(uint248, MaturedClaims) external pure returns (HoldingFeeCheckpoint memory) {
-		return HoldingFeeCheckpoint(false, 0, 0);
+	HoldingFeeCheckpoint private pendingCheckpoint;
+
+	function settleHoldingFees(uint256 demand) external payable {
+		require(demand <= ledger.demandRawCollateral(), 'Cannot increase demand during release');
+		collateralToken.deposit{ value: msg.value }();
+		owedCapitalFees += msg.value;
+		pendingCheckpoint = HoldingFeeCheckpoint(true, msg.value, demand);
+		ledger.checkpoint();
+		require(!pendingCheckpoint.active, 'Checkpoint not consumed');
+	}
+
+	function checkpointCapitalFees(uint248, MaturedClaims) external returns (HoldingFeeCheckpoint memory result) {
+		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
+		result = pendingCheckpoint;
+		delete pendingCheckpoint;
 	}
 	function priceFeed(uint248) external view returns (address) {
 		return address(this);

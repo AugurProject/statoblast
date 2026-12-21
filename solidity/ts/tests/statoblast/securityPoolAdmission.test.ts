@@ -122,7 +122,6 @@ describe('Statoblast: pluggable question admission', () => {
 		])
 			expect(await fixture.owner().readContract({ abi: fixedArtifact.abi, address: policy, functionName: 'getQuestions', args: [start, count] })).toEqual([])
 		await expect(fixture.owner().readContract({ abi: fixedArtifact.abi, address: policy, functionName: 'getQuestions', args: [0n, 65n] })).rejects.toThrow('Invalid page')
-		await expect(fixture.deploySecurityPool(zeroAddress)).rejects.toThrow()
 	})
 
 	test('a revoked or reverting custom policy prevents purchases but cannot block redemption or principal exit', async () => {

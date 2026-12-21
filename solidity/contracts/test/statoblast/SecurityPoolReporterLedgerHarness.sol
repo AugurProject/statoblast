@@ -68,9 +68,24 @@ contract SecurityPoolReporterAuthorityHarness {
 		zoltar = protocol;
 		owner = msg.sender;
 	}
-	function securityPoolTime(uint248 universeId) external view returns (uint48) {
+	struct BranchClock {
+		uint48 inherited;
+		uint48 activation;
+	}
+	mapping(uint248 => BranchClock) private clocks;
+
+	function setBranchClock(uint248 universeId, uint48 inherited, uint48 activation) external {
+		require(msg.sender == owner, 'Only test owner');
+		clocks[universeId] = BranchClock(inherited, activation);
+	}
+
+	function securityPoolTime(uint248 universeId) public view returns (uint48) {
 		uint256 forkTime = zoltar.getForkTime(universeId);
-		return uint48(forkTime == 0 ? block.timestamp : forkTime);
+		uint48 wall = uint48(forkTime == 0 ? block.timestamp : forkTime);
+		BranchClock memory clock = clocks[universeId];
+		if (clock.activation == 0) return wall;
+		if (block.timestamp < clock.activation) return clock.inherited;
+		return clock.inherited + 1 + (wall > clock.activation ? wall - clock.activation : 0);
 	}
 	/// @dev This harness is also the fork coordinator: it supplies the clock and makes fork-authority calls through `execute`.
 	function forkController() external view returns (address) {
@@ -79,7 +94,7 @@ contract SecurityPoolReporterAuthorityHarness {
 	function forkSecurityPoolTime(uint248 universeId) external view returns (uint48) {
 		uint256 forkTime = zoltar.getForkTime(universeId);
 		require(forkTime != 0, 'Universe has not forked');
-		return uint48(forkTime);
+		return securityPoolTime(universeId);
 	}
 	function execute(address target, bytes calldata callData) external returns (bytes memory result) {
 		require(msg.sender == owner, 'Only test owner');

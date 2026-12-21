@@ -56,6 +56,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect([...(await authorize(id, limit))]).toEqual([observation.conservativePrice, epoch])
 		expect((await preview(id, limit + 1n)).status).toBe(5n)
 		await expect(authorize(id, limit + 1n)).rejects.toThrow('Report exposure insufficient')
+		// Demand is zero. Growth must still fit the proof before checking the owner's REP.
+		await expect(owner.simulateContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setCommitmentWithReport', args: [id, limit + 1n] })).rejects.toThrow('Report exposure insufficient')
 		await fixture.base.mockWindow.setTime(observation.validUntil - 1n)
 		expect((await preview(id, limit)).status).toBe(6n)
 		await fixture.base.mockWindow.setTime(observation.validUntil)
@@ -99,6 +101,10 @@ describe('Statoblast: central capital shared price feed', () => {
 		const target = { abi: feedArtifact.abi, address: await feed() }
 		await expect(fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [1n] })).rejects.toThrow('Oracle liquidation price is zero')
 		expect(await fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [2n] })).toBeGreaterThan(0n)
+		const numerator = unit * (await fixture.owner().readContract({ ...target, functionName: 'minimumToken2ReportAttoRep' }))
+		const price = 7n
+		expect(numerator % price).not.toBe(0n)
+		expect(await fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })).toBe(numerator / price + 1n)
 	})
 
 	test('#1503 questions use the canonical shared feed directly without individual adapters', async () => {
@@ -577,7 +583,13 @@ describe('Statoblast: central capital shared price feed', () => {
 	test('accepted exposure remains a persistent cap even when no candidate is pending', async () => {
 		await fixture.deposit(1_000n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit, fixture.securityPool, 2n * unit)
-		await fixture.authorize(100n * unit)
+		const target = { abi: feedArtifact.abi, address: await feed() }
+		const limit = await fixture.owner().readContract({ ...target, functionName: 'acceptedExposureLimitRawCollateral' })
+		expect(limit).toBe(199n * unit)
+		await fixture.authorize(limit)
+		expect(await fixture.owner().readContract({ ...target, functionName: 'aggregateExposureRawCollateral' })).toBe(limit)
+		await fixture.owner().readContract({ ...target, functionName: 'validateExposure' })
+		await expect(fixture.authorize(limit + 1n)).rejects.toThrow('Accepted report exposure exceeded')
 		await expect(fixture.authorize(200n * unit)).rejects.toThrow('Accepted report exposure exceeded')
 		const owner = fixture.owner()
 		const coordinator = fixture.poolFor(fixture.base.questionId).priceFeed
@@ -606,6 +618,20 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [reportId] })).toBe(1n)
 		expect(await owner.readContract({ ...target, functionName: 'acceptedExposureLimitRawCollateral' })).toBe(999n * unit)
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(true)
+	})
+
+	test('a renewal one raw unit short of the collateral exposure ceiling is rejected even with sufficient REP', async () => {
+		await fixture.prepare(1_000n * unit, 100n * unit)
+		const owner = fixture.owner()
+		const target = { abi: feedArtifact.abi, address: await feed() }
+		// Funding of 2 covers 199 collateral and 1,200 REP at the proposed price.
+		await requestPriceWithValue(owner, target.address, await getRequestPriceCostAttoEth(owner, target.address), 6n * unit, 2n * unit)
+		const report = await getPendingReportId(owner, target.address)
+		await fixture.authorize(199n * unit + 1n)
+		expect(await owner.readContract({ ...target, functionName: 'minimumToken1ReportRawCollateral' })).toBe(2n * unit + 1n)
+		await fixture.base.mockWindow.advanceTime(481n)
+		await openOracleSettle(owner, report)
+		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [report] })).toBe(2n)
 	})
 
 	test('growth beyond a pending renewal budget rejects it without changing accepted capacity', async () => {
@@ -788,6 +814,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const implementation = getInfraContractAddresses().sharedPoolPriceFeedImplementation
 		for (const address of [secondFeed, await feed()]) expect((await fixture.owner().getCode({ address }))?.slice(22, 62).toLowerCase()).toBe(implementation.slice(2).toLowerCase())
 		await expect(fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.other().account.address, fixture.base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
+		await expect(fixture.owner().simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, 123456789n], account: fixture.securityPool })).rejects.toThrow('REP token missing')
 		const ownNamespace = await fixture.other().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.other().account.address, fixture.base.genesisUniverse] })
 		expect(ownNamespace).toBe(zeroAddress)
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.securityPool, fixture.base.genesisUniverse] })).toBe(await feed())

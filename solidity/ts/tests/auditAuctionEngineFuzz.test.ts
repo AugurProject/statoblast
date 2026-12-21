@@ -525,6 +525,44 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		return chosen
 	}
 
+	test.each([
+		{ age: 86400n, collateral: 3000n, rep: 140n, eligible: true },
+		{ age: 86401n, collateral: 3000n, rep: 140n, eligible: false },
+		{ age: 1n, collateral: 2999n, rep: 140n, eligible: false },
+		{ age: 1n, collateral: 3000n, rep: 139n, eligible: false },
+	])('closing quote at age $age with collateral $collateral and REP $rep', async ({ age, collateral, rep, eligible }) => {
+		await resetClock()
+		const engine = await createEngine({ grid: 7n, lot: 1000n, target: 3n, inventory: 140n })
+		await submit(engine, 3n, 7n, controller)
+		const target = { abi: engineArtifact.abi, address: engine.address }
+		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'setClosingQuote', args: [CLOSE - age, CLOSE, collateral, rep] }))
+		const preview = () => client.readContract({ ...target, functionName: 'previewSettlement' })
+		expect((await preview()).quoteEligible).toBe(eligible)
+		// Closing uses the observation's age at the deadline, even when execution is much later.
+		clock = CLOSE + 2n * 86400n
+		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'settleQuote', args: [engine.address] }))
+		const sale = await preview()
+		expect(sale.quoteEligible).toBe(eligible)
+		expect(sale.gross.raisedRawCollateral).toBe(eligible ? 3000n : 0n)
+	})
+
+	test('the bid deadline is inclusive and the auction close is exclusive for bids and inclusive for settlement', async () => {
+		await resetClock()
+		const engine = await createEngine({ grid: 7n, lot: 1000n, target: 3n, inventory: 140n })
+		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [controller, 3000n] }))
+		const bid = (deadline: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [1n, 7n, 1000n, deadline] })
+		await send(engine.address, bid(clock + 1n))
+		expect(await engineReason(engine, bid(clock - 1n))).toContain('Execution deadline passed')
+		const saved = await snapshot()
+		clock = CLOSE - 1n
+		expect((await sendRaw(controller, engine.address, bid(CLOSE))).succeeded).toBe(false)
+		expect(await engineReason(engine, bid(CLOSE))).toContain('bidding window is closed')
+		await revert(saved)
+		clock = CLOSE - 1n
+		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, 1n] }))
+		expect((await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'clearing' }))[1]).toBe(1n)
+	})
+
 	test('access control and argument validation', async () => {
 		await resetClock()
 		const engine = await createEngine({ grid: 7n, lot: 1000n, target: 3n, inventory: 7n * 20n + 3n })

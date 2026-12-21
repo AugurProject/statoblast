@@ -1,3 +1,4 @@
+import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
@@ -6,7 +7,7 @@ import { DAY } from '../testSupport/simulator/utils/constants'
 import { BRANCH_GAS, createE2E, INVALID, median, NO, OUTCOMES, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
-import { getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
+import { getRepTokenAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 
 type Variant = 'own-fork' | 'third-party-fork-in-non-decision' | 'third-party-fork-while-contested'
 
@@ -135,6 +136,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 			expect(await e2e.rep(child, ledger)).toBe(liveBefore - haircut)
 			children.push({ outcome, child, ...(await e2e.materialize(source, child)) })
 		}
+		await e2e.migrateWalletRep(r2, U0, N, [...OUTCOMES])
 		let claimedTotal = 0n
 		const table: Record<string, unknown>[] = []
 		for (const { outcome, child, pool, game } of children) {
@@ -148,8 +150,9 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 			expect(await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })).toBe(resumedAt)
 			expect(await owner.readContract({ ...g, functionName: 'getOutcomeBalancesAttoRep' })).toEqual(balances)
 			expect(await e2e.gameBalance(game)).toBe(liveBefore - haircut)
+			await approveToken(r2, getRepTokenAddress(child), pool)
 			// New reports are impossible in a child whose outcome the fork fixed.
-			await expect(r2.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, N / 10n] })).rejects.toThrow()
+			await expect(r2.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, N / 10n] })).rejects.toThrow('Forked')
 			const leaves = parentLeaves[outcome] ?? []
 			expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(outcome))
 			// Losers cannot claim in this child.
@@ -177,8 +180,8 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow()
 			table.push({ child: ['Invalid', 'Yes', 'No'][outcome], winning, paid, burnedByClaims, residualBurned: residual, backing: liveBefore - haircut })
 		}
-		// Reporter wallets: only child REP moved; genesis REP was spent exactly once.
-		for (const reporter of reporters) expect((walletStart.get(reporter.account.address) ?? 0n) - (await e2e.rep(U0, reporter.account.address))).toBe(paidIn.get(reporter.account.address) ?? 0n)
+		// Reporter wallets: genesis spending includes the REP migrated for the rejected deposits.
+		for (const reporter of reporters) expect((walletStart.get(reporter.account.address) ?? 0n) - (await e2e.rep(U0, reporter.account.address))).toBe((paidIn.get(reporter.account.address) ?? 0n) + (reporter === r2 ? N : 0n))
 		expect(claimedTotal).toBeGreaterThan(0n)
 
 		// ---- shares and collateral ----
