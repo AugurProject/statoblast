@@ -381,7 +381,12 @@ export function TransactionStepsContent({ actionsFirst = false, cancelable = tru
 			/>
 		)
 	} else {
-		reviewContent = <TransactionFundingSummary funding={funding} totalAttoEth={totalEth} outcome={outcome} />
+		reviewContent = (
+			<>
+				<TransactionFundingSummary funding={funding} totalAttoEth={totalEth} outcome={outcome} />
+				<TransactionObjectContext items={current.reviewRows?.map(row => ({ ...row, value: <TransactionDetailText value={row.value} longAbbreviation /> })) ?? []} />
+			</>
+		)
 	}
 	const actions = (
 		<TransactionStepsActions

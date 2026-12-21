@@ -392,6 +392,7 @@ describe.serial('OpenOracleSection integration', () => {
 			expect(getOpenOracleSelectedReportActionMode(refreshedReport)).toBe('settle')
 		})
 
+		await waitFor(() => expectTransactionButtonEnabled(document.body, 'Settle report'))
 		await clickElement(within(document.body).getByRole('button', { name: 'Settle report' }))
 		await waitFor(async () => {
 			const settled = await loadOpenOracleReportDetails(uiReadClient, openOracleAddress, reportId)

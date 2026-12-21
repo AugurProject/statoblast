@@ -1048,6 +1048,10 @@ productWorkflow('openoracle-report', 'openoracle', '#/open-oracle?simulate=1&gen
 		expect(await nextReport()).toBe(before)
 	}
 	await driver.clickButton('Create standalone OpenOracle report')
+	await driver.waitForBodyText('Include by')
+	await driver.waitForBodyText('Last valid block')
+	expect(await nextReport()).toBe(before)
+	await driver.clickButton('Create oracle report')
 	await driver.clickButton(`Open report #${before}`)
 	expect(await nextReport()).toBe(before + 1n)
 	const stored = decodeFunctionResult({ abi, functionName: 'storedGame', data: await readBrowserContract(driver, oracleAddress, encodeFunctionData({ abi, functionName: 'storedGame', args: [before] })) })
