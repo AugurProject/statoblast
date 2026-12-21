@@ -97,11 +97,17 @@ contract ZoltarQuestionData {
 		}
 	}
 
+	function _requireQuestion(uint256 questionId) private view {
+		require(questionCreatedTimestamp[questionId] != 0, 'Question does not exist');
+	}
+
 	function getQuestionEndDate(uint256 questionId) external view returns (uint256) {
+		_requireQuestion(questionId);
 		return questions[questionId].endTime;
 	}
 
 	function getOutcomeLabels(uint256 questionId, uint256 startIndex, uint256 numberOfEntries) external view returns (string[] memory returnOutcomeLabels) {
+		_requireQuestion(questionId);
 		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, outcomeLabels[questionId].length);
 		returnOutcomeLabels = new string[](iterateUntil - startIndex);
 		for (uint256 i = startIndex; i < iterateUntil; i++) {
@@ -111,12 +117,14 @@ contract ZoltarQuestionData {
 
 	/// @notice Categorical answers are 0 for Invalid or a 1-based label index; anything else is malformed.
 	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool malformed) {
+		_requireQuestion(questionId);
 		uint256 labelCount = outcomeLabels[questionId].length;
 		if (labelCount != 0) return answer > labelCount;
 		(malformed, , ) = _classifyScalarAnswer(questionId, answer);
 	}
 
 	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
+		_requireQuestion(questionId);
 		uint256 labelCount = outcomeLabels[questionId].length;
 		if (labelCount != 0) {
 			if (answer == 0) return 'Invalid';
@@ -132,7 +140,6 @@ contract ZoltarQuestionData {
 	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.
 	/// Bits 120..239 and 0..119 hold the two uint120 payout numerators. Invalid is only the all-zero
 	/// answer; a non-invalid answer is well formed iff its numerators sum to the question's numTicks.
-	/// An unregistered question has zero ticks and so no valid non-invalid scalar answer.
 	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
 		if (answer & SCALAR_RESERVED_BITS_MASK != 0) return (true, false, 0);
 		invalid = answer >> SCALAR_FLAG_BIT == 0;
