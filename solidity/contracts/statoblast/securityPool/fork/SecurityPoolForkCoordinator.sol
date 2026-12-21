@@ -221,7 +221,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @notice The security pool clock used for settlement, reporting and finality.
 	function securityPoolTime(uint248 universeId) public view returns (uint48) {
-		uint256 forkTime = zoltar().getForkTime(universeId);
+		(uint256 forkTime, , , , ) = zoltar().universes(universeId);
 		return _securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp), USE_FIRST_ACTIVE_SECOND);
 	}
 
@@ -286,6 +286,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	function fixedQuestionFinalAfter(uint248 universeId, uint256 questionId) external view returns (uint48 finalAfter) {
+		_knownClock(universeId);
+		// A native fork can fix an unrelated question. Only pool questions have a pool deadline.
+		securityPool().getQuestionLedger(questionId, originUniverseId());
 		(, , finalAfter) = inheritedFixedOutcome(universeId, questionId);
 	}
 

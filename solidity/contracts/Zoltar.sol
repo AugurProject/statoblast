@@ -79,11 +79,17 @@ contract Zoltar {
 
 	// Universe queries
 
-	/// @notice Returns the universe's fork timestamp, or zero if it has not forked.
-	function getForkTime(uint248 universeId) external view returns (uint256) {
-		return universes[universeId].forkTime;
+	function _knownUniverse(uint248 universeId) private view returns (Universe storage universe) {
+		universe = universes[universeId];
+		require(address(universe.reputationToken) != address(0), 'Unknown universe');
 	}
 
+	/// @notice Returns the universe's fork timestamp, or zero if it has not forked.
+	function getForkTime(uint248 universeId) external view returns (uint256) {
+		return _knownUniverse(universeId).forkTime;
+	}
+
+	/// @notice Registry lookup returning the zero address for an undeployed universe.
 	function getRepToken(uint248 universeId) external view returns (ReputationToken) {
 		return universes[universeId].reputationToken;
 	}
@@ -107,13 +113,12 @@ contract Zoltar {
 			return externalSupply - burnedGenesisAttoRep;
 		}
 		if (universeId == 0) return grossGenesisAtForkAttoRep - burnedGenesisAttoRep;
-		ReputationToken token = universes[universeId].reputationToken;
-		return address(token) == address(0) ? 0 : token.getTotalTheoreticalSupply();
+		return _knownUniverse(universeId).reputationToken.getTotalTheoreticalSupply();
 	}
 
 	/// @notice Forks an unforked universe on an ended question, burning the fork threshold from the caller and crediting it to migration net of the burn haircut.
 	function forkUniverse(uint248 universeId, uint256 questionId, uint256 maximumThresholdAttoRep) external {
-		Universe storage universe = universes[universeId];
+		Universe storage universe = _knownUniverse(universeId);
 		_requireForkable(universe, questionId);
 		uint256 supplyAttoRep = getUniverseTheoreticalSupplyAttoRep(universeId);
 		// Capture the external baseline before fork time switches supply reads.
@@ -137,10 +142,8 @@ contract Zoltar {
 
 	function _requireForkable(Universe storage universe, uint256 questionId) private view {
 		require(universe.forkTime == 0, 'Universe already forked');
-		require(address(universe.reputationToken) != address(0), 'Unknown universe');
 		// Any existing ended question may fork any unforked universe.
 		// Downstream protocols enforce stricter universe/question relationships.
-		require(zoltarQuestionData.questionCreatedTimestamp(questionId) > 0, 'Question does not exist');
 		uint256 endTime = zoltarQuestionData.getQuestionEndDate(questionId);
 		require(block.timestamp >= endTime, 'Question has not ended, so it cannot force a fork yet');
 	}
@@ -194,6 +197,7 @@ contract Zoltar {
 
 	/// @notice Returns a page of the universe's deployed child universes in deployment order.
 	function getDeployedChildUniverses(uint248 universeId, uint256 startIndex, uint256 count) external view returns (uint256[] memory outcomeIndexes, uint248[] memory childUniverseIds, Universe[] memory childUniverses) {
+		_knownUniverse(universeId);
 		uint256[] storage deployedOutcomeIndexes = deployedChildOutcomeIndexes[universeId];
 		uint256 iterateUntil = Pagination.sliceEnd(startIndex, count, deployedOutcomeIndexes.length);
 		uint256 resultLength = iterateUntil - startIndex;
