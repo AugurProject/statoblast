@@ -9,7 +9,7 @@ library QuestionLedgerBindings {
 		address shareToken;
 		address priceFeed;
 		address repToken;
-		uint248 universeId;
+		uint256 universeId;
 		uint256 questionId;
 		uint256 statoblastSecurityMultiplierBps;
 	}

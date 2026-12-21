@@ -36,22 +36,22 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 	},
 	{
 		name: 'DeployChild',
-		parameters: 'address deployer,uint248 indexed universeId,uint256 indexed outcomeIndex,uint248 indexed childUniverseId,ReputationToken childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep',
+		parameters: 'address deployer,uint256 indexed universeId,uint256 indexed outcomeIndex,uint256 indexed childUniverseId,ReputationToken childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep',
 		sourcePath: 'solidity/contracts/Zoltar.sol',
 	},
 	{
 		name: 'SharedPriceFeedRegistered',
-		parameters: 'address indexed securityPool,uint248 indexed universeId,address indexed priceFeed',
+		parameters: 'address indexed securityPool,uint256 indexed universeId,address indexed priceFeed',
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
 	},
 	{
 		name: 'DeployQuestionLedger',
-		parameters: 'IQuestionLedger indexed questionLedger,SharedPoolPriceFeed priceFeed,IShareToken shareToken,IQuestionLedger indexed parent,uint248 indexed universeId,uint256 questionId,uint256 statoblastSecurityMultiplierBps,uint256 initialReportPriorityFeeAttoEthPerGas',
+		parameters: 'IQuestionLedger indexed questionLedger,SharedPoolPriceFeed priceFeed,IShareToken shareToken,IQuestionLedger indexed parent,uint256 indexed universeId,uint256 questionId,uint256 statoblastSecurityMultiplierBps,uint256 initialReportPriorityFeeAttoEthPerGas',
 		sourcePath: 'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol',
 	},
 	{
 		name: 'ReputationTokenInitialized',
-		parameters: 'uint248 indexed universeId,uint256 indexed repNumber,string name,string symbol,uint256 totalTheoreticalSupplyAttoRep',
+		parameters: 'uint256 indexed universeId,uint256 indexed repNumber,string name,string symbol,uint256 totalTheoreticalSupplyAttoRep',
 		sourcePath: 'solidity/contracts/ReputationToken.sol',
 	},
 	{
@@ -82,4 +82,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = '33f86dbd34f85bc2a00fc541a35c9a633e68a9a4c9e95f811432f42376404a6d'
+export const referencedEventAbiFingerprint = '480e7cb0a626c4e49baeecf35ea3f4863cea5bd4a36a3467e285f1a5ae434ae4'

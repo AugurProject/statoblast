@@ -100,16 +100,8 @@ contract CoverageHelpersHarness {
 		token.safeTransferFrom(sender, receiver, amount);
 	}
 
-	function getTokenId(uint248 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
+	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
 		return TokenId.getTokenId(universeId, outcome);
-	}
-
-	function getTokenUniverseId(uint256 tokenId) external pure returns (uint248) {
-		return TokenId.getUniverseId(tokenId);
-	}
-
-	function getChildTokenId(uint256 tokenId, uint248 childUniverseId) external pure returns (uint256) {
-		return TokenId.getChildId(tokenId, childUniverseId);
 	}
 
 	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (string memory) {

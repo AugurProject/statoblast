@@ -8,12 +8,12 @@ import { getInfraContractAddresses } from './deploymentHelpers.js'
 
 const abi = parseAbi([
 	'function factory() view returns (address)',
-	'function getQuestionLedger(address securityPool,uint256 questionId,uint248 universeId) view returns (address)',
-	'function originUniverseId() view returns (uint248)',
+	'function getQuestionLedger(address securityPool,uint256 questionId,uint256 universeId) view returns (address)',
+	'function originUniverseId() view returns (uint256)',
 	'function reporters() view returns (address)',
-	'function question(uint248 universeId,uint256 questionId) view returns ((uint256 balanceAttoRep,address sourceGame,uint48 finalAfter,bool winnerHaircutPaidByFork) state,bool finalClaim)',
+	'function question(uint256 universeId,uint256 questionId) view returns ((uint256 balanceAttoRep,address sourceGame,uint48 finalAfter,bool winnerHaircutPaidByFork) state,bool finalClaim)',
 	'function questionLedger() view returns (address)',
-	'function prepare(address questionLedger,uint248 targetUniverse) returns (address)',
+	'function prepare(address questionLedger,uint256 targetUniverse) returns (address)',
 ])
 export async function loadSharedForkOutcome(client: ReadClient, snapshot: SecurityPoolForkSnapshot, outcomeIndex: bigint) {
 	const result = await loadSecurityPoolForkOutcome(client, { zoltar: snapshot.zoltar, universeId: snapshot.universeId, outcomeIndex, blockNumber: snapshot.blockNumber })

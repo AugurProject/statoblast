@@ -74,7 +74,7 @@ async function readApprovedQuestions(pool: Address, universeId: bigint, ids: rea
 		if (reason === undefined && !registered) {
 			if (typeof endTime !== 'bigint' || endTime === 0n) reason = copy.notAQuestion
 			else if (endTime <= block.timestamp) reason = copy.questionEnded
-			else if (labels.result.length !== 2 || labels.result[0] !== 'Yes' || labels.result[1] !== 'No') reason = poolCopy.questionOutcomeRegistrationRequired
+			else if (question.result[4] !== 1n || labels.result.length !== 2 || labels.result[0] !== 'Yes' || labels.result[1] !== 'No') reason = poolCopy.questionOutcomeRegistrationRequired
 		}
 		return { id, title, registered, prepared: status === 'question', reason }
 	})

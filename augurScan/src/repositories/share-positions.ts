@@ -27,10 +27,10 @@ export const sharePositions = async (sql: SQL, chainId: number, snapshotBlock: s
 			SELECT token, receiver AS address, id, amount FROM transfers
 			UNION ALL SELECT token, sender AS address, id, -amount FROM transfers
 		), balances AS (
-			SELECT token, address, trunc(id / 256) AS universe_id, mod(id, 256) AS outcome, sum(amount) AS balance
-			FROM deltas WHERE address <> '0x0000000000000000000000000000000000000000'
+			SELECT token, address, universe_id, outcome, sum(amount) AS balance
+			FROM deltas JOIN share_token_ids ON token_id = id WHERE address <> '0x0000000000000000000000000000000000000000'
 				AND (${filter.address ?? null}::text IS NULL OR address = ${filter.address ?? null})
-			GROUP BY token, address, id HAVING sum(amount) <> 0
+			GROUP BY token, address, universe_id, outcome HAVING sum(amount) <> 0
 		), positions AS (
 			SELECT token, address, universe_id,
 				COALESCE(sum(balance) FILTER (WHERE outcome = 0), 0) AS invalid,
@@ -50,7 +50,7 @@ export const sharePositions = async (sql: SQL, chainId: number, snapshotBlock: s
 			EXISTS (SELECT 1 FROM logs migration WHERE migration.chain_id = ${chainId} AND migration.canonical
 				AND migration.block_number <= ${snapshotBlock} AND migration.emitter_address = positions.token
 				AND migration.event_name = 'Migrate' AND lower(migration.arguments->>'migrator') = positions.address
-				AND trunc((migration.arguments->>'fromId')::numeric / 256) = positions.universe_id) AS migration_locked
+				AND (migration.arguments->>'fromId')::numeric IN (SELECT token_id FROM share_token_ids WHERE universe_id = positions.universe_id)) AS migration_locked
 		FROM positions WHERE ${filter.market ?? null}::text IS NULL OR EXISTS (
 			SELECT 1 FROM amm_markets market WHERE market.chain_id = ${chainId} AND market.canonical AND market.block_number <= ${snapshotBlock}
 				AND market.pair_address = ${filter.market ?? null} AND market.share_token_address = positions.token AND market.universe_id = positions.universe_id

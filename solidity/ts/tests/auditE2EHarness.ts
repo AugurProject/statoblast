@@ -1,3 +1,4 @@
+import { getShareId, shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { writeForkChoice } from '../testSupport/capitalLens'
 import { expect } from 'bun:test'
 import { decodeEventLog, toEventSelector, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -242,9 +243,9 @@ export function createE2E(fixture: Fixture) {
 	}
 	const sweep = (sender: WriteClient, address: Address) => writeContractAndWait(sender, () => sender.writeContract({ ...game(address), functionName: 'sweepResidualRepToQuestionLedger', gas: BRANCH_GAS }))
 	const shares = (questionId = fixture.base.questionId) => ({ abi: shareArtifact.abi, address: fixture.poolFor(questionId).shareToken })
-	const shareBalance = (holder: Address, universe: bigint, outcome: number, questionId = fixture.base.questionId) => owner().readContract({ ...shares(questionId), functionName: 'balanceOf', args: [holder, universe * 256n + BigInt(outcome)] })
+	const shareBalance = (holder: Address, universe: bigint, outcome: number, questionId = fixture.base.questionId) => owner().readContract({ ...shares(questionId), functionName: 'balanceOf', args: [holder, getShareId(universe, outcome)] })
 	const migrateShares = async (sender: WriteClient, universe: bigint, outcome: number, branches: number[], questionId = fixture.base.questionId) =>
-		writeContractAndWait(sender, () => sender.writeContract({ ...shares(questionId), functionName: 'migrate', args: [universe * 256n + BigInt(outcome), branches.map(BigInt)], gas: BRANCH_GAS }))
+		writeContractAndWait(sender, () => sender.writeContract({ ...shares(questionId), functionName: 'migrate', args: [universe, shareOutcome(outcome), branches.map(BigInt)], gas: BRANCH_GAS }))
 	const redeemShares = async (sender: WriteClient, pool: Address) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const before = { cash: await cash(sender.account.address), rep: await rep(universe, sender.account.address) }

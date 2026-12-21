@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbi, getAddress, parseAbiParameters, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -26,7 +27,7 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 
 // The creator-chosen configuration every security pool clone binds.
 const securityPoolConfigurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 // 10% for 7 + 1 days costs ceil(8e18 / 3650); 100% for 30 + 1 days costs ceil(31e18 / 365).
@@ -239,9 +240,9 @@ describe('Statoblast: central security pool and native question integration', ()
 		const before = await balance()
 		expect(before[0]).toBeGreaterThan(0n)
 		const target = { abi: shareArtifact.abi, address: shareToken }
-		const id = base.genesisUniverse << 8n
+		const id = getShareId(base.genesisUniverse, 0)
 		await expect(trader.writeContract({ ...target, functionName: 'safeTransferFrom', args: [trader.account.address, services, id, 1n, '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for single transfers')
-		await expect(trader.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [trader.account.address, services, [id, id | 1n], [1n, 1n], '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for batch transfers')
+		await expect(trader.writeContract({ ...target, functionName: 'safeBatchTransferFrom', args: [trader.account.address, services, [id, getShareId(base.genesisUniverse, 1)], [1n, 1n], '0x'] })).rejects.toThrow('does not implement ERC1155Receiver for batch transfers')
 		expect(await balance()).toEqual(before)
 	})
 

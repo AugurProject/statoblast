@@ -31,13 +31,13 @@ function fixture({ labelCount = 2n, scalarQuestion = false, forked = true, binar
 					case 'zoltarQuestionData':
 						return address
 					case 'questions':
-						return ['Fork question', 'Resolve using the published measurement.', 120n, 240n, scalarQuestion ? scalar.numTicks : 0n, scalar.displayValueMin, scalar.displayValueMax, scalar.answerUnit]
+						return ['Fork question', 'Resolve using the published measurement.', 120n, 240n, scalarQuestion ? scalar.numTicks : 1n, scalar.displayValueMin, scalar.displayValueMax, scalar.answerUnit]
 					case 'questionCreatedTimestamp':
 						return 90n
 					case 'getOutcomeLabels': {
 						if (!('args' in contract) || !Array.isArray(contract.args) || typeof contract.args[2] !== 'bigint') throw new Error('Missing label probe count')
 						labelProbeCounts.push(contract.args[2])
-						return scalarQuestion ? [] : labels(0n, contract.args[2])
+						return scalarQuestion ? ['Lower', 'Upper'] : labels(0n, contract.args[2])
 					}
 					case 'getChildUniverseId': {
 						if (!('args' in contract) || !Array.isArray(contract.args) || typeof contract.args[1] !== 'bigint') throw new Error('Missing outcome index')
@@ -153,7 +153,7 @@ describe('bounded child universe navigation', () => {
 		const f = fixture({ scalarQuestion: true })
 		const page = await loadUniverseOutcomePage(f.client, address, 0n, 0n)
 		expect(page.choices).toEqual([])
-		expect(page.question).toMatchObject({ ...scalar, marketType: 'scalar', description: 'Resolve using the published measurement.', startTime: 120n, endTime: 240n, createdAt: 90n, outcomeLabels: [], outcomesComplete: true })
+		expect(page.question).toMatchObject({ ...scalar, marketType: 'scalar', description: 'Resolve using the published measurement.', startTime: 120n, endTime: 240n, createdAt: 90n, outcomeLabels: ['Lower', 'Upper'], outcomesComplete: true })
 		expect(page.hasNextPage).toBe(false)
 		expect(f.outcomeIndexes).toEqual([])
 		expect(f.batches.map(batch => batch.length)).toEqual([2, 3])

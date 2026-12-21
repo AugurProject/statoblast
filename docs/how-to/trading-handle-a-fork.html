@@ -32,13 +32,13 @@
 			<section id="choosing-targets">
 				<h2>Choose fork targets</h2>
 				<p>Migrate to every child whose claim you want to keep. The parent pays nothing for shares of a question that was live at the fork, and <a href="../explanation/collateral-repair-auctions.html#carried-collateral">collateral that no child receives</a> cannot be claimed.</p>
-				<p>The fork outcome identifies the child universe. Your migrated share keeps its original outcome. Select Invalid or a labeled answer for a categorical fork, or Invalid or an exact tick for a scalar fork.</p>
+				<p>The fork outcome identifies the child universe. Your migrated share keeps its original outcome. For a single-winner fork, select a label. For a scalar fork, select an exact tick. For a distribution, enter a whole number of payout ticks for each label. The total must equal the question’s tick count. You can select Invalid instead for any fork.</p>
 				<ul>
 					<li><strong>One child with a ledger.</strong> Select it directly.</li>
 					<li><strong>One child without a ledger.</strong> Activate the child’s security pool branch first. Until then migration is blocked (<code>Fork branch not active</code>). A single migration can create the canonical child question ledger after activation. In Statoblast’s <strong>Fork</strong> tab, prepare the branch, start it after the eight-week fork-choice window closes, and activate it after the recapitalization deadline. Each step is a separate transaction.</li>
 					<li><strong>Multiple children.</strong> Each must already have a canonical question ledger. Migrate to each missing ledger in its own call. A token locked by an earlier migration can still migrate to a new child.</li>
 				</ul>
-				<p>To migrate directly, call <code>ShareToken.migrate(fromId, targetOutcomeIndexes)</code> for each source token ID with strictly increasing target outcome indexes.</p>
+				<p>To migrate directly, call <code>ShareToken.migrate(universeId, outcome, targetOutcomeIndexes)</code> for each source share outcome you hold. Use the source universe ID and the share outcome (Invalid = 0, Yes = 1, No = 2). List the target fork answers in strictly increasing order.</p>
 				<p>A child can open a trading pool only if its question ledger returns to <code>Operational</code> before question end. To recover collateral without trading, follow <a href="./trading-handle-resolution.html">Handle resolution</a>. An eligible complete set or winning share pays the market’s collateral without a trading pool or auction bid; see that guide for how each is paid in a WETH-backed market.</p>
 				<p><a href="../explanation/trading/forks-and-resolution.html">Forks and resolution</a> explains why the trading pool behaves this way.</p>
 			</section>

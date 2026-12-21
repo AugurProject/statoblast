@@ -3,8 +3,8 @@ import { escapeOnChainText } from './onChainText.js'
 import { formatShortUniverseId } from './universeLabels.js'
 
 /**
- * Categorical and binary outcomes are numbered from zero; a scalar outcome's index packs its tick into a 256-bit value
- * that means nothing to a reader, so only small indexes are shown and scalar outcomes rely on their child universe ID.
+ * Each question ranks answers from zero. A large scalar or distribution rank may be a 256-bit value
+ * that means nothing to a reader, so only small indexes are shown and larger ranks rely on their child universe ID.
  */
 const LARGEST_DISPLAYED_OUTCOME_INDEX = 0xffff_ffffn
 
@@ -21,7 +21,7 @@ function displayedOutcomeIndex(label: string, outcomeIndex: bigint) {
 
 /**
  * The immutable outcome index and short child universe ID that tell look-alike on-chain outcome labels apart (#1477), such
- * as `#1 · 0x3228b6…5fb5`, or `· 0x3228b6…5fb5` when the label already names the index or the index is a packed scalar one.
+ * as `#1 · 0x3228b6…5fb5`, or `· 0x3228b6…5fb5` when the label already names the index or the rank is too large.
  */
 export function formatOutcomeIdentityText(label: string, outcomeIndex: bigint, universeId: bigint | undefined) {
 	const index = displayedOutcomeIndex(label, outcomeIndex)

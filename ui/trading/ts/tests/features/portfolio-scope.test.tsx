@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { getTransactionButtonState } from '@zoltar/ui-core-shared/tests/testUtils/transactionActionButton.js'
 import { OutcomeHolding } from '../../features/OutcomeHolding.js'
 import { MarketPosition } from '../../features/MarketPosition.js'
@@ -99,8 +100,8 @@ describe('live portfolio scope', () => {
 
 	test('renders separate balance groups for each exact QuestionLedger', async () => {
 		const secondMarket = { ...market, pool: secondPool, shareToken: secondShareToken, universeId: 8n, questionId: 10n, title: 'Second scoped portfolio' }
-		const firstBalances = { scope: { pool, shareToken, invalidTokenId: 1_792n, yesTokenId: 1_793n, noTokenId: 1_794n }, invalid: 3n * 10n ** 18n, yes: 1n * 10n ** 18n, no: 2n * 10n ** 18n, lp: 0n }
-		const secondBalances = { scope: { pool: secondPool, shareToken: secondShareToken, invalidTokenId: 2_048n, yesTokenId: 2_049n, noTokenId: 2_050n }, invalid: 6n * 10n ** 18n, yes: 4n * 10n ** 18n, no: 5n * 10n ** 18n, lp: 0n }
+		const firstBalances = { scope: { pool, shareToken, invalidTokenId: getShareId(7n, 0), yesTokenId: getShareId(7n, 1), noTokenId: getShareId(7n, 2) }, invalid: 3n * 10n ** 18n, yes: 1n * 10n ** 18n, no: 2n * 10n ** 18n, lp: 0n }
+		const secondBalances = { scope: { pool: secondPool, shareToken: secondShareToken, invalidTokenId: getShareId(8n, 0), yesTokenId: getShareId(8n, 1), noTokenId: getShareId(8n, 2) }, invalid: 6n * 10n ** 18n, yes: 4n * 10n ** 18n, no: 5n * 10n ** 18n, lp: 0n }
 		const rendered = await renderIntoDocument(
 			<LivePortfolio
 				entries={[

@@ -24,7 +24,7 @@ function address(value: unknown): Address {
 }
 const links = [
 	parseAbiItem('function forkController() view returns (address)'),
-	parseAbiItem('function repairAuctions(uint248 universeId) view returns (address)'),
+	parseAbiItem('function repairAuctions(uint256 universeId) view returns (address)'),
 	parseAbiItem('function collateralToken() view returns (address)'),
 	parseAbiItem('function minimumCommitmentRawCollateral() view returns (uint256)'),
 	parseAbiItem('function statoblastSecurityMultiplierBps() view returns (uint256)'),

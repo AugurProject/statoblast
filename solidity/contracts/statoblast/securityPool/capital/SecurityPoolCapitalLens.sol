@@ -27,7 +27,7 @@ contract SecurityPoolCapitalLens {
 
 	struct PoolState {
 		address securityPool;
-		uint248 universeId;
+		uint256 universeId;
 		SecurityPoolCommitmentIndex commitmentIndex;
 		address repToken;
 		uint256 securityMultiplierBps;
@@ -179,7 +179,7 @@ contract SecurityPoolCapitalLens {
 			result.earnedRawCollateral = RepairAuctionFees.earned(bid.filledLots, feesPerLot);
 		}
 	}
-	function _repairAuction(address authority, uint248 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
+	function _repairAuction(address authority, uint256 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
 		auction = ISecurityPoolForkCoordinator(authority).repairAuctions(universe);
 		require(address(auction) != address(0), 'Auction capital unavailable');
 	}

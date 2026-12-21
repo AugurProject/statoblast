@@ -1,3 +1,5 @@
+import { registerShareIds } from '../../src/share-token-ids.ts'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { expect, test } from 'bun:test'
 import { SQL } from 'bun'
 import { handleApi } from '../../src/api.ts'
@@ -34,8 +36,8 @@ const blocks = [
 
 type LogFixture = { readonly block: 1 | 2 | 3; readonly tx: number; readonly logIndex: number; readonly emitter: string; readonly name: string; readonly data: Record<string, unknown> }
 
-const batch = (from: string, to: string, ids: readonly number[], values: readonly number[]) => ({ operator: router, from, to, ids: ids.map(String), values: values.map(String) })
-const single = (from: string, to: string, id: number, value: number) => ({ operator: router, from, to, id: String(id), value: String(value) })
+const batch = (from: string, to: string, ids: readonly number[], values: readonly number[]) => ({ operator: router, from, to, ids: ids.map(outcome => getShareId(0n, outcome).toString()), values: values.map(String) })
+const single = (from: string, to: string, outcome: number, value: number, universe = 0n) => ({ operator: router, from, to, id: getShareId(universe, outcome).toString(), value: String(value) })
 const swap = (sender: string, yesForNo: boolean, exactOutput: boolean, amountIn: number, amountOut: number) => ({ sender, recipient: sender, yesForNo, exactOutput, amountIn: String(amountIn), amountOut: String(amountOut), feeBps: '0', resultingYesReserve: '1000', resultingNoReserve: '1000' })
 
 // Router-funded liquidity, a router enter and exit, a direct share swap, and a settlement redemption.
@@ -88,7 +90,10 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 	await initializeSchema(sql)
 	const connection = await sql.reserve()
 	try {
-		const tables = await connection`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+		const tables = await connection`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'share_token_ids'`
+		await connection`CREATE TEMP TABLE share_token_ids (LIKE public.share_token_ids INCLUDING INDEXES)`
+		await registerShareIds(connection, '0')
+		await registerShareIds(connection, '1')
 		for (const { tablename } of tables) await connection.unsafe(`CREATE TEMP TABLE ${tablename} AS SELECT * FROM public.${tablename} WITH NO DATA`)
 		await connection`
 			INSERT INTO networks (chain_id, id, name, explorer_base_url, start_block, indexed_block, indexed_hash, indexed_timestamp, observed_block, phase)
@@ -291,8 +296,8 @@ test.skipIf(url === undefined)('derives market ETH volume, activity, and account
 		await connection`INSERT INTO amm_markets (chain_id, block_hash, tx_hash, log_index, block_number, pair_address, pool_address, share_token_address, universe_id, fee_bps, canonical)
 			VALUES (${chainId}, ${blocks[1].hash}, ${hash(11)}, 74, 2, ${childPair}, ${address('7')}, ${shareToken}, 1, 30, true)`
 		await insertLogs([
-			{ block: 2, tx: 13, logIndex: 78, emitter: shareToken, name: 'TransferSingle', data: { ...single(zero, migrant, 257, 3), operator: migrant } },
-			{ block: 2, tx: 13, logIndex: 79, emitter: shareToken, name: 'Migrate', data: { migrator: migrant, fromId: '1', toId: '257', amountAttoShares: String(3n) } },
+			{ block: 2, tx: 13, logIndex: 78, emitter: shareToken, name: 'TransferSingle', data: { ...single(zero, migrant, 1, 3, 1n), operator: migrant } },
+			{ block: 2, tx: 13, logIndex: 79, emitter: shareToken, name: 'Migrate', data: { migrator: migrant, fromId: getShareId(0n, 1).toString(), toId: getShareId(1n, 1).toString(), amountAttoShares: String(3n) } },
 		])
 		expect((await securityPoolFor(migrant)).items[0]).toMatchObject({ yes_atto_shares: '3', cost_basis_status: 'unknown' })
 		const historySender = address('8')

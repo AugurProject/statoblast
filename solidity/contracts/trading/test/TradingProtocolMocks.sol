@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { TokenId } from '../../statoblast/tokens/TokenId.sol';
+
 import { ITwoWayConstantProductPair } from '../interfaces/ITwoWayConstantProductPair.sol';
 
 import { ERC20 } from '../../ERC20.sol';
@@ -24,13 +26,13 @@ contract TradingMockWeth is ERC20 {
 }
 
 contract TradingMockZoltar {
-	mapping(uint248 => uint256) public forkTime;
+	mapping(uint256 => uint256) public forkTime;
 
-	function getForkTime(uint248 universeId) external view returns (uint256) {
+	function getForkTime(uint256 universeId) external view returns (uint256) {
 		return forkTime[universeId];
 	}
 
-	function setForkTime(uint248 universeId, uint256 value) external {
+	function setForkTime(uint256 universeId, uint256 value) external {
 		forkTime[universeId] = value;
 	}
 }
@@ -69,8 +71,8 @@ contract TradingMockShareToken {
 	event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values);
 	event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
 
-	function getTokenId(uint248 universeId, BinaryOutcomes.BinaryOutcome outcome) public pure returns (uint256) {
-		return (uint256(universeId) << 8) | uint8(outcome);
+	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) public pure returns (uint256) {
+		return TokenId.getTokenId(universeId, outcome);
 	}
 
 	function balanceOf(address owner, uint256 id) external view returns (uint256) {
@@ -147,11 +149,11 @@ contract TradingMockShareToken {
 		if (to.code.length > 0) _acceptBatch(to, from, ids, values, data);
 	}
 
-	function mintCompleteSets(uint248 universeId, address account, uint256 amount) external {
+	function mintCompleteSets(uint256 universeId, address account, uint256 amount) external {
 		uint256[] memory ids = new uint256[](3);
 		uint256[] memory values = new uint256[](3);
 		for (uint256 index = 0; index < 3; index++) {
-			ids[index] = (uint256(universeId) << 8) | index;
+			ids[index] = TokenId.getTokenId(universeId, BinaryOutcomes.BinaryOutcome(index));
 			values[index] = amount;
 			balances[ids[index]][account] += amount;
 		}
@@ -159,9 +161,9 @@ contract TradingMockShareToken {
 		if (account.code.length > 0) _acceptBatch(account, address(0), ids, values, '');
 	}
 
-	function burnCompleteSets(uint248 universeId, address account, uint256 amount) external {
+	function burnCompleteSets(uint256 universeId, address account, uint256 amount) external {
 		for (uint256 index = 0; index < 3; index++) {
-			uint256 id = (uint256(universeId) << 8) | index;
+			uint256 id = TokenId.getTokenId(universeId, BinaryOutcomes.BinaryOutcome(index));
 			require(balances[id][account] >= amount, 'ERC1155 balance');
 			balances[id][account] -= amount;
 		}
@@ -205,7 +207,7 @@ contract TradingMockSettlementSender {
 }
 
 contract TradingMockQuestionLedger {
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	uint256 public immutable questionId;
 	TradingMockShareToken public immutable shareToken;
 	TradingMockCoreFactory public immutable securityPoolFactory;
@@ -238,7 +240,7 @@ contract TradingMockQuestionLedger {
 		paysNoCollateral = noCollateral;
 	}
 
-	constructor(TradingMockShareToken token, TradingMockCoreFactory coreFactory, TradingMockZoltar mockZoltar, TradingMockQuestionData mockQuestionData, TradingMockForker mockForker, uint248 mockUniverseId, uint256 mockQuestionId, uint256 initialSharesPerEth) {
+	constructor(TradingMockShareToken token, TradingMockCoreFactory coreFactory, TradingMockZoltar mockZoltar, TradingMockQuestionData mockQuestionData, TradingMockForker mockForker, uint256 mockUniverseId, uint256 mockQuestionId, uint256 initialSharesPerEth) {
 		shareToken = token;
 		securityPoolFactory = coreFactory;
 		zoltar = mockZoltar;
@@ -268,11 +270,11 @@ contract TradingMockQuestionLedger {
 
 	function refreshSecurityPoolFees() external {}
 
-	function purchaseQuote(uint248, uint256, uint256) external pure returns (uint256, uint256) {
+	function purchaseQuote(uint256, uint256, uint256) external pure returns (uint256, uint256) {
 		return (0, 0);
 	}
 
-	function createCompleteSet(uint248 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
+	function createCompleteSet(uint256 universe, uint256 question, uint256 cash, address recipient, uint256 minimumShares, uint256) external returns (uint256 amount) {
 		require(universe == universeId && question == questionId, 'Invalid mock security pool purchase');
 		collateralToken.transferFrom(msg.sender, address(this), cash);
 		amount = rawCollateralToAttoShares(cash);

@@ -1,3 +1,5 @@
+import { registerShareIds } from '../../src/share-token-ids.ts'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { expect, test } from 'bun:test'
 import { SQL } from 'bun'
 import { initializeSchema } from '../../src/schema.ts'
@@ -24,19 +26,25 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		const hash = `0x${'3'.repeat(64)}`
 		await connection`INSERT INTO blocks (chain_id, number, hash, canonical) VALUES (1, 1, ${hash}, true)`
 		await connection`INSERT INTO contracts (chain_id, address, kind, canonical) VALUES (1, ${token}, 'shareToken', true)`
+		const childUniverse = (1n << 256n) - 1n
+		await connection`CREATE TEMP TABLE share_token_ids (LIKE public.share_token_ids INCLUDING INDEXES)`
+		await registerShareIds(connection, '0')
+		await registerShareIds(connection, childUniverse.toString())
+		const genesisYes = getShareId(0n, 1).toString()
+		const childYes = getShareId(childUniverse, 1).toString()
 		const transfers = [
-			['TransferBatch', { from: zero, to: owner, ids: ['0', '1', '2'], values: ['10', '20', '30'] }, true],
-			['TransferSingle', { from: owner, to: zero, id: '1', value: '5' }, true],
-			['TransferSingle', { from: zero, to: owner, id: '257', value: '15' }, true],
-			['Migrate', { migrator: owner, fromId: '1', toId: '257', amountAttoShares: String(15n) }, true],
-			['TransferSingle', { from: zero, to: owner, id: '1', value: '999' }, false],
+			['TransferBatch', { from: zero, to: owner, ids: [0, 1, 2].map(outcome => getShareId(0n, outcome).toString()), values: ['10', '20', '30'] }, true],
+			['TransferSingle', { from: owner, to: zero, id: genesisYes, value: '5' }, true],
+			['TransferSingle', { from: zero, to: owner, id: childYes, value: '15' }, true],
+			['Migrate', { migrator: owner, fromId: genesisYes, toId: childYes, amountAttoShares: String(15n) }, true],
+			['TransferSingle', { from: zero, to: owner, id: genesisYes, value: '999' }, false],
 		] as const
 		for (const [index, [name, data, canonical]] of transfers.entries())
 			await connection`INSERT INTO logs (chain_id, block_number, block_hash, tx_hash, log_index, emitter_address, event_name, arguments, canonical) VALUES (1, 1, ${hash}, ${hash}, ${index}, ${token}, ${name}, ${JSON.stringify(data)}::text::jsonb, ${canonical})`
 		const positions = await sharePositions(connection, 1, '1', { address: owner })
 		expect(positions.items).toHaveLength(2)
 		expect(positions.items[0]).toMatchObject({ universe_id: '0', invalid_atto_shares: '10', yes_atto_shares: '15', no_atto_shares: '30', complete_sets_atto_shares: '10', migration_locked: true })
-		expect(positions.items[1]).toMatchObject({ universe_id: '1', yes_atto_shares: '15', complete_sets_atto_shares: '0', migration_locked: false })
+		expect(positions.items[1]).toMatchObject({ universe_id: childUniverse.toString(), yes_atto_shares: '15', complete_sets_atto_shares: '0', migration_locked: false })
 		expect((await sharePositions(connection, 1, '0', { address: owner })).items).toEqual([])
 		const recipient = `0x${'7'.repeat(40)}`
 		const giver = `0x${'8'.repeat(40)}`
@@ -95,7 +103,7 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		await connection`INSERT INTO entity_state_snapshots (chain_id, entity_type, entity_identity, block_number, block_hash, read_status, read_result, canonical, observed_at) VALUES (1, 'pool', ${pool}, 1, ${hash}, 'success', ${JSON.stringify({ collateral: usdc })}::text::jsonb, true, '2026-01-01T00:00:00Z')`
 		expect((await sharePositions(connection, 1, '1', { address: owner })).items.map((item: Record<string, unknown>) => [item['universe_id'], item['collateral']])).toEqual([
 			['0', usdc],
-			['1', null],
+			[childUniverse.toString(), null],
 		])
 		await connection`DELETE FROM entity_state_snapshots WHERE entity_type = 'auction'`
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 1, ${hash}, ${hash}, 1, 'DepositOnOutcome', ${JSON.stringify({ depositor: owner, outcome: '1', depositIndex: '4', amountAttoRep: '200' })}::text::jsonb, true)`

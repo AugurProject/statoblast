@@ -19,7 +19,7 @@ import { capital, capitalSnapshot, owner, securityPool, token, unit } from './ca
 import { priceFixture, priceFeed, priceOracle, priceWeth } from './priceFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 const abi = parseAbi([
-	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
+	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
 	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',

@@ -1,8 +1,9 @@
+import { formatDistribution, SCALAR_LABELS } from '@zoltar/zoltar-shared/questions/constantSum'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken, Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall, writeContractAndWait } from './core.js'
-import { formatCategoricalOutcomeLabel, getMarketType, getProtocolPageOffset, isStringArray, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
+import { formatCategoricalOutcomeLabel, getMarketType, isDistribution, getProtocolPageOffset, isStringArray, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import { formatScalarOutcomeIndexLabel, isValidScalarOutcomeIndex } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -201,7 +202,9 @@ async function loadOutcomeDisplayName(client: ReadClient, questionDataAddress: A
 		client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] }),
 	])
 	if (!isStringArray(probe)) throw new Error('Unexpected outcome label probe')
-	const categorical = probe.length > 0 && !(probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No')
+	// The explicit Lower, Upper order is reserved for scalar ranges.
+	const scalar = probe.length === SCALAR_LABELS.length && SCALAR_LABELS.every((value, i) => value === probe[i])
+	const categorical = !scalar && !(probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No')
 	return categorical ? formatCategoricalOutcomeLabel(label, outcomeIndex) : label
 }
 
@@ -299,8 +302,9 @@ export async function loadZoltarUniverseSummary(
 		const marketDetails = await loadMarketDetails(client, forkQuestionId)
 		forkQuestionDetails = marketDetails
 		const childOutcomeEntries =
-			marketDetails.marketType === 'scalar'
+			marketDetails.marketType === 'scalar' || isDistribution(marketDetails)
 				? [...new Set(scalarOutcomeIndexes)].map(outcomeIndex => {
+						if (isDistribution(marketDetails)) return { outcomeIndex, outcomeLabel: formatDistribution(marketDetails.outcomeLabels, marketDetails.numTicks, outcomeIndex) }
 						if (!isValidScalarOutcomeIndex(marketDetails, outcomeIndex)) throw new Error('Invalid scalar outcome selection')
 						return { outcomeIndex, outcomeLabel: formatScalarOutcomeIndexLabel(marketDetails, outcomeIndex) }
 					})

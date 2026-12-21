@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { loadMintPurchaseQuote } from '../../../../ui/trading/ts/protocol/mintPurchaseQuote.js'
 import { describe, expect, test } from 'bun:test'
 import { estimateMintCheckpoint } from '../../../../ui/statoblastShared/ts/features/markets/lib/trading.js'
@@ -39,9 +40,9 @@ describe('Trading: security-pool-funded complete sets', () => {
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		expect(await owner.readContract({ abi: erc20Artifact.abi, address: collateral, functionName: 'balanceOf', args: [router] })).toBe(0n)
 		expect(await owner.readContract({ abi: erc20Artifact.abi, address: collateral, functionName: 'allowance', args: [router, services] })).toBe(0n)
-		for (const outcome of [0n, 1n, 2n]) expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [router, outcome] })).toBe(0n)
+		for (const outcome of [0n, 1n, 2n]) expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [router, getShareId(fixture.base.genesisUniverse, outcome)] })).toBe(0n)
 		const pair = await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
-		expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [pair, 1n] })).toBeGreaterThan(0n)
+		expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [pair, getShareId(fixture.base.genesisUniverse, 1)] })).toBeGreaterThan(0n)
 	})
 	test('rejects an underfunded fee budget atomically and funds entries and additions without retained ETH', async () => {
 		await fixture.prepare()
@@ -61,7 +62,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 		await writeContractAndWait(owner, () => owner.writeContract(entry))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 0n, 2n ** 256n - 1n, 2n ** 256n - 1n, 0n, 0n, 1n, owner.account.address, deadline, 2n * unit], value: 2n * unit }))
 		expect(await owner.getBalance({ address: router })).toBe(0n)
-		for (const outcome of [0n, 1n, 2n]) expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [router, outcome] })).toBe(0n)
+		for (const outcome of [0n, 1n, 2n]) expect(await owner.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [router, getShareId(fixture.base.genesisUniverse, outcome)] })).toBe(0n)
 	})
 
 	test('off-chain fee arithmetic matches checkpointed contract quotes before and after fee accrual', async () => {

@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
@@ -13,7 +14,7 @@ const pair = `0x${'22'.repeat(20)}` as Address
 const shareToken = `0x${'33'.repeat(20)}` as Address
 const market = smallReserveMarketFixture({ pool, pair, shareToken, universeId: 7n, questionId: 9n, title: 'Authorization routing', description: 'Canonical authorization control fixture', endTime: 10_000n })
 const balances: LiveBalances = {
-	scope: { pool, shareToken, invalidTokenId: 1_792n, yesTokenId: 1_793n, noTokenId: 1_794n },
+	scope: { pool, shareToken, invalidTokenId: getShareId(7n, 0), yesTokenId: getShareId(7n, 1), noTokenId: getShareId(7n, 2) },
 	invalid: 20n,
 	yes: 20n,
 	no: 20n,

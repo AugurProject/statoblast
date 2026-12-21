@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, getAddress, isHex, keccak256, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_tokens_ShareToken_ShareToken } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
@@ -18,7 +19,7 @@ const universeOutputs = [
 	{ name: 'forkQuestionId', type: 'uint256' },
 	{ name: 'forkingOutcomeIndex', type: 'uint256' },
 	{ name: 'reputationToken', type: 'address' },
-	{ name: 'parentUniverseId', type: 'uint248' },
+	{ name: 'parentUniverseId', type: 'uint256' },
 ] as const
 
 const questionOutputs = [
@@ -26,7 +27,7 @@ const questionOutputs = [
 	{ name: 'description', type: 'string' },
 	{ name: 'startTime', type: 'uint48' },
 	{ name: 'endTime', type: 'uint48' },
-	{ name: 'numTicks', type: 'uint120' },
+	{ name: 'numTicks', type: 'uint256' },
 	{ name: 'displayValueMin', type: 'int256' },
 	{ name: 'displayValueMax', type: 'int256' },
 	{ name: 'answerUnit', type: 'string' },
@@ -34,25 +35,25 @@ const questionOutputs = [
 
 const deployedChildOutputs = [
 	{ name: 'outcomeIndexes', type: 'uint256[]' },
-	{ name: 'childUniverseIds', type: 'uint248[]' },
+	{ name: 'childUniverseIds', type: 'uint256[]' },
 	{ name: 'childUniverses', type: 'tuple[]', components: universeOutputs },
 ] as const
 
 const selectors = {
 	zoltar: selector('zoltar()'),
 	questionData: selector('questionData()'),
-	universes: selector('universes(uint248)'),
-	deployedChildren: selector('getDeployedChildUniverses(uint248,uint256,uint256)'),
+	universes: selector('universes(uint256)'),
+	deployedChildren: selector('getDeployedChildUniverses(uint256,uint256,uint256)'),
 	questions: selector('questions(uint256)'),
 	questionCreatedTimestamp: selector('questionCreatedTimestamp(uint256)'),
 	outcomeLabels: selector('getOutcomeLabels(uint256,uint256,uint256)'),
 	answerOptionName: selector('getAnswerOptionName(uint256,uint256)'),
-	canonicalPool: selector('canonicalQuestionLedgerByUniverse(uint248)'),
-	migratedShares: selector('getMigratedShareAmountAttoShares(uint256,uint248,address)'),
+	canonicalPool: selector('canonicalQuestionLedgerByUniverse(uint256)'),
+	migratedShares: selector('getMigratedShareAmountAttoShares(uint256,uint256,address)'),
 	securityPoolFactory: selector('securityPoolFactory()'),
 	portfolio: selector('securityPoolOf(address)'),
 	forkController: selector('forkController()'),
-	isReady: selector('isReady(uint248)'),
+	isReady: selector('isReady(uint256)'),
 }
 
 function selector(signature: string) {
@@ -105,13 +106,13 @@ function commonResponse(callSelector: string, question: string) {
 	return undefined
 }
 
-// Mirrors Zoltar's child universe derivation for fixture IDs: keccak(uint248 parent, uint256 outcome) masked to uint248.
-const getChildUniverseId = (parentUniverseId: bigint, outcomeIndex: bigint) => BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [parentUniverseId, outcomeIndex]))) & ((1n << 248n) - 1n)
+// Mirrors Zoltar's child universe derivation for fixture IDs: keccak(uint256 parent, uint256 outcome) masked to uint256.
+const getChildUniverseId = (parentUniverseId: bigint, outcomeIndex: bigint) => BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [parentUniverseId, outcomeIndex])))
 
 describe('fork protocol helpers', () => {
 	test('preserves binary fork question metadata for the shared question presentation', async () => {
 		const client = publicClient(callSelector => {
-			const common = commonResponse(callSelector, encodedQuestion('Binary fork', 0n))
+			const common = commonResponse(callSelector, encodedQuestion('Binary fork', 1n))
 			if (common !== undefined) return common
 			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Yes', 'No']])
 			if (callSelector === selectors.canonicalPool) return encodedAddress(zeroAddress)
@@ -148,7 +149,7 @@ describe('fork protocol helpers', () => {
 				readinessReads.push(universeId)
 				return encodeAbiParameters([{ type: 'bool' }], [universeId === invalidUniverse])
 			}
-			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 0n))
+			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 1n))
 			if (common !== undefined) return common
 			if (callSelector === selectors.outcomeLabels) {
 				labelsPage++
@@ -185,7 +186,7 @@ describe('fork protocol helpers', () => {
 		const client = publicClient(callSelector => {
 			const common = commonResponse(callSelector, encodedQuestion('Temperature fork', 100n, -50n * 10n ** 18n, 50n * 10n ** 18n, '°C'))
 			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [[]])
+			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Lower', 'Upper']])
 			if (callSelector === selectors.deployedChildren) {
 				childPage++
 				return childPageResult(childPage === 1 ? firstOutcomes : secondOutcomes)
@@ -205,7 +206,7 @@ describe('fork protocol helpers', () => {
 
 		expect(context).toMatchObject({
 			kind: 'scalar',
-			question: { title: 'Temperature fork', description: 'Fork metadata', startTime: 1n, endTime: 2n, createdAt: 90n, marketType: 'scalar', outcomeLabels: [], outcomesComplete: true },
+			question: { title: 'Temperature fork', description: 'Fork metadata', startTime: 1n, endTime: 2n, createdAt: 90n, marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], outcomesComplete: true },
 			numTicks: 100n,
 			displayValueMin: -50n * 10n ** 18n,
 			displayValueMax: 50n * 10n ** 18n,
@@ -223,7 +224,7 @@ describe('fork protocol helpers', () => {
 		const yesUniverse = getChildUniverseId(market.universeId, 1n)
 		const migratedReads: { fromId: bigint; universeId: bigint; account: Address }[] = []
 		const client = publicClient((callSelector, data) => {
-			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 0n))
+			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 1n))
 			if (common !== undefined) return common
 			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Yes', 'No']])
 			if (callSelector === selectors.canonicalPool) {
@@ -235,8 +236,8 @@ describe('fork protocol helpers', () => {
 				const [fromId, universeId, reader] = decoded.args
 				if (typeof fromId !== 'bigint' || typeof universeId !== 'bigint' || typeof reader !== 'string') throw new Error('Malformed migrated-share read')
 				migratedReads.push({ fromId, universeId, account: getAddress(reader) })
-				// The account migrated its Yes shares (source token universe << 8 | 1) into the Yes universe.
-				return encodeAbiParameters([{ type: 'uint256' }], [fromId === ((market.universeId << 8n) | 1n) ? 5n : 0n])
+				// The account migrated its Yes shares into the Yes universe.
+				return encodeAbiParameters([{ type: 'uint256' }], [fromId === getShareId(market.universeId, 1) ? 5n : 0n])
 			}
 			throw new Error(`Unexpected function selector: ${callSelector}`)
 		})
@@ -247,10 +248,10 @@ describe('fork protocol helpers', () => {
 
 		const context = await loadForkMigrationContext(client, market, account)
 		// Only the child universe with a pool can hold migrated shares, so only it is read: once per source outcome, for this account.
-		expect(migratedReads.map(read => [read.fromId & 0xffn, read.universeId, read.account])).toEqual([
-			[0n, yesUniverse, account],
-			[1n, yesUniverse, account],
-			[2n, yesUniverse, account],
+		expect(migratedReads.map(read => [read.fromId, read.universeId, read.account])).toEqual([
+			[getShareId(market.universeId, 0), yesUniverse, account],
+			[getShareId(market.universeId, 1), yesUniverse, account],
+			[getShareId(market.universeId, 2), yesUniverse, account],
 		])
 		const yesTarget = context.availableTargets.find(target => target.outcomeIndex === 1n)
 		if (yesTarget === undefined) throw new Error('Missing Yes child universe')
@@ -266,7 +267,7 @@ describe('fork protocol helpers', () => {
 		const malformedClient = publicClient(callSelector => {
 			const common = commonResponse(callSelector, encodedQuestion('Malformed fork', 10n, 0n, 10n))
 			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [[]])
+			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Lower', 'Upper']])
 			if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], [], []])
 			if (callSelector === selectors.answerOptionName) return encodeAbiParameters([{ type: 'string' }], ['One'])
 			throw new Error(`Unexpected function selector: ${callSelector}`)

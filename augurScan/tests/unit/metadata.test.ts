@@ -52,7 +52,7 @@ describe('ABI metadata', () => {
 	})
 
 	test('formats semantic REP amounts exactly and labels addresses', () => {
-		const abi = parseAbi(['event RepBurned(address indexed burner,uint248 indexed universeId,uint256 amountAttoRep,uint256 universeTheoreticalSupplyAttoRep)'])
+		const abi = parseAbi(['event RepBurned(address indexed burner,uint256 indexed universeId,uint256 amountAttoRep,uint256 universeTheoreticalSupplyAttoRep)'])
 		const topics = encodeEventTopics({ abi, eventName: 'RepBurned', args: { burner: account, universeId: 4n } })
 		const data = encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [4_250_750_000_000_000_000n, 10_000_000_000_000_000_000n])
 		const decoded = decodeLogRecord('zoltar', requireTopics(topics), data, new Map([[account.toLowerCase(), 'Alice']]))
@@ -307,7 +307,7 @@ describe('ABI metadata', () => {
 	})
 
 	test('discovers a child REP contract from a decoded Zoltar event', () => {
-		const abi = parseAbi(['event DeployChild(address deployer,uint248 indexed universeId,uint256 indexed outcomeIndex,uint248 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
+		const abi = parseAbi(['event DeployChild(address deployer,uint256 indexed universeId,uint256 indexed outcomeIndex,uint256 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
 		const topics = encodeEventTopics({ abi, eventName: 'DeployChild', args: { universeId: 2n, outcomeIndex: 3n, childUniverseId: 7n } })
 		const data = encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint256' }], [account, childToken, 99_000_000_000_000_000_000n])
 		const decoded = decodeLogRecord('zoltar', requireTopics(topics), data, new Map())

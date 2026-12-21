@@ -3,18 +3,11 @@ pragma solidity 0.8.39;
 
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 
-/// @dev A token id packs the universe id into its upper 248 bits and the outcome into its lowest byte.
+/// @dev A full-width universe and a binary share outcome no longer fit side by side.
+/// Recompute the opaque ERC-1155 ID from both fields when authorizing burns or migrations.
 library TokenId {
-	function getTokenId(uint248 _universeId, BinaryOutcomes.BinaryOutcome _outcome) internal pure returns (uint256 _tokenId) {
-		return (uint256(_universeId) << 8) | uint8(_outcome);
-	}
-
-	function getUniverseId(uint256 _tokenId) internal pure returns (uint248) {
-		return uint248(_tokenId >> 8);
-	}
-
-	/// @dev The same outcome's token id in `_childUniverseId`.
-	function getChildId(uint256 _tokenId, uint248 _childUniverseId) internal pure returns (uint256) {
-		return (uint256(_childUniverseId) << 8) | uint8(_tokenId);
+	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) internal pure returns (uint256) {
+		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Invalid share outcome');
+		return uint256(keccak256(abi.encode(universeId, outcome)));
 	}
 }

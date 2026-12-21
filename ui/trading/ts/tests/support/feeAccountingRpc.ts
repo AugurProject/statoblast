@@ -35,7 +35,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	const rate = ((accounting?.linearFee?.rateRawCollateralPerSecond ?? 0n) * 1_000_000_000n) / (accounting?.linearFee?.rateScale ?? 1n)
 	const requestedEnd = accounting?.linearFee?.endTime ?? market.endTime
 	const end = requestedEnd < 2n ** 48n ? requestedEnd : 2n ** 48n - 1n
-	if (['questionData()', 'securityPool()', 'underwriterLedger(uint248)', 'collateralCustody()', 'services()', 'claimLedger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
+	if (['questionData()', 'securityPool()', 'underwriterLedger(uint256)', 'collateralCustody()', 'services()', 'claimLedger()'].some(name => signature === selector(name))) return encodeAbiParameters([address], [market.pool])
 	const integers: ReadonlyArray<readonly [string, bigint]> = [
 		['getCurrentBlockTimestamp()', timestamp],
 		['priceValidUntil()', accounting?.priceValidUntil ?? 2n ** 48n - 1n],
@@ -43,8 +43,8 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 		['shareTokenSupplyAttoShares()', supply],
 		['universeId()', market.universeId],
 		['questionId()', market.questionId],
-		['collateralStateIds(uint248)', 1n],
-		['feeTimestamp(uint248)', timestamp],
+		['collateralStateIds(uint256)', 1n],
+		['feeTimestamp(uint256)', timestamp],
 		['additionalMintCapacityRawCollateral()', questionCapacityRawCollateral ?? market.availableMintingCapacityRawCollateral],
 		['statoblastSecurityMultiplierBps()', market.statoblastSecurityMultiplierBps],
 		['purchaseFeePeriod()', market.mintFees?.purchaseFeePeriod ?? 86_400n],
@@ -54,8 +54,8 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 	for (const [name, value] of integers) if (signature === selector(name)) return encodeAbiParameters([uint256], [value])
 	if (signature === selector('isCashFunded(uint64)')) return encodeAbiParameters([boolean], [true])
 	if (signature === selector('isPriceValid()')) return encodeAbiParameters([boolean], [true])
-	const preview = signature === selector('purchasePreview(uint248,uint256,uint256)')
-	if (preview || signature === selector('purchaseQuote(uint248,uint256,uint256)')) {
+	const preview = signature === selector('purchasePreview(uint256,uint256,uint256)')
+	if (preview || signature === selector('purchaseQuote(uint256,uint256,uint256)')) {
 		if (purchaseError !== undefined) throw new Error(purchaseError)
 		const cash = BigInt(`0x${data.slice(-64)}`)
 		const fees = market.mintFees

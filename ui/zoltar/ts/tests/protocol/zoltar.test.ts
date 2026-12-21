@@ -6,7 +6,7 @@ import { getAddress, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { loadMarketDetails, loadZoltarQuestionPage, loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 
-const QUESTION_TUPLE_BINARY = ['Binary question', 'desc', 1n, 2n, 0n, 0n, 100n, '']
+const QUESTION_TUPLE_BINARY = ['Binary question', 'desc', 1n, 2n, 1n, 0n, 100n, '']
 const QUESTION_TUPLE_SCALAR = ['Scalar question', 'desc', 1n, 2n, 100n, -10n, 10n, 'units']
 const EMPTY_QUESTION = ['', '', 0n, 0n, 0n, 0n, 0n, '']
 const REP_TOKEN = getAddress('0x00000000000000000000000000000000000000f1')
@@ -217,7 +217,7 @@ describe('zoltar contract helpers', () => {
 			],
 			readContractHandlers: {
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
-				getOutcomeLabels: async () => [],
+				getOutcomeLabels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
 					throw new Error('Scalar children must be selected through the picker')
 				},
@@ -254,7 +254,7 @@ describe('zoltar contract helpers', () => {
 			],
 			readContractHandlers: {
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
-				getOutcomeLabels: async () => [],
+				getOutcomeLabels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
 					throw new Error('Do not enumerate scalar children')
 				},

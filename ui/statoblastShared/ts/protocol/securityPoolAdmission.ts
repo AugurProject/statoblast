@@ -13,8 +13,8 @@ import * as copy from '../copy/securityPool.js'
 const admissionAbi = parseAbi([
 	'function questionData() view returns (address)',
 	'function maximumQuestionHorizonSeconds() view returns (uint256)',
-	'function universeId() view returns (uint248)',
-	'function isQuestionAllowed(address securityPool,uint248 universeId,uint256 questionId) view returns (bool)',
+	'function universeId() view returns (uint256)',
+	'function isQuestionAllowed(address securityPool,uint256 universeId,uint256 questionId) view returns (bool)',
 	'function questionCount() view returns (uint256)',
 	'function getQuestions(uint256 start,uint256 count) view returns (uint256[])',
 ])
@@ -98,12 +98,13 @@ export async function requireSecurityPoolQuestionAdmission(client: Pick<ReadClie
 /** Checks the factory's binary question shape and minimum escalation headroom at one block. */
 export async function requireSecurityPoolQuestionEligibility(client: Pick<ReadClient, 'readContract'>, universeId: bigint, questionId: bigint, blockNumber?: bigint) {
 	const addresses = getZoltarContractAddresses()
-	const [labels, thresholdValue, supplyValue] = await Promise.all([
+	const [question, labels, thresholdValue, supplyValue] = await Promise.all([
+		client.readContract({ address: addresses.zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, functionName: 'questions', args: [questionId], blockNumber }),
 		client.readContract({ address: addresses.zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n], blockNumber }),
 		client.readContract({ address: addresses.zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getForkThresholdAttoRep', args: [universeId], blockNumber }),
 		client.readContract({ address: addresses.zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universeId], blockNumber }),
 	])
-	if (!Array.isArray(labels) || labels.length !== 2 || labels[0] !== 'Yes' || labels[1] !== 'No') throw createUserFacingError(copy.questionOutcomeRegistrationRequired)
+	if (question[4] !== 1n || !Array.isArray(labels) || labels.length !== 2 || labels[0] !== 'Yes' || labels[1] !== 'No') throw createUserFacingError(copy.questionOutcomeRegistrationRequired)
 	const threshold = nonDecisionThresholdAttoRep(requireBigintValue(thresholdValue, 'fork threshold'))
 	const supply = requireBigintValue(supplyValue, 'universe theoretical REP supply')
 	const supplyBasedDeposit = supply / 10_000_000n

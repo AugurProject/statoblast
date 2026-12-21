@@ -10,7 +10,7 @@ export const makeQuestion = (title: string, endTime = 0n): ZoltarQuestionData =>
 	description: '',
 	startTime: 0n,
 	endTime,
-	numTicks: 0n,
+	numTicks: 1n,
 	displayValueMin: 0n,
 	displayValueMax: 0n,
 	answerUnit: '',
@@ -69,15 +69,3 @@ export const getAnswerOptionName = async (client: ReadClient, questionId: bigint
 		address: getInfraContractAddresses().zoltarQuestionData,
 		args: [questionId, answer],
 	})
-
-export const combineUint256FromTwoWithInvalid = (invalid: boolean, firstPart: bigint, secondPart: bigint): bigint => {
-	const PART_BIT_LENGTH = 120n
-	const TOTAL_BITS = 256n
-
-	const oneHundredTwentyBitMask = (1n << PART_BIT_LENGTH) - 1n
-	const normalizedFirstPart = firstPart & oneHundredTwentyBitMask
-	const normalizedSecondPart = secondPart & oneHundredTwentyBitMask
-	const highestBit = invalid ? 0n : 1n
-	const combinedValue = (highestBit << (TOTAL_BITS - 1n)) | (normalizedFirstPart << PART_BIT_LENGTH) | normalizedSecondPart
-	return combinedValue
-}

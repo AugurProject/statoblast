@@ -35,7 +35,7 @@ const sender = getAddress('0x0000000000000000000000000000000000000001')
 const caller = getAddress('0x0000000000000000000000000000000000000002')
 const target = getAddress('0x0000000000000000000000000000000000000003')
 const zeroAddress = getAddress('0x0000000000000000000000000000000000000000')
-const migrationRepSplitSignature = 'MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)'
+const migrationRepSplitSignature = 'MigrationRepSplit(address,uint256,uint256,uint256,uint256,uint256)'
 const migrationRepSplitTopic = keccak256(toHex(migrationRepSplitSignature))
 
 afterEach(async () => {
@@ -706,7 +706,7 @@ function canonicalLifecyclePlan(): OperationPlan {
 				...step,
 				evidence: [
 					{
-						abi: 'event MigrationRepSplit(address indexed migrator, uint248 indexed universeId, uint256 outcomeIndex, uint248 indexed childUniverseId, uint256 amountAttoRep, uint256 childMigrationRepAmountAttoRep)',
+						abi: 'event MigrationRepSplit(address indexed migrator, uint256 indexed universeId, uint256 outcomeIndex, uint256 indexed childUniverseId, uint256 amountAttoRep, uint256 childMigrationRepAmountAttoRep)',
 						canonicalLifecycleConfirmation: true,
 						emitter: target,
 						equals: targetAttoRep,

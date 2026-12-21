@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettle, requestPriceWithValue } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getZoltarAddress, getRepTokenAddress, forkUniverse } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
@@ -274,7 +275,7 @@ describe('event-only replay', () => {
 						description: 'Binary event question',
 						startTime: 11n,
 						endTime: 20n,
-						numTicks: 0n,
+						numTicks: 1n,
 						displayValueMin: 0n,
 						displayValueMax: 0n,
 						answerUnit: '',
@@ -960,7 +961,7 @@ describe('event-only replay', () => {
 			expect(state.shareTokenSupplyAttoShares).toBe(await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'shareTokenSupplyAttoShares' }))
 			expect(state.lastSettlementSecurityPoolTime).toBe(await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'lastSettlementSecurityPoolTime' }))
 			for (const outcome of [0n, 1n, 2n]) {
-				const id = fixture.genesisUniverse * 256n + outcome
+				const id = getShareId(fixture.genesisUniverse, outcome)
 				expect(replayed.shareTokenBalances.get(pool.shareToken)?.get(id)?.get(holder.account.address)).toBe(await holder.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: pool.shareToken, functionName: 'balanceOf', args: [holder.account.address, id] }))
 			}
 		}

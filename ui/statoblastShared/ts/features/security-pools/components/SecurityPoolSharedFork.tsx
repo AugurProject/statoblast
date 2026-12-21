@@ -1,3 +1,6 @@
+import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
+import { DistributionPicker } from '@zoltar/ui-zoltar-shared/features/universes/components/DistributionPicker.js'
+import { maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
 import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexDescriptor } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
@@ -263,6 +266,10 @@ function BranchChoices({ question, read, value, onChange, disabled }: { question
 		if (read === undefined) return undefined
 		if (read.loading) return <UserMessage announcement='polite' detail={pageCopy.loadingForkQuestion} />
 		return <RetryableNotice message={read.error ?? pageCopy.forkQuestionUnavailable} retryLabel={tryAgain} onRetry={read.retry} />
+	}
+	if (isDistribution(question)) {
+		const answer = /^\d+$/u.test(value) ? BigInt(value) : undefined
+		return <DistributionPicker key={question.questionId} labels={question.outcomeLabels} ticks={question.numTicks} answer={answer !== undefined && answer <= maxAnswer(question.numTicks, question.outcomeLabels.length) ? answer : undefined} onChange={next => onChange(next?.toString() ?? '')} disabled={disabled} />
 	}
 	if (question.marketType === 'scalar') {
 		const outcome = /^\d+$/u.test(value) ? BigInt(value) : undefined

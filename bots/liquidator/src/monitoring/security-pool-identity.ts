@@ -19,7 +19,7 @@ const links = [
 	parseAbiItem('function collateralToken() view returns (address)'),
 ] as const
 const poolConfiguration = [
-	parseAbiItem('function originUniverseId() view returns (uint248)'),
+	parseAbiItem('function originUniverseId() view returns (uint256)'),
 	parseAbiItem('function statoblastSecurityMultiplierBps() view returns (uint256)'),
 	parseAbiItem('function minimumCommitmentRawCollateral() view returns (uint256)'),
 	parseAbiItem('function minimumOutcomeRate() view returns (uint256)'),
@@ -87,7 +87,7 @@ export async function verifySecurityPoolCustody(client: ReadClient, snapshot: Se
 		verifyClone(settlement, 'SecurityPoolCollateralCustody', encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [pool, collateralToken])),
 		verifyClone(claimLedger, 'SecurityPoolClaimLedger', encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [settlement, minimumOutcomeRate])),
 		verifyClone(reporters, 'SecurityPoolReporterLedger', encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [pool, protocol])),
-		verifyClone(fork, 'SecurityPoolForkCoordinator', encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint248' }], [pool, protocol, originUniverseId])),
+		verifyClone(fork, 'SecurityPoolForkCoordinator', encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint256' }], [pool, protocol, originUniverseId])),
 		verifyDelegate(underwriterOperationsDelegate, 'SecurityPoolUnderwriterOperationsDelegate'),
 	])
 }

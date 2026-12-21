@@ -143,14 +143,14 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @notice Display only: the native time at which `finalAfter` is reached if the universe does not fork first.
 	function getEscalationGameEndDate() external view returns (uint256) {
-		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
+		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint256 deadline = _finalAfter(clock, universe);
 		if (deadline == type(uint256).max) return deadline;
 		return clock.nativeTimeForSecurityPoolTime(universe, CheckedCast.toUint48(deadline));
 	}
 
 	/// @dev `clock` is zero when the caller has not resolved it; only a fixed continuation reads it.
-	function _finalAfter(ISecurityPoolForkCoordinator clock, uint248 universe) internal view returns (uint256) {
+	function _finalAfter(ISecurityPoolForkCoordinator clock, uint256 universe) internal view returns (uint256) {
 		if (startBondAttoRep == 0) return type(uint256).max;
 		if (nonDecisionState == NonDecisionState.Local) return nonDecisionTime;
 		if (forkContinuation) {
@@ -166,7 +166,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev Resolve the coordinator and universe once for callers to reuse across external reads.
-	function _clock() internal view returns (ISecurityPoolForkCoordinator clock, uint248 universe) {
+	function _clock() internal view returns (ISecurityPoolForkCoordinator clock, uint256 universe) {
 		IQuestionLedger ledger = questionLedger();
 		clock = ISecurityPool(EscalationGameRepCustody.securityPool(address(ledger))).forkController();
 		universe = ledger.universeId();
@@ -198,7 +198,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @dev The curve stops with the security pool clock at a fork and resumes on the child's clock, which
 	/// continues the same timeline.
 	function requiredSupportAttoRep() public view returns (uint256) {
-		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
+		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		return _requiredSupportAt(clock.securityPoolTime(universe));
 	}
 
@@ -211,7 +211,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	// The attrition leader is provisional until getFinalQuestionResolution is non-None.
 	function getQuestionResolution() public view returns (BinaryOutcomes.BinaryOutcome outcome) {
-		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
+		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint256 current = clock.securityPoolTime(universe);
 		return _questionResolutionAt(current, fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None && current > _finalAfter(clock, universe));
 	}
@@ -225,7 +225,7 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @dev Final once the security pool clock passes `finalAfter`, the clock the reporter and settlement ledgers
 	/// seal with, so all three agree; a fork stops that clock, so it interrupts finality at the deadline.
 	function getFinalQuestionResolution() public view returns (BinaryOutcomes.BinaryOutcome) {
-		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
+		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint256 current = clock.securityPoolTime(universe);
 		if (current <= _finalAfter(clock, universe)) return BinaryOutcomes.BinaryOutcome.None;
 		return _questionResolutionAt({ current: current, finalized: true });
@@ -493,7 +493,7 @@ contract EscalationGame is IEscalationGameEvents {
 		require(!forkResumed, 'Fork resumed');
 		forkResumed = true;
 		address ledger = address(questionLedger());
-		(ISecurityPoolForkCoordinator clock, uint248 universe) = _clock();
+		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint48 current = clock.securityPoolTime(universe);
 		// A forked universe activates only a question already final there, and its reporter book is sealed: only a
 		// live universe schedules an open deadline.

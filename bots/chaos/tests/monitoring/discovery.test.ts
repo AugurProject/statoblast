@@ -417,7 +417,7 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return [...(graph.questionIds ?? [])].slice(Number(start), Number(start + count))
 				}
 				case 'questions':
-					return ['Question', 'Description', 1_000n, 2_000n, 2n, 0n, 1n, 'shares']
+					return ['Question', 'Description', 1_000n, 2_000n, 1n, 0n, 0n, '']
 				case 'questionCreatedTimestamp':
 					return 900n
 				case 'getOutcomeLabels': {

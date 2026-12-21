@@ -28,7 +28,7 @@ export type PoolCatalogPage = {
 const PAGE_SIZE = 12n
 const securityPoolAbi = [
 	{ type: 'function', name: 'collateralToken', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248' }], outputs: [{ type: 'address' }] },
+	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256' }], outputs: [{ type: 'address' }] },
 ] as const
 
 async function findPoolDeployment(client: ReadClient, factory: Address, address: Address, blockNumber: bigint) {

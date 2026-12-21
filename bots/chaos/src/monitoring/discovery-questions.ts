@@ -91,10 +91,10 @@ export async function discoverQuestions({ context, blockNumber, limits, topology
 				client.readContract({ abi: abis.zoltarQuestionDataAbi, address: deployments.questionData, args: [questionId], blockNumber, functionName: 'questionCreatedTimestamp' }),
 				discoverOutcomeLabels(client, deployments.questionData, questionId, blockNumber, limits),
 			])
-			const [, , startTime, endTime, numTicks] = question
+			const [, , startTime, endTime, numTicks, displayValueMin, displayValueMax] = question
 			let kind: QuestionSnapshot['kind'] = 'categorical'
-			if (labels.length === 0) kind = 'scalar'
-			else if (labels.length === 2 && labels[0] === 'Yes' && labels[1] === 'No') kind = 'binary'
+			if (displayValueMax > displayValueMin) kind = 'scalar'
+			else if (numTicks === 1n && labels.length === 2 && labels[0] === 'Yes' && labels[1] === 'No') kind = 'binary'
 			const snapshot: QuestionSnapshot = {
 				createdAt: createdAt.toString(),
 				endTime: endTime.toString(),

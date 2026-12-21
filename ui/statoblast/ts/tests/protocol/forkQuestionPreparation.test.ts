@@ -41,5 +41,5 @@ test('question preparation deploys the forked universe question ledger without a
 	expect(request.to).toBe(getInfraContractAddresses().questionForker)
 	expect(request.account).toBe(owner)
 	// Migration needs only the ledger: `materialize` would also activate a question already final there.
-	expect(decodeFunctionData({ abi: parseAbi(['function prepare(address questionLedger,uint248 targetUniverse) returns (address)']), data: request.data })).toEqual({ functionName: 'prepare', args: [token, 42n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function prepare(address questionLedger,uint256 targetUniverse) returns (address)']), data: request.data })).toEqual({ functionName: 'prepare', args: [token, 42n] })
 })

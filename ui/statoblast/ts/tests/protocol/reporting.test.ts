@@ -23,7 +23,7 @@ const missingForkContinuationGetterMessage = 'The contract function "forkContinu
 
 // Mocks the reads behind loadReportingDetails for an active escalation game; deposit pages come from the supplied reader.
 function createActiveReportingClient(getDeposits: (outcomeIndex: number, startIndex: bigint) => unknown, continuation?: { resumedAt: bigint; fixedOutcome: number }) {
-	const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+	const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 	return testDouble<Parameters<typeof loadReportingDetails>[0]>({
 		getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 		getBlockNumber: async () => 88n,
@@ -95,7 +95,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test.each([0, 1, 2])('blocks the first report for an inherited fixed outcome before finalization in ledger state %i', async systemState => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
@@ -479,7 +479,7 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps proof deposits visible after optional unresolved parent escalation-deposit accounting cleanup', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ed')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const poolHeldVaultRepBackingAttoRep = 70n
 		const escrowedRep = 30n
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
@@ -554,7 +554,7 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails marks unrelated external-fork unresolved parent deposits as migration-required, not withdrawable', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ef')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 1n }),
 			getBlockNumber: async () => 1n,
@@ -634,7 +634,7 @@ describe('reporting protocol client', () => {
 		{ blockTimestamp: 500n + 4_838_400n + 1n, forkActivationTime: 500n, expected: 'migration-required' },
 		{ blockTimestamp: 123n + 4_838_400n + 1n, forkActivationTime: 0n, expected: 'migration-required' },
 	] as const)('loadReportingDetails keeps inherited settlement available independently of old per-vault migration deadlines ($forkActivationTime, $blockTimestamp)', async ({ blockTimestamp, forkActivationTime, expected }) => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const forkDataReads: unknown[] = []
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(blockTimestamp), number: 88n }),
@@ -679,7 +679,7 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps parent settlement locked when the unrelated external fork happened after escalation ended', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ee')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
@@ -743,7 +743,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails keeps pool-level finality and previews the live reduced bond when no game exists', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
@@ -785,7 +785,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails skips forkContinuation when escalation game code is missing', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		let forkContinuationRead = false
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
@@ -816,7 +816,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails requires the forkContinuation getter for deployed escalation games', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
@@ -840,7 +840,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails keeps a known child outcome locked until the pool becomes operational', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
+		const questionTuple = ['Question', 'Description', 1n, 2n, 1n, 0n, 0n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,

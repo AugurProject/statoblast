@@ -12,7 +12,7 @@ export type UniverseIdentity = {
 export function parseApprovedUniverses(value: unknown) {
 	if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !/^(?:0|[1-9]\d*)$/.test(id))) throw new Error('Approved universes must be an array of non-negative integer strings')
 	const ids = [...new Set(value.map(id => BigInt(String(id))))]
-	if (ids.some(id => id >= 2n ** 248n)) throw new Error('Approved universe must fit in uint248')
+	if (ids.some(id => id >= 2n ** 256n)) throw new Error('Approved universe must fit in uint256')
 	return ids
 }
 
@@ -51,12 +51,12 @@ const universeComponents = [
 	{ name: 'forkQuestionId', type: 'uint256' },
 	{ name: 'forkingOutcomeIndex', type: 'uint256' },
 	{ name: 'reputationToken', type: 'address' },
-	{ name: 'parentUniverseId', type: 'uint248' },
+	{ name: 'parentUniverseId', type: 'uint256' },
 ] as const
 
 const universeRegistryAbi = [
 	{
-		inputs: [{ name: 'universeId', type: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256' }],
 		name: 'universes',
 		outputs: universeComponents,
 		stateMutability: 'view',
@@ -64,14 +64,14 @@ const universeRegistryAbi = [
 	},
 	{
 		inputs: [
-			{ name: 'universeId', type: 'uint248' },
+			{ name: 'universeId', type: 'uint256' },
 			{ name: 'startIndex', type: 'uint256' },
 			{ name: 'count', type: 'uint256' },
 		],
 		name: 'getDeployedChildUniverses',
 		outputs: [
 			{ name: 'outcomeIndexes', type: 'uint256[]' },
-			{ name: 'childUniverseIds', type: 'uint248[]' },
+			{ name: 'childUniverseIds', type: 'uint256[]' },
 			{ components: universeComponents, name: 'childUniverses', type: 'tuple[]' },
 		],
 		stateMutability: 'view',

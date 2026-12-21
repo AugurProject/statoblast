@@ -5,14 +5,13 @@ import * as forkTargetCopy from '../../../copy/forkTargets.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { OutcomeSelectionList } from '@zoltar/ui-core-shared/components/OutcomeSelectionList.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
-import { ScalarOutcomePicker } from '@zoltar/ui-core-shared/components/ScalarOutcomePicker.js'
+import { UniverseScalarPicker, resolveScalarUniverseSelection } from './UniverseScalarPicker.js'
 import { OnChainText } from '@zoltar/ui-core-shared/components/OnChainText.js'
 import { OutcomeIdentity } from '@zoltar/ui-core-shared/components/OutcomeIdentity.js'
 import { escapeOnChainText } from '@zoltar/ui-core-shared/lib/onChainText.js'
 import { WorkflowSubsection } from '@zoltar/ui-core-shared/components/WorkflowSubsection.js'
-import { formatScalarOutcomeLabel, getScalarOutcomeIndex } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { normalizeNumericInput } from '@zoltar/ui-core-shared/lib/numericInput.js'
-import type { ScalarQuestionDetails } from '@zoltar/zoltar-shared/questions/scalarOutcome'
+import type { RankedQuestion } from './UniverseScalarPicker.js'
 
 /** One child universe a migration can target, with the application's own deployment status for it. */
 export type ForkTargetOption = Readonly<{
@@ -45,7 +44,7 @@ type ForkTargetQuestion =
 			kind: 'scalar'
 			/** Child universes that already exist; rendered as shortcuts under the tick picker. */
 			deployedTargets: readonly ForkTargetOption[]
-			details: ScalarQuestionDetails
+			details: RankedQuestion
 			/** Resolves any outcome index the picker produces (including undeployed ticks and Invalid) to its presentation. */
 			resolveTarget: (outcomeIndex: bigint) => ForkTargetOption
 	  }>
@@ -104,42 +103,29 @@ function ScalarTargets({
 	const [tickInput, setTickInput] = useState('0')
 	const [invalid, setInvalid] = useState(false)
 	const { details } = question
-	// An invalid human value clears the candidate instead of selecting another outcome.
-	const tick = useMemo(() => {
-		const normalized = normalizeNumericInput(tickInput)
-		if (!/^\d+$/.test(normalized)) return undefined
-		const parsedTick = BigInt(normalized)
-		return parsedTick <= details.numTicks ? parsedTick : undefined
-	}, [details.numTicks, tickInput])
-	let candidateOutcomeIndex: bigint | undefined
-	if (invalid) candidateOutcomeIndex = 0n
-	else if (tick !== undefined) candidateOutcomeIndex = getScalarOutcomeIndex(details, tick)
+	const { outcomeIndex: candidateOutcomeIndex } = resolveScalarUniverseSelection(details, normalizeNumericInput(tickInput), invalid)
 	const candidate = candidateOutcomeIndex === undefined ? undefined : question.resolveTarget(candidateOutcomeIndex)
 	const candidateSelected = candidate !== undefined && selectedSet.has(candidate.outcomeIndex.toString())
 	const candidateBlocked = candidate !== undefined && isTargetBlocked(candidate, candidateSelected)
 	const candidateReasonId = `${idPrefix}-candidate`
 	const blockedShortcuts = question.deployedTargets.filter(target => isTargetBlocked(target, selectedSet.has(target.outcomeIndex.toString())))
-	let candidateLabel = forkTargetCopy.scalarValuePrompt
-	if (invalid) candidateLabel = commonCopy.invalid
-	else if (tick !== undefined) candidateLabel = formatScalarOutcomeLabel(details, tick)
 
 	return (
 		<div className='fork-target-scalar-picker'>
 			<OutcomeSelectionList className='fork-target-selection' emptyMessage={forkTargetCopy.noTargetsSelected} items={selectedOutcomeIndexes.map(outcomeIndex => renderTargetRow(question.resolveTarget(outcomeIndex), true, disabled, onToggle, `${idPrefix}-selected`, { selectedOnlyList: true }))} />
-			<ScalarOutcomePicker
+			<UniverseScalarPicker
 				action={
 					<button type='button' className='secondary' aria-describedby={candidateBlocked ? candidateReasonId : undefined} disabled={disabled || candidate === undefined || candidateBlocked} onClick={() => candidate === undefined || candidateBlocked || onToggle(candidate.outcomeIndex)}>
 						{candidateSelected ? forkTargetCopy.removeTarget : forkTargetCopy.addTarget}
 					</button>
 				}
-				details={{ answerUnit: details.answerUnit, displayValueMax: details.displayValueMax, displayValueMin: details.displayValueMin, maxValueLabel: formatScalarOutcomeLabel(details, details.numTicks), minValueLabel: formatScalarOutcomeLabel(details, 0n), numTicks: details.numTicks }}
+				question={details}
 				disabled={disabled}
-				isInvalid={invalid}
-				label={forkTargetCopy.selectScalarTarget}
+				invalid={invalid}
+				pickerLabel={forkTargetCopy.selectScalarTarget}
 				onInvalidChange={setInvalid}
-				onSelectedTickChange={setTickInput}
-				selectedOutcomeLabel={candidateLabel}
-				selectedTick={tickInput}
+				onTickChange={setTickInput}
+				tickInput={tickInput}
 			/>
 			{candidate?.disabledReason === undefined || !candidateBlocked ? undefined : <UserMessage placement='field' id={candidateReasonId} detail={candidate.disabledReason} />}
 			{question.deployedTargets.length === 0 ? undefined : (

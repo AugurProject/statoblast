@@ -6,7 +6,7 @@ library RepairAuctionBindings {
 	struct Config {
 		address forkAuthority;
 		address securityPool;
-		uint248 universeId;
+		uint256 universeId;
 		uint256 closesAt;
 		uint256 inventoryAttoRep;
 		uint256 shortfallRawCollateral;

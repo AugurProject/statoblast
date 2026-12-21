@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { outcomeValue, simulateSettlement } from './settlementSimulation.js'
 import type { Address, Hash, WalletClient } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
@@ -83,7 +84,7 @@ export async function submitFreshSettlement(client: WalletClient, configuration:
 	if (quote.operation === 'redeem-complete-set') {
 		if (refreshed.operation !== 'redeem-complete-set') throw new Error('Settlement operation changed during revalidation')
 		const minimumRawCollateral = retainApprovedMinimum(quote.minimumRawCollateral, refreshed.expectedRawCollateral, 'collateral output')
-		const invalidTokenId = quote.market.universeId << 8n
+		const invalidTokenId = getShareId(quote.market.universeId, 0)
 		const data = encodeReceiveBasedRedeemRequest(quote.market, quote.amount, minimumRawCollateral, account, refreshed.deadline)
 		return await guardedWrite(async () => {
 			const block = await latestBlockIdentity(client)
@@ -91,7 +92,13 @@ export async function submitFreshSettlement(client: WalletClient, configuration:
 			const feeMarket = await loadTransactionFeeMarket(client, quote.market, block.blockNumber, block.blockTimestamp)
 			const feeBlocker = sellHoldingFeeBlocker(feeMarket, quote.amount, minimumRawCollateral, refreshed.deadline, await loadRedemptionPayout(client, quote.market, quote.amount, block.blockNumber))
 			if (feeBlocker !== undefined) throw new Error(feeBlocker)
-			return await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'safeBatchTransferFrom', account, args: [account, shareOperationRouter(configuration), [invalidTokenId, invalidTokenId | 1n, invalidTokenId | 2n], [quote.amount, quote.amount, quote.amount], data] })
+			return await client.writeContract({
+				abi: shareTokenAbi,
+				address: quote.market.shareToken,
+				functionName: 'safeBatchTransferFrom',
+				account,
+				args: [account, shareOperationRouter(configuration), [invalidTokenId, getShareId(quote.market.universeId, 1), getShareId(quote.market.universeId, 2)], [quote.amount, quote.amount, quote.amount], data],
+			})
 		})
 	}
 	if (quote.operation === 'redeem-winning-shares') {
@@ -100,6 +107,5 @@ export async function submitFreshSettlement(client: WalletClient, configuration:
 		return await guardedWrite(async () => await client.writeContract({ abi: questionLedgerAbi, address: quote.market.pool, functionName: 'redeemShares', account, args: [minimum, refreshed.deadline] }))
 	}
 	if (refreshed.operation !== 'migrate-shares') throw new Error('Settlement operation changed during revalidation')
-	const sourceTokenId = (quote.market.universeId << 8n) | outcomeValue(refreshed.sourceOutcome)
-	return await guardedWrite(async () => await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'migrate', account, args: [sourceTokenId, refreshed.targetOutcomeIndexes] }))
+	return await guardedWrite(async () => await client.writeContract({ abi: shareTokenAbi, address: quote.market.shareToken, functionName: 'migrate', account, args: [quote.market.universeId, outcomeValue(refreshed.sourceOutcome), refreshed.targetOutcomeIndexes] }))
 }

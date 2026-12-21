@@ -1,3 +1,4 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
@@ -80,7 +81,7 @@ describe('Security pool fork and exit gas', () => {
 			pool = await chain.poolOf(base.questionId, child)
 			let migrate = 0n
 			for (const outcome of [0n, 1n, 2n]) {
-				const used = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: shares.abi, address: parent.shareToken, functionName: 'migrate', args: [source * 256n + outcome, [BigInt(YES)]], gas: 500_000n })))
+				const used = await gas(writeContractAndWait(trader, () => trader.writeContract({ abi: shares.abi, address: parent.shareToken, functionName: 'migrate', args: [source, shareOutcome(outcome), [BigInt(YES)]], gas: 500_000n })))
 				if (used > migrate) migrate = used
 			}
 			const cash = () => collateralBalance(owner, securityPool, trader.account.address)

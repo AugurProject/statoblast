@@ -34,7 +34,7 @@ export function readLocatedDeposit(value: unknown): LocatedDeposit | undefined {
 		originalAttoRep: read.optional('originalAttoRep', read.bigint),
 	}))
 	if (deposit === undefined || sameAddress(deposit.pool, zeroAddress) || sameAddress(deposit.depositor, zeroAddress)) return undefined
-	if (deposit.questionId < 0n || deposit.questionId >= 1n << 256n || deposit.universeId < 0n || deposit.universeId >= 1n << 248n || deposit.index < 0n || deposit.index >= 1n << 256n) return undefined
+	if (deposit.questionId < 0n || deposit.questionId >= 1n << 256n || deposit.universeId < 0n || deposit.universeId >= 1n << 256n || deposit.index < 0n || deposit.index >= 1n << 256n) return undefined
 	if (deposit.originalAttoRep !== undefined && (deposit.originalAttoRep <= 0n || deposit.originalAttoRep >= 1n << 256n)) return undefined
 	return deposit
 }

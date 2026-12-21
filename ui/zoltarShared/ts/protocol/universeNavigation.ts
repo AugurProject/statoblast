@@ -3,7 +3,7 @@ import { Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui
 import type { ForkQuestionDetails, ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import { readRequiredMulticall } from './core.js'
-import { formatCategoricalOutcomeLabel, getMarketType } from './helpers.js'
+import { formatCategoricalOutcomeLabel, getMarketType, isDistribution } from './helpers.js'
 
 export const UNIVERSE_OUTCOME_PAGE_SIZE = 10n
 
@@ -29,8 +29,12 @@ export async function loadUniverseOutcomePage(client: Pick<ReadClient, 'readCont
 	])
 	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = storedQuestion
 	const questionData = { title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }
-	const question: ForkQuestionDetails = { ...questionData, createdAt, questionId: formatQuestionIdHex(questionId), marketType: getMarketType(questionData, firstLabels), outcomeLabels: [], outcomesComplete: start === 0n }
+	const question: ForkQuestionDetails = { ...questionData, createdAt, questionId: formatQuestionIdHex(questionId), marketType: getMarketType(questionData, firstLabels), outcomeLabels: firstLabels, outcomesComplete: start === 0n }
 	if (question.marketType === 'scalar') return { choices: [], hasNextPage: false, question }
+	if (isDistribution(question)) {
+		const labels = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, (1n << 256n) - 1n] })
+		return { choices: [], hasNextPage: false, question: { ...question, outcomeLabels: labels, outcomesComplete: true } }
+	}
 	const labelStart = start === 0n ? 0n : start - 1n
 	const labels = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, labelStart, UNIVERSE_OUTCOME_PAGE_SIZE + 1n] })
 	const candidates = labels.map((label, index) => ({ label, outcomeIndex: labelStart + BigInt(index) + 1n }))

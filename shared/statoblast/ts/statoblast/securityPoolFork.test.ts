@@ -8,10 +8,10 @@ const protocol: Address = '0x0000000000000000000000000000000000000004'
 const capital: Address = '0x0000000000000000000000000000000000000005'
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
-	'function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
-	'function prepareBranch(uint248 source,uint256 outcome) returns (uint248)',
-	'function startBranch(uint248 source,uint256 outcome) returns (uint248)',
-	'function activateBranch(uint248 child)',
+	'function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
+	'function prepareBranch(uint256 source,uint256 outcome) returns (uint256)',
+	'function startBranch(uint256 source,uint256 outcome) returns (uint256)',
+	'function activateBranch(uint256 child)',
 ])
 function fixture(overrides: Record<string, unknown> = {}) {
 	const calls: { functionName: string; address: Address; blockNumber: bigint }[] = []
@@ -47,7 +47,7 @@ describe('bounded security pool fork SDK', () => {
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkPreparationRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'prepareBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkStartRequest({ ...base, outcomeIndex: 7n }).data })).toEqual({ functionName: 'startBranch', args: [8n, 7n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolForkFinalizeRequest({ ...base, universeId: 42n }).data })).toEqual({ functionName: 'activateBranch', args: [42n] })
-		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 248n, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n })).toThrow('Universe is out of range.')
+		expect(() => buildSecurityPoolForkChoiceRequest({ ...base, universeId: 1n << 256n, outcomeIndex: 7n, position: { rep: 20n, commitment: 8n }, deadline: 900n })).toThrow('Universe is out of range.')
 	})
 
 	test('reads one chosen branch at a pinned block without owner, question or ancestor history', async () => {

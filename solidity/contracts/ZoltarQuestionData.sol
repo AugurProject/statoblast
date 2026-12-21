@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { ConstantSumOutcomes } from './ConstantSumOutcomes.sol';
+import { DecimalStrings } from './DecimalStrings.sol';
 import { Pagination } from './Pagination.sol';
 import { ScalarOutcomes } from './ScalarOutcomes.sol';
 
-/// @notice Content-addressed questions. An empty label list selects scalar answers.
+/// @notice Content-addressed questions. Every question stores its ordinary payout labels explicitly.
 /// @dev The ID commits to the original labels and their order. Normalization
 /// is used only to reject ambiguous labels, never to rewrite the question.
 contract ZoltarQuestionData {
-	uint256 private constant PAYOUT_BITS = 120;
-	uint256 private constant SCALAR_FLAG_BIT = 255;
-	uint256 private constant SCALAR_RESERVED_BITS_MASK = ((uint256(1) << 15) - 1) << 240;
-
 	struct QuestionData {
 		string title;
 		string description;
 		uint48 startTime;
 		uint48 endTime;
-		uint120 numTicks;
+		uint256 numTicks;
 		int256 displayValueMin;
 		int256 displayValueMax;
 		string answerUnit;
@@ -27,6 +25,7 @@ contract ZoltarQuestionData {
 	mapping(uint256 => uint256) public questionCreatedTimestamp;
 	mapping(uint256 => string[]) private outcomeLabels;
 	mapping(uint256 => QuestionData) public questions;
+	mapping(uint256 => uint256) public maxAnswer;
 	uint256[] private questionIds;
 
 	event QuestionCreated(uint256 indexed questionId, uint256 createdTimestamp, QuestionData questionData, string[] outcomeOptions);
@@ -39,11 +38,13 @@ contract ZoltarQuestionData {
 		uint256 questionId = getQuestionId(questionData, outcomeOptions);
 		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
-		if (outcomeOptions.length == 0) {
+		maxAnswer[questionId] = ConstantSumOutcomes.maxAnswer(questionData.numTicks, outcomeOptions.length);
+		// Range metadata fixes the label order so the second payout increases
+		// with the displayed value. Other questions use canonical hash order.
+		if (questionData.displayValueMin != 0 || questionData.displayValueMax != 0 || bytes(questionData.answerUnit).length != 0) {
+			require(outcomeOptions.length == 2 && keccak256(bytes(outcomeOptions[0])) == keccak256('Lower') && keccak256(bytes(outcomeOptions[1])) == keccak256('Upper'), 'Range metadata requires Lower and Upper');
 			require(questionData.displayValueMax > questionData.displayValueMin, 'Scalar question display max must be greater than display min');
-			require(questionData.numTicks > 0, 'Scalar question numTicks must be positive');
 		} else {
-			require(questionData.numTicks == 0 && questionData.displayValueMin == 0 && questionData.displayValueMax == 0 && bytes(questionData.answerUnit).length == 0, 'Categorical scalar fields must be zero or empty');
 			uint256 previousOrderingHash = type(uint256).max;
 			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
 			for (uint256 index = 0; index < outcomeOptions.length; index++) {
@@ -54,8 +55,8 @@ contract ZoltarQuestionData {
 				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
 				previousOrderingHash = orderingHash;
 			}
-			outcomeLabels[questionId] = outcomeOptions;
 		}
+		outcomeLabels[questionId] = outcomeOptions;
 		questions[questionId] = questionData;
 		questionCreatedTimestamp[questionId] = block.timestamp;
 		questionIds.push(questionId);
@@ -109,37 +110,41 @@ contract ZoltarQuestionData {
 		}
 	}
 
-	/// @notice Categorical answers are 0 for Invalid or a 1-based label index; anything else is malformed.
-	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool malformed) {
-		uint256 labelCount = outcomeLabels[questionId].length;
-		if (labelCount != 0) return answer > labelCount;
-		(malformed, , ) = _classifyScalarAnswer(questionId, answer);
+	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
+	function isMalformedAnswerOption(uint256 questionId, uint256 answer) public view returns (bool) {
+		return answer > maxAnswer[questionId];
+	}
+
+	/// @notice Payouts begin with Invalid, followed by labels in stored order. All amounts are in question ticks.
+	function encodeAnswer(uint256 questionId, uint256[] calldata payouts) external view returns (uint256) {
+		require(maxAnswer[questionId] != 0, 'Question does not exist');
+		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, payouts);
+	}
+
+	/// @notice Returns tick payouts in the same order as encodeAnswer.
+	function decodeAnswer(uint256 questionId, uint256 answer) public view returns (uint256[] memory) {
+		require(maxAnswer[questionId] != 0, 'Question does not exist');
+		require(!isMalformedAnswerOption(questionId, answer), 'Malformed answer');
+		return ConstantSumOutcomes.decode(questions[questionId].numTicks, outcomeLabels[questionId].length, answer);
+	}
+
+	function getPayout(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
+		require(outcomeIndex <= outcomeLabels[questionId].length, 'Unknown outcome');
+		return decodeAnswer(questionId, answer)[outcomeIndex];
 	}
 
 	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
-		uint256 labelCount = outcomeLabels[questionId].length;
-		if (labelCount != 0) {
-			if (answer == 0) return 'Invalid';
-			return answer > labelCount ? 'Malformed' : outcomeLabels[questionId][answer - 1];
-		}
-		(bool malformed, bool invalid, uint120 upperPayout) = _classifyScalarAnswer(questionId, answer);
-		if (malformed) return 'Malformed';
-		if (invalid) return 'Invalid';
+		if (answer == 0) return 'Invalid';
+		if (isMalformedAnswerOption(questionId, answer)) return 'Malformed';
 		QuestionData storage question = questions[questionId];
-		return ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
-	}
-
-	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.
-	/// Bits 120..239 and 0..119 hold the two uint120 payout numerators. Invalid is only the all-zero
-	/// answer; a non-invalid answer is well formed iff its numerators sum to the question's numTicks.
-	/// An unregistered question has zero ticks and so no valid non-invalid scalar answer.
-	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
-		if (answer & SCALAR_RESERVED_BITS_MASK != 0) return (true, false, 0);
-		invalid = answer >> SCALAR_FLAG_BIT == 0;
-		uint120 lowerPayout = uint120(answer >> PAYOUT_BITS);
-		upperPayout = uint120(answer);
-		if (invalid) return (lowerPayout != 0 || upperPayout != 0, true, upperPayout);
-		uint256 numTicks = questions[questionId].numTicks;
-		malformed = numTicks == 0 || uint256(lowerPayout) + upperPayout != numTicks;
+		string[] storage labels = outcomeLabels[questionId];
+		if (question.displayValueMax > question.displayValueMin) return ScalarOutcomes.getScalarOutcomeName(answer - 1, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
+		if (question.numTicks == 1) return labels[answer - 1];
+		uint256[] memory payouts = decodeAnswer(questionId, answer);
+		string memory name;
+		for (uint256 i = 0; i < labels.length; i++) {
+			name = string.concat(name, i == 0 ? '' : ', ', labels[i], ': ', DecimalStrings.toString(payouts[i + 1]));
+		}
+		return name;
 	}
 }

@@ -24,7 +24,7 @@ export function parseSecurityPoolSelections(value: unknown): SecurityPoolSelecti
 		const address = getAddress(nonemptyString(selection['address'], 'Security pool address'))
 		const universe = selection['universeId']
 		if (address === zeroAddress) throw new Error('Security pool address must be nonzero')
-		if (typeof universe !== 'string' || !/^(0|[1-9]\d*)$/.test(universe) || BigInt(universe) >= 2n ** 248n) throw new Error('Security pool universeId must fit uint248')
+		if (typeof universe !== 'string' || !/^(0|[1-9]\d*)$/.test(universe) || BigInt(universe) >= 2n ** 256n) throw new Error('Security pool universeId must fit uint256')
 		return { address, universeId: BigInt(universe) }
 	})
 	if (new Set(selections.map(selection => `${selection.address}:${selection.universeId}`)).size !== selections.length) throw new Error('Duplicate security pool/universe selection')

@@ -1,3 +1,4 @@
+import { MAX_TICKS } from '@zoltar/zoltar-shared/questions/constantSum'
 import { encodeAbiParameters, keccak256, getAddress } from '@zoltar/bot-shared/ethereum'
 import type { EcosystemSnapshot, OperationPlan } from './types.ts'
 import type { ManualInputs } from './manual-inputs.ts'
@@ -133,7 +134,7 @@ for (const kind of ['binary', 'categorical', 'scalar']) {
 	if (kind === 'scalar')
 		fields.push(
 			{ key: 'answerUnit', label: 'Answer unit', kind: 'text', path: ['args', 0, 'answerUnit'] },
-			integer('numTicks', 'Number of ticks', ['args', 0, 'numTicks'], '1', ((1n << 120n) - 1n).toString()),
+			integer('numTicks', 'Number of ticks', ['args', 0, 'numTicks'], '1', MAX_TICKS.toString()),
 			integer('displayValueMin', 'Display minimum', ['args', 0, 'displayValueMin'], (-(1n << 255n)).toString(), ((1n << 255n) - 1n).toString()),
 			integer('displayValueMax', 'Display maximum', ['args', 0, 'displayValueMax'], (-(1n << 255n)).toString(), ((1n << 255n) - 1n).toString()),
 		)

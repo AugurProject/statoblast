@@ -30,7 +30,7 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	address public immutable factory;
 	IQuestionLedger public immutable questionLedger;
 	ITradingShareToken public immutable shareToken;
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	uint256 public immutable questionId;
 	uint256 public immutable invalidTokenId;
 	uint256 public immutable yesTokenId;

@@ -92,14 +92,14 @@ export function useSecurityPool({
 		const current = () => active.current && id === generation.current && environment.isCurrent() && securityPoolBackendReady(getActiveBackend())
 		const previous = snapshot.value
 		const selectedOwner = ownerDraftForRoute(ownerOverride).trim()
-		if (previous !== undefined && (previous.securityPool.toLowerCase() !== managerOverride.trim().toLowerCase() || previous.owner.toLowerCase() !== (selectedOwner.toLowerCase() || zeroAddress) || previous.universeId !== securityPoolUnsignedId(universeOverride, 248))) snapshot.value = undefined
+		if (previous !== undefined && (previous.securityPool.toLowerCase() !== managerOverride.trim().toLowerCase() || previous.owner.toLowerCase() !== (selectedOwner.toLowerCase() || zeroAddress) || previous.universeId !== securityPoolUnsignedId(universeOverride, 256))) snapshot.value = undefined
 		loading.value = true
 		error.value = undefined
 		try {
 			const securityPool = getAddress(managerOverride.trim())
 			const owner = publicPoolRoute && selectedOwner === '' ? undefined : getAddress(selectedOwner)
 			const cacheOwner = owner ?? zeroAddress
-			const universeId = securityPoolUnsignedId(universeOverride, 248)
+			const universeId = securityPoolUnsignedId(universeOverride, 256)
 			if (universeId === undefined) throw new Error(invalidPoolUniverse)
 			const client = createConnectedReadClient()
 			const questionPage = questionStart.value
@@ -171,7 +171,7 @@ export function useSecurityPool({
 			context.guard.isCurrent() &&
 			previous?.securityPool.toLowerCase() === managerInput.value.toLowerCase() &&
 			previous?.owner.toLowerCase() === (ownerInput.value.toLowerCase() || zeroAddress) &&
-			previous?.universeId === securityPoolUnsignedId(universeInput.value, 248)
+			previous?.universeId === securityPoolUnsignedId(universeInput.value, 256)
 		invalidate(preservePresentation)
 		questionStart.value = 0n
 		admissionStart.value = 0n
@@ -191,7 +191,7 @@ export function useSecurityPool({
 		if (!cacheReads || !backendReady || presentationSnapshot.value !== undefined) return
 		const managerDraft = managerInput.value.trim()
 		const ownerDraft = ownerInput.value.trim()
-		const universeId = securityPoolUnsignedId(universeInput.value, 248)
+		const universeId = securityPoolUnsignedId(universeInput.value, 256)
 		if (!isAddress(managerDraft) || !canReadOwner(ownerDraft) || universeId === undefined) return
 		const manager = getAddress(managerDraft)
 		const owner = ownerDraft === '' ? undefined : getAddress(ownerDraft)

@@ -4,7 +4,7 @@ import { statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact, stat
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { useSecurityPoolFixture, securityPoolEconomics } from './securityPoolFixture'
 
-const inputs = parseAbiParameters('address,uint256,uint248,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48')
+const inputs = parseAbiParameters('address,uint256,uint256,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48')
 const max128 = (1n << 128n) - 1n
 const maxRep = 11_000_000n * 10n ** 18n
 
@@ -45,7 +45,6 @@ describe('security pool absolute configuration bounds', () => {
 		for (const values of [words.slice(0, 11), [...words, 0n]]) await expect(simulate(values)).rejects.toThrow('Security pool configuration length invalid')
 		for (const [index, bits] of [
 			[0, 160],
-			[2, 248],
 			[5, 160],
 			[10, 48],
 			[11, 48],

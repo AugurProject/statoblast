@@ -272,7 +272,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 	test('#1661 source migration preparation is available before fork choices close', async () => {
 		await writeContractAndWait(owner, () =>
 			owner.writeContract({
-				abi: parseAbi(['function prepareSourceMigration(uint248 source)']),
+				abi: parseAbi(['function prepareSourceMigration(uint256 source)']),
 				address: forks,
 				functionName: 'prepareSourceMigration',
 				args: [0n],
@@ -293,7 +293,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [capital, 1_000n * E] }))
 		const capitalRep = () => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
 		const migrationRep = () => owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, 0n] })
-		const prepare = () => writeContractAndWait(owner, () => owner.writeContract({ abi: parseAbi(['function prepareSourceMigration(uint248 source)']), address: forks, functionName: 'prepareSourceMigration', args: [0n] }))
+		const prepare = () => writeContractAndWait(owner, () => owner.writeContract({ abi: parseAbi(['function prepareSourceMigration(uint256 source)']), address: forks, functionName: 'prepareSourceMigration', args: [0n] }))
 		const before = await capitalRep()
 		await prepare()
 		const { pledgedAttoRep } = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })

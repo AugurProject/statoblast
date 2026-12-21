@@ -1,7 +1,7 @@
+import { maxAnswer, MAX_TICKS, SCALAR_LABELS } from '@zoltar/zoltar-shared/questions/constantSum'
 import { sortStringArrayByKeccak } from '@zoltar/core-shared/serialization/sortStringArrayByKeccak'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as marketCopy from '../../../copy/market.js'
-import * as marketTypeCopy from '@zoltar/ui-core-shared/copy/marketType.js'
 import { appendInvalidOutcomeLabelIfMissing } from '@zoltar/ui-core-shared/lib/outcomeLabels.js'
 import { normalizeCaseInsensitiveText } from '@zoltar/ui-core-shared/lib/caseInsensitive.js'
 import * as zoltarCopy from '../../../copy/zoltar.js'
@@ -11,7 +11,7 @@ import { assertNever } from '@zoltar/ui-core-shared/lib/assert.js'
 import { ensureSentence } from '@zoltar/ui-core-shared/lib/errors.js'
 import { parseTimestampInput, tryParseTimestampInput } from '@zoltar/ui-core-shared/forms/formInputs.js'
 import { parseScalarFormInputs } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
-type MarketFormField = keyof Pick<MarketFormState, 'categoricalOutcomes' | 'endTime' | 'scalarIncrement' | 'scalarMax' | 'scalarMin' | 'startTime' | 'title'>
+type MarketFormField = keyof Pick<MarketFormState, 'categoricalOutcomes' | 'categoricalTicks' | 'endTime' | 'scalarIncrement' | 'scalarMax' | 'scalarMin' | 'startTime' | 'title'>
 type MarketFormValidation = {
 	fieldErrors: Partial<Record<MarketFormField, string>>
 	isValid: boolean
@@ -23,20 +23,31 @@ function getScalarQuestionData(form: MarketFormState) {
 		...parseScalarFormInputs(form),
 	}
 }
+function categoricalTicks(form: MarketFormState) {
+	const input = form.categoricalTicks ?? '1'
+	if (!/^[0-9]{1,78}$/.test(input)) throw new Error(marketCopy.tickCountError)
+	const ticks = BigInt(input)
+	if (ticks < 1n || ticks > MAX_TICKS) throw new Error(marketCopy.tickCountError)
+	maxAnswer(ticks, Math.max(2, getTypedCategoricalOutcomeLabels(form).length))
+	return ticks
+}
+
 function createQuestionData(form: MarketFormState): QuestionData {
 	const questionData = {
 		title: form.title.trim(),
 		description: form.description.trim(),
 		startTime: form.startTime.trim() === '' ? 0n : parseTimestampInput(form.startTime, marketCopy.startTime),
 		endTime: parseTimestampInput(form.endTime, commonCopy.endTime),
-		numTicks: 0n,
+		numTicks: 1n,
 		displayValueMin: 0n,
 		displayValueMax: 0n,
 		answerUnit: '',
 	}
 	switch (form.marketType) {
 		case 'binary':
+			break
 		case 'categorical':
+			questionData.numTicks = categoricalTicks(form)
 			break
 		case 'scalar': {
 			const scalarQuestionData = getScalarQuestionData(form)
@@ -61,7 +72,7 @@ function normalizeOutcomeLabel(label: string) {
 	return label.trim()
 }
 function getMissingRequiredCategoricalOutcomeLabels(form: MarketFormState) {
-	return [0].filter(index => normalizeOutcomeLabel(form.categoricalOutcomes[index] ?? '') === '').map(index => zoltarCopy.formatUnnamedOutcome(index + 1))
+	return [0, 1].filter(index => normalizeOutcomeLabel(form.categoricalOutcomes[index] ?? '') === '').map(index => zoltarCopy.formatUnnamedOutcome(index + 1))
 }
 function getRequiredCategoricalOutcomeMessage(missingOutcomeLabels: string[]) {
 	if (missingOutcomeLabels.length === 1) return `${missingOutcomeLabels[0]} is required.`
@@ -86,7 +97,7 @@ function getCategoricalOutcomeLabels(form: MarketFormState) {
 	const sortedOutcomeLabels = sortStringArrayByKeccak(outcomeLabels)
 	// The question ID hashes only the question data and outcome labels, so exactly Yes and No is the Binary question with the same inputs, and reads back as Binary.
 	const binaryOutcomeLabels = getBinaryOutcomeLabels()
-	if (sortedOutcomeLabels.length === binaryOutcomeLabels.length && sortedOutcomeLabels.every((label, index) => label === binaryOutcomeLabels[index])) throw new Error(marketCopy.yesNoOutcomesMakeBinaryError)
+	if (categoricalTicks(form) === 1n && sortedOutcomeLabels.length === binaryOutcomeLabels.length && sortedOutcomeLabels.every((label, index) => label === binaryOutcomeLabels[index])) throw new Error(marketCopy.yesNoOutcomesMakeBinaryError)
 	return sortedOutcomeLabels
 }
 function getOutcomeLabels(form: MarketFormState) {
@@ -96,7 +107,7 @@ function getOutcomeLabels(form: MarketFormState) {
 		case 'categorical':
 			return getCategoricalOutcomeLabels(form)
 		case 'scalar':
-			return []
+			return [...SCALAR_LABELS]
 		default:
 			return assertNever(form.marketType)
 	}
@@ -160,11 +171,18 @@ export function validateMarketForm(form: MarketFormState): MarketFormValidation 
 		invalidMessages.push(message)
 	}
 	if (form.marketType === 'categorical') {
+		try {
+			categoricalTicks(form)
+		} catch (error) {
+			const message = error instanceof Error ? error.message : marketCopy.tickCountError
+			setFieldError(fieldErrors, 'categoricalTicks', message)
+			invalidMessages.push(message)
+		}
 		const missingRequiredOutcomeLabels = getMissingRequiredCategoricalOutcomeLabels(form)
 		if (missingRequiredOutcomeLabels.length > 0) {
 			setFieldError(fieldErrors, 'categoricalOutcomes', getRequiredCategoricalOutcomeMessage(missingRequiredOutcomeLabels))
 			missingFields.push(...missingRequiredOutcomeLabels)
-		} else {
+		} else if (fieldErrors.categoricalTicks === undefined) {
 			try {
 				getCategoricalOutcomeLabels(form)
 			} catch (error) {
@@ -232,8 +250,7 @@ export function getDraftOutcomeLabels(questionForm: MarketFormState) {
 			// Typed order keeps each chip in place while the user types; only the submitted parameters use the onchain order.
 			return appendInvalidOutcomeLabelIfMissing(getTypedCategoricalOutcomeLabels(questionForm))
 		case 'scalar':
-			// The created question's display names its scalar outcome the same way.
-			return [marketTypeCopy.scalar, commonCopy.invalid]
+			return [...SCALAR_LABELS, commonCopy.invalid]
 		default:
 			return assertNever(questionForm.marketType)
 	}

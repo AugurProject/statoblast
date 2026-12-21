@@ -30,7 +30,7 @@ export async function seedSecurityPoolScenario({ accounts, createReadClient, cre
 		const market = await createMarket(client, {
 			marketType: 'binary',
 			outcomeLabels: ['Yes', 'No'],
-			questionData: { answerUnit: '', description: '', displayValueMax: 0n, displayValueMin: 0n, endTime: timestamp + 365n * 86400n, numTicks: 0n, startTime: 0n, title: poolSetup.questionTitle(index + 1) },
+			questionData: { answerUnit: '', description: '', displayValueMax: 0n, displayValueMin: 0n, endTime: timestamp + 365n * 86400n, numTicks: 1n, startTime: 0n, title: poolSetup.questionTitle(index + 1) },
 		})
 		pools.push({ questionId: market.questionId })
 	}

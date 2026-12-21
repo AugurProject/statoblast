@@ -1419,7 +1419,7 @@ test('registration explains the question outcomes and fork threshold before sign
 	await act(() => {
 		hook.state().setQuestionInput('7')
 	})
-	await waitFor(() => expect(hook.state().registerReason).toBe('Only questions with Yes and No outcomes can be registered'))
+	await waitFor(() => expect(hook.state().registerReason).toBe('Only one-tick Yes and No questions can be registered'))
 	source.setRead('getOutcomeLabels', ['Yes', 'No'])
 	source.setRead('getForkThresholdAttoRep', 2n * 10n ** 18n)
 	await act(() => {
@@ -1440,5 +1440,5 @@ test('registration explains the question outcomes and fork threshold before sign
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	expect(hook.state().error).toContain('Only questions with Yes and No outcomes can be registered.')
+	expect(hook.state().error).toContain('Only one-tick Yes and No questions can be registered.')
 })

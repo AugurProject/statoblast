@@ -64,10 +64,10 @@ describe('security pool security regression coverage', () => {
 	test('external scalar forks support security pool choices and question continuation', async () => {
 		await fixture.prepare()
 		const scalar = { title: 'External scalar fork', description: '', startTime: 0n, endTime: 0n, numTicks: 100n, displayValueMin: 0n, displayValueMax: 100n * unit, answerUnit: 'points' }
-		await createQuestion(fixture.owner(), scalar, [])
+		await createQuestion(fixture.owner(), scalar, ['Lower', 'Upper'])
 		const outcome = getScalarOutcomeIndex(scalar, 42n)
 		await approveToken(fixture.owner(), getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
-		await forkUniverse(fixture.owner(), fixture.base.genesisUniverse, getQuestionId(scalar, []))
+		await forkUniverse(fixture.owner(), fixture.base.genesisUniverse, getQuestionId(scalar, ['Lower', 'Upper']))
 		const forks = { abi: forkArtifact.abi, address: await fixture.owner().readContract({ ...securityPool(), functionName: 'forkController' }) }
 		await writeContractAndWait(fixture.owner(), () => writeForkChoice(fixture.owner(), forks.address, fixture.base.genesisUniverse, outcome))
 		await fixture.base.mockWindow.advanceTime(63n * DAY)

@@ -5,7 +5,7 @@ pragma solidity 0.8.39;
 /// The underwriter operations delegate reads the same bindings in the ledger's context.
 library SecurityPoolCapitalBindings {
 	struct Config {
-		uint248 universeId;
+		uint256 universeId;
 		address repToken;
 		address securityPool;
 		address zoltar;

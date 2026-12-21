@@ -156,8 +156,10 @@ test('question text, timing, labels, and scalar bounds are encoded before comput
 		else custom['labels'] = kind === 'binary' ? '["Cold","Hot"]' : '["Cold","Warm","Hot"]'
 		const plan = build(`zoltar.question.create-${kind}`, custom)
 		expect(transaction(plan).args[0]).toMatchObject({ title: 'Custom question', description: '', startTime: 2000001000n, endTime: 2000002000n })
-		if (kind === 'scalar') expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
-		else {
+		if (kind === 'scalar') {
+			expect(transaction(plan).args[1]).toEqual(['Lower', 'Upper'])
+			expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
+		} else {
 			const labels = transaction(plan).args[1]
 			if (!Array.isArray(labels)) throw new Error('Missing labels')
 			expect(new Set(labels)).toEqual(new Set(kind === 'binary' ? ['Cold', 'Hot'] : ['Cold', 'Warm', 'Hot']))

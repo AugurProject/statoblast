@@ -145,7 +145,7 @@ describe(`${FORKED_TRADING_SIMULATION_SCENARIO} simulation scenario`, () => {
 				const factory = await client.readContract({ abi: poolArtifact.abi, address: market.pool, functionName: 'securityPoolFactory' })
 				const portfolio = await client.readContract({ abi: factoryArtifact.abi, address: getAddress(factory), functionName: 'securityPoolOf', args: [market.pool] })
 				const coordinator = getAddress(await client.readContract({ abi: securityPoolArtifact.abi, address: getAddress(portfolio), functionName: 'forkController' }))
-				const noUniverse = BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [market.universeId, 2n]))) & ((1n << 248n) - 1n)
+				const noUniverse = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [market.universeId, 2n])))
 				for (const [functionName, args] of [
 					['startBranch', [market.universeId, 2n]],
 					['activateBranch', [noUniverse]],

@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { waitForRawReceipt } from '../testSupport/waitForRawReceipt'
 import { positiveFuzzInteger } from './auditFuzzBudget'
 import { isSolidityBytecodeCoverageEnabled } from '../testSupport/coverage/coverageConfig'
@@ -268,8 +269,8 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 
 	test('pair: random liquidity, swaps, donations and round trips never leak value', async () => {
 		seed = initialSeed
-		const yesId = (17n << 8n) | 1n
-		const noId = (17n << 8n) | 2n
+		const yesId = getShareId(17n, 1)
+		const noId = getShareId(17n, 2)
 		const snapshot = async () => {
 			const id = await raw('evm_snapshot', [])
 			if (typeof id !== 'string') throw new Error('Snapshot identifier missing')
@@ -306,7 +307,7 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 			const assertState = async (label: string) => {
 				const [reserves, total, yesBalance, noBalance] = await Promise.all([client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'getReserves' }), client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'totalSupply' }), balance(pair, yesId), balance(pair, noId)])
 				const lp = (holder: Address) => client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'balanceOf', args: [holder] })
-				expect(await Promise.all([lp(account), lp(second), balance(second, yesId), balance(second, noId), balance(pair, 17n << 8n)])).toEqual([ownLiquidity, secondLiquidity, secondYes, secondNo, 0n])
+				expect(await Promise.all([lp(account), lp(second), balance(second, yesId), balance(second, noId), balance(pair, getShareId(17n, 0))])).toEqual([ownLiquidity, secondLiquidity, secondYes, secondNo, 0n])
 				if (reserves[0] !== yes || reserves[1] !== no || total !== supply || yesBalance !== yes || noBalance !== no) throw new Error(`${label}: pair holds ${reserves[0]}/${reserves[1]} supply ${total}, model ${context()}`)
 			}
 			// Value per liquidity token never decreases: k1 * s0^2 >= k0 * s1^2.

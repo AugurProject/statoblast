@@ -6,14 +6,14 @@ const trader: Address = '0x0000000000000000000000000000000000000001'
 const securityPool: Address = '0x0000000000000000000000000000000000000002'
 const pool: Address = '0x0000000000000000000000000000000000000003'
 const underwriterLedger: Address = '0x0000000000000000000000000000000000000004'
-const abi = parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)'])
+const abi = parseAbi(['function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)'])
 
 describe('shared capital complete-set purchases', () => {
 	test('binds universe, question, outcome minimum and an explicit fee budget', () => {
 		const request = buildSecurityPoolMintRequest({ trader, securityPool, universeId: 7n, questionId: 13n, mintRawCollateral: 100n, recipient: trader, minimumShares: 99n, maximumPurchaseFeeRawCollateral: 2n })
 		expect(request).toMatchObject({ account: trader, to: securityPool, value: 0n })
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'createCompleteSet', args: [7n, 13n, 100n, trader, 99n, 2n] })
-		expect(() => buildSecurityPoolMintRequest({ trader, securityPool, universeId: 2n ** 248n, questionId: 13n, mintRawCollateral: 100n, recipient: trader, minimumShares: 99n, maximumPurchaseFeeRawCollateral: 2n })).toThrow('Universe ID is out of range.')
+		expect(() => buildSecurityPoolMintRequest({ trader, securityPool, universeId: 2n ** 256n, questionId: 13n, mintRawCollateral: 100n, recipient: trader, minimumShares: 99n, maximumPurchaseFeeRawCollateral: 2n })).toThrow('Universe ID is out of range.')
 	})
 
 	test('quotes attainable shares after the holding-fee checkpoint (#1733)', async () => {

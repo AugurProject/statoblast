@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { DEFAULT_TRADE_SETTINGS } from '../../lib/tradeSettings.js'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
@@ -36,7 +37,7 @@ const resolvedMarket: LiveMarket = { ...openMarket, pool: resolvedPool, title: '
 const forkedMarket: LiveMarket = { ...openMarket, pool: resolvedPool, title: 'Forked market', universeForkTime: 1n, systemState: 1 }
 
 function scope(pool: Address) {
-	return { pool, shareToken, invalidTokenId: 1_792n, yesTokenId: 1_793n, noTokenId: 1_794n }
+	return { pool, shareToken, invalidTokenId: getShareId(7n, 0), yesTokenId: getShareId(7n, 1), noTokenId: getShareId(7n, 2) }
 }
 
 describe('portfolio overview', () => {

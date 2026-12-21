@@ -151,7 +151,7 @@ test('a failed fork question read keeps the chooser visible with a retry', async
 
 test('the scalar fork diagram exposes every valid outcome in bounded pages', async () => {
 	const fixture = await setup()
-	const question = { title: 'Scalar fork', description: '', marketType: 'scalar' as const, outcomeLabels: [], questionId: '0x7', createdAt: 1n, exists: true, startTime: 1n, endTime: 800n, displayValueMin: -2n * unit, displayValueMax: 5n * unit, numTicks: 7n, answerUnit: '' }
+	const question = { title: 'Scalar fork', description: '', marketType: 'scalar' as const, outcomeLabels: ['Lower', 'Upper'], questionId: '0x7', createdAt: 1n, exists: true, startTime: 1n, endTime: 800n, displayValueMin: -2n * unit, displayValueMax: 5n * unit, numTicks: 7n, answerUnit: '' }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} forkQuestion={question} />))
 	const figure = () => view.container.querySelector('figure.statoblast-fork-diagram')
 	const labels = () => [...(figure()?.querySelectorAll('li strong') ?? [])].map(label => label.textContent)
@@ -247,7 +247,7 @@ test('one irreversible choice has an explicit review and rechecks the strict nat
 	const request = requests[0]
 	if (request === undefined) throw new Error('Choice request missing')
 	expect(request.to).toBe(modules.fork)
-	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
 	expect(request.reviewDescription).toContain('This choice is irreversible.')
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('no longer available')
@@ -295,7 +295,7 @@ test('a viewer can prepare, start and activate a branch using their own wallet',
 	await act(() => hook.state().start())
 	await act(() => hook.state().finalize())
 	expect(requests.map(request => request.account)).toEqual([token, token, token])
-	const abi = parseAbi(['function prepareBranch(uint248 source,uint256 outcome) returns (uint248)', 'function startBranch(uint248 source,uint256 outcome) returns (uint248)', 'function activateBranch(uint248 child)'])
+	const abi = parseAbi(['function prepareBranch(uint256 source,uint256 outcome) returns (uint256)', 'function startBranch(uint256 source,uint256 outcome) returns (uint256)', 'function activateBranch(uint256 child)'])
 	expect(requests.map(request => decodeFunctionData({ abi, data: request.data }).functionName)).toEqual(['prepareBranch', 'startBranch', 'activateBranch'])
 	await hook.setProps({ bidder: undefined })
 	expect(hook.state().startReason).toContain('Connect a wallet')
@@ -327,7 +327,7 @@ test('fork drafts survive a transient snapshot reload so a prepared branch can b
 	expect(requests).toHaveLength(2)
 	const request = requests[1]
 	if (request === undefined) throw new Error('Activation request missing')
-	expect(decodeFunctionData({ abi: parseAbi(['function activateBranch(uint248 child)']), data: request.data })).toEqual({ functionName: 'activateBranch', args: [42n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function activateBranch(uint256 child)']), data: request.data })).toEqual({ functionName: 'activateBranch', args: [42n] })
 })
 test('fresh branches can prepare custody or start migration in a single transaction', async () => {
 	const { hook, source, snapshot, requests, setPrepared, setStarted } = await setup()
@@ -342,7 +342,7 @@ test('fresh branches can prepare custody or start migration in a single transact
 	const prepare = requests[0]
 	if (prepare === undefined) throw new Error('Prepare branch request missing')
 	expect(requests).toHaveLength(1)
-	expect(decodeFunctionData({ abi: parseAbi(['function prepareBranch(uint248 source,uint256 outcome) returns (uint248)']), data: prepare.data })).toEqual({ functionName: 'prepareBranch', args: [0n, 1n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function prepareBranch(uint256 source,uint256 outcome) returns (uint256)']), data: prepare.data })).toEqual({ functionName: 'prepareBranch', args: [0n, 1n] })
 	await expect(prepare.validateBeforeSubmit?.()).resolves.toBeUndefined()
 	setPrepared(true)
 	await expect(prepare.validateBeforeSubmit?.()).rejects.toThrow('already prepared')
@@ -351,7 +351,7 @@ test('fresh branches can prepare custody or start migration in a single transact
 	const migrate = requests[1]
 	if (migrate === undefined) throw new Error('Start branch request missing')
 	expect(requests).toHaveLength(2)
-	expect(decodeFunctionData({ abi: parseAbi(['function startBranch(uint248 source,uint256 outcome) returns (uint248)']), data: migrate.data })).toEqual({ functionName: 'startBranch', args: [0n, 1n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function startBranch(uint256 source,uint256 outcome) returns (uint256)']), data: migrate.data })).toEqual({ functionName: 'startBranch', args: [0n, 1n] })
 	await expect(migrate.validateBeforeSubmit?.()).resolves.toBeUndefined()
 	setPrepared(true)
 	setStarted(true)
@@ -565,7 +565,7 @@ test('the first owner can record a choice for a fresh branch in one transaction'
 	const choose = requests[0]
 	if (choose === undefined) throw new Error('Choice request missing')
 	expect(requests).toHaveLength(1)
-	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint248 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: choose.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
+	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: choose.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
 	await expect(choose.validateBeforeSubmit?.()).resolves.toBeUndefined()
 	setChosen(true)
 	await expect(choose.validateBeforeSubmit?.()).rejects.toThrow('Fork choice is no longer available')

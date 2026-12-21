@@ -288,7 +288,7 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('uses the scalar picker for deployed, undeployed and Invalid outcomes without listing ticks', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const maxIndex = getScalarOutcomeIndex(question, question.numTicks)
 		const child = { ...yesChild, outcomeIndex: maxIndex, outcomeLabel: '100 °C' }
 		const updates: Partial<ZoltarMigrationFormState>[] = []
@@ -325,7 +325,7 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('reads only the picker outcome plus chosen scalar outcomes and disables deployment while resolving', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 10n ** 25n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const selectedIndex = getScalarOutcomeIndex(question, question.numTicks)
 		const reads: (readonly bigint[])[] = []
 		const onScalarOutcomesChange = (indexes: readonly bigint[]) => reads.push(indexes)
@@ -362,7 +362,7 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('keeps scalar selections visible and removable after moving the picker', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const index = getScalarOutcomeIndex(question, 10n)
 		const updates: Partial<ZoltarMigrationFormState>[] = []
 		const child = { ...yesChild, outcomeIndex: index, outcomeLabel: '50 °C' }
@@ -375,13 +375,13 @@ describe('ZoltarMigrationSection', () => {
 		await act(() => {
 			fireEvent.input(q.getByRole('slider', { name: 'Select outcome' }), { target: { value: '1' } })
 		})
-		expect(q.getByRole('button', { name: 'Remove 50 °C · 0x2' })).toBeTruthy()
+		expect(q.getByRole('button', { name: 'Remove 50 °C #11 · 0x2' })).toBeTruthy()
 		expect(q.getByRole('button', { name: 'Deploy 5 °C universe' })).toBeTruthy()
 		expect(q.getByText('Not deployed')).toBeTruthy()
-		q.getByRole('button', { name: 'Remove 50 °C · 0x2' }).click()
+		q.getByRole('button', { name: 'Remove 50 °C #11 · 0x2' }).click()
 		expect(updates).toEqual([{ outcomeIndexes: [] }])
 		await act(() => render(h(ZoltarMigrationSection, createProps({ zoltarUniverse: createUniverse({ forkQuestionDetails: question, childUniverses: [child] }), zoltarMigrationForm: createForm({ outcomeIndexes: [] }) })), rendered.container))
-		expect(q.queryByRole('button', { name: 'Remove 50 °C · 0x2' })).toBeNull()
+		expect(q.queryByRole('button', { name: 'Remove 50 °C #11 · 0x2' })).toBeNull()
 	})
 
 	test('keeps selections from other categorical pages visible and removable', async () => {
@@ -677,7 +677,7 @@ describe('ZoltarMigrationSection', () => {
 	})
 
 	test('keeps the scalar picker after the migration balance went to one value, since other values can still receive it', async () => {
-		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: [], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
+		const question = createMarketDetails({ marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], numTicks: 20n, displayValueMax: 100n * ATTO_REP, answerUnit: '°C' })
 		const index = getScalarOutcomeIndex(question, 10n)
 		const child = { ...yesChild, outcomeIndex: index, outcomeLabel: '50 °C' }
 		const rendered = await renderIntoDocument(

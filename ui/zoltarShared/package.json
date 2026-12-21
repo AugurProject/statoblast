@@ -182,6 +182,10 @@
 			"bun": "./ts/features/appShell/lib/deploymentTab.ts",
 			"default": "./js/features/appShell/lib/deploymentTab.js"
 		},
+		"./features/universes/components/DistributionPicker.js": {
+			"bun": "./ts/features/universes/components/DistributionPicker.tsx",
+			"default": "./js/features/universes/components/DistributionPicker.js"
+		},
 		"./features/universes/components/ForkTargetPicker.js": {
 			"bun": "./ts/features/universes/components/ForkTargetPicker.tsx",
 			"default": "./js/features/universes/components/ForkTargetPicker.js"

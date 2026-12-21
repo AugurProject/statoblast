@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { questionErrors, shareErrors } from '../copy/protocolErrors.js'
 import { loadCompleteSetRedemptionQuote } from './redemptionQuote.js'
 export { loadCompleteSetRedemptionQuote } from './redemptionQuote.js'
@@ -225,11 +226,11 @@ function validateMintLimits(fee: bigint, shares: bigint, { maximumFee, minimumSh
 function getShareMigrationOutcomeValue(outcome: ReportingOutcomeKey) {
 	switch (outcome) {
 		case 'invalid':
-			return 0n
+			return 0
 		case 'yes':
-			return 1n
+			return 1
 		case 'no':
-			return 2n
+			return 2
 		default:
 			return assertNever(outcome)
 	}
@@ -247,8 +248,7 @@ function getShareOutcomeLabel(outcome: ReportingOutcomeKey) {
 	}
 }
 function getShareTokenId(universeId: bigint, outcome: ReportingOutcomeKey) {
-	const universeMask = (1n << 248n) - 1n
-	return ((universeId & universeMask) << 8n) | (getShareMigrationOutcomeValue(outcome) & 255n)
+	return getShareId(universeId, getShareMigrationOutcomeValue(outcome))
 }
 const redemptionAllowanceBps = 50n
 const redemptionValidityMinutes = 20n
@@ -363,7 +363,7 @@ export async function migrateSharesFromUniverse<TReceipt extends Pick<Transactio
 		address: shareTokenAddress,
 		abi: statoblast_tokens_ShareToken_ShareToken.abi,
 		functionName: 'migrate',
-		args: [getShareTokenId(universeId, shareOutcome), sortedTargetOutcomeIndexes],
+		args: [universeId, getShareMigrationOutcomeValue(shareOutcome), sortedTargetOutcomeIndexes],
 		reviewTitle: tradingCopy.formatMigrateSharesReviewTitle(shareOutcomeLabel),
 		reviewDescription: tradingCopy.formatMigrateSharesReviewDescription(shareOutcomeLabel, reviewAmount),
 		...(reviewAmount === undefined ? {} : { reviewAmount }),
@@ -382,10 +382,10 @@ const purchaseAbi = parseAbi([
 	'function collateralCustody() view returns (address)',
 	'function securityPoolOf(address pool) view returns (address)',
 	'function isSecurityPool(address securityPool) view returns (bool)',
-	'function getQuestionLedger(uint256 questionId,uint248 universeId) view returns (address)',
-	'function purchasePreview(uint248 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee,uint256 estimatedResolutionFee,bool available)',
-	'function availableMintCapacity(uint248 universeId) view returns (uint256)',
-	'function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
+	'function getQuestionLedger(uint256 questionId,uint256 universeId) view returns (address)',
+	'function purchasePreview(uint256 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee,uint256 estimatedResolutionFee,bool available)',
+	'function availableMintCapacity(uint256 universeId) view returns (uint256)',
+	'function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 ])
 
 export async function createCompleteSetInQuestionLedger(client: WriteClient, questionLedgerAddress: Address, amount: bigint, limits?: { maximumFee: bigint | undefined; minimumShares: bigint | undefined }) {

@@ -7,20 +7,20 @@ import { decodeAddress, decodeBool, decodeUint } from './securityPoolDecoding.js
 const abi = parseAbi([
 	'function forkController() view returns (address)',
 	'function factory() view returns (address)',
-	'function originUniverseId() view returns (uint248)',
+	'function originUniverseId() view returns (uint256)',
 	'function zoltar() view returns (address)',
-	'function universeId() view returns (uint248)',
-	'function getRepToken(uint248 universeId) view returns (address)',
-	'function sharedPriceFeeds(address securityPool,uint248 universeId) view returns (address)',
-	'function priceFeed(uint248 universeId) view returns (address)',
-	'function isPriceReportingOpen(uint248 universeId) view returns (bool)',
+	'function universeId() view returns (uint256)',
+	'function getRepToken(uint256 universeId) view returns (address)',
+	'function sharedPriceFeeds(address securityPool,uint256 universeId) view returns (address)',
+	'function priceFeed(uint256 universeId) view returns (address)',
+	'function isPriceReportingOpen(uint256 universeId) view returns (bool)',
 	'function securityPool() view returns (address)',
 	'function securityPoolFactory() view returns (address)',
 	'function reputationToken() view returns (address)',
 	'function weth() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function openOracle() view returns (address)',
-	'function oracleExposure(uint248 universeId) view returns (uint256)',
+	'function oracleExposure(uint256 universeId) view returns (uint256)',
 	'function minimumReportCollateral() view returns (uint256)',
 	'function minimumToken1ReportRawCollateral() view returns (uint256)',
 	'function minimumToken2ReportAttoRep() view returns (uint256)',
@@ -35,7 +35,7 @@ const abi = parseAbi([
 	'function settlementTime() view returns (uint48)',
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
-	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
+	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
 	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth) payable returns (uint256)',
 	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
@@ -48,7 +48,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 	const { client } = parameters
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
 	const owner = decodeAddress(parameters.owner, 'Report funder')
-	const universeId = decodeUint(parameters.universeId, 'Universe', 248)
+	const universeId = decodeUint(parameters.universeId, 'Universe', 256)
 	const [block, chainId] = await Promise.all([client.getBlock(parameters.blockNumber === undefined ? undefined : { blockNumber: parameters.blockNumber }), client.getChainId()])
 	if (block.number === undefined || block.hash === undefined) throw new Error('Price preparation requires a mined block.')
 	if (parameters.blockNumber !== undefined && block.number !== parameters.blockNumber) throw new Error('Price preparation returned another block.')
@@ -63,7 +63,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 		client.getBalance({ address: owner, blockNumber }),
 	])
 	const factory = decodeAddress(factoryValue, 'Security pool deployment contract')
-	const originUniverseId = decodeUint(originUniverseValue, 'Origin universe', 248)
+	const originUniverseId = decodeUint(originUniverseValue, 'Origin universe', 256)
 	const zoltar = decodeAddress(protocolValue, 'universe contract for the security pool')
 	const feed = decodeAddress(feedValue, 'Security pool price feed', true)
 	const [openValue, factoryProtocol, registeredFeed, repValue] = await Promise.all([
@@ -100,7 +100,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 		| undefined
 	if (feed !== zeroAddress) {
 		const [authority, feedUniverse, feedRep, collateralValue, oracleValue] = await Promise.all([read(feed, 'securityPool'), read(feed, 'universeId'), read(feed, 'reputationToken'), read(feed, 'collateralToken'), read(feed, 'openOracle')])
-		if (decodeAddress(authority, 'Feed security pool') !== securityPool || decodeUint(feedUniverse, 'Feed universe', 248) !== universeId || decodeAddress(feedRep, 'Feed REP') !== repToken) throw new Error('Price feed belongs to another security pool or branch.')
+		if (decodeAddress(authority, 'Feed security pool') !== securityPool || decodeUint(feedUniverse, 'Feed universe', 256) !== universeId || decodeAddress(feedRep, 'Feed REP') !== repToken) throw new Error('Price feed belongs to another security pool or branch.')
 		const collateralToken = decodeAddress(collateralValue, 'Collateral')
 		const wrappedNative = decodeAddress(await read(feed, 'weth'), 'Wrapped native token')
 		const openOracle = decodeAddress(oracleValue, 'OpenOracle')

@@ -55,7 +55,7 @@ export const fixedQuestionLimit = (maximum: number) => `A fixed question list ca
 export const questionRulesDisallowRegistration = 'This question is not allowed by the security pool’s rules.'
 export const questionMissingForRegistration = 'This question does not exist.'
 export const questionEndedForRegistration = 'This question has ended.'
-export const questionOutcomeRegistrationRequired = 'Only questions with Yes and No outcomes can be registered.'
+export const questionOutcomeRegistrationRequired = 'Only one-tick Yes and No questions can be registered.'
 export const registrationForkThresholdTooLow = 'This universe’s fork threshold is too low to register questions.'
 export const formatRegisterQuestionReview = (questionId: string) => `Add question ${questionId} to this security pool.`
 export const questionPoolVerificationFailed = 'Could not verify that this question belongs to this security pool.'

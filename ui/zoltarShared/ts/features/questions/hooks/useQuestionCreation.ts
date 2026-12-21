@@ -69,6 +69,7 @@ function getQuestionDraftStorage() {
 function isMarketFormState(value: unknown): value is MarketFormState {
 	if (typeof value !== 'object' || value === null) return false
 	if (!('answerUnit' in value) || typeof value.answerUnit !== 'string') return false
+	if ('categoricalTicks' in value && typeof value.categoricalTicks !== 'string') return false
 	if (!('categoricalOutcomes' in value) || !Array.isArray(value.categoricalOutcomes) || !value.categoricalOutcomes.every(outcome => typeof outcome === 'string')) return false
 	if (!('description' in value) || typeof value.description !== 'string') return false
 	if (!('endTime' in value) || typeof value.endTime !== 'string') return false
@@ -109,11 +110,12 @@ function readStoredQuestionDraft(storageKey: string | undefined, normalizeForm: 
 		if (storedValue === null || storedValue === undefined) return undefined
 		const parsedValue: unknown = JSON.parse(storedValue)
 		if (!isMarketFormState(parsedValue)) return undefined
-		const { answerUnit, categoricalOutcomes, description, endTime, marketType, scalarIncrement, scalarMax, scalarMin, startTime, title } = parsedValue
+		const { answerUnit, categoricalOutcomes, categoricalTicks, description, endTime, marketType, scalarIncrement, scalarMax, scalarMin, startTime, title } = parsedValue
 		const storedInstants = 'instants' in parsedValue && typeof parsedValue.instants === 'object' && parsedValue.instants !== null ? parsedValue.instants : {}
 		return normalizeForm({
 			answerUnit,
 			categoricalOutcomes,
+			categoricalTicks,
 			description,
 			endTime: restoreDraftLocalTime(endTime, 'endTime' in storedInstants ? storedInstants.endTime : undefined),
 			marketType,

@@ -49,7 +49,7 @@ function fixture({ forked = false, reporting = false, nonDecision = false, missi
 				if (call.functionName === 'getQuestionLedger') return { status: 'success', result: owner }
 				if (call.functionName === 'questionId') return deployment.questionId
 				if (call.functionName === 'initialReportingResponseWindow') return 172_800n
-				if (call.functionName === 'questions') return ['Question', 'Description', 1n, 2000n, 2n, 0n, 2000n, '']
+				if (call.functionName === 'questions') return ['Question', 'Description', 1n, 2000n, 1n, 0n, 0n, '']
 				if (call.functionName === 'questionCreatedTimestamp') return 1n
 				if (call.functionName === 'securityPoolOf') return missingSecurityPool ? zeroAddress : securityPool
 				if (call.functionName === 'escalationGame') return reporting ? token : zeroAddress

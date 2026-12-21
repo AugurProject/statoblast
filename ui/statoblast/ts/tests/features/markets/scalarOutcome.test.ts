@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { formatScalarOutcomeIndexLabel, formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexDescriptor, isValidScalarOutcomeIndex, parseScalarFormInputs } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
-import { getScalarDisplayValue, getScalarTickIndexForDisplayValue } from '@zoltar/zoltar-shared/questions/scalarOutcome'
+import { formatScalarDisplayValue, getScalarDisplayValue, getScalarTickIndexForDisplayValue } from '@zoltar/zoltar-shared/questions/scalarOutcome'
 
 const scalarQuestion = {
 	answerUnit: 'km',
@@ -63,15 +63,15 @@ void describe('scalar outcome helpers', () => {
 		expect(getScalarOutcomeIndexDescriptor(scalarQuestion, 0n)).toEqual({
 			kind: 'invalid',
 		})
-		expect(getScalarOutcomeIndexDescriptor(scalarQuestion, 5n)).toEqual({
+		expect(getScalarOutcomeIndexDescriptor(scalarQuestion, 12n)).toEqual({
 			kind: 'malformed',
 		})
 		expect(isValidScalarOutcomeIndex(scalarQuestion, scalarOutcomeIndex)).toBe(true)
 		expect(isValidScalarOutcomeIndex(scalarQuestion, 0n)).toBe(true)
-		expect(isValidScalarOutcomeIndex(scalarQuestion, 5n)).toBe(false)
+		expect(isValidScalarOutcomeIndex(scalarQuestion, 12n)).toBe(false)
 		expect(formatScalarOutcomeIndexLabel(scalarQuestion, scalarOutcomeIndex)).toBe('4\u00a0km')
 		expect(formatScalarOutcomeIndexLabel(scalarQuestion, 0n)).toBe('Invalid')
-		expect(() => formatScalarOutcomeIndexLabel(scalarQuestion, 5n)).toThrow('Scalar outcome index is malformed')
+		expect(() => formatScalarOutcomeIndexLabel(scalarQuestion, 12n)).toThrow('Scalar outcome index is malformed')
 	})
 
 	void test('treats reserved-bit scalar aliases as malformed', () => {
@@ -94,11 +94,11 @@ void describe('scalar outcome helpers', () => {
 		expect(() => parseScalarFormInputs({ scalarMin: `-${(1n << 256n).toString()}`, scalarMax: '0', scalarIncrement: '1' })).toThrow('Scalar min is outside the supported range')
 	})
 
-	void test('rejects tick counts outside the unsigned 120-bit contract range', () => {
-		expect(() => parseScalarFormInputs({ scalarMin: '0', scalarMax: (1n << 120n).toString(), scalarIncrement: '1' })).toThrow('Scalar range and increment produce too many ticks. Narrow the range or increase the increment.')
+	void test('rejects tick counts that leave no room for Invalid', () => {
+		expect(() => parseScalarFormInputs({ scalarMin: formatScalarDisplayValue(-(1n << 255n)), scalarMax: formatScalarDisplayValue((1n << 255n) - 1n), scalarIncrement: '0.000000000000000001' })).toThrow('Scalar range and increment produce too many ticks. Narrow the range or increase the increment.')
 	})
 
 	test('accepts all contract-valid tick counts using bigint precision', () => {
-		for (const numTicks of [BigInt(Number.MAX_SAFE_INTEGER) + 1n, (1n << 120n) - 1n]) expect(parseScalarFormInputs({ scalarMin: '0', scalarMax: numTicks.toString(), scalarIncrement: '1' }).numTicks).toBe(numTicks)
+		for (const numTicks of [BigInt(Number.MAX_SAFE_INTEGER) + 1n, 1n << 180n]) expect(parseScalarFormInputs({ scalarMin: '0', scalarMax: numTicks.toString(), scalarIncrement: '1' }).numTicks).toBe(numTicks)
 	})
 })

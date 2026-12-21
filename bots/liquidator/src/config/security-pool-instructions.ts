@@ -37,7 +37,7 @@ export function parseSecurityPoolInstructions(value: unknown): SecurityPoolInstr
 		}
 		const securityPool = getAddress(nonemptyString(data['securityPool'], 'Instruction security pool'))
 		if (securityPool === zeroAddress) throw new Error('Instruction security pool must be nonzero')
-		const base = { id, securityPool, universeId: uint('universeId', 248) }
+		const base = { id, securityPool, universeId: uint('universeId', 256) }
 		const action = data['action']
 		const health = () => {
 			const value = uint('targetHealthFactorBps')
