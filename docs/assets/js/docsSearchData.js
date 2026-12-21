@@ -532,13 +532,13 @@ window.statoblastDocsSearch = [
     "fragment": "i-capital-health",
     "heading": "I-CAPITAL-HEALTH Owner commitments and loss isolation",
     "path": "reference/invariants.html",
-    "text": "Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a separate bid position leave it free. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal. Type Safety Enforcement status Reviewed preservation Primary evidence SecurityPoolUnderwriterLedger.sol and securityPoolCapitalTakeoverBounds.test.ts"
+    "text": "Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a separate bid position leave it free. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal. Type Safety Enforcement status Reviewed preservation Primary evidence SecurityPoolUnderwriterLedger.sol , securityPoolCapitalTakeoverBounds.test.ts , and securityPoolCapitalAuction.test.ts"
   },
   {
     "fragment": "i-capital-exit",
     "heading": "I-CAPITAL-EXIT Commitment reduction and withdrawal accounting",
     "path": "reference/invariants.html",
-    "text": "An owner cannot withdraw principal needed by its live commitment or pending risk. A reduction request immediately removes capacity available to new purchases while the claim ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolUnderwriterOperationsDelegate.sol and securityPoolCapitalLifecycle.test.ts"
+    "text": "An owner cannot withdraw principal needed by its live commitment or pending risk. A reduction request immediately removes capacity available to new purchases while the claim ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolUnderwriterOperationsDelegate.sol , securityPoolCapitalLifecycle.test.ts , and securityPoolUnderwriterLedger.test.ts"
   },
   {
     "fragment": "i-share-backing",
