@@ -100,6 +100,7 @@ test('an unselected branch shows no allocation until the user enters a split', a
 	const onChange = mock((_answer: bigint | undefined) => undefined)
 	cleanup = (await renderIntoDocument(<DistributionPicker labels={['Alpha', 'Beta']} ticks={100n} answer={undefined} disabled={false} onChange={onChange} />)).cleanup
 	const page = within(document.body)
+	expect(page.getByText('Outcome weights (ticks)').tagName).toBe('LEGEND')
 	expect(page.getByText('Allocated 0 of 100 ticks')).toBeDefined()
 	fireEvent.input(page.getByRole('textbox', { name: 'Alpha' }), { target: { value: '40' } })
 	fireEvent.input(page.getByRole('textbox', { name: 'Beta' }), { target: { value: '60' } })

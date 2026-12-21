@@ -3,11 +3,11 @@ pragma solidity 0.8.39;
 
 import { Math } from './statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
-/// @notice Dense one-based ranks of weak compositions. Zero exclusively pays Invalid.
+/// @notice Dense one-based ranks of weak compositions. Answer zero assigns all ticks to Invalid.
 /// @dev For k = N-1 bars, the i-th bar from the right is at position
-/// i-1 + sum(last i payouts), counting from zero. The combinatorial number
+/// i-1 + sum(last i weights), counting from zero. The combinatorial number
 /// system ranks these strictly increasing positions by sum(C(position, i)).
-/// One tick therefore ranks by label index, and two outcomes by upper payout + 1.
+/// One tick therefore ranks by label index, and two outcomes by the Upper weight + 1.
 library ConstantSumOutcomes {
 	/// @dev The number of compositions is also the largest answer, including
 	/// the offset for Invalid. Check the full product before dividing so even
@@ -33,40 +33,40 @@ library ConstantSumOutcomes {
 	}
 
 	/// @dev Index zero is Invalid. Callers supply the registered shape.
-	function encode(uint256 ticks, uint256 count, uint256[] calldata payouts) internal pure returns (uint256 answer) {
-		require(payouts.length == count + 1, 'Wrong payout count');
+	function encode(uint256 ticks, uint256 count, uint256[] calldata weights) internal pure returns (uint256 answer) {
+		require(weights.length == count + 1, 'Wrong outcome weight count');
 		uint256 suffix = 0;
 		answer = 1;
 		for (uint256 i = 1; i < count; i++) {
-			uint256 amount = payouts[count + 1 - i];
-			require(amount <= ticks - suffix, 'Payouts exceed numTicks');
-			suffix += amount;
+			uint256 weight = weights[count + 1 - i];
+			require(weight <= ticks - suffix, 'Weights exceed numTicks');
+			suffix += weight;
 			answer += _choose(suffix + i - 1, i);
 		}
-		if (payouts[0] != 0) {
-			require(payouts[0] == ticks && suffix == 0 && payouts[1] == 0, 'Invalid must receive all ticks');
+		if (weights[0] != 0) {
+			require(weights[0] == ticks && suffix == 0 && weights[1] == 0, 'Invalid must receive all ticks');
 			return 0;
 		}
-		require(payouts[1] == ticks - suffix, 'Payouts must sum to numTicks');
+		require(weights[1] == ticks - suffix, 'Weights must sum to numTicks');
 	}
 
 	/// @dev Callers check the rank against the registered maximum. Greedily
 	/// remove the largest bar whose coefficient fits the residual rank.
-	function decode(uint256 ticks, uint256 count, uint256 answer) internal pure returns (uint256[] memory payouts) {
-		payouts = new uint256[](count + 1);
+	function decode(uint256 ticks, uint256 count, uint256 answer) internal pure returns (uint256[] memory weights) {
+		weights = new uint256[](count + 1);
 		if (answer == 0) {
-			payouts[0] = ticks;
-			return payouts;
+			weights[0] = ticks;
+			return weights;
 		}
 		if (ticks == 1) {
-			payouts[answer] = 1;
-			return payouts;
+			weights[answer] = 1;
+			return weights;
 		}
-		_walk(ticks, count, answer - 1, 0, payouts);
+		_walk(ticks, count, answer - 1, 0, weights);
 	}
 
-	/// @dev Caller checks answer and index. No payout vector is needed for a single lookup.
-	function payout(uint256 ticks, uint256 count, uint256 answer, uint256 index) internal pure returns (uint256) {
+	/// @dev Caller checks answer and index. No weight vector is needed for a single lookup.
+	function weightAt(uint256 ticks, uint256 count, uint256 answer, uint256 index) internal pure returns (uint256) {
 		if (answer == 0) return index == 0 ? ticks : 0;
 		if (index == 0) return 0;
 		if (ticks == 1) return index == answer ? 1 : 0;
@@ -76,13 +76,13 @@ library ConstantSumOutcomes {
 	}
 
 	/// @dev Index zero requests the complete ordinary vector. Otherwise stop at the requested bar.
-	function _walk(uint256 ticks, uint256 count, uint256 rank, uint256 index, uint256[] memory payouts) private pure returns (uint256) {
+	function _walk(uint256 ticks, uint256 count, uint256 rank, uint256 index, uint256[] memory weights) private pure returns (uint256) {
 		uint256 remaining = ticks;
 		uint256 bars = count - 1;
 		uint256 coefficient = bars > 1 ? _choose(ticks + bars - 1, bars) : 0;
 		for (uint256 i = bars; i > 1; i--) {
 			if (rank == 0) {
-				if (index == 0) payouts[count - i] = remaining;
+				if (index == 0) weights[count - i] = remaining;
 				return index == count - i ? remaining : 0;
 			}
 			uint256 suffix = remaining;
@@ -99,7 +99,7 @@ library ConstantSumOutcomes {
 				}
 			}
 			if (index == count - i) return remaining - suffix;
-			if (index == 0) payouts[count - i] = remaining - suffix;
+			if (index == 0) weights[count - i] = remaining - suffix;
 			remaining = suffix;
 			rank -= coefficient;
 			// Start the next bar at C(n-1,i-1) = C(n,i) * i / n.
@@ -107,8 +107,8 @@ library ConstantSumOutcomes {
 			if (i > 2) coefficient = Math.mulDiv(coefficient, i, suffix + i - 1);
 		}
 		if (index != 0) return index == count ? rank : remaining - rank;
-		payouts[count - 1] = remaining - rank;
-		payouts[count] = rank;
+		weights[count - 1] = remaining - rank;
+		weights[count] = rank;
 		return 0;
 	}
 

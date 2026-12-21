@@ -111,14 +111,14 @@ test.skipIf(url === undefined)('canonical semantic state respects snapshots, mig
 		expect(await escalationCatalogData(connection, 1, '1')).toEqual([expect.objectContaining({ invalid_stake_atto_rep: '2', yes_stake_atto_rep: '3', no_stake_atto_rep: '4', concluded: false })])
 		expect(await escalationPositions(connection, 1, '1', owner)).toEqual([expect.objectContaining({ deposit_index: '4', deposit_id: '7719472615821079694904732333912527190217998977704398543472709323090030493700', principal_atto_rep: '200', consumed_block: null, final_resolution: '1' })])
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 2, ${hash}, ${hash}, 2, 'ClaimDeposit', ${JSON.stringify({ depositor: owner, outcome: '1', depositId: '7719472615821079694904732333912527190217998977704398543472709323090030493700' })}::text::jsonb, true)`
-		expect((await escalationPositions(connection, 1, '2', owner))[0]).toMatchObject({ consumed_block: '2', consumption_reason: '0' })
+		expect((await escalationPositions(connection, 1, '2', owner))[0]).toMatchObject({ consumed_block: '2' })
 		// Ordinary settlement for YES retires the losing INVALID and NO deposits without a per-deposit event.
 		for (const [logIndex, outcome] of [
 			[3, '0'],
 			[4, '2'],
 		] as const)
 			await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 1, ${hash}, ${hash}, ${logIndex}, 'DepositOnOutcome', ${JSON.stringify({ depositor: owner, outcome, depositIndex: String(logIndex), amountAttoRep: '100' })}::text::jsonb, true)`
-		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 5, 'OrdinarySettlementInitialized', ${JSON.stringify({ outcome: '1', winningPrincipalAttoRep: '200', reservedAttoRep: '200' })}::text::jsonb, true)`
+		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 5, 'GameSettlementInitialized', ${JSON.stringify({ outcome: '1', winningPrincipalAttoRep: '200', reservedAttoRep: '200' })}::text::jsonb, true)`
 		await connection`INSERT INTO escalation_game_events (chain_id, game_address, block_number, block_hash, tx_hash, log_index, event_name, event_data, canonical) VALUES (1, ${token}, 3, ${hash}, ${hash}, 6, 'ClaimDeposit', '{}'::jsonb, true)`
 		expect((await escalationCatalogData(connection, 1, '3'))[0]).toMatchObject({ event_name: 'ClaimDeposit', concluded: true })
 		expect((await escalationPositions(connection, 1, '2', owner)).map((row: Record<string, unknown>) => [row['outcome'], row['retired_block']])).toEqual([

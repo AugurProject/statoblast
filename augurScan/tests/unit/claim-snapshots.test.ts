@@ -1,21 +1,17 @@
 import { expect, test } from 'bun:test'
 import { sampleClaimPositions } from '../../src/claim-snapshots.ts'
-import { allocatedWinningPayout, ordinaryWinningPayout } from '../../src/claim-payout.ts'
+import { winningPayout } from '../../src/claim-payout.ts'
 
-test('separates retained principal from reward intervals', () => {
-	expect(allocatedWinningPayout({ principal: 81n, rewardAmount: 33n, rewardCumulative: 75n, binding: 100n, winningBalance: 160n })).toEqual({ payout: 94n, burn: 8n })
-})
-
-test('ordinary payout intervals telescope across reward rounding', () => {
-	const base = { principal: 1n, rewardAmount: 1n, rewardCumulative: 0n, binding: 7n, winningBalance: 11n }
+test('payout intervals telescope across reward rounding', () => {
+	const game = { binding: 7n, winningBalance: 11n }
 	let payout = 0n
 	let burn = 0n
-	for (let end = 1n; end <= 11n; end++) {
-		const part = ordinaryWinningPayout({ ...base, rewardCumulative: end })
+	for (let cumulative = 1n; cumulative <= 11n; cumulative++) {
+		const part = winningPayout({ ...game, amount: 1n, cumulative })
 		payout += part.payout
 		burn += part.burn
 	}
-	expect({ payout, burn }).toEqual(ordinaryWinningPayout({ ...base, principal: 11n, rewardAmount: 11n, rewardCumulative: 11n }))
+	expect({ payout, burn }).toEqual(winningPayout({ ...game, amount: 11n, cumulative: 11n }))
 	expect({ payout, burn }).toEqual({ payout: 15n, burn: 2n })
 })
 
@@ -103,7 +99,7 @@ test('lists carried deposits read from the ancestor game with claim coordinates 
 		deposit_id: escalationDepositId(root, 1, 2n).toString(),
 		retained_principal_atto_rep: '50',
 		payout_atto_rep: '70',
-		burn_atto_rep: '13',
+		burn_atto_rep: '14',
 		claim: { originGame: root, depositIndex: '2' },
 	})
 	expect(result.positions.every(position => !('auction_haircut_atto_rep' in position))).toBe(true)
@@ -172,8 +168,20 @@ test('ancestry reconstruction accepts 32 games including the sampled game and re
 	await expect(sampleClaimPositions(game(0), read, state, { maxReads: 1, maxGenerations: 33, maxLeaves: 256 })).rejects.toThrow('1-read budget')
 })
 
-test('rejects deposit lists larger than the operator deposit budget', async () => {
-	await expect(sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })).rejects.toThrow('1-deposit limit')
+test('truncates deposit lists larger than the operator deposit budget', async () => {
+	const result = await sampleClaimPositions(child, fixtureRead(), state, { maxReads: 1024, maxGenerations: 32, maxLeaves: 1 })
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions.map(position => position['deposit_index'])).toEqual(['0'])
+})
+
+test('dust deposits past every limit leave earlier claim evidence available and flagged', async () => {
+	const many = Array.from({ length: 2000 }, (_, index) => ({ depositor: owner, amountAttoRep: 1n, cumulativeAmountAttoRep: BigInt(index + 1) }))
+	const result = await sampleClaimPositions(child, fixtureRead({ rootDeposits: many }), state)
+	expect(result.status).toBe('available')
+	expect(result.truncated).toBe(true)
+	expect(result.positions).toHaveLength(250)
+	expect(result.reads).toBeLessThan(300)
 })
 
 test('carried claims need no ancestor preparation', async () => {

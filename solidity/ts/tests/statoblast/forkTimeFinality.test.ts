@@ -45,7 +45,7 @@ describe('Statoblast: fork-time escalation finality', () => {
 		await base.mockWindow.setTime(end + delay)
 		expect(await owner.readContract({ ...contract, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(QuestionOutcome.None))
 		expect(await owner.readContract({ ...contract, functionName: 'requiredSupportAttoRep' })).toBe(cost)
-		await expect(owner.writeContract({ ...contract, functionName: 'settleOrdinaryGame' })).rejects.toThrow('Question not final')
+		await expect(owner.writeContract({ ...contract, functionName: 'settleGame' })).rejects.toThrow('Question not final')
 	})
 
 	test('the scheduled deadline brackets the actual strict forward crossing', async () => {

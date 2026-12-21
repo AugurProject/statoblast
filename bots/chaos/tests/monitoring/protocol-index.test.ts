@@ -649,7 +649,7 @@ describe('durable protocol index', () => {
 				{ amountAttoRep: 4n.toString(), claimed: false, depositIndex: '0', escalationGame: otherGame, outcome: 2, depositId: '0', pool: address(24), vault: address(1) },
 			],
 		})
-		const topic = keccak256(toHex('OrdinarySettlementInitialized(uint8,uint256,uint256)'))
+		const topic = keccak256(toHex('GameSettlementInitialized(uint8,uint256,uint256)'))
 		const settlement = canonicalLog({ address: game, blockNumber: 10n, logIndex: 0, topics: [topic, toHex(1n, { size: 32 })], data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [9n, 17n]) })
 		const client = strictReadClient({
 			async getBlock(parameters: { blockNumber: bigint }) {
@@ -677,7 +677,7 @@ describe('durable protocol index', () => {
 		expect(repeated.index.escalationDeposits).toEqual(update.index.escalationDeposits)
 	})
 
-	test('indexes deposits by id and marks both winning claims and losing settlements terminal', async () => {
+	test('indexes deposits by id and marks winning claims and retired losing deposits terminal', async () => {
 		const game = address(21)
 		const pool = address(22)
 		const winningId = escalationDepositId(game, 1, 2n)
@@ -690,7 +690,7 @@ describe('durable protocol index', () => {
 		const depositEvent = escalationGameEvent('DepositOnOutcome')
 		const depositTopic = toEventSelector(depositEvent)
 		const claimTopic = toEventSelector(escalationGameEvent('ClaimDeposit'))
-		const settledTopic = toEventSelector(escalationGameEvent('LosingDepositSettled'))
+		const settledTopic = toEventSelector(escalationGameEvent('GameSettlementInitialized'))
 		const log = (logIndex: number, topics: Hash[], data: Hex) => ({ address: game, blockHash: hash(10), blockNumber: 10n, data, logIndex, removed: false, topics, transactionHash: hash(500 + logIndex), transactionIndex: 0 })
 		const deposit = log(
 			0,
@@ -715,7 +715,7 @@ describe('durable protocol index', () => {
 		logs = [
 			deposit,
 			log(1, [claimTopic, toHex(BigInt(address(1)), { size: 32 }), toHex(1n, { size: 32 }), toHex(winningId, { size: 32 })], encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'bool' }], [9n, 8n, 1n, true])),
-			log(2, [settledTopic, toHex(losingId, { size: 32 }), toHex(BigInt(address(1)), { size: 32 })], encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [2, 10n])),
+			log(2, [settledTopic, toHex(1n, { size: 32 })], encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [9n, 17n])),
 		]
 		const update = await updateProtocolIndex(indexContext(client, { escalationGames: [{ escalationGame: game, pool }], previous, startBlock: 1n }))
 		expect(update.index.escalationDeposits).toEqual([])

@@ -65,28 +65,28 @@ export const sharePositions = async (sql: SQL, chainId: number, snapshotBlock: s
 }
 
 // A deposit's id packs its game address, outcome and index: address * 2^96 + outcome * 2^88 + index.
-// Claims and settlements name deposits by this id, so the decimal form joins consumption to its deposit.
+// Claims name deposits by this id, so the decimal form joins consumption to its deposit.
 export const escalationPositions = async (sql: SQL, chainId: number, snapshotBlock: string, address: string, limit = 251, offset = 0) =>
 	await sql`
 		SELECT count(*) OVER ()::integer AS total, deposit.game_address, deposit.event_data->>'outcome' AS outcome,
 			deposit.event_data->>'depositIndex' AS deposit_index, trunc(id.deposit_id)::text AS deposit_id, deposit.event_data->>'amountAttoRep' AS principal_atto_rep,
-			CASE consumed.event_name WHEN 'ClaimDeposit' THEN '0' WHEN 'LosingDepositSettled' THEN '1' END AS consumption_reason, consumed.block_number::text AS consumed_block,
+			consumed.block_number::text AS consumed_block,
 			snapshot.read_result->>'finalQuestionResolution' AS final_resolution,
 			snapshot.block_number::text AS resolution_block,
 			CASE WHEN settlement.event_data->>'outcome' IS DISTINCT FROM deposit.event_data->>'outcome' THEN settlement.block_number::text END AS retired_block
 		FROM escalation_game_events deposit
 		CROSS JOIN LATERAL (SELECT (SELECT sum(('x' || substr(lower(deposit.game_address), 3 + 8 * part, 8))::bit(32)::bigint::numeric * 2::numeric ^ (32 * (4 - part))) FROM generate_series(0, 4) part) * 2::numeric ^ 96
 			+ (deposit.event_data->>'outcome')::numeric * 2::numeric ^ 88 + (deposit.event_data->>'depositIndex')::numeric AS deposit_id) id
-		-- A game consumes its own deposit through a winning claim or, in a fork continuation, a losing settlement.
-		LEFT JOIN LATERAL (SELECT event_name, block_number FROM escalation_game_events event
+		-- A game consumes its own deposit through a winning claim.
+		LEFT JOIN LATERAL (SELECT block_number FROM escalation_game_events event
 			WHERE event.chain_id = deposit.chain_id AND event.canonical AND event.game_address = deposit.game_address
-				AND event.block_number <= ${snapshotBlock} AND event.event_name IN ('ClaimDeposit', 'LosingDepositSettled')
+				AND event.block_number <= ${snapshotBlock} AND event.event_name = 'ClaimDeposit'
 				AND (event.event_data->>'depositId')::numeric = id.deposit_id
 			ORDER BY event.block_number DESC, event.log_index DESC LIMIT 1) consumed ON true
-		-- Ordinary settlement retires every losing outcome at once, without a per-deposit consumption event.
+		-- Settlement retires every losing outcome at once, without a per-deposit consumption event.
 		LEFT JOIN LATERAL (SELECT event_data, block_number FROM escalation_game_events event
 			WHERE event.chain_id = deposit.chain_id AND event.canonical AND event.game_address = deposit.game_address
-				AND event.block_number <= ${snapshotBlock} AND event.event_name = 'OrdinarySettlementInitialized'
+				AND event.block_number <= ${snapshotBlock} AND event.event_name = 'GameSettlementInitialized'
 			ORDER BY event.block_number, event.log_index LIMIT 1) settlement ON true
 		LEFT JOIN LATERAL (SELECT state.* FROM entity_state_snapshots state
 			WHERE state.chain_id = deposit.chain_id AND state.canonical AND state.entity_type = 'escalation'

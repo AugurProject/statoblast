@@ -101,7 +101,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		const before = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [0n])
 		await overrideGenesisTheoreticalSupply(initialSupply / 20n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: questionLedgerAddresses.escalationGame, functionName: 'settleOrdinaryGame' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: questionLedgerAddresses.escalationGame, functionName: 'settleGame' }))
 		assert.strictEqual(await reporterBalance(), depositAmount / 2n, 'the reserve should cover precisely the remaining claim')
 		await withdrawFromEscalationGame(client, questionLedgerAddresses.questionLedger, QuestionOutcome.Yes, [1n])
 		assert.strictEqual((await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)) - before, depositAmount, 'supply changes must neither enlarge nor shrink the payout')
@@ -169,7 +169,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: questionLedgerAddresses.escalationGame,
-				functionName: 'settleOrdinaryGame',
+				functionName: 'settleGame',
 			}),
 		)
 		assert.strictEqual(await reporterBalance(), 0n, 'idempotent settlement must not invent residual after every winner claims')

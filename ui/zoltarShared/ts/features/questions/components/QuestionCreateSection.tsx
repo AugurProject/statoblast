@@ -316,7 +316,7 @@ export function QuestionCreateSection({
 									{/* Explains the disabled Remove buttons only; it follows any field error so it never reads as one. */}
 									{questionForm.categoricalOutcomes.length <= 2 ? <UserMessage placement='field' id='minimum-outcomes-reason' detail={marketCopy.minimumOutcomeCountReason} /> : undefined}
 									<label className='field'>
-										<span>{marketCopy.payoutTicks}</span>
+										<span>{marketCopy.totalTicks}</span>
 										<FormInput required inputMode='numeric' value={questionForm.categoricalTicks ?? '1'} error={getVisibleFieldError('categoricalTicks')} onBlur={() => markFieldTouched('categoricalTicks')} onInput={event => onQuestionFormChange({ categoricalTicks: event.currentTarget.value })} />
 									</label>
 									<UserMessage placement='field' detail={marketCopy.categoricalOutcomeLabelsHelpText} />

@@ -414,7 +414,7 @@ describe('state projections', () => {
 			entityType: 'vault',
 			entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}`,
 		})
-		expect(projectionsFrom(log('ForkContinuationResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
+		expect(projectionsFrom(log('ResidualRepBurned', { amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({
 			domain: 'escalation',
 			entityIdentity: pool.toLowerCase(),
 		})
@@ -455,7 +455,7 @@ for (const seconds of ['0', '8640000000000', '8640000000001', '281474976710655']
 
 describe('previously raw-only lifecycle evidence', () => {
 	for (const [name, data, kind, entityType, identity] of [
-		['OrdinarySettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
+		['GameSettlementInitialized', { outcome: '1', winningPrincipalAttoRep: 100n.toString(), reservedAttoRep: 130n.toString() }, 'escalationGame', 'escalation', pool],
 		['ReputationTokenInitialized', { universeId: '7', repNumber: '2' }, 'reputationToken', 'reputation-token', pool],
 		['PositionExitedByTransfer', { owner: vault, pair: vault, completeSetShares: '12' }, 'ammRouter', 'amm', vault],
 		['CompleteSetRedeemedByTransfer', { questionLedger: vault, completeSetShares: '12' }, 'ammRouter', 'pool', vault],

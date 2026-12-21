@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { decodeAnswer, encodeAnswer, maxAnswer } from './constantSum.js'
 
-test('all small payout compositions cover a dense answer interval exactly once', () => {
+test('all small outcome weight distributions cover a dense answer interval exactly once', () => {
 	let checked = 0
 	for (let count = 2; count <= 7; count++) {
 		for (let ticks = 1n; ticks <= 10n; ticks++) {

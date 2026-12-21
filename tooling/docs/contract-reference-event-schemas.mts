@@ -1,6 +1,6 @@
 export const documentedEventSchemas: Array<{ name: string; parameters: string; sourcePath: string }> = [
 	{
-		name: 'OrdinarySettlementInitialized',
+		name: 'GameSettlementInitialized',
 		parameters: 'BinaryOutcomes.BinaryOutcome indexed outcome,uint256 winningPrincipalAttoRep,uint256 reservedAttoRep',
 		sourcePath: 'solidity/contracts/statoblast/interfaces/IEscalationGame.sol',
 	},
@@ -82,4 +82,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = '480e7cb0a626c4e49baeecf35ea3f4863cea5bd4a36a3467e285f1a5ae434ae4'
+export const referencedEventAbiFingerprint = '0c060f403dae4fe225bb4c5e5360fdfb41916b48883dc8bda1f7d7598956bf66'

@@ -3,17 +3,17 @@ import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblas
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '1d7cf2c3c9f7bc98852787d0310de55b73c7c3f10af31f747ceb30e4e9791a31',
+		compiledAbiFingerprint: 'f2540bffe0d712bc872501626c09e24cd2479ec591624b52f054459cd18566f3',
 		name: 'ZoltarQuestionData',
-		purpose: 'Registers immutable, content-addressed questions and maps constant-sum payouts to uint256 answers.',
-		readAbiFingerprint: '2df27c387f01fdaf7b90afeec9f9e190aac08b05c93cfcac1050d52f80c824c1',
+		purpose: 'Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.',
+		readAbiFingerprint: 'b9f2d1982f13f632f437e3884fc3cd30a35689c7e776b6104f84890fc1e22ea1',
 		readSurface:
-			'Use `getQuestionId` before submission; `questionCreatedTimestamp` and `questions` for direct lookup; `getQuestionCount` and `getQuestions` for indexed or paged discovery; and `getQuestionEndDate`, `getOutcomeLabels`, `isMalformedAnswerOption`, and `getAnswerOptionName` when validating or displaying answers. In the `QuestionData` tuple, `startTime` and `endTime` are `uint48`, while `numTicks` is `uint256`; clients must use these exact widths because they determine the `getQuestionId` and `createQuestion` selectors. Read `getQuestionShape` for the ordinary label count, tick count, inclusive maximum answer and display-range flag without loading strings. The count excludes Invalid. For an unregistered question, `maxAnswer` returns zero. The shape, end date, labels, classification, name, encoding, decoding and payout getters revert with `Question does not exist`. The inclusive upper bound `maxAnswer` is the binomial coefficient C(T + N − 1, N − 1) for T ticks and N ordinary outcomes. Every integer from 1 through that bound identifies one split. Zero pays all ticks to Invalid. `encodeAnswer` accepts a uint256 array with Invalid first, followed by the stored labels in order. The entries must sum to T and Invalid must receive zero or T. `decodeAnswer` returns the same array and `getPayout` reads one entry by zero-based index. With one tick, a winning label has its one-based index. For a scalar, the answer is the Upper payout plus one. When a scalar range spans fewer 18-decimal units than it has ticks, a tick whose value is rounded down is named with its index, for example `0 (tick 1 of 2)`, so distinct answers never share a name.',
+			'Use `getQuestionId` before submission; `questionCreatedTimestamp` and `questions` for direct lookup; `getQuestionCount` and `getQuestions` for indexed or paged discovery; and `getQuestionEndDate`, `getOutcomeLabels`, `isMalformedAnswerOption`, and `getAnswerOptionName` when validating or displaying answers. In the `QuestionData` tuple, `startTime` and `endTime` are `uint48`, while `numTicks` is `uint256`; clients must use these exact widths because they determine the `getQuestionId` and `createQuestion` selectors. Read `getQuestionShape` for the ordinary label count, tick count, inclusive maximum answer and display-range flag without loading strings. The count excludes Invalid. For an unregistered question, `maxAnswer` returns zero. The shape, end date, labels, classification, name, encoding, decoding and outcome weight getters revert with `Question does not exist`. The inclusive upper bound `maxAnswer` is the binomial coefficient C(T + N − 1, N − 1) for T ticks and N ordinary outcomes. Every integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts a uint256 array of outcome weights in ticks with Invalid first, followed by the stored labels in order. The entries must sum to T and Invalid must receive zero or T. `decodeAnswer` returns the same array and `getOutcomeWeight` reads one entry by zero-based index. With one tick, a winning label has its one-based index. For a scalar, the answer is the scalar tick index (the Upper weight) plus one. When a scalar range spans fewer 18-decimal units than it has ticks, a tick whose value is rounded down is named with its index, for example `0 (tick 1 of 2)`, so distinct answers never share a name.',
 		readDeclarations: [
 			{ name: 'getQuestionShape' },
 			{ name: 'encodeAnswer' },
 			{ name: 'decodeAnswer' },
-			{ name: 'getPayout' },
+			{ name: 'getOutcomeWeight' },
 			{
 				name: 'getQuestionId',
 			},
@@ -50,7 +50,7 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				call: '`createQuestion(questionData, outcomeOptions)`',
 				caller: 'Anyone',
-				effect: 'Stores the question at its deterministic content hash, records the creation timestamp, appends it to discovery order, and stores all ordinary payout labels.',
+				effect: 'Stores the question at its deterministic content hash, records the creation timestamp, appends it to discovery order, and stores all ordinary outcome labels.',
 				declarations: [
 					{
 						name: 'createQuestion',

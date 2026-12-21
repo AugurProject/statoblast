@@ -6,7 +6,7 @@ import { DecimalStrings } from './DecimalStrings.sol';
 import { Pagination } from './Pagination.sol';
 import { ScalarOutcomes } from './ScalarOutcomes.sol';
 
-/// @notice Content-addressed questions. Every question stores its ordinary payout labels explicitly.
+/// @notice Content-addressed questions. Every question stores its ordinary outcome labels explicitly.
 /// @dev The ID commits to the original labels and their order. Normalization
 /// is used only to reject ambiguous labels, never to rewrite the question.
 contract ZoltarQuestionData {
@@ -46,7 +46,7 @@ contract ZoltarQuestionData {
 		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
 		maxAnswer[questionId] = ConstantSumOutcomes.maxAnswer(questionData.numTicks, outcomeOptions.length);
-		// Range metadata fixes the label order so the second payout increases
+		// Range metadata fixes the label order so the second weight increases
 		// with the displayed value. Other questions use canonical hash order.
 		if (questionData.displayValueMin != 0 || questionData.displayValueMax != 0 || bytes(questionData.answerUnit).length != 0) {
 			require(outcomeOptions.length == 2 && keccak256(bytes(outcomeOptions[0])) == keccak256('Lower') && keccak256(bytes(outcomeOptions[1])) == keccak256('Upper'), 'Range metadata requires Lower and Upper');
@@ -139,25 +139,26 @@ contract ZoltarQuestionData {
 		require(answer <= maxAnswer[questionId], 'Malformed answer');
 	}
 
-	/// @notice Payouts begin with Invalid, followed by labels in stored order. All amounts are in question ticks.
-	function encodeAnswer(uint256 questionId, uint256[] calldata payouts) external view returns (uint256) {
+	/// @notice Outcome weights are measured in ticks. Invalid comes first, followed by labels in stored order.
+	function encodeAnswer(uint256 questionId, uint256[] calldata weights) external view returns (uint256) {
 		_requireQuestion(questionId);
-		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, payouts);
+		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, weights);
 	}
 
-	/// @notice Returns tick payouts in the same order as encodeAnswer.
+	/// @notice Returns the outcome weights in the order used by encodeAnswer.
 	function decodeAnswer(uint256 questionId, uint256 answer) external view returns (uint256[] memory) {
 		_requireQuestion(questionId);
 		_requireAnswer(questionId, answer);
 		return ConstantSumOutcomes.decode(questions[questionId].numTicks, outcomeLabels[questionId].length, answer);
 	}
 
-	function getPayout(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
+	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
+	function getOutcomeWeight(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
 		_requireQuestion(questionId);
 		uint256 count = outcomeLabels[questionId].length;
 		require(outcomeIndex <= count, 'Unknown outcome');
 		_requireAnswer(questionId, answer);
-		return ConstantSumOutcomes.payout(questions[questionId].numTicks, count, answer, outcomeIndex);
+		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex);
 	}
 
 	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
@@ -168,10 +169,10 @@ contract ZoltarQuestionData {
 		string[] storage labels = outcomeLabels[questionId];
 		if (question.displayValueMax > question.displayValueMin) return ScalarOutcomes.getScalarOutcomeName(answer - 1, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
 		if (question.numTicks == 1) return labels[answer - 1];
-		uint256[] memory payouts = ConstantSumOutcomes.decode(question.numTicks, labels.length, answer);
+		uint256[] memory weights = ConstantSumOutcomes.decode(question.numTicks, labels.length, answer);
 		string memory name;
 		for (uint256 i = 0; i < labels.length; i++) {
-			name = string.concat(name, i == 0 ? '' : ', ', labels[i], ': ', DecimalStrings.toString(payouts[i + 1]));
+			name = string.concat(name, i == 0 ? '' : ', ', labels[i], ': ', DecimalStrings.toString(weights[i + 1]));
 		}
 		return name;
 	}

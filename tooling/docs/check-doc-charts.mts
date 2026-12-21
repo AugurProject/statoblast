@@ -268,8 +268,8 @@ assertNodeMatchesLegend('fig-zoltar-fork-branch-set', 'parent', 'Forking parent'
 assertNodeMatchesLegend('fig-zoltar-fork-branch-set', 'invalid', 'Invalid branch')
 for (const nodeId of ['yes', 'no']) assertNodeMatchesLegend('fig-zoltar-fork-branch-set', nodeId, 'Valid outcome branches')
 assertNodeMatchesLegend('fig-zoltar-packed-scalar-answer', 'valid', 'Valid answer')
-assertNodeMatchesLegend('fig-zoltar-packed-scalar-answer', 'lower', 'Lower payout')
-assertNodeMatchesLegend('fig-zoltar-packed-scalar-answer', 'upper', 'Upper payout')
+assertNodeMatchesLegend('fig-zoltar-packed-scalar-answer', 'lower', 'Lower weight')
+assertNodeMatchesLegend('fig-zoltar-packed-scalar-answer', 'upper', 'Upper weight')
 zoltarWindow.close()
 
 const runtimeSourceFile = ts.createSourceFile(entrypoint, runtimeSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)

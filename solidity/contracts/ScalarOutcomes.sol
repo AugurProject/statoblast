@@ -7,17 +7,17 @@ import { Math } from './statoblast/openOracle/openzeppelin/contracts/utils/math/
 library ScalarOutcomes {
 	uint256 internal constant DECIMALS = 18;
 
-	/// @param payout The answer's second payout numerator, which positions it on the scalar range.
-	function getScalarOutcomeName(uint256 payout, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) internal pure returns (string memory) {
+	/// @param tickIndex The Upper weight in ticks, from zero through numTicks.
+	function getScalarOutcomeName(uint256 tickIndex, string memory unit, uint256 numTicks, int256 minValue, int256 maxValue) internal pure returns (string memory) {
 		// Callers pass a stored scalar question (`numTicks > 0`, `maxValue > minValue`) and a
-		// well-formed payout (`payout <= numTicks`), so `minValue + scalarValueU` stays within
+		// valid tick index (`tickIndex <= numTicks`), so `minValue + scalarValueU` stays within
 		// `[minValue, maxValue]` and two's-complement addition is exact.
 		uint256 diffU;
 		unchecked {
 			diffU = uint256(maxValue) - uint256(minValue);
 		}
-		// Full-precision interpolation rounds down; payout <= numTicks keeps the result within diffU.
-		uint256 scalarValueU = Math.mulDiv(payout, diffU, numTicks);
+		// Full-precision interpolation rounds down; tickIndex <= numTicks keeps the result within diffU.
+		uint256 scalarValueU = Math.mulDiv(tickIndex, diffU, numTicks);
 		int256 scalarValue;
 		unchecked {
 			scalarValue = int256(uint256(minValue) + scalarValueU);
@@ -27,7 +27,7 @@ library ScalarOutcomes {
 		// Ticks closer together than one 18-decimal unit can floor to the same
 		// displayed value. Name every such inexact tick by its index so distinct
 		// answers never share a label; exact values are already unique.
-		if (diffU < numTicks && mulmod(diffU, payout, numTicks) != 0) label = string.concat(label, ' (tick ', DecimalStrings.toString(payout), ' of ', DecimalStrings.toString(numTicks), ')');
+		if (diffU < numTicks && mulmod(diffU, tickIndex, numTicks) != 0) label = string.concat(label, ' (tick ', DecimalStrings.toString(tickIndex), ' of ', DecimalStrings.toString(numTicks), ')');
 		return label;
 	}
 

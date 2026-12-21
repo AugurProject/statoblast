@@ -164,25 +164,25 @@ describe('reportingDomain', () => {
 		expect(getReportingMaxProfitContribution(details, 'no')).toEqual({ amountAttoRep: rep(165n) / 100n, reason: undefined })
 	})
 
-	test('presets preserve fractional start bonds and remaining threshold room', () => {
+	test('the lead preset is capped at the remaining threshold room', () => {
 		const details = createReportingDetails({
 			startBondAttoRep: rep(11n) / 10n,
 			nonDecisionThresholdAttoRep: rep(21n) / 10n,
 			sides: [side('invalid', 0n), side('yes', rep(21n) / 10n), side('no', rep(2n))],
 		})
-		expect(getReportingMinimumOutcomeChangeContribution(details, 'no')).toEqual({ amountAttoRep: rep(11n) / 10n, reason: undefined })
+		expect(getReportingMinimumOutcomeChangeContribution(details, 'no')).toEqual({ amountAttoRep: rep(1n) / 10n, reason: undefined })
 		// Yes already sits at the threshold, so filling No would trigger the fork rather than earn a reward.
 		expect(getReportingMaxProfitContribution(details, 'no')).toEqual({ amountAttoRep: undefined, reason: 'Full reward share is unavailable because matching the other side would end reporting without a decision.' })
 	})
 
-	test('getReportingMinimumOutcomeChangeContribution respects startBondAttoRep when the lead delta is smaller than the minimum report', () => {
+	test('getReportingMinimumOutcomeChangeContribution breaks a tie with one attoREP, whatever the start bond', () => {
 		const details = createReportingDetails({
 			sides: [side('invalid', 0n), side('yes', rep(5n)), side('no', rep(5n))],
 			startBondAttoRep: rep(3n),
 		})
 
 		expect(getReportingMinimumOutcomeChangeContribution(details, 'no')).toEqual({
-			amountAttoRep: rep(3n),
+			amountAttoRep: 1n,
 			reason: undefined,
 		})
 	})
@@ -476,7 +476,14 @@ describe('time to reply after a last-second overtake', () => {
 		expect(deadline).toBe(afterFlip - 172800n)
 		expect(window.preview(window.twoDays)?.seconds).toBe(172800n)
 		expect(window.preview(rep(3n))).toBeUndefined()
-		expect(reportingReplyWindow(details, 'no')?.day).toBe(details.startBondAttoRep)
+		// No already leads with more than a day to reply, and a side with less asks only for the difference.
+		expect(reportingReplyWindow(details, 'no')?.day).toBe(0n)
+		const narrowLead = createReportingDetails({ sides: [side('invalid', 0n), side('yes', rep(5n)), side('no', rep(5n) + 1n)] })
+		const topUp = reportingReplyWindow(narrowLead, 'no')
+		if (topUp?.day === undefined) throw new Error('Expected a one-day preset')
+		expect(topUp.day).toBeGreaterThan(0n)
+		expect(topUp.preview(topUp.day)?.seconds).toBeGreaterThanOrEqual(86400n)
+		expect(topUp.preview(topUp.day - 1n)?.seconds).toBeLessThan(86400n)
 	})
 	test('does not suggest threshold deposits or offer a reply after a fork', () => {
 		const details = createReportingDetails({ sides: [side('yes', rep(99n)), side('no', 0n), side('invalid', 0n)] })
@@ -543,13 +550,14 @@ function createLateDetails(overrides: Partial<ActiveReportingDetails> = {}) {
 }
 
 describe('reports late in the game', () => {
-	test('accepts any report of at least the start bond while the game is open, whatever the curve', () => {
+	test('accepts any positive report while the game is open, whatever the curve and the start bond', () => {
 		const details = createLateDetails()
 		expect(previewReportingContribution(details, 'invalid', rep(3n))).toEqual({ actualDepositAmount: rep(3n), reason: undefined, tieAdjusted: false })
 		expect(previewReportingContribution(details, 'no', rep(3n))).toEqual({ actualDepositAmount: rep(3n), reason: undefined, tieAdjusted: false })
-		expect(previewReportingContribution(details, 'invalid', rep(3n) - 1n).actualDepositAmount).toBeUndefined()
+		for (const outcome of ['invalid', 'yes', 'no'] as const) expect(previewReportingContribution(details, outcome, 1n)).toEqual({ actualDepositAmount: 1n, reason: undefined, tieAdjusted: false })
+		expect(previewReportingContribution(details, 'invalid', 0n).actualDepositAmount).toBeUndefined()
 	})
-	test('the lead preset is the smallest amount that leads, at least the start bond', () => {
+	test('the lead preset is the smallest amount that leads', () => {
 		const details = createLateDetails()
 		expect(getReportingMinimumOutcomeChangeContribution(details, 'yes')).toEqual({ amountAttoRep: rep(3n) + 1n, reason: undefined })
 		expect(getReportingMinimumOutcomeChangeContribution(details, 'invalid')).toEqual({ amountAttoRep: rep(7n) + 1n, reason: undefined })

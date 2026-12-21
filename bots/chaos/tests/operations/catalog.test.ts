@@ -531,7 +531,7 @@ describe('chaos operation catalog', () => {
 		expect(push?.steps[0]?.evidence).toContainEqual(expect.objectContaining({ emitter: snapshot.deployments.weth, equals: '1000', field: 'value', indexed: { from: snapshot.deployments.openOracle, to: snapshot.wallet.address }, kind: 'decoded-event-field' }))
 	})
 
-	test('skips ordinary losing deposits and requires terminal evidence for continuation losses and winners', () => {
+	test('skips losing deposits of any game and requires terminal evidence for winners', () => {
 		const snapshot = snapshotFixture()
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Fixture pool missing')
@@ -547,10 +547,10 @@ describe('chaos operation catalog', () => {
 			vault: snapshot.wallet.address,
 		}
 		snapshot.escalationDeposits = [deposit]
-		expect(urgentOperationPlans(snapshot, permissiveOptions).some(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')).toBe(false)
-		pool.escalationForkContinuation = true
-		const losing = urgentOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')
-		expect(losing?.steps[0]?.evidence[0]).toMatchObject({ signature: 'LosingDepositSettled(uint256,address,uint8,uint256)' })
+		for (const forkContinuation of [false, true]) {
+			pool.escalationForkContinuation = forkContinuation
+			expect(urgentOperationPlans(snapshot, permissiveOptions).some(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')).toBe(false)
+		}
 
 		deposit.outcome = 1
 		const winning = urgentOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')

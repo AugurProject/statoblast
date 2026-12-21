@@ -24,12 +24,12 @@ export function DistributionPicker({ labels, ticks, answer, onChange, disabled }
 	function change(index: number, input: string) {
 		const next = values.map((value, i) => (i === index ? input : value))
 		setDraft(next)
-		const payouts = next.map(parse).filter(value => value !== undefined)
-		onChange(payouts.length === labels.length && payouts.reduce((sum, value) => sum + value, 0n) === ticks ? encodeAnswer(ticks, [0n, ...payouts]) : undefined)
+		const weights = next.map(parse).filter(value => value !== undefined)
+		onChange(weights.length === labels.length && weights.reduce((sum, value) => sum + value, 0n) === ticks ? encodeAnswer(ticks, [0n, ...weights]) : undefined)
 	}
 	return (
 		<fieldset className='form-grid' disabled={disabled}>
-			<legend>{marketCopy.payoutTicks}</legend>
+			<legend>{marketCopy.outcomeWeights}</legend>
 			{labels.map((label, index) => (
 				<label key={label} className='field'>
 					<OnChainText text={label} />
@@ -40,7 +40,7 @@ export function DistributionPicker({ labels, ticks, answer, onChange, disabled }
 				<input type='checkbox' checked={invalid} onChange={event => onChange(event.currentTarget.checked ? 0n : 1n)} />
 				<span>{commonCopy.invalid}</span>
 			</label>
-			<UserMessage placement='field' announcement='polite' tone={answer === undefined ? 'warning' : 'neutral'} detail={marketCopy.payoutTotal(invalid ? ticks : total, ticks)} />
+			<UserMessage placement='field' announcement='polite' tone={answer === undefined ? 'warning' : 'neutral'} detail={marketCopy.weightTotal(invalid ? ticks : total, ticks)} />
 		</fieldset>
 	)
 }

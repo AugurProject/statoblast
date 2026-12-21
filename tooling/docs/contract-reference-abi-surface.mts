@@ -63,8 +63,8 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		resumeFromFork: ['external()'],
 		recordDepositFromQuestionLedger: ['external(address,BinaryOutcomes.BinaryOutcome,uint256,uint256)'],
 		claimCarriedDeposit: ['external(address,BinaryOutcomes.BinaryOutcome,uint256)'],
-		claimLocalDeposit: ['public(uint256,BinaryOutcomes.BinaryOutcome)'],
-		settleOrdinaryGame: ['external()'],
+		claimLocalDeposit: ['external(uint256,BinaryOutcomes.BinaryOutcome)'],
+		settleGame: ['external()'],
 		sweepResidualRepToQuestionLedger: ['external()'],
 	},
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': {
@@ -89,7 +89,7 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 }
 export const interfaceEntrypointExclusionsBySource: Record<string, string[]> = {}
 export const stateChangingAbiFingerprintBySource: Record<string, string> = {
-	'solidity/contracts/statoblast/escalation/EscalationGame.sol': '46c13fc849f48543f7bf1519a3e9f1b2c2f8633a51c9a5fc4cb2a5d8390e316a',
+	'solidity/contracts/statoblast/escalation/EscalationGame.sol': '25b933929aad24a4c3f82d430db5c5d49893f8a5c7ce9aec735d5380bcd825e2',
 	'solidity/contracts/ERC20.sol': '6c4161bf27a2ed1bc2de94b58253a8ec4201e28d125571cb2124238753387a22',
 	'solidity/contracts/ReputationToken.sol': '16cd8a3b434da6181c28509a63a0bb1d7243502af59921c1b3e665839ff3f349',
 	'solidity/contracts/Zoltar.sol': '1cdbb262c755c5f73ba8332fadc18dcd6924d27d15afedd87e8074aa0e870a03',

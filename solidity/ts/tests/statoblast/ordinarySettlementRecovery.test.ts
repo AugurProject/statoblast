@@ -33,7 +33,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		await fixture.base.mockWindow.setTime(end + 49n * DAY + 1n)
 		const ledger = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
 		const balance = () => fixture.owner().readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'balanceOfGame', args: [game.address] })
-		const settle = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'settleOrdinaryGame' }))
+		const settle = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'settleGame' }))
 		const sweep = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'sweepResidualRepToQuestionLedger' }))
 		return { game, balance, settle, sweep }
 	}
@@ -55,7 +55,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		await settle()
 		await settle()
 		expect(await balance()).toBe(500n * unit)
-		expect(await fixture.owner().readContract({ ...game, functionName: 'ordinaryWinningReserveAttoRep' })).toBe(500n * unit)
+		expect(await fixture.owner().readContract({ ...game, functionName: 'winningReserveAttoRep' })).toBe(500n * unit)
 	})
 
 	test('retires losing rights globally and repeated zero-value claims cannot drain winners', async () => {
@@ -83,9 +83,9 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		const burned = receipt.logs
 			.filter(log => log.address.toLowerCase() === game.address.toLowerCase())
 			.map(log => decodeEventLog({ abi: gameArtifact.abi, data: log.data, topics: log.topics }))
-			.filter(event => event.eventName === 'OrdinaryResidualRepBurned')
+			.filter(event => event.eventName === 'ResidualRepBurned')
 		expect(burned.map(event => event.args)).toEqual([{ amountAttoRep: 1n }])
-		expect(await fixture.owner().readContract({ ...game, functionName: 'ordinaryWinningReserveAttoRep' })).toBe(500n * unit)
+		expect(await fixture.owner().readContract({ ...game, functionName: 'winningReserveAttoRep' })).toBe(500n * unit)
 		expect(await balance()).toBe(500n * unit)
 		await expect(sweep()).rejects.toThrow('No sweepable REP')
 		const before = await getERC20Balance(fixture.owner(), token(), fixture.other().account.address)
@@ -101,7 +101,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		for (const index of [3n, 2n, 1n, 0n]) await withdraw(QuestionOutcome.Yes, index)
 		expect((await getERC20Balance(fixture.owner(), token(), fixture.other().account.address)) - before).toBe(420n * unit)
 		expect(await balance()).toBe(0n)
-		expect(await fixture.owner().readContract({ ...game, functionName: 'ordinaryWinningReserveAttoRep' })).toBe(0n)
+		expect(await fixture.owner().readContract({ ...game, functionName: 'winningReserveAttoRep' })).toBe(0n)
 		await expect(withdraw(QuestionOutcome.Yes, 0n)).rejects.toThrow('Deposit settled')
 	})
 })

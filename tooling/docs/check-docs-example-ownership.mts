@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { attoPrecision, computeOrdinaryWinningWithdrawal, escalationPayoutExample, escalationRules, escalationDurationSeconds, formatRep } from './contract-reference-rules.mts'
+import { attoPrecision, computeWinningWithdrawal, escalationPayoutExample, escalationRules, escalationDurationSeconds, formatRep } from './contract-reference-rules.mts'
 import { htmlToDocumentationText } from './docs-html-text.mts'
 
 // Exact numbers live on the generated contract pages; explanation pages keep the rule and link there.
@@ -55,13 +55,12 @@ async function assertEscalationRulesMatchContracts(): Promise<void> {
 	assert.equal(solidityConstant(constants, 'FORK_RESPONSE_DELAY', 'Constants.sol'), escalationRules.activationDays * 86_400n)
 	assert.match(escalationGame, /\bACTIVATION_DELAY = Constants\.FORK_RESPONSE_DELAY;/, 'EscalationGame.sol must take ACTIVATION_DELAY from Constants.FORK_RESPONSE_DELAY')
 	const payoutConstant = (name: string) => solidityConstant(constants, name, 'Constants.sol')
-	const ordinaryWithdrawal = solidityFunction(escalationGameMath, 'computeOrdinaryWinningWithdrawal', 'EscalationGameMath.sol')
-	assert.match(ordinaryWithdrawal, /uint256 start = cumulativeAmountAttoRep - depositAmountAttoRep;/)
-	assert.match(ordinaryWithdrawal, /computeAllocatedWinningWithdrawal\(\s*cumulativeAmountAttoRep,\s*cumulativeAmountAttoRep,\s*bindingCapitalAttoRep,/)
-	assert.match(ordinaryWithdrawal, /computeAllocatedWinningWithdrawal\(\s*start,\s*start,\s*bindingCapitalAttoRep,/)
-	assert.match(ordinaryWithdrawal, /return \(payoutEnd - payoutStart, burnEnd - burnStart\);/)
-	assert.match(escalationGame, /computeOrdinaryWinningWithdrawal\(/, 'ordinary settlement must call the cumulative payout path')
-	const withdrawal = solidityFunction(escalationGameMath, 'computeAllocatedWinningWithdrawal', 'EscalationGameMath.sol')
+	const claimWithdrawal = solidityFunction(escalationGameMath, 'computeWinningWithdrawal', 'EscalationGameMath.sol')
+	assert.match(claimWithdrawal, /computeCumulativeWinningWithdrawal\(\s*cumulativeAmountAttoRep,\s*bindingCapitalAttoRep,/)
+	assert.match(claimWithdrawal, /computeCumulativeWinningWithdrawal\(\s*cumulativeAmountAttoRep - depositAmountAttoRep,\s*bindingCapitalAttoRep,/)
+	assert.match(claimWithdrawal, /return \(payoutEnd - payoutStart, burnEnd - burnStart\);/)
+	assert.match(escalationGame, /computeWinningWithdrawal\(/, 'claims must call the cumulative payout path')
+	const withdrawal = solidityFunction(escalationGameMath, 'computeCumulativeWinningWithdrawal', 'EscalationGameMath.sol')
 	assert.match(withdrawal, /bindingCapitalAttoRep \+ bindingCapitalAttoRep \/ EXCESS_REWARD_WINDOW_DIVISOR/, 'the reward-eligible cap must add binding capital divided by the excess-reward window divisor')
 	const pools = [...withdrawal.matchAll(/\(\(bindingCapitalAttoRep \* Constants\.(\w+)\) \/\s*Constants\.(\w+)\)/g)].map(match => ({ denominator: payoutConstant(match[2] ?? ''), numerator: payoutConstant(match[1] ?? '') }))
 	assert.deepEqual(pools, [
@@ -70,24 +69,24 @@ async function assertEscalationRulesMatchContracts(): Promise<void> {
 	])
 	assert.match(
 		withdrawal,
-		/rewardAttoRep =\s*\(rewardEligibleDepositAttoRep \*\s*\(\(bindingCapitalAttoRep \* Constants\.ESCALATION_REWARD_NUMERATOR\) \/\s*Constants\.ESCALATION_PAYOUT_DENOMINATOR\)\) \/ rewardEligiblePrincipalAttoRep;/,
+		/rewardAttoRep =\s*\(rewardEligibleAttoRep \*\s*\(\(bindingCapitalAttoRep \* Constants\.ESCALATION_REWARD_NUMERATOR\) \/\s*Constants\.ESCALATION_PAYOUT_DENOMINATOR\)\) \/ rewardEligiblePrincipalAttoRep;/,
 		'the escalation reward must share the reward pool pro rata across the reward-eligible principal',
 	)
 	assert.match(
 		withdrawal,
-		/burnAmountAttoRep =\s*\(rewardEligibleDepositAttoRep \*\s*\(\(bindingCapitalAttoRep \* Constants\.ESCALATION_BURN_NUMERATOR\) \/\s*Constants\.ESCALATION_PAYOUT_DENOMINATOR\)\) \/ rewardEligiblePrincipalAttoRep;/,
+		/burnAmountAttoRep =\s*\(rewardEligibleAttoRep \*\s*\(\(bindingCapitalAttoRep \* Constants\.ESCALATION_BURN_NUMERATOR\) \/\s*Constants\.ESCALATION_PAYOUT_DENOMINATOR\)\) \/ rewardEligiblePrincipalAttoRep;/,
 		'the haircut must share the haircut pool pro rata across the reward-eligible principal',
 	)
 	assert.doesNotMatch(withdrawal, /ForkThreshold/, 'winning withdrawals must not depend on the universe fork threshold')
 	assert.ok(escalationPayoutExample.cumulativeAmountAttoRep <= escalationPayoutExample.winningOutcomeBalanceAttoRep, 'the example deposit must sit inside the winning balance')
 	// Sanity-check the TypeScript port with a boundary the Solidity guarantees: a full-cap position pays the whole pool.
-	const wholeCap = computeOrdinaryWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 15n * attoPrecision, depositAmountAttoRep: 15n * attoPrecision, winningOutcomeBalanceAttoRep: 15n * attoPrecision })
+	const wholeCap = computeWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 15n * attoPrecision, depositAmountAttoRep: 15n * attoPrecision, winningOutcomeBalanceAttoRep: 15n * attoPrecision })
 	assert.equal(wholeCap.rewardEligiblePrincipalAttoRep, wholeCap.rewardEligibleCapAttoRep, 'a winning balance at the cap makes the principal equal the cap')
 	assert.equal(wholeCap.rewardAttoRep, wholeCap.rewardPoolAttoRep)
 	assert.equal(wholeCap.burnAttoRep, wholeCap.haircutPoolAttoRep)
 	// The pools are divided by the reward-eligible principal, not the cap. Exercise a winning balance below the cap so the
 	// two differ; the published divisor must follow the principal.
-	const belowCap = computeOrdinaryWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 12n * attoPrecision, winningOutcomeBalanceAttoRep: 12n * attoPrecision })
+	const belowCap = computeWinningWithdrawal({ ...escalationPayoutExample, cumulativeAmountAttoRep: 12n * attoPrecision, winningOutcomeBalanceAttoRep: 12n * attoPrecision })
 	assert.ok(belowCap.rewardEligiblePrincipalAttoRep < belowCap.rewardEligibleCapAttoRep, 'the below-cap case must make the principal smaller than the cap')
 	assert.equal(belowCap.rewardAttoRep, (12n * attoPrecision * belowCap.rewardPoolAttoRep) / belowCap.rewardEligiblePrincipalAttoRep - (7n * attoPrecision * belowCap.rewardPoolAttoRep) / belowCap.rewardEligiblePrincipalAttoRep, 'the escalation reward must divide by the reward-eligible principal')
 	assert.equal(belowCap.burnAttoRep, (12n * attoPrecision * belowCap.haircutPoolAttoRep) / belowCap.rewardEligiblePrincipalAttoRep - (7n * attoPrecision * belowCap.haircutPoolAttoRep) / belowCap.rewardEligiblePrincipalAttoRep, 'the haircut must divide by the reward-eligible principal')
@@ -96,7 +95,7 @@ async function assertEscalationRulesMatchContracts(): Promise<void> {
 async function assertGeneratedPagesRenderComputedValues(): Promise<void> {
 	const page = async (slug: string) => htmlToDocumentationText(await readFile(`docs/reference/contracts/${slug}.html`, 'utf8'))
 	const escalation = await page('escalationgame')
-	const payout = computeOrdinaryWinningWithdrawal(escalationPayoutExample)
+	const payout = computeWinningWithdrawal(escalationPayoutExample)
 	for (const value of [payout.rewardAttoRep, payout.payoutAttoRep, payout.burnAttoRep]) {
 		assert.ok(escalation.includes(`${formatRep(value)} REP`), `EscalationGame page must render the computed ${formatRep(value)} REP`)
 	}
