@@ -17,7 +17,9 @@ export async function discoverChildPoolPreparations(client: ChaosReadClient, fac
 				const childOperational = childPool !== zeroAddress && (!bound || (await client.readContract({ abi: questionLedgerAbi, address: childPool, blockNumber, functionName: 'systemState' })) === 0n)
 				// One materialization deploys any continuation with its carry and activates the child.
 				const historyReady = childOperational
-				const branchReady = !bound || decodeForkPhase((await client.readContract({ abi: securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'getForkSchedule', args: [childUniverseId] })).phase) === 'operational'
+				// Candidate outcomes include children nobody has deployed, whose fork schedule reverts as an unknown universe.
+				const childDeployed = !bound || (await client.readContract({ abi: zoltarAbi, address: zoltar, blockNumber, functionName: 'getRepToken', args: [childUniverseId] })) !== zeroAddress
+				const branchReady = !bound || (childDeployed && decodeForkPhase((await client.readContract({ abi: securityPoolForkCoordinatorAbi, address: forkController, blockNumber, functionName: 'getForkSchedule', args: [childUniverseId] })).phase) === 'operational')
 				const sourceGame = !bound || !branchReady ? zeroAddress : (await client.readContract({ abi: securityPoolReporterLedgerAbi, address: reporters, blockNumber, functionName: 'question', args: [childUniverseId, questionId] }))[0].sourceGame
 				const sourcePool = sourceGame === zeroAddress ? parent : await client.readContract({ abi: escalationGameAbi, address: sourceGame, blockNumber, functionName: 'questionLedger' })
 				return [outcome, { securityPool, branchReady, sourcePool, sourceGame, game, historyReady, childUniverseId: childUniverseId.toString(), childPool }]
