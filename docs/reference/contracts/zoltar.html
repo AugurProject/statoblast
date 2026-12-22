@@ -21,7 +21,7 @@
 				<p>Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires <a href="../security-model.html#a-unique-answer">A-UNIQUE-ANSWER</a>. Assess threshold reachability with the <a href="../security-model.html#configuration-check">configuration check</a>.</p>
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.</p>
-				<!-- Validated read ABI fingerprint: b880a9c3770345c4ef4cbae95314667eb59ad1f038bb55be31f93a60c7193b8f -->
+				<!-- Validated read ABI fingerprint: d490afe7c8d31bade7f1cd0074e5e389d1d9145aa806f65063de620e89850d59 -->
 				<!-- Validated complete compiled ABI fingerprint: 4dd3516ee66e7255bc78b7f96fca94ade6f7930f71a1a1c8fae7cfe91254196b -->
 				<table>
 					<thead>
@@ -51,8 +51,8 @@
 						<tr>
 							<td><code>ensureChild(universeId, outcomeIndex)</code><wbr /></td>
 							<td>Anyone</td>
-							<td>The child ID must be nonzero. An existing child must match the parent and outcome. Creating a child requires a forked parent and a well-formed outcome.</td>
-							<td>Returns the child universe ID, first deploying the deterministic child REP token and initializing the child universe if the child does not exist yet. An existing child is returned unchanged.</td>
+							<td>Creating a child requires a forked parent and a well-formed outcome. Zoltar reuses an existing child by its derived ID.</td>
+							<td>Returns the child universe ID. On first use, deploys the deterministic REP token and initializes the child universe.</td>
 							<td><code>ReputationTokenInitialized</code> and <code>DeployChild</code> only when the child is deployed</td>
 						</tr>
 						<tr>

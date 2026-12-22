@@ -175,6 +175,11 @@ describe('Zoltar migration accounting', () => {
 				expect(preview.mintedAttoRep).toBe(minted)
 			}
 			await ensureChild(client, parent, branch)
+			const [ids, children] = await client.readContract({ ...protocol, functionName: 'getDeployedChildUniverses', args: [parent, 0n, 3n] })
+			expect(ids).toEqual([early, child])
+			expect(children.map(entry => entry.forkingOutcomeIndex)).toEqual([sibling, branch])
+			expect(children.map(entry => entry.parentUniverseId)).toEqual([parent, parent])
+			expect(await client.readContract({ ...protocol, functionName: 'childReputationTokenCount' })).toBe(BigInt(2 * (depth + 1)))
 			await assert.rejects(splitMigrationRep(client, parent, 1n, [branch]), /Cannot migrate more/)
 			// Interleave partial mints, burns and idempotent deployments on the sibling.
 			let cumulative = small

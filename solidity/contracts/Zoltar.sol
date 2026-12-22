@@ -31,13 +31,11 @@ contract Zoltar {
 		uint256 parentUniverseId;
 	}
 
-	// Universe ID keys each mapping; child outcome indexes follow deployment order.
+	// Universe ID keys each mapping; child IDs follow deployment order.
 	mapping(uint256 => Universe) public universes;
-	mapping(uint256 => uint256[]) private deployedChildOutcomeIndexes;
+	mapping(uint256 => uint256[]) private deployedChildUniverseIds;
 	// Gross external genesis supply captured at the fork, before cumulative burns.
 	uint256 private grossGenesisAtForkAttoRep;
-	// Fixed initialization supply shared by every child of a parent universe.
-	mapping(uint256 => uint256) private childSupplyCapAttoRep;
 	uint256 public childReputationTokenCount;
 
 	// For each (migrator, parent), mintedByChildAttoRep[child] <= limitAttoRep.
@@ -81,6 +79,8 @@ contract Zoltar {
 		uint256 migrationCreditAttoRep;
 		uint256 permanentBurnAttoRep;
 		uint256 forkHaircutAttoRep;
+		// Fixed initialization supply shared by every child of this universe.
+		uint256 childSupplyCapAttoRep;
 	}
 	mapping(uint256 universeId => SupplyTotals) private supplyTotals;
 
@@ -131,7 +131,7 @@ contract Zoltar {
 	}
 
 	/// @notice Returns the universe's theoretical REP supply divided by the fork threshold divisor, rounded up.
-	function getForkThresholdAttoRep(uint256 universeId) public view returns (uint256) {
+	function getForkThresholdAttoRep(uint256 universeId) external view returns (uint256) {
 		return _forkThresholdAttoRep(getUniverseTheoreticalSupplyAttoRep(universeId));
 	}
 
@@ -162,7 +162,7 @@ contract Zoltar {
 		accounting.migrationCreditAttoRep = totals.migrationCreditAttoRep;
 		accounting.permanentBurnAttoRep = totals.permanentBurnAttoRep;
 		accounting.forkHaircutAttoRep = totals.forkHaircutAttoRep;
-		accounting.childSupplyCapAttoRep = childSupplyCapAttoRep[universeId];
+		accounting.childSupplyCapAttoRep = totals.childSupplyCapAttoRep;
 	}
 
 	/// @notice Current admission amounts. Question timing and wallet funding are checked at execution.
@@ -190,13 +190,13 @@ contract Zoltar {
 		universe.forkQuestionId = questionId;
 		ForkPreview memory quote = _previewFork(supplyAttoRep);
 		require(quote.thresholdAttoRep <= maximumThresholdAttoRep, 'Fork threshold exceeds maximum');
-		_burnRep(universe.reputationToken, msg.sender, quote.thresholdAttoRep);
-		childSupplyCapAttoRep[universeId] = quote.childSupplyCapAttoRep;
+		_burnRep(universe.reputationToken, quote.thresholdAttoRep);
 		migrationCredits[msg.sender][universeId].limitAttoRep = quote.migrationCreditAttoRep;
 		SupplyTotals storage totals = supplyTotals[universeId];
 		totals.migrationCreditAttoRep = quote.migrationCreditAttoRep;
 		totals.permanentBurnAttoRep += quote.haircutAttoRep;
 		totals.forkHaircutAttoRep = quote.haircutAttoRep;
+		totals.childSupplyCapAttoRep = quote.childSupplyCapAttoRep;
 		emit UniverseForked(msg.sender, universeId, questionId, block.timestamp, quote.thresholdAttoRep, quote.migrationCreditAttoRep, supplyAttoRep - quote.thresholdAttoRep);
 	}
 
@@ -216,18 +216,18 @@ contract Zoltar {
 		// The burn reverts for a universe without REP (a call to a codeless address) and for an amount above the
 		// theoretical supply: child burns or the post-fork genesis supply read underflow, and pre-fork genesis
 		// fails the supply read below once burned REP exceeds the external supply.
-		_burnRep(universes[universeId].reputationToken, msg.sender, amountAttoRep);
+		_burnRep(universes[universeId].reputationToken, amountAttoRep);
 		supplyTotals[universeId].permanentBurnAttoRep += amountAttoRep;
 		emit RepBurned(msg.sender, universeId, amountAttoRep, getUniverseTheoreticalSupplyAttoRep(universeId));
 	}
 
 	/// @dev Callers account for each burn in the universe's permanent burns or migration credit.
-	function _burnRep(ReputationToken reputationToken, address migrator, uint256 amountAttoRep) private {
+	function _burnRep(ReputationToken reputationToken, uint256 amountAttoRep) private {
 		// External genesis REP is retired by transfer; internal accounting tracks the burn.
 		if (address(reputationToken) == address(genesisReputationToken)) {
-			IERC20(address(reputationToken)).safeTransferFrom(migrator, Constants.BURN_ADDRESS, amountAttoRep);
+			IERC20(address(reputationToken)).safeTransferFrom(msg.sender, Constants.BURN_ADDRESS, amountAttoRep);
 		} else {
-			reputationToken.burn(migrator, amountAttoRep);
+			reputationToken.burn(msg.sender, amountAttoRep);
 		}
 	}
 
@@ -245,13 +245,9 @@ contract Zoltar {
 
 	function _validatedChild(uint256 universeId, uint256 outcomeIndex) private view returns (uint256 childUniverseId, ReputationToken token) {
 		childUniverseId = getChildUniverseId(universeId, outcomeIndex);
-		Universe storage existing = universes[childUniverseId];
-		token = existing.reputationToken;
-		if (address(token) != address(0)) {
-			// Genesis also has an entry. Its (0, 0) pair derives a nonzero child ID.
-			require(existing.parentUniverseId == universeId && existing.forkingOutcomeIndex == outcomeIndex, 'Child universe already assigned');
-			return (childUniverseId, token);
-		}
+		// Child IDs uniquely identify the parent and answer, assuming no hash collision with another child or genesis.
+		token = universes[childUniverseId].reputationToken;
+		if (address(token) != address(0)) return (childUniverseId, token);
 		Universe storage universe = universes[universeId];
 		require(universe.forkTime != 0, 'Universe has not forked, so child universes are unavailable');
 		require(!zoltarQuestionData.isMalformedAnswerOption(universe.forkQuestionId, outcomeIndex), 'Malformed outcome index for the universe fork question');
@@ -263,27 +259,25 @@ contract Zoltar {
 		(childUniverseId, childReputationToken) = _validatedChild(universeId, outcomeIndex);
 		if (address(childReputationToken) != address(0)) return childUniverseId;
 		childReputationToken = new ReputationToken{ salt: bytes32(childUniverseId) }(address(this));
-		uint256 childUniverseTheoreticalSupplyAttoRep = childSupplyCapAttoRep[universeId];
-		uint256 repNumber = childReputationTokenCount + 1;
-		childReputationToken.initialize(childUniverseId, childUniverseTheoreticalSupplyAttoRep, repNumber);
-		childReputationTokenCount = repNumber;
+		uint256 childUniverseTheoreticalSupplyAttoRep = supplyTotals[universeId].childSupplyCapAttoRep;
+		childReputationToken.initialize(childUniverseId, childUniverseTheoreticalSupplyAttoRep, ++childReputationTokenCount);
 		// The child's own fork question stays zero until it forks; the question that created it is the parent's.
 		universes[childUniverseId] = Universe({ forkTime: 0, forkQuestionId: 0, forkingOutcomeIndex: outcomeIndex, reputationToken: childReputationToken, parentUniverseId: universeId });
-		deployedChildOutcomeIndexes[universeId].push(outcomeIndex);
+		deployedChildUniverseIds[universeId].push(childUniverseId);
 		emit DeployChild(msg.sender, universeId, outcomeIndex, childUniverseId, childReputationToken, childUniverseTheoreticalSupplyAttoRep);
 	}
 
 	/// @notice Returns a page of the universe's deployed child universes in deployment order.
 	function getDeployedChildUniverses(uint256 universeId, uint256 startIndex, uint256 count) external view returns (uint256[] memory childUniverseIds, Universe[] memory childUniverses) {
 		_knownUniverse(universeId);
-		uint256[] storage deployedOutcomeIndexes = deployedChildOutcomeIndexes[universeId];
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, count, deployedOutcomeIndexes.length);
+		uint256[] storage deployedIds = deployedChildUniverseIds[universeId];
+		uint256 iterateUntil = Pagination.sliceEnd(startIndex, count, deployedIds.length);
 		uint256 resultLength = iterateUntil - startIndex;
 		childUniverseIds = new uint256[](resultLength);
 		childUniverses = new Universe[](resultLength);
 		for (uint256 i = startIndex; i < iterateUntil; i++) {
 			uint256 resultIndex = i - startIndex;
-			uint256 childUniverseId = getChildUniverseId(universeId, deployedOutcomeIndexes[i]);
+			uint256 childUniverseId = deployedIds[i];
 			childUniverseIds[resultIndex] = childUniverseId;
 			childUniverses[resultIndex] = universes[childUniverseId];
 		}
@@ -299,7 +293,7 @@ contract Zoltar {
 	function _creditMigration(uint256 universeId, ReputationToken token, uint256 amountAttoRep) private {
 		// Burning more than the theoretical supply reverts: a child balance never exceeds its
 		// supply, and the post-fork genesis supply read underflows.
-		_burnRep(token, msg.sender, amountAttoRep);
+		_burnRep(token, amountAttoRep);
 		MigrationCredit storage migration = migrationCredits[msg.sender][universeId];
 		migration.limitAttoRep += amountAttoRep;
 		supplyTotals[universeId].migrationCreditAttoRep += amountAttoRep;
@@ -351,7 +345,7 @@ contract Zoltar {
 		for (uint256 i = 0; i < childUniverseIds.length; i++) amountsAttoRep[i] = migration.mintedByChildAttoRep[childUniverseIds[i]];
 	}
 
-	function getMigrationRepBalanceAttoRep(address migrator, uint256 universeId) public view returns (uint256 migrationRepBalanceAttoRep) {
+	function getMigrationRepBalanceAttoRep(address migrator, uint256 universeId) external view returns (uint256 migrationRepBalanceAttoRep) {
 		return migrationCredits[migrator][universeId].limitAttoRep;
 	}
 }

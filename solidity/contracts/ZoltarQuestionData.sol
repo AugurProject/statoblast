@@ -120,7 +120,7 @@ contract ZoltarQuestionData {
 	}
 
 	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
-	function isMalformedAnswerOption(uint256 questionId, uint256 answer) public view returns (bool) {
+	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool) {
 		_requireQuestion(questionId);
 		return answer > maxAnswer[questionId];
 	}

@@ -80,7 +80,7 @@
 					<h2>Deterministic identities and migration accounting</h2>
 					<a class="anchor-link" href="#accounting" aria-label="Link to Deterministic identities and migration accounting">#</a>
 				</div>
-				<p>Zoltar computes a child universe ID as <code>uint256(keccak256(abi.encode(parentUniverseId, outcomeIndex)))</code>. Both inputs are <code>uint256</code>. The ID keeps the full hash. Zoltar reserves zero for genesis and checks that an existing child belongs to the same parent and answer before reusing it.</p>
+				<p>Zoltar computes a child universe ID as <code>uint256(keccak256(abi.encode(parentUniverseId, outcomeIndex)))</code>. Both inputs are <code>uint256</code>. Zoltar uses the full hash to look up an existing child. This relies on the <a href="../reference/security-model.html#a-cryptography">assumption</a> that distinct pairs produce distinct IDs and no pair produces zero, the genesis ID.</p>
 				<p>Child REP uses a predictable deployment address derived from the Zoltar address and universe ID. Adding parent REP to a migration balance burns or transfers it from the parent ledger. That balance can then materialize the same branch-specific amount in multiple valid children, with per-child accounting preventing replay beyond the source amount.</p>
 				<p>Starting a fork removes the full threshold from parent supply and credits the initiator with the remainder after the haircut. The divisors are fixed at deployment. With defaults of 20 and 5, the threshold is about 5% of supply and the haircut about 1% of supply. The minimum burn divisor is 5, which caps the haircut at 20% of the threshold.</p>
 				<figure class="diagram" id="fig-zoltar-threshold-deposit">
