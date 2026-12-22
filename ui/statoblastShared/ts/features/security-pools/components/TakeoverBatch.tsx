@@ -7,6 +7,7 @@ import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction
 import { eth, rep } from '@zoltar/ui-core-shared/copy/common.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
+import { TRANSACTION_GAS_CAP } from '../../../protocol/transactionGas.js'
 import * as copy from '../../../copy/securityPoolTakeover.js'
 import type { TakeoverSnapshot } from '../hooks/useLiquidationTarget.js'
 import { securityPoolAmountOrUndefined } from '../lib/draft.js'
@@ -72,6 +73,7 @@ export function TakeoverBatch({ selected, snapshot, actions }: { selected: Selec
 				const gasPrice = await client.getGasPrice()
 				const estimate = await client.estimateGas({ ...request, gasPrice })
 				const gas = (estimate * 120n + 99n) / 100n + 10_000n
+				if (gas > TRANSACTION_GAS_CAP) throw new Error(copy.batchGasTooHigh)
 				if (gasPrice <= 0n || gas * gasPrice > maximumCost) throw new Error(copy.batchFeeTooHigh)
 				return {
 					...request,

@@ -569,7 +569,7 @@ test('operator reviews a prefunded batch with separate REP floors and an ETH gas
 			try {
 				requests.push(await build())
 			} catch (error) {
-				if (!(error instanceof Error) || !error.message.includes('exceeds your ETH budget')) throw error
+				if (!(error instanceof Error) || (!error.message.includes('exceeds your ETH budget') && !error.message.includes('exceeds the transaction gas limit'))) throw error
 				errors.push(error.message)
 			}
 		},
@@ -592,12 +592,18 @@ test('operator reviews a prefunded batch with separate REP floors and an ETH gas
 	await act(() => review.click())
 	await waitFor(() => expect(errors[0]).toContain('exceeds your ETH budget'))
 	expect(requests).toHaveLength(0)
-	await fill(budget, '0.002')
+	await fill(budget, '0.02')
+	// Padding pushes the first estimate two gas over the limit. The second fits exactly.
+	reader.client.estimateGas = async () => 13_972_681n
+	await act(() => review.click())
+	await waitFor(() => expect(errors[1]).toContain('Remove a position'))
+	expect(requests).toHaveLength(0)
+	reader.client.estimateGas = async () => 13_972_680n
 	await act(() => review.click())
 	await waitFor(() => expect(requests).toHaveLength(1))
 	const request = requests[0]
 	if (!request) throw new Error('Missing batch request')
-	expect(request.gas).toBe(1_210_000n)
+	expect(request.gas).toBe(16_777_216n)
 	expect(request.gasPrice).toBe(1_000_000_000n)
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	if (decoded.functionName !== 'takeOverBatch') throw new Error('Wrong batch entry point')
