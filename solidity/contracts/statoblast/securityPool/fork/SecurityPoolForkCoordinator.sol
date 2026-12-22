@@ -200,18 +200,20 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return universeClocks[universeId].stage == BranchStage.Started && _scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
 	}
 
-	/// @notice Reports reserve the maximum commitment and demand the branch can open with before bids begin.
+	/// @notice Reports reserve the maximum commitment, demand and REP the branch can open with before bids begin. All are
+	/// zero unless the branch is started and not yet active.
 	/// These budgets remain fixed until activation, including a delayed closing.
 	/// @dev Opening demand is the carried collateral plus auction proceeds. Carried collateral is final once the
-	/// branch starts and can exceed the commitment that chose it.
+	/// branch starts and can exceed the commitment that chose it. REP counts what chose the branch plus the auction
+	/// inventory. Later deposits stay out, or an owner could raise the minimum and reject a report already funded.
 	function repairAuctionExposure(uint256 universeId) external view returns (uint256 commitment, uint256 rep) {
 		Branch storage branch = branchData[universeId];
 		if (universeClocks[universeId].stage != BranchStage.Started) return (0, 0);
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
 		uint256 carriedCash = _parentCash(branch);
-		if (address(repairAuction) == address(0)) return (Math.max(branch.chosenCommitment, carriedCash), 0);
+		if (address(repairAuction) == address(0)) return (Math.max(branch.chosenCommitment, carriedCash), branch.chosenPledgedAttoRep);
 		commitment = Math.max(branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotRawCollateral(), carriedCash + repairAuction.shortfallRawCollateral());
-		rep = repairAuction.inventoryAttoRep();
+		rep = branch.chosenPledgedAttoRep + repairAuction.inventoryAttoRep();
 	}
 
 	// Before activation a native deadline maps to inherited time. A fork that

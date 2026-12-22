@@ -7,6 +7,7 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { readOwnerCollateral, writeForkChoice } from '../../testSupport/capitalLens'
@@ -18,6 +19,7 @@ import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getZoltarAd
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { createE2E } from '../auditE2EHarness'
+import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const adversePrice = 4n * unit
@@ -127,4 +129,36 @@ describe('Statoblast: imported owners can answer prices around branch activation
 			expect(await branch.keeper.readContract({ ...feed, functionName: 'reportOutcome', args: [nextId] })).toBe(1n)
 			expect(await branch.liquidationStarted(branch.target)).not.toBe(0n)
 		})
+})
+
+describe('Statoblast: preparation deposits cannot invalidate a branch price report', () => {
+	const fixture = useSecurityPoolFixture()
+
+	test('a deposit after the closing report is funded leaves the report accepted and the repair auction filled', async () => {
+		const branch = await prepareSecurityPoolCollateralRepairAuction(fixture)
+		const { owner, other, child, deadline } = branch
+		const feed = { abi: feedArtifact.abi, address: branch.feed }
+		await branch.report()
+		await branch.open()
+		const lots = await owner.readContract({ abi: auctionArtifact.abi, address: branch.auction, functionName: 'targetLots' })
+		const bid = await branch.bid(other, lots)
+		await branch.mock.setTime(deadline - 1_000n)
+		// The REP side sets the minimum, so the report funds exactly the required REP.
+		const repMinimum = await owner.readContract({ ...feed, functionName: 'minimumToken2ReportAttoRep' })
+		const funding = await owner.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
+		expect(funding).toBe(repMinimum)
+		await requestPriceWithValue(owner, branch.feed, await getRequestPriceCostAttoEth(owner, branch.feed), unit, funding)
+		const reportId = await getPendingReportId(owner, branch.feed)
+		await approveToken(owner, getRepTokenAddress(child), branch.capital)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: branch.capital, functionName: 'deposit', args: [unit] }))
+		expect(await owner.readContract({ ...feed, functionName: 'minimumToken2ReportAttoRep' })).toBe(repMinimum)
+		await branch.mock.advanceTime(481n)
+		await openOracleSettle(owner, reportId)
+		expect(await owner.readContract({ ...feed, functionName: 'reportOutcome', args: [reportId] })).toBe(1n)
+		await branch.finalize()
+		expect(await owner.readContract({ abi: auctionArtifact.abi, address: branch.auction, functionName: 'previewBid', args: [bid.id] })).toMatchObject({ filledLots: lots })
+		// Once open, the branch counts the deposit and the sold lots as pledged REP.
+		const [pledged] = await owner.readContract({ abi: capitalArtifact.abi, address: branch.capital, functionName: 'totals' })
+		expect(await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleRepExposure', args: [child] })).toBe(pledged)
+	})
 })
