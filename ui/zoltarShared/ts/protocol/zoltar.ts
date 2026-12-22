@@ -1,9 +1,10 @@
+import { loadOutcomeLabels, readLabelRange } from './outcomeLabels.js'
 import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken, Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall, writeContractAndWait } from './core.js'
-import { formatCategoricalOutcomeLabel, getMarketType, isDistribution, getProtocolPageOffset, isStringArray, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
+import { formatCategoricalOutcomeLabel, getMarketType, isDistribution, getProtocolPageOffset, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import { formatScalarOutcomeIndexLabel, isValidScalarOutcomeIndex } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -40,27 +41,6 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	const step = getDeploymentSteps().find(candidate => candidate.id === id)
 	if (step === undefined) throw new Error(`Unknown deployment step: ${id}`)
 	return step.address
-}
-
-async function loadOutcomeLabels(client: ReadClient, questionId: bigint, blockNumber?: bigint, address = getDeploymentStepAddress('zoltarQuestionData')) {
-	let currentIndex = 0n
-	const outcomeLabels: string[] = []
-
-	while (true) {
-		const page = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getOutcomeLabels',
-			address,
-			args: [questionId, currentIndex, CONTRACT_PAGE_SIZE],
-			...(blockNumber === undefined ? {} : { blockNumber }),
-		})
-		if (!isStringArray(page)) throw new Error('Unexpected outcome labels response')
-		outcomeLabels.push(...page)
-		if (BigInt(page.length) !== CONTRACT_PAGE_SIZE) break
-		currentIndex += CONTRACT_PAGE_SIZE
-	}
-
-	return outcomeLabels
 }
 
 async function loadQuestionIds(client: ReadClient): Promise<bigint[]> {
@@ -126,7 +106,7 @@ export async function loadMarketDetails(client: ReadClient, questionId: bigint, 
 	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = questionData
 
 	const exists = createdAt > 0n || title !== '' || description !== '' || startTime !== 0n || endTime !== 0n || numTicks !== 0n
-	const outcomeLabels = exists ? await loadOutcomeLabels(client, questionId, blockNumber) : []
+	const outcomeLabels = exists ? await loadOutcomeLabels(client, getDeploymentStepAddress('zoltarQuestionData'), questionId, blockNumber) : []
 
 	return {
 		answerUnit,
@@ -187,12 +167,18 @@ async function loadOutcomeDisplayName(client: ReadClient, address: Address, ques
 	const [, , , , numTicks, displayValueMin, displayValueMax, answerUnit] = await client.readContract({ ...contract, functionName: 'questions', args: [questionId] })
 	if (displayValueMax > displayValueMin) return formatScalarOutcomeIndexLabel({ numTicks, displayValueMin, displayValueMax, answerUnit }, answer)
 	if (numTicks > 1n && answer !== 0n) {
-		const labels = await loadOutcomeLabels(client, questionId, undefined, address)
+		const labels = await loadOutcomeLabels(client, address, questionId)
 		return formatCategoricalOutcomeLabel(formatDistribution(labels, numTicks, answer), answer)
 	}
-	// A bounded probe distinguishes Yes/No from a longer list starting with Yes/No.
-	const [label, probe] = await Promise.all([client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] }), client.readContract({ ...contract, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] })])
-	return probe.length === 2 && probe[0] === 'Yes' && probe[1] === 'No' ? label : formatCategoricalOutcomeLabel(label, answer)
+	const { outcomeCount } = await client.readContract({ ...contract, functionName: 'getQuestionShape', args: [questionId] })
+	if (outcomeCount === 2n && numTicks === 1n) {
+		const labels = await readLabelRange(client, address, questionId, 1n, 2n)
+		const label = answer === 0n ? 'Invalid' : labels[Number(answer - 1n)]
+		if (label === undefined) throw new Error('Unknown outcome')
+		return labels[0] === 'Yes' && labels[1] === 'No' ? label : formatCategoricalOutcomeLabel(label, answer)
+	}
+	const label = await client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] })
+	return formatCategoricalOutcomeLabel(label, answer)
 }
 
 /**

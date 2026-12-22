@@ -3,12 +3,12 @@ import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblas
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '727383f2ccf19d9c358fa41bd83c33d9e12133510aa227a2384d408462faa9b7',
+		compiledAbiFingerprint: '43346977964fe469b0497950479b65f6a3fe344658b9308a2d34a88a9c4e3df7',
 		name: 'ZoltarQuestionData',
 		purpose: 'Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.',
-		readAbiFingerprint: '288adb53017d850bfb16f74875e086668de50c730c5ab12e7f9d895bda2626f5',
+		readAbiFingerprint: '860d5108e981caed673ff0e9869e2823909114f6d390eb063abb796586f4777b',
 		readSurface:
-			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` for discovery, then `questionCreatedTimestamp`, `questions` and `getQuestionEndDate` for details. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label, answer and encoding functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts weights summing to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeLabel` and `getOutcomeWeight` use index zero for Invalid and indices 1 through N for ordinary outcomes. The paginated `getOutcomeLabels` starts at offset zero for the first ordinary label. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain. For a scalar, the answer is the Upper weight plus one. `getScalarValue` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
+			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` for discovery, then `questionCreatedTimestamp`, `questions` and `getQuestionEndDate` for details. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label, answer and encoding functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts weights summing to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeLabel` and `getOutcomeWeight` use index zero for Invalid and indices 1 through N for ordinary outcomes. For multiple labels, batch indexed reads or use the ordered labels emitted in `QuestionCreated`. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain. For a scalar, the answer is the Upper weight plus one. `getScalarValue` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
 		readDeclarations: [
 			{ name: 'getQuestionShape' },
 			{ name: 'encodeAnswer' },
@@ -25,9 +25,6 @@ export const coreContractReferences: ContractReference[] = [
 			},
 			{
 				name: 'getQuestionEndDate',
-			},
-			{
-				name: 'getOutcomeLabels',
 			},
 			{
 				name: 'isMalformedAnswerOption',

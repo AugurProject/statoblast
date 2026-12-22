@@ -112,15 +112,6 @@ contract ZoltarQuestionData {
 		return questions[questionId].endTime;
 	}
 
-	function getOutcomeLabels(uint256 questionId, uint256 startIndex, uint256 numberOfEntries) external view returns (string[] memory returnOutcomeLabels) {
-		_requireQuestion(questionId);
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, outcomeLabels[questionId].length);
-		returnOutcomeLabels = new string[](iterateUntil - startIndex);
-		for (uint256 i = startIndex; i < iterateUntil; i++) {
-			returnOutcomeLabels[i - startIndex] = outcomeLabels[questionId][i];
-		}
-	}
-
 	/// @notice Ordinary outcome count excludes Invalid. maxAnswer is inclusive.
 	function getQuestionShape(uint256 questionId) external view returns (QuestionShape memory) {
 		_requireQuestion(questionId);
@@ -145,7 +136,7 @@ contract ZoltarQuestionData {
 		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, weights);
 	}
 
-	/// @notice Uses the same indices as getOutcomeWeight. Paginated labels omit Invalid.
+	/// @notice Uses the same indices as getOutcomeWeight. Zero is Invalid and ordinary labels start at one.
 	function getOutcomeLabel(uint256 questionId, uint256 outcomeIndex) external view returns (string memory) {
 		_requireQuestion(questionId);
 		if (outcomeIndex == 0) return 'Invalid';

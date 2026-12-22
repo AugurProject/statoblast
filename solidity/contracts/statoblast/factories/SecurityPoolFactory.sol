@@ -147,11 +147,11 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		require(questionData.questionCreatedTimestamp(questionId) > 0, 'Question does not exist');
 		require(block.timestamp < questionData.getQuestionEndDate(questionId), 'Question has already ended');
 
-		string[] memory outcomes = questionData.getOutcomeLabels(questionId, 0, 3);
-		require(outcomes.length == 2, 'Question must have two outcomes');
-		require(questionData.maxAnswer(questionId) == 2, 'Binary question must have one tick');
-		require(keccak256(bytes(outcomes[0])) == keccak256(bytes('Yes')), 'First outcome must be Yes');
-		require(keccak256(bytes(outcomes[1])) == keccak256(bytes('No')), 'Second outcome must be No');
+		ZoltarQuestionData.QuestionShape memory shape = questionData.getQuestionShape(questionId);
+		require(shape.outcomeCount == 2, 'Question must have two outcomes');
+		require(shape.numTicks == 1, 'Binary question must have one tick');
+		require(keccak256(bytes(questionData.getOutcomeLabel(questionId, 1))) == keccak256(bytes('Yes')), 'First outcome must be Yes');
+		require(keccak256(bytes(questionData.getOutcomeLabel(questionId, 2))) == keccak256(bytes('No')), 'Second outcome must be No');
 		require(SecurityPoolUtils.nonDecisionThresholdAttoRep(zoltar.getForkThresholdAttoRep(universeId)) > SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(zoltar.getUniverseTheoreticalSupplyAttoRep(universeId)), 'Escalation threshold too low');
 		// Each question has one share token, shared by its ledgers in every universe.
 		IShareToken shareToken = shareTokenFactory.deployShareToken(keccak256(abi.encode(securityPool, questionId)), questionId);

@@ -1,3 +1,4 @@
+import { outcomeLabelBatches } from '@zoltar/ui-zoltar-shared/protocol/outcomeLabels.js'
 import { readForkLabel } from './securityPoolFork.js'
 import { watchlistErrors } from '../copy/protocolErrors.js'
 import { identifySecurityPoolAdmission } from './securityPoolAdmission.js'
@@ -213,9 +214,19 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 				const [value] = await read([{ ...registry, functionName: 'getOutcomeLabel', args: [universe.forkQuestionId, outcome] }])
 				return value.status === 'success' ? value.result : undefined
 			},
-			async (start, size) => {
-				const [page] = await read([{ ...registry, functionName: 'getOutcomeLabels', args: [universe.forkQuestionId, start, size] }])
-				return page.status === 'success' ? page.result : undefined
+			async () => {
+				const [shape] = await read([{ ...registry, functionName: 'getQuestionShape', args: [universe.forkQuestionId] }])
+				if (shape.status !== 'success') return undefined
+				const labels: string[] = []
+				for (const calls of outcomeLabelBatches(registry.address, universe.forkQuestionId, 1n, shape.result.outcomeCount)) {
+					const batch = await read(calls)
+					if (batch.length !== calls.length) return undefined
+					for (const result of batch) {
+						if (result.status !== 'success') return undefined
+						labels.push(result.result)
+					}
+				}
+				return labels
 			},
 		)
 		if (label) fields.forkChoiceOutcome = label

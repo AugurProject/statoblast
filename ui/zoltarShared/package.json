@@ -138,6 +138,10 @@
 			"bun": "./ts/protocol/helpers.ts",
 			"default": "./js/protocol/helpers.js"
 		},
+		"./protocol/outcomeLabels.js": {
+			"bun": "./ts/protocol/outcomeLabels.ts",
+			"default": "./js/protocol/outcomeLabels.js"
+		},
 		"./protocol/tokenActions.js": {
 			"bun": "./ts/protocol/tokenActions.ts",
 			"default": "./js/protocol/tokenActions.js"

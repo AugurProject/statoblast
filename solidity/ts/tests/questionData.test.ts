@@ -8,7 +8,7 @@ import { ensureZoltarDeployed } from '../testSupport/simulator/utils/contracts/z
 import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
-import { createQuestion, readAnswerLabel, getOutcomeLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, readAnswerLabel, readOrdinaryLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
@@ -145,7 +145,7 @@ describe('Question Data', () => {
 		const question = await futureQuestion({ title: 'Maximum categorical label' })
 		const labels = sortStringArrayByKeccak(['No', 'a'.repeat(64)])
 		await createQuestion(client, question, labels)
-		assert.deepStrictEqual(await getOutcomeLabels(client, getQuestionId(question, labels)), labels)
+		assert.deepStrictEqual(await readOrdinaryLabels(client, getQuestionId(question, labels)), labels)
 	})
 
 	test.each(['Yes', 'A', 'Z'])('#1352 rejects case-folded duplicates of %s even when their raw hashes differ', async label => {
@@ -179,12 +179,6 @@ describe('Question Data', () => {
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
 		const address = getInfraContractAddresses().zoltarQuestionData
-		const page = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address, functionName: 'getOutcomeLabels', args: [id, start, count] })
-		assert.deepStrictEqual(
-			page,
-			expected.map(index => labels[index]),
-		)
-		// Exercise the separate question-id pagination entry point with the same boundary.
 		const secondQuestion = { ...question, title: `${name} second` }
 		await createQuestion(client, secondQuestion, labels)
 		const questionIds = [id, getQuestionId(secondQuestion, labels)]
@@ -200,10 +194,10 @@ describe('Question Data', () => {
 		const id = getQuestionId(question, ['Lower', 'Upper'])
 		const end = () => client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData, functionName: 'getQuestionEndDate', args: [id] })
 		await assert.rejects(end(), /Question does not exist/)
-		await assert.rejects(getOutcomeLabels(client, id), /Question does not exist/)
+		await assert.rejects(readOrdinaryLabels(client, id), /Question does not exist/)
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		expect(await end()).toBe(0n)
-		expect(await getOutcomeLabels(client, id)).toEqual(['Lower', 'Upper'])
+		expect(await readOrdinaryLabels(client, id)).toEqual(['Lower', 'Upper'])
 	})
 
 	test('#1390 scalar ticks remain identifiable when display values collide', async () => {
@@ -220,7 +214,7 @@ describe('Question Data', () => {
 
 		const createHash = await createQuestion(client, testCategoricalQuestion, outcomeLabels)
 		const questionId = getQuestionId(testCategoricalQuestion, outcomeLabels)
-		const fetchedOutcomeLabels = await getOutcomeLabels(client, questionId)
+		const fetchedOutcomeLabels = await readOrdinaryLabels(client, questionId)
 		const data = await getQuestionData(client, questionId)
 		const createReceipt = await client.waitForTransactionReceipt({ hash: createHash })
 		const questionDataAddress = getInfraContractAddresses().zoltarQuestionData
@@ -433,7 +427,7 @@ describe('Question Data', () => {
 		const labels = ['Lower', 'Upper']
 		await createQuestion(client, question, labels)
 		const id = getQuestionId(question, labels)
-		expect(await getOutcomeLabels(client, id)).toEqual(labels)
+		expect(await readOrdinaryLabels(client, id)).toEqual(labels)
 		expect(await readWeights(client, id, 8n, 2)).toEqual([0n, 3n, 7n])
 	})
 
@@ -450,7 +444,7 @@ describe('Question Data', () => {
 			assert.strictEqual(await readAnswerLabel(client, questionId, reserved), 'Malformed')
 		}
 		const data = await getQuestionData(client, questionId)
-		const fetchedOutcomeLabels = await getOutcomeLabels(client, questionId)
+		const fetchedOutcomeLabels = await readOrdinaryLabels(client, questionId)
 		assert.strictEqual(data.title, testScalarQuestion.title, 'title mismatch')
 		assert.strictEqual(data.description, testScalarQuestion.description, 'description mismatch')
 		assert.strictEqual(data.startTime, testScalarQuestion.startTime, 'startTime mismatch')
@@ -672,7 +666,7 @@ describe('Question Data', () => {
 		const question = await futureQuestion({ title: 'Case-independent ordering' })
 		const labels = ['Beta', 'Alpha', 'ZETA', '10']
 		await createQuestion(client, question, labels)
-		assert.deepStrictEqual(await getOutcomeLabels(client, getQuestionId(question, labels)), labels)
+		assert.deepStrictEqual(await readOrdinaryLabels(client, getQuestionId(question, labels)), labels)
 		assert.deepStrictEqual(sortStringArrayByKeccak(['Alpha', '10', 'Beta', 'ZETA']), labels)
 	})
 
@@ -682,7 +676,7 @@ describe('Question Data', () => {
 		assert.ok(areEqualArrays(sortStringArrayByKeccak(['Yes', 'No']), ['Yes', 'No']), 'sorting mismatch')
 		await createQuestion(client, question, ['Yes', 'No'])
 		const questionId1 = getQuestionId(question, ['Yes', 'No'])
-		const labels1 = await getOutcomeLabels(client, questionId1)
+		const labels1 = await readOrdinaryLabels(client, questionId1)
 		assert.deepStrictEqual(labels1, ['Yes', 'No'], 'binary outcome labels should match')
 
 		// Reversed order ['No','Yes'] should be rejected
@@ -702,13 +696,13 @@ describe('Question Data', () => {
 		// Sort arbitrary input before submission.
 		await createQuestion(client, question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
 		const questionId = getQuestionId(question, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']))
-		const labels = await getOutcomeLabels(client, questionId)
+		const labels = await readOrdinaryLabels(client, questionId)
 		assert.deepStrictEqual(labels, sortStringArrayByKeccak(['Apple', 'Banana', 'Cherry']), 'outcome labels should match')
 
 		// Binary outcome ['Yes','No'] is also accepted
 		await createQuestion(client, question, ['Yes', 'No'])
 		const questionId2 = getQuestionId(question, ['Yes', 'No'])
-		const labels2 = await getOutcomeLabels(client, questionId2)
+		const labels2 = await readOrdinaryLabels(client, questionId2)
 		assert.deepStrictEqual(labels2, ['Yes', 'No'], 'binary outcome labels should match')
 	})
 
@@ -735,18 +729,8 @@ describe('Question Data', () => {
 			args: [0n, MAX_UINT256],
 		})
 
-		const rawOutcomePage = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getOutcomeLabels',
-			address: getInfraContractAddresses().zoltarQuestionData,
-			args: [firstQuestionId, 1n, 5n],
-		})
-		const maxCountOutcomePage = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getOutcomeLabels',
-			address: getInfraContractAddresses().zoltarQuestionData,
-			args: [firstQuestionId, 1n, MAX_UINT256],
-		})
+		assert.deepStrictEqual(await readOrdinaryLabels(client, firstQuestionId), firstOutcomes)
+		assert.deepStrictEqual(await readOrdinaryLabels(client, secondQuestionId), secondOutcomes)
 		const firstPage = await client.readContract({
 			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
 			functionName: 'getQuestions',
@@ -756,9 +740,7 @@ describe('Question Data', () => {
 		assert.deepStrictEqual([...firstPage, ...rawQuestionPage], maxCountQuestionPage, 'adjacent pages must reconstruct the registry')
 
 		assert.deepStrictEqual(rawQuestionPage, [secondQuestionId], 'question paging should return only the remaining ids')
-		assert.deepStrictEqual(rawOutcomePage, [firstOutcomes[1], firstOutcomes[2]], 'outcome paging should return only the remaining labels')
 		assert.deepStrictEqual(maxCountQuestionPage, [firstQuestionId, secondQuestionId], 'question paging should clamp max count to available ids')
-		assert.deepStrictEqual(maxCountOutcomePage, [firstOutcomes[1], firstOutcomes[2]], 'outcome paging should clamp max count to available labels')
 	})
 
 	test('question registry, stored data, and malformed classifiers stay coherent across appends', async () => {
@@ -787,7 +769,7 @@ describe('Question Data', () => {
 
 		await createQuestion(client, baseQuestion, categoricalOutcomes)
 		const firstStoredData = await getQuestionData(client, firstQuestionId)
-		const firstStoredOutcomes = await getOutcomeLabels(client, firstQuestionId)
+		const firstStoredOutcomes = await readOrdinaryLabels(client, firstQuestionId)
 		await createQuestion(client, secondQuestion, categoricalOutcomes)
 		await createQuestion(client, scalarQuestion, ['Lower', 'Upper'])
 
@@ -808,7 +790,7 @@ describe('Question Data', () => {
 		assert.deepStrictEqual(appendedQuestionIds, expectedQuestionIds, 'question ids should be unique and preserve creation order')
 		assert.strictEqual(new Set(appendedQuestionIds).size, appendedQuestionIds.length, 'the question registry must not contain duplicate ids')
 		assert.deepStrictEqual(await getQuestionData(client, firstQuestionId), firstStoredData, 'later appends must not mutate stored question data')
-		assert.deepStrictEqual(await getOutcomeLabels(client, firstQuestionId), firstStoredOutcomes, 'later appends must not mutate stored outcome labels')
+		assert.deepStrictEqual(await readOrdinaryLabels(client, firstQuestionId), firstStoredOutcomes, 'later appends must not mutate stored outcome labels')
 
 		await assert.rejects(createQuestion(client, baseQuestion, categoricalOutcomes), /Question already exists and cannot be created twice/)
 		assert.strictEqual(

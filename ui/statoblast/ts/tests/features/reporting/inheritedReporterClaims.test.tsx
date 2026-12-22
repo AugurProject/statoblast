@@ -64,7 +64,7 @@ function installChain() {
 		getEscalationGameEndDate: 1n,
 		getForkThresholdAttoRep: 100n,
 		getForkTime: 0n,
-		getOutcomeLabels: ['Yes', 'No'],
+		getQuestionShape: { outcomeCount: 2n },
 		getOutcomeState: { balanceAttoRep: depositCount * rep },
 		hasReachedNonDecision: false,
 		nonDecisionThresholdAttoRep: 50n,
@@ -103,6 +103,7 @@ function installChain() {
 				getCode: async () => '0x1234',
 				readContract,
 				multicall: createMulticallStub(({ contracts }) => {
+					if (getContractFunctionName(contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 					if (getContractFunctionName(contracts[0]) === 'questionId') return [1n, game, 20n, 3n, origin, 5n, 0n, 1n, ledger]
 					return [['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''], 10n]
 				}),

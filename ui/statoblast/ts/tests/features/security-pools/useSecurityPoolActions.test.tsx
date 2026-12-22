@@ -1415,7 +1415,7 @@ test('registration explains the question outcomes and fork threshold before sign
 	source.setRead('isQuestionAllowed', true)
 	source.setRead('questionCreatedTimestamp', 1n)
 	source.setRead('getQuestionEndDate', now + 100n)
-	source.setRead('getOutcomeLabels', ['Yes', 'No', 'Other'])
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 3n })
 	source.setRead('getForkThresholdAttoRep', 4n * 10n ** 18n)
 	source.setRead('getUniverseTheoreticalSupplyAttoRep', 1_000_000n * 10n ** 18n)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
@@ -1423,7 +1423,7 @@ test('registration explains the question outcomes and fork threshold before sign
 		hook.state().setQuestionInput('7')
 	})
 	await waitFor(() => expect(hook.state().registerReason).toBe('Only one-tick Yes and No questions can be registered'))
-	source.setRead('getOutcomeLabels', ['Yes', 'No'])
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 2n })
 	source.setRead('getForkThresholdAttoRep', 2n * 10n ** 18n)
 	await act(() => {
 		hook.state().setQuestionInput('8')
@@ -1438,7 +1438,7 @@ test('registration explains the question outcomes and fork threshold before sign
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	source.setRead('getOutcomeLabels', ['No', 'Yes'])
+	source.setRead('getOutcomeLabel', 'No')
 	await act(async () => {
 		await hook.state().register()
 	})

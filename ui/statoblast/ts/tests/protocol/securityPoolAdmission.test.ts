@@ -66,8 +66,8 @@ test('registration requires strict escalation headroom above the supply-scaled i
 	for (const threshold of [10n * 10n ** 18n, 10n * 10n ** 18n + 1n]) {
 		const client = createMockReadClient(request => {
 			expect(request.blockNumber).toBe(99n)
-			if (request.functionName === 'questions') return ['', '', 0n, 1000n, 1n, 0n, 0n, '']
-			if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+			if (request.functionName === 'getQuestionShape') return { outcomeCount: 2n, numTicks: 1n }
+			if (request.functionName === 'getOutcomeLabel') return request.args?.[1] === 1n ? 'Yes' : 'No'
 			if (request.functionName === 'getForkThresholdAttoRep') return 2n * threshold
 			if (request.functionName === 'getUniverseTheoreticalSupplyAttoRep') return supply
 			throw new Error(`Unexpected eligibility read ${request.functionName}`)

@@ -1,3 +1,4 @@
+import { loadOutcomeLabels } from '@zoltar/ui-zoltar-shared/protocol/outcomeLabels.js'
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
 import { encodeAbiParameters, getAddress, keccak256, zeroAddress, type Address, type PublicClient } from '@zoltar/core-shared/evm/ethereum'
@@ -58,15 +59,6 @@ function getChildUniverseId(parentUniverseId: bigint, outcomeIndex: bigint) {
 	if (parentUniverseId < 0n || parentUniverseId > UINT256_MASK) throw new Error('Parent universe ID is outside uint256')
 	if (outcomeIndex < 0n || outcomeIndex >= 1n << 256n) throw new Error('Fork outcome is outside uint256')
 	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [parentUniverseId, outcomeIndex])))
-}
-
-async function loadOutcomeLabels(client: PublicClient, questionData: Address, questionId: bigint) {
-	const labels: string[] = []
-	for (let start = 0n; ; start += FORK_PAGE_SIZE) {
-		const page = await client.readContract({ abi: forkQuestionAbi, address: questionData, functionName: 'getOutcomeLabels', args: [questionId, start, FORK_PAGE_SIZE] })
-		labels.push(...page)
-		if (BigInt(page.length) < FORK_PAGE_SIZE) return labels
-	}
 }
 
 /** A migration always lands in a child universe with a canonical pool (it creates one in an active fork branch), so a universe without one holds nothing migrated. */

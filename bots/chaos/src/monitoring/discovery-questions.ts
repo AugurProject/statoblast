@@ -14,30 +14,20 @@ import { assertRegistryCountNotRegressed, collectCountedPages, cursorWithCanonic
 import { emptyCountedRegistryCursor, IMMUTABLE_TOPOLOGY_MAXIMUM_RECORD_BYTES, type CountedRegistryCursor } from './topology-schema.ts'
 
 const DISCOVERY_QUESTION_RESIDENT_UTF8_BYTES = 32 * 1024 * 1024
-const OUTCOME_LABEL_PAGE_SIZE = 256n
 const utf8Encoder = new TextEncoder()
 
-async function discoverOutcomeLabels(client: ChaosReadClient, questionData: Address, questionId: bigint, blockNumber: bigint, limits: DiscoveryLimits) {
-	const outcomeLabels: string[] = []
+async function discoverOutcomeLabels(client: ChaosReadClient, questionData: Address, questionId: bigint, blockNumber: bigint, limits: DiscoveryLimits, labelConcurrency: number) {
+	const registry = { abi: abis.zoltarQuestionDataAbi, address: questionData, blockNumber }
+	const { outcomeCount } = await client.readContract({ ...registry, args: [questionId], functionName: 'getQuestionShape' })
+	if (outcomeCount > BigInt(limits.maxOutcomeLabelsPerQuestion)) throw new Error(`Question ${questionId.toString()} exceeds the configured ${limits.maxOutcomeLabelsPerQuestion.toString()}-label discovery limit`)
 	let utf8Bytes = 0
-	for (;;) {
-		const remaining = limits.maxOutcomeLabelsPerQuestion - outcomeLabels.length
-		const requested = remaining === 0 ? 1n : BigInt(Math.min(remaining, Number(OUTCOME_LABEL_PAGE_SIZE)))
-		const page = await client.readContract({ abi: abis.zoltarQuestionDataAbi, address: questionData, args: [questionId, BigInt(outcomeLabels.length), requested], blockNumber, functionName: 'getOutcomeLabels' })
-		if (BigInt(page.length) > requested) throw new Error(`Question ${questionId.toString()} outcome-label page exceeded its requested size`)
-		if (remaining === 0) {
-			if (page.length === 0) return outcomeLabels
-			throw new Error(`Question ${questionId.toString()} exceeds the configured ${limits.maxOutcomeLabelsPerQuestion.toString()}-label discovery limit`)
-		}
-		for (const label of page) {
-			utf8Bytes += utf8Encoder.encode(label).byteLength
-			if (utf8Bytes > limits.maxOutcomeLabelUtf8BytesPerQuestion) {
-				throw new Error(`Question ${questionId.toString()} outcome labels exceed the configured ${limits.maxOutcomeLabelUtf8BytesPerQuestion.toString()}-byte UTF-8 discovery limit`)
-			}
-		}
-		outcomeLabels.push(...page)
-		if (BigInt(page.length) < requested) return outcomeLabels
-	}
+	const indices = Array.from({ length: Number(outcomeCount) }, (_, index) => BigInt(index + 1))
+	return await mapWithConcurrency(indices, labelConcurrency, async index => {
+		const label = await client.readContract({ ...registry, args: [questionId, index], functionName: 'getOutcomeLabel' })
+		utf8Bytes += utf8Encoder.encode(label).byteLength
+		if (utf8Bytes > limits.maxOutcomeLabelUtf8BytesPerQuestion) throw new Error(`Question ${questionId.toString()} outcome labels exceed the configured ${limits.maxOutcomeLabelUtf8BytesPerQuestion.toString()}-byte UTF-8 discovery limit`)
+		return label
+	})
 }
 
 export async function discoverQuestions({ context, blockNumber, limits, topology, mutation, issues }: DiscoveryRun) {
@@ -84,12 +74,16 @@ export async function discoverQuestions({ context, blockNumber, limits, topology
 		let residentBytes = topology.questions.reduce((total, question) => total + Buffer.byteLength(JSON.stringify(question), 'utf8'), 0)
 		let residentItems = topology.questions.reduce((total, question) => total + 1 + question.outcomeLabels.length, 0)
 		let overflowed = false
-		const discovered = await mapWithConcurrency(collected.values, DISCOVERY_RPC_CONCURRENCY, async questionId => {
+		// Share the label RPC budget across concurrent questions. A single
+		// wide question can still use every slot without multiplying fan-out.
+		const questionConcurrency = Math.min(collected.values.length, DISCOVERY_RPC_CONCURRENCY)
+		const labelConcurrency = Math.floor(DISCOVERY_RPC_CONCURRENCY / questionConcurrency)
+		const discovered = await mapWithConcurrency(collected.values, questionConcurrency, async questionId => {
 			if (overflowed) return undefined
 			const [question, createdAt, labels] = await drainConcurrent([
 				client.readContract({ abi: abis.zoltarQuestionDataAbi, address: deployments.questionData, args: [questionId], blockNumber, functionName: 'questions' }),
 				client.readContract({ abi: abis.zoltarQuestionDataAbi, address: deployments.questionData, args: [questionId], blockNumber, functionName: 'questionCreatedTimestamp' }),
-				discoverOutcomeLabels(client, deployments.questionData, questionId, blockNumber, limits),
+				discoverOutcomeLabels(client, deployments.questionData, questionId, blockNumber, limits, labelConcurrency),
 			])
 			const [, , startTime, endTime, numTicks, displayValueMin, displayValueMax] = question
 			let kind: QuestionSnapshot['kind'] = 'categorical'

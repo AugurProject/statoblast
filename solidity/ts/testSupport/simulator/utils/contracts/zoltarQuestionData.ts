@@ -4,7 +4,6 @@ import type { ZoltarQuestionData } from '@zoltar/zoltar-shared/questions/questio
 import { ZoltarQuestionData_ZoltarQuestionData } from '../../../../types/contractArtifact'
 import { type ReadClient, type WriteClient, writeContractAndWait } from '../clients'
 import { getInfraContractAddresses } from './deployStatoblast'
-import { CONTRACT_PAGE_SIZE } from './pagination'
 
 /** Categorical test question with empty metadata that opens immediately and ends at `endTime`. */
 export const makeQuestion = (title: string, endTime = 0n): ZoltarQuestionData => ({
@@ -18,22 +17,10 @@ export const makeQuestion = (title: string, endTime = 0n): ZoltarQuestionData =>
 	answerUnit: '',
 })
 
-export const getOutcomeLabels = async (client: ReadClient, questionId: bigint) => {
-	let currentIndex = 0n
-	const pages: string[] = []
-	do {
-		const returnedLabels = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getOutcomeLabels',
-			address: getInfraContractAddresses().zoltarQuestionData,
-			args: [questionId, currentIndex, CONTRACT_PAGE_SIZE],
-		})
-		const newLabels = returnedLabels.filter((label: string) => label !== '')
-		pages.push(...newLabels)
-		if (BigInt(returnedLabels.length) !== CONTRACT_PAGE_SIZE || BigInt(newLabels.length) !== CONTRACT_PAGE_SIZE) break
-		currentIndex += CONTRACT_PAGE_SIZE
-	} while (true)
-	return pages
+export const readOrdinaryLabels = async (client: ReadClient, questionId: bigint) => {
+	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData }
+	const { outcomeCount } = await client.readContract({ ...registry, functionName: 'getQuestionShape', args: [questionId] })
+	return Promise.all(Array.from({ length: Number(outcomeCount) }, (_, i) => client.readContract({ ...registry, functionName: 'getOutcomeLabel', args: [questionId, BigInt(i + 1)] })))
 }
 
 export const getQuestionData = async (client: ReadClient, questionId: bigint) => {
@@ -77,5 +64,5 @@ export async function readAnswerLabel(client: ReadClient, questionId: bigint, an
 		return formatScalarOutcomeIndexLabel(question, answer)
 	}
 	if (question.numTicks === 1n) return await client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [questionId, answer] })
-	return formatDistribution(await getOutcomeLabels(client, questionId), question.numTicks, answer)
+	return formatDistribution(await readOrdinaryLabels(client, questionId), question.numTicks, answer)
 }

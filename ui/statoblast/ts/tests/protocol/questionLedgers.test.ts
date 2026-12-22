@@ -17,7 +17,7 @@ function fixture({ forked = false, reporting = false, nonDecision = false, missi
 		},
 		readContract: async request => {
 			reads.push(request.functionName)
-			if (request.functionName !== 'getOutcomeLabels') expect(request.blockNumber).toBe(99n)
+			if (request.functionName !== 'getQuestionShape') expect(request.blockNumber).toBe(99n)
 			switch (request.functionName) {
 				case 'shareToken':
 					return token
@@ -35,13 +35,14 @@ function fixture({ forked = false, reporting = false, nonDecision = false, missi
 					return 3n
 				case 'questions':
 					return ['Question', 'Description', 1n, 2n, 2n, 0n, 2000n, '']
-				case 'getOutcomeLabels':
-					return ['Invalid', 'Yes', 'No']
+				case 'getQuestionShape':
+					return { outcomeCount: 2n }
 				default:
 					throw new Error(`Unexpected read ${request.functionName}`)
 			}
 		},
 		multicall: async request => {
+			if (request.contracts[0]?.functionName === 'getOutcomeLabel') return ['Yes', 'No']
 			if (request.contracts[0]?.functionName !== 'questions') expect(request.blockNumber).toBe(99n)
 			return request.contracts.map(call => {
 				reads.push(call.functionName)

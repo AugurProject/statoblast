@@ -1,9 +1,10 @@
+import { readLabelRange } from './outcomeLabels.js'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
 import type { ForkQuestionDetails, ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
 import { readRequiredMulticall } from './core.js'
-import { formatCategoricalOutcomeLabel, getMarketType, isDistribution } from './helpers.js'
+import { formatCategoricalOutcomeLabel, getMarketType } from './helpers.js'
 
 export const UNIVERSE_OUTCOME_PAGE_SIZE = 10n
 
@@ -22,25 +23,24 @@ export async function loadUniverseOutcomePage(client: Pick<ReadClient, 'readCont
 	])
 	const [forkTime, questionId] = universe
 	if (forkTime === 0n) return { choices: [], hasNextPage: false, question: undefined }
-	const [storedQuestion, createdAt, firstLabels] = await readRequiredMulticall(client, [
+	const [storedQuestion, createdAt, shape] = await readRequiredMulticall(client, [
 		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'questions', args: [questionId] },
 		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'questionCreatedTimestamp', args: [questionId] },
-		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n] },
+		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getQuestionShape', args: [questionId] },
 	])
 	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = storedQuestion
 	const questionData = { title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }
-	const question: ForkQuestionDetails = { ...questionData, createdAt, questionId: formatQuestionIdHex(questionId), marketType: getMarketType(questionData, firstLabels), outcomeLabels: firstLabels, outcomesComplete: start === 0n }
-	if (question.marketType === 'scalar') return { choices: [], hasNextPage: false, question }
-	if (isDistribution(question)) {
-		const labels = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, 0n, (1n << 256n) - 1n] })
-		return { choices: [], hasNextPage: false, question: { ...question, outcomeLabels: labels, outcomesComplete: true } }
-	}
-	const labelStart = start === 0n ? 0n : start - 1n
-	const labels = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: questionDataAddress, functionName: 'getOutcomeLabels', args: [questionId, labelStart, UNIVERSE_OUTCOME_PAGE_SIZE + 1n] })
-	const candidates = labels.map((label, index) => ({ label, outcomeIndex: labelStart + BigInt(index) + 1n }))
-	if (start === 0n) candidates.unshift({ label: 'Invalid', outcomeIndex: 0n })
-	const hasNextPage = candidates.length > Number(UNIVERSE_OUTCOME_PAGE_SIZE)
-	const outcomes = candidates.slice(0, Number(UNIVERSE_OUTCOME_PAGE_SIZE))
+	const { outcomeCount } = shape
+	const fullQuestion = shape.hasDisplayRange || numTicks > 1n || outcomeCount === 2n
+	const last = start + UNIVERSE_OUTCOME_PAGE_SIZE - 1n
+	const labels = await readLabelRange(client, questionDataAddress, questionId, fullQuestion || start === 0n ? 1n : start, fullQuestion || last > outcomeCount ? outcomeCount : last)
+	const question: ForkQuestionDetails = { ...questionData, createdAt, questionId: formatQuestionIdHex(questionId), marketType: fullQuestion ? getMarketType(questionData, labels) : 'categorical', outcomeLabels: labels, outcomesComplete: true }
+	if (shape.hasDisplayRange || numTicks > 1n) return { choices: [], hasNextPage: false, question }
+	const first = start === 0n ? 1n : start
+	const visible = fullQuestion ? labels.slice(Number(first - 1n)) : labels
+	const outcomes = visible.map((label, index) => ({ label, outcomeIndex: first + BigInt(index) }))
+	if (start === 0n) outcomes.unshift({ label: 'Invalid', outcomeIndex: 0n })
+	const hasNextPage = last < outcomeCount
 	const pageQuestion: ForkQuestionDetails = { ...question, outcomeLabels: outcomes.map(outcome => outcome.label), outcomesComplete: start === 0n && !hasNextPage }
 	if (outcomes.length === 0) return { choices: [], hasNextPage, question: pageQuestion }
 	const childIds = await readRequiredMulticall(

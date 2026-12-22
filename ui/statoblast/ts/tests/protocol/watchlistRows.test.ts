@@ -173,18 +173,13 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 	})
 }
 
-test('fork choices format paginated splits off-chain and tolerate an unavailable page', async () => {
+test('fork choices format splits off-chain and tolerate unavailable labels', async () => {
 	const question = ['Fork', '', 0n, 1n, 2n, 0n, 0n, ''] as const
 	const labels = Array.from({ length: 31 }, (_, i) => 'Team ' + i)
 	const readLabel = async () => {
 		throw new Error('A split answer is not a label index')
 	}
-	const pages: bigint[] = []
-	const name = await readForkLabel(question, 2n, readLabel, async (start, size) => {
-		pages.push(start)
-		return labels.slice(Number(start), Number(start + size))
-	})
-	expect(pages).toEqual([0n, 30n])
+	const name = await readForkLabel(question, 2n, readLabel, async () => labels)
 	expect(name).toBe(labels.map((label, index) => label + (index < 2 ? ': 1' : ': 0')).join(', '))
 	expect(await readForkLabel(question, 2n, readLabel, async () => undefined)).toBeUndefined()
 	expect(await readForkLabel(question, 0n, readLabel, readLabel)).toBe('Invalid')

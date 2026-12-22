@@ -100,7 +100,7 @@ function getCategoricalOutcomeLabels(form: MarketFormState) {
 	if (categoricalTicks(form) === 1n && sortedOutcomeLabels.length === binaryOutcomeLabels.length && sortedOutcomeLabels.every((label, index) => label === binaryOutcomeLabels[index])) throw new Error(marketCopy.yesNoOutcomesMakeBinaryError)
 	return sortedOutcomeLabels
 }
-function getOutcomeLabels(form: MarketFormState) {
+function getMarketCreationOutcomeLabels(form: MarketFormState) {
 	switch (form.marketType) {
 		case 'binary':
 			return getBinaryOutcomeLabels()
@@ -111,10 +111,6 @@ function getOutcomeLabels(form: MarketFormState) {
 		default:
 			return assertNever(form.marketType)
 	}
-}
-
-function getMarketCreationOutcomeLabels(form: MarketFormState) {
-	return getOutcomeLabels(form)
 }
 
 export function hasMarketEndTimePassed(form: MarketFormState, currentTimestamp: bigint | undefined) {
