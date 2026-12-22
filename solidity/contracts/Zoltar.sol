@@ -182,7 +182,12 @@ contract Zoltar {
 	/// @notice Forks an unforked universe on an ended question, burning the fork threshold from the caller and crediting it to migration net of the burn haircut.
 	function forkUniverse(uint256 universeId, uint256 questionId, uint256 maximumThresholdAttoRep) external {
 		Universe storage universe = _knownUniverse(universeId);
-		_requireForkable(universe, questionId);
+		require(universe.forkTime == 0, 'Universe already forked');
+		// Any existing ended question may fork any unforked universe.
+		// Downstream protocols enforce stricter universe/question relationships.
+		uint256 endTime = zoltarQuestionData.getQuestionEndDate(questionId);
+		require(block.timestamp >= endTime, 'Question has not ended, so it cannot force a fork yet');
+
 		uint256 supplyAttoRep = getUniverseTheoreticalSupplyAttoRep(universeId);
 		// Capture the external baseline before fork time switches supply reads.
 		if (universeId == 0) grossGenesisAtForkAttoRep = supplyAttoRep + supplyTotals[0].permanentBurnAttoRep;
@@ -198,14 +203,6 @@ contract Zoltar {
 		totals.forkHaircutAttoRep = quote.haircutAttoRep;
 		totals.childSupplyCapAttoRep = quote.childSupplyCapAttoRep;
 		emit UniverseForked(msg.sender, universeId, questionId, block.timestamp, quote.thresholdAttoRep, quote.migrationCreditAttoRep, supplyAttoRep - quote.thresholdAttoRep);
-	}
-
-	function _requireForkable(Universe storage universe, uint256 questionId) private view {
-		require(universe.forkTime == 0, 'Universe already forked');
-		// Any existing ended question may fork any unforked universe.
-		// Downstream protocols enforce stricter universe/question relationships.
-		uint256 endTime = zoltarQuestionData.getQuestionEndDate(questionId);
-		require(block.timestamp >= endTime, 'Question has not ended, so it cannot force a fork yet');
 	}
 
 	/// @notice Burns the caller's REP in `universeId` without creating migration credit.
@@ -274,15 +271,13 @@ contract Zoltar {
 	function getDeployedChildUniverses(uint256 universeId, uint256 startIndex, uint256 count) external view returns (uint256[] memory childUniverseIds, Universe[] memory childUniverses) {
 		_knownUniverse(universeId);
 		uint256[] storage deployedIds = deployedChildUniverseIds[universeId];
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, count, deployedIds.length);
-		uint256 resultLength = iterateUntil - startIndex;
+		uint256 resultLength = Pagination.sliceEnd(startIndex, count, deployedIds.length) - startIndex;
 		childUniverseIds = new uint256[](resultLength);
 		childUniverses = new Universe[](resultLength);
-		for (uint256 i = startIndex; i < iterateUntil; i++) {
-			uint256 resultIndex = i - startIndex;
-			uint256 childUniverseId = deployedIds[i];
-			childUniverseIds[resultIndex] = childUniverseId;
-			childUniverses[resultIndex] = universes[childUniverseId];
+		for (uint256 i; i < resultLength; i++) {
+			uint256 id = deployedIds[startIndex + i];
+			childUniverseIds[i] = id;
+			childUniverses[i] = universes[id];
 		}
 	}
 

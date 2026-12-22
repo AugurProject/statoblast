@@ -727,7 +727,7 @@ describe('Question Data', () => {
 		assert.deepStrictEqual(labels2, ['Yes', 'No'], 'binary outcome labels should match')
 	})
 
-	test('getQuestionsByIds preserves order, duplicates and signed fields and rejects unknown IDs', async () => {
+	test('getQuestionsByIds preserves order, duplicates and signed fields and flags missing IDs individually', async () => {
 		const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData }
 		const batch = (ids: bigint[]) => client.readContract({ ...registry, functionName: 'getQuestionsByIds', args: [ids] })
 		const binary = await futureQuestion({ title: 'Binary', startTime: 0n, endTime: 0n })
@@ -736,9 +736,14 @@ describe('Question Data', () => {
 		const scalarId = getQuestionId(scalar, ['Lower', 'Upper'])
 		expect(await batch([])).toEqual([])
 		await createQuestion(client, binary, ['Yes', 'No'])
-		await assert.rejects(batch([binaryId, scalarId, binaryId]), /Question does not exist/)
+		const createdAt = (id: bigint) => client.readContract({ ...registry, functionName: 'questionCreatedTimestamp', args: [id] })
+		const binaryResult = { exists: true, createdAt: await createdAt(binaryId), outcomeCount: 2n, question: binary }
+		const missing = { exists: false, createdAt: 0n, outcomeCount: 0n, question: { title: '', description: '', startTime: 0n, endTime: 0n, numTicks: 0n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' } }
+		expect(await batch([binaryId, scalarId, binaryId])).toEqual([binaryResult, missing, binaryResult])
+		expect(await batch([scalarId, scalarId])).toEqual([missing, missing])
 		await createQuestion(client, scalar, ['Lower', 'Upper'])
-		expect(await batch([scalarId, binaryId, scalarId])).toEqual([scalar, binary, scalar])
+		const scalarResult = { exists: true, createdAt: await createdAt(scalarId), outcomeCount: 2n, question: scalar }
+		expect(await batch([scalarId, binaryId, scalarId])).toEqual([scalarResult, binaryResult, scalarResult])
 	})
 
 	test('question pagination returns exact-length pages without zero padding', async () => {

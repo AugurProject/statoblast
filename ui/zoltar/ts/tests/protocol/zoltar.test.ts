@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'bun:test'
 import { getScalarOutcomeIndex } from '@zoltar/ui-core-shared/lib/scalarOutcome.js'
 import { getAddress, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import { loadMarketDetails, loadZoltarQuestionPage, loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
+import { loadAllZoltarQuestions, loadMarketDetails, loadZoltarQuestionPage, loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 
 const QUESTION_TUPLE_BINARY = ['Binary question', 'desc', 1n, 2n, 1n, 0n, 100n, '']
@@ -137,26 +137,71 @@ describe('zoltar contract helpers', () => {
 		expect(readContractCalls).toEqual(['labels'])
 	})
 
-	test('loadZoltarQuestionPage loads only the requested page of questions', async () => {
+	const binaryResult = {
+		exists: true,
+		createdAt: 9n,
+		outcomeCount: 2n,
+		question: { title: 'Binary', description: '', startTime: 0n, endTime: 0n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' },
+	}
+
+	test('loadZoltarQuestionPage batches the requested IDs and skips missing entries without shifting later labels', async () => {
+		const labelIds: unknown[] = []
 		const client = createReadClient({
-			multicallResponses: [
-				[QUESTION_TUPLE_BINARY, 1n],
-				[QUESTION_TUPLE_SCALAR, 1n],
-			],
+			multicallResponses: [],
 			readContractHandlers: {
-				getQuestionCount: async () => 5n,
-				getQuestions: async () => [101n, 102n],
-				getQuestionShape: async () => ({ outcomeCount: 2n }),
-				labels: async () => ['Yes', 'No'],
+				getQuestionCount: async () => 6n,
+				getQuestions: async request => {
+					expect(request.args).toEqual([3n, 3n])
+					return [101n, 102n, 103n]
+				},
+				getQuestionsByIds: async request => {
+					expect(request.args).toEqual([[101n, 102n, 103n]])
+					return [binaryResult, { exists: false, createdAt: 0n, outcomeCount: 0n }, { ...binaryResult, createdAt: 12n, question: { ...binaryResult.question, title: 'Scalar', numTicks: 10n, displayValueMin: -5n, displayValueMax: 5n } }]
+				},
+				labels: async request => {
+					const id = request.args?.[0]
+					labelIds.push(id)
+					return id === 101n ? ['Yes', 'No'] : ['Lower', 'Upper']
+				},
 			},
 		})
 
-		const page = await loadZoltarQuestionPage(client, 1, 2)
-
-		expect(page.questionCount).toBe(5n)
+		const page = await loadZoltarQuestionPage(client, 1, 3)
+		expect(page.questionCount).toBe(6n)
 		expect(page.pageIndex).toBe(1)
-		expect(page.pageSize).toBe(2)
-		expect(page.questions.map(question => question.questionId)).toEqual(['0x65', '0x66'])
+		expect(page.pageSize).toBe(3)
+		expect(labelIds).toEqual([101n, 103n])
+		expect(page.questions.map(q => [q.questionId, q.title, q.marketType, q.createdAt])).toEqual([
+			['0x65', 'Binary', 'binary', 9n],
+			['0x67', 'Scalar', 'scalar', 12n],
+		])
+	})
+
+	test('loadAllZoltarQuestions bounds each record batch and preserves order across pages', async () => {
+		const ids = Array.from({ length: 31 }, (_, i) => BigInt(i + 1))
+		const batches: unknown[] = []
+		const client = createReadClient({
+			multicallResponses: [],
+			readContractHandlers: {
+				getQuestionCount: async () => 31n,
+				getQuestions: async request => (request.args?.[0] === 0n ? ids.slice(0, 30) : ids.slice(30)),
+				getQuestionsByIds: async request => {
+					const page = request.args?.[0]
+					if (!Array.isArray(page)) throw new Error('Expected question IDs')
+					batches.push(page)
+					return page.map(() => binaryResult)
+				},
+				labels: async () => ['Yes', 'No'],
+			},
+		})
+		const questions = await loadAllZoltarQuestions(client)
+		expect(batches).toEqual([ids.slice(0, 30), ids.slice(30)])
+		expect(questions.map(q => q.questionId)).toEqual(ids.map(id => '0x' + id.toString(16)))
+	})
+
+	test('a truncated question batch cannot silently drop records', async () => {
+		const client = createReadClient({ multicallResponses: [], readContractHandlers: { getQuestionCount: async () => 1n, getQuestions: async () => [1n], getQuestionsByIds: async () => [] } })
+		await expect(loadZoltarQuestionPage(client, 0, 1)).rejects.toThrow('Unexpected question batch length')
 	})
 
 	test('loadZoltarQuestionPage preserves exact offsets above the safe multiplication range', async () => {

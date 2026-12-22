@@ -43,44 +43,33 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	return step.address
 }
 
-async function loadQuestionIds(client: ReadClient): Promise<bigint[]> {
-	const questionCount = await client.readContract({
-		abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-		functionName: 'getQuestionCount',
-		address: getDeploymentStepAddress('zoltarQuestionData'),
-		args: [],
-	})
-
-	let currentIndex = 0n
-	const questionIds: bigint[] = []
-	while (currentIndex < questionCount) {
-		const page = await client.readContract({
-			abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-			functionName: 'getQuestions',
-			address: getDeploymentStepAddress('zoltarQuestionData'),
-			args: [currentIndex, CONTRACT_PAGE_SIZE],
-		})
-		if (!Array.isArray(page)) throw new Error('Unexpected question id page response')
-		if (!page.every((questionId): questionId is bigint => typeof questionId === 'bigint')) throw new Error('Unexpected question id page response')
-		questionIds.push(...page)
-		if (BigInt(page.length) !== CONTRACT_PAGE_SIZE) break
-		currentIndex += CONTRACT_PAGE_SIZE
+async function loadQuestionRange(client: ReadClient, start: bigint, count: bigint): Promise<MarketDetails[]> {
+	const address = getDeploymentStepAddress('zoltarQuestionData')
+	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address }
+	const questions: MarketDetails[] = []
+	for (let offset = 0n; offset < count; offset += CONTRACT_PAGE_SIZE) {
+		const size = count - offset < CONTRACT_PAGE_SIZE ? count - offset : CONTRACT_PAGE_SIZE
+		const ids = requireBigintArray(await client.readContract({ ...registry, functionName: 'getQuestions', args: [start + offset, size] }), 'question id page')
+		if (ids.length === 0) break
+		const results = await client.readContract({ ...registry, functionName: 'getQuestionsByIds', args: [ids] })
+		if (results.length !== ids.length) throw new Error('Unexpected question batch length')
+		const page = await Promise.all(
+			results.map(async ({ exists, question, createdAt, outcomeCount }, index) => {
+				if (!exists) return undefined
+				const id = ids[index]
+				if (id === undefined) throw new Error('Missing question ID')
+				const labels = await readLabelRange(client, address, id, 1n, outcomeCount)
+				return marketDetails(id, question, createdAt, labels, exists)
+			}),
+		)
+		for (const entry of page) if (entry !== undefined) questions.push(entry)
+		if (BigInt(ids.length) < size) break
 	}
-
-	return questionIds
+	return questions
 }
 
-async function loadQuestionIdsPage(client: ReadClient, startIndex: bigint, count: bigint) {
-	if (count === 0n) return []
-	const page = await client.readContract({
-		abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-		functionName: 'getQuestions',
-		address: getDeploymentStepAddress('zoltarQuestionData'),
-		args: [startIndex, count],
-	})
-	if (!Array.isArray(page)) throw new Error('Unexpected question id page response')
-	if (!page.every((questionId): questionId is bigint => typeof questionId === 'bigint')) throw new Error('Unexpected question id page response')
-	return page
+function marketDetails(id: bigint, question: QuestionData, createdAt: bigint, outcomeLabels: string[], exists: boolean): MarketDetails {
+	return { ...question, createdAt, exists, marketType: getMarketType(question, outcomeLabels), outcomeLabels, questionId: formatQuestionIdHex(id) }
 }
 
 export async function loadMarketDetails(client: ReadClient, questionId: bigint, blockNumber?: bigint): Promise<MarketDetails> {
@@ -108,26 +97,11 @@ export async function loadMarketDetails(client: ReadClient, questionId: bigint, 
 	const exists = createdAt > 0n || title !== '' || description !== '' || startTime !== 0n || endTime !== 0n || numTicks !== 0n
 	const outcomeLabels = exists ? await loadOutcomeLabels(client, getDeploymentStepAddress('zoltarQuestionData'), questionId, blockNumber) : []
 
-	return {
-		answerUnit,
-		createdAt,
-		description,
-		displayValueMax,
-		displayValueMin,
-		endTime,
-		exists,
-		marketType: getMarketType({ title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }, outcomeLabels),
-		outcomeLabels,
-		numTicks,
-		questionId: formatQuestionIdHex(questionId),
-		startTime,
-		title,
-	}
+	return marketDetails(questionId, { title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }, createdAt, outcomeLabels, exists)
 }
 
 export async function loadAllZoltarQuestions(client: ReadClient): Promise<MarketDetails[]> {
-	const questionIds = await loadQuestionIds(client)
-	return await Promise.all(questionIds.map(async questionId => await loadMarketDetails(client, questionId)))
+	return await loadQuestionRange(client, 0n, await loadZoltarQuestionCount(client))
 }
 
 export async function loadZoltarQuestionCount(client: ReadClient) {
@@ -151,12 +125,11 @@ export async function loadZoltarQuestionPage(client: ReadClient, pageIndex: numb
 		}
 	}
 	const count = questionCount - startIndex < BigInt(pageSize) ? questionCount - startIndex : BigInt(pageSize)
-	const questionIds = await loadQuestionIdsPage(client, startIndex, count)
 	return {
 		pageIndex,
 		pageSize,
 		questionCount,
-		questions: await Promise.all(questionIds.map(async questionId => await loadMarketDetails(client, questionId))),
+		questions: await loadQuestionRange(client, startIndex, count),
 	}
 }
 

@@ -20,6 +20,13 @@ contract ZoltarQuestionData {
 		string answerUnit;
 	}
 
+	struct QuestionResult {
+		bool exists;
+		uint256 createdAt;
+		uint256 outcomeCount;
+		QuestionData question;
+	}
+
 	struct QuestionShape {
 		uint256 outcomeCount;
 		uint256 numTicks;
@@ -99,14 +106,14 @@ contract ZoltarQuestionData {
 		return Pagination.questionPage(questionIds, startIndex, numberOfEntries);
 	}
 
-	/// @notice Returns question data in request order, including duplicates. An unknown ID reverts the batch.
-	/// @dev Callers choose the batch size. Outcome labels are read separately with getOutcomeLabel.
-	function getQuestionsByIds(uint256[] calldata ids) external view returns (QuestionData[] memory results) {
-		results = new QuestionData[](ids.length);
+	/// @notice One result per requested ID, in order. Unknown IDs have exists=false and zero or empty fields.
+	/// @dev The outcome count excludes Invalid. Read individual labels with getOutcomeLabel.
+	function getQuestionsByIds(uint256[] calldata ids) external view returns (QuestionResult[] memory results) {
+		results = new QuestionResult[](ids.length);
 		for (uint256 i; i < ids.length; i++) {
 			uint256 id = ids[i];
-			_requireQuestion(id);
-			results[i] = questions[id];
+			if (maxAnswer[id] == 0) continue;
+			results[i] = QuestionResult(true, questionCreatedTimestamp[id], outcomeLabels[id].length, questions[id]);
 		}
 	}
 
