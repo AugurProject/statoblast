@@ -36,7 +36,7 @@ type ScalarQuestion = { answerUnit: string; numTicks: bigint; displayValueMin: b
 
 /** Renders a scalar fork whose single outcome page carries `question`; child universes resolve through `loadOutcome`. */
 async function renderScalarFork(question: ScalarQuestion, loadOutcome: NonNullable<Parameters<typeof UniverseOutcomeNavigation>[0]['loadOutcome']>) {
-	const loadPage = async () => ({ ...page, choices: [], hasNextPage: false, question: createMarketDetails({ ...question, marketType: 'scalar', outcomeLabels: [] }) })
+	const loadPage = async () => ({ ...page, choices: [], hasNextPage: false, question: createMarketDetails({ ...question, marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'] }) })
 	return lifecycle.trackRendered(await renderIntoDocument(<UniverseOutcomeNavigation universe={universe} loadPage={loadPage} loadOutcome={loadOutcome} />))
 }
 

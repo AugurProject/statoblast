@@ -11,7 +11,7 @@ import { getInfraContractAddresses } from './deploymentHelpers.js'
 
 const sharedFeedLinkAbi = [
 	{ type: 'function', name: 'securityPool', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 	{ type: 'function', name: 'priceValidityWindowSeconds', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 	{ type: 'function', name: 'reportCallback', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
 ] as const

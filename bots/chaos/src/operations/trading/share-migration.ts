@@ -1,3 +1,4 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { shareTokenAbi } from '@zoltar/bot-shared/contracts/abi'
 import { zeroAddress } from '@zoltar/bot-shared/ethereum'
 import { validForkOutcomeRoutes } from '../fork-outcomes.ts'
@@ -8,6 +9,7 @@ import type { EcosystemSnapshot, OperationDefinition, PoolSnapshot, ShareInvento
 type ShareMigrationRoute = {
 	deadline?: bigint
 	fromId: bigint
+	sourceOutcome: 0 | 1 | 2
 	shares: ShareInventory
 	sourceBalance: bigint
 	targetOutcome: string
@@ -39,7 +41,7 @@ function shareMigrationRoutes(snapshot: EcosystemSnapshot): ShareMigrationRoute[
 				if (progress > sourceBalance) throw new Error(`Share migration progress for ${pool.address} route ${sourceOutcome.toString()}:${targetOutcome} exceeds the wallet source balance`)
 				if (progress === sourceBalance) return []
 				const availability = shareMigrationRouteAvailability(pool, targetOutcome)
-				return availability === undefined ? [] : [{ ...availability, fromId: shareTokenId(pool.universeId, sourceOutcome), shares, sourceBalance, targetOutcome }]
+				return availability === undefined ? [] : [{ ...availability, sourceOutcome: shareOutcome(sourceOutcome), fromId: shareTokenId(pool.universeId, sourceOutcome), shares, sourceBalance, targetOutcome }]
 			})
 		})
 	})
@@ -61,7 +63,7 @@ export const migrateShares: OperationDefinition = {
 			steps: [
 				encodeStep({
 					abi: shareTokenAbi,
-					args: [route.fromId, [BigInt(route.targetOutcome)]],
+					args: [BigInt(route.shares.universeId), route.sourceOutcome, [BigInt(route.targetOutcome)]],
 					evidence: [eventEvidence(route.shares.shareToken, 'Migrate(address,uint256,uint256,uint256)')],
 					functionName: 'migrate',
 					id: 'migrate-shares',

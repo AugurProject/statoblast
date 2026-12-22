@@ -156,16 +156,19 @@ test('question text, timing, labels, and scalar bounds are encoded before comput
 		else custom['labels'] = kind === 'binary' ? '["Cold","Hot"]' : '["Cold","Warm","Hot"]'
 		const plan = build(`zoltar.question.create-${kind}`, custom)
 		expect(transaction(plan).args[0]).toMatchObject({ title: 'Custom question', description: '', startTime: 2000001000n, endTime: 2000002000n })
-		if (kind === 'scalar') expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
-		else {
+		if (kind === 'scalar') {
+			expect(transaction(plan).args[1]).toEqual(['Lower', 'Upper'])
+			expect(transaction(plan).args[0]).toMatchObject({ answerUnit: 'degrees', numTicks: 40n, displayValueMin: -10n, displayValueMax: 30n })
+		} else {
 			const labels = transaction(plan).args[1]
 			if (!Array.isArray(labels)) throw new Error('Missing labels')
-			expect(new Set(labels)).toEqual(new Set(kind === 'binary' ? ['Cold', 'Hot'] : ['Cold', 'Warm', 'Hot']))
+			expect(labels).toEqual(kind === 'binary' ? ['Hot', 'Cold'] : ['Hot', 'Warm', 'Cold'])
 		}
 	}
 	expect(() => build('zoltar.question.create-scalar', { displayValueMin: '200', displayValueMax: '100' })).toThrow('maximum')
 	expect(() => build('zoltar.question.create-binary', { startTime: '200', endTime: '100' })).toThrow('end time')
 	expect(() => build('zoltar.question.create-binary', { labels: '["Same","Same"]' })).toThrow('distinct')
+	expect(() => build('zoltar.question.create-binary', { labels: '["Same","SAME"]' })).toThrow('distinct')
 })
 
 test('trading controls affect amounts, direction, quote bounds, and deadlines', () => {

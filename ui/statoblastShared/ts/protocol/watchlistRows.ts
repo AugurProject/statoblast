@@ -1,3 +1,5 @@
+import { outcomeLabelBatches } from '@zoltar/ui-zoltar-shared/protocol/outcomeLabels.js'
+import { readForkLabel } from './securityPoolFork.js'
 import { watchlistErrors } from '../copy/protocolErrors.js'
 import { identifySecurityPoolAdmission } from './securityPoolAdmission.js'
 import { getAddress, isAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -199,11 +201,36 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 	const [outcome, recorded] = choice.result
 	fields.forkChoiceRecorded = recorded
 	if (!recorded) return fields
-	const [label, child] = await read([
-		{ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: fork.zoltarQuestionData, functionName: 'getAnswerOptionName', args: [universe.forkQuestionId, outcome] },
+	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: fork.zoltarQuestionData }
+	const [question, child] = await read([
+		{ ...registry, functionName: 'questions', args: [universe.forkQuestionId] },
 		{ ...fork.universeContract, functionName: 'getChildUniverseId', args: [universeId, outcome] },
 	])
-	if (label.status === 'success' && label.result !== '') fields.forkChoiceOutcome = label.result
+	if (question.status === 'success') {
+		const label = await readForkLabel(
+			question.result,
+			outcome,
+			async () => {
+				const [value] = await read([{ ...registry, functionName: 'getOutcomeLabel', args: [universe.forkQuestionId, outcome] }])
+				return value.status === 'success' ? value.result : undefined
+			},
+			async () => {
+				const [shape] = await read([{ ...registry, functionName: 'getQuestionShape', args: [universe.forkQuestionId] }])
+				if (shape.status !== 'success') return undefined
+				const labels: string[] = []
+				for (const calls of outcomeLabelBatches(registry.address, universe.forkQuestionId, 1n, shape.result.outcomeCount)) {
+					const batch = await read(calls)
+					if (batch.length !== calls.length) return undefined
+					for (const result of batch) {
+						if (result.status !== 'success') return undefined
+						labels.push(result.result)
+					}
+				}
+				return labels
+			},
+		)
+		if (label) fields.forkChoiceOutcome = label
+	}
 	if (child.status === 'success') {
 		fields.forkChildUniverse = child.result
 		const [branch, ready] = await read([

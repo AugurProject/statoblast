@@ -1,32 +1,44 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { ConstantSumOutcomes } from './ConstantSumOutcomes.sol';
 import { Pagination } from './Pagination.sol';
-import { ScalarOutcomes } from './ScalarOutcomes.sol';
+import { Math } from './statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
-/// @notice Content-addressed questions. An empty label list selects scalar answers.
+/// @notice Content-addressed questions. Every question stores its ordinary outcome labels explicitly.
 /// @dev The ID commits to the original labels and their order. Normalization
 /// is used only to reject ambiguous labels, never to rewrite the question.
 contract ZoltarQuestionData {
-	uint256 private constant PAYOUT_BITS = 120;
-	uint256 private constant SCALAR_FLAG_BIT = 255;
-	uint256 private constant SCALAR_RESERVED_BITS_MASK = ((uint256(1) << 15) - 1) << 240;
-
 	struct QuestionData {
 		string title;
 		string description;
 		uint48 startTime;
 		uint48 endTime;
-		uint120 numTicks;
+		uint256 numTicks;
 		int256 displayValueMin;
 		int256 displayValueMax;
 		string answerUnit;
+	}
+
+	struct QuestionResult {
+		bool exists;
+		uint256 createdAt;
+		uint256 outcomeCount;
+		QuestionData question;
+	}
+
+	struct QuestionShape {
+		uint256 outcomeCount;
+		uint256 numTicks;
+		uint256 maxAnswer;
+		bool hasDisplayRange;
 	}
 
 	// Each mapping is keyed by the question ID returned by getQuestionId.
 	mapping(uint256 => uint256) public questionCreatedTimestamp;
 	mapping(uint256 => string[]) private outcomeLabels;
 	mapping(uint256 => QuestionData) public questions;
+	mapping(uint256 => uint256) public maxAnswer;
 	uint256[] private questionIds;
 
 	event QuestionCreated(uint256 indexed questionId, uint256 createdTimestamp, QuestionData questionData, string[] outcomeOptions);
@@ -37,25 +49,26 @@ contract ZoltarQuestionData {
 
 	function createQuestion(QuestionData memory questionData, string[] calldata outcomeOptions) external returns (uint256) {
 		uint256 questionId = getQuestionId(questionData, outcomeOptions);
-		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
+		require(maxAnswer[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
-		if (outcomeOptions.length == 0) {
+		maxAnswer[questionId] = ConstantSumOutcomes.maxAnswer(questionData.numTicks, outcomeOptions.length);
+		// Range metadata fixes the label order so the second weight increases
+		// with the displayed value. Other questions use canonical hash order.
+		if (questionData.displayValueMin != 0 || questionData.displayValueMax != 0 || bytes(questionData.answerUnit).length != 0) {
+			require(outcomeOptions.length == 2 && keccak256(bytes(outcomeOptions[0])) == keccak256('Lower') && keccak256(bytes(outcomeOptions[1])) == keccak256('Upper'), 'Range metadata requires Lower and Upper');
 			require(questionData.displayValueMax > questionData.displayValueMin, 'Scalar question display max must be greater than display min');
-			require(questionData.numTicks > 0, 'Scalar question numTicks must be positive');
 		} else {
-			require(questionData.numTicks == 0 && questionData.displayValueMin == 0 && questionData.displayValueMax == 0 && bytes(questionData.answerUnit).length == 0, 'Categorical scalar fields must be zero or empty');
-			uint256 previousOrderingHash = type(uint256).max;
-			bytes32[] memory identityHashes = new bytes32[](outcomeOptions.length);
-			for (uint256 index = 0; index < outcomeOptions.length; index++) {
-				bytes32 identityHash = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
-				for (uint256 previousIndex; previousIndex < index; previousIndex++) require(identityHashes[previousIndex] != identityHash, 'Outcome labels must be unique ignoring case');
-				identityHashes[index] = identityHash;
-				uint256 orderingHash = uint256(keccak256(abi.encode(outcomeOptions[index])));
-				require(orderingHash < previousOrderingHash, 'Outcome option hashes must be provided in descending sorted order');
-				previousOrderingHash = orderingHash;
+			bytes32 previous;
+			for (uint256 index; index < outcomeOptions.length; index++) {
+				bytes32 identity = _validatedOutcomeLabelHash(bytes(outcomeOptions[index]));
+				if (index != 0) {
+					require(identity != previous, 'Outcome labels must be unique ignoring case');
+					require(identity < previous, 'Outcome option hashes must be provided in descending sorted order');
+				}
+				previous = identity;
 			}
-			outcomeLabels[questionId] = outcomeOptions;
 		}
+		outcomeLabels[questionId] = outcomeOptions;
 		questions[questionId] = questionData;
 		questionCreatedTimestamp[questionId] = block.timestamp;
 		questionIds.push(questionId);
@@ -90,63 +103,93 @@ contract ZoltarQuestionData {
 	}
 
 	function getQuestions(uint256 startIndex, uint256 numberOfEntries) external view returns (uint256[] memory returnQuestionIds) {
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, questionIds.length);
-		returnQuestionIds = new uint256[](iterateUntil - startIndex);
-		for (uint256 i = startIndex; i < iterateUntil; i++) {
-			returnQuestionIds[i - startIndex] = questionIds[i];
+		return Pagination.questionPage(questionIds, startIndex, numberOfEntries);
+	}
+
+	/// @notice One result per requested ID, in order. Unknown IDs have exists=false and zero or empty fields.
+	/// @dev The outcome count excludes Invalid. Read individual labels with getOutcomeLabel.
+	function getQuestionsByIds(uint256[] calldata ids) external view returns (QuestionResult[] memory results) {
+		results = new QuestionResult[](ids.length);
+		for (uint256 i; i < ids.length; i++) {
+			uint256 id = ids[i];
+			// Registration requires at least two ordinary outcomes.
+			uint256 count = outcomeLabels[id].length;
+			if (count == 0) continue;
+			results[i] = QuestionResult(true, questionCreatedTimestamp[id], count, questions[id]);
 		}
 	}
 
-	function _requireQuestion(uint256 questionId) private view {
-		require(questionCreatedTimestamp[questionId] != 0, 'Question does not exist');
+	/// @dev Every registered question has at least two ordinary answers.
+	function _requireMaxAnswer(uint256 questionId) private view returns (uint256 maximum) {
+		maximum = maxAnswer[questionId];
+		require(maximum != 0, 'Question does not exist');
 	}
 
 	function getQuestionEndDate(uint256 questionId) external view returns (uint256) {
-		_requireQuestion(questionId);
+		_requireMaxAnswer(questionId);
 		return questions[questionId].endTime;
 	}
 
-	function getOutcomeLabels(uint256 questionId, uint256 startIndex, uint256 numberOfEntries) external view returns (string[] memory returnOutcomeLabels) {
-		_requireQuestion(questionId);
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, outcomeLabels[questionId].length);
-		returnOutcomeLabels = new string[](iterateUntil - startIndex);
-		for (uint256 i = startIndex; i < iterateUntil; i++) {
-			returnOutcomeLabels[i - startIndex] = outcomeLabels[questionId][i];
-		}
-	}
-
-	/// @notice Categorical answers are 0 for Invalid or a 1-based label index; anything else is malformed.
-	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool malformed) {
-		_requireQuestion(questionId);
-		uint256 labelCount = outcomeLabels[questionId].length;
-		if (labelCount != 0) return answer > labelCount;
-		(malformed, , ) = _classifyScalarAnswer(questionId, answer);
-	}
-
-	function getAnswerOptionName(uint256 questionId, uint256 answer) external view returns (string memory) {
-		_requireQuestion(questionId);
-		uint256 labelCount = outcomeLabels[questionId].length;
-		if (labelCount != 0) {
-			if (answer == 0) return 'Invalid';
-			return answer > labelCount ? 'Malformed' : outcomeLabels[questionId][answer - 1];
-		}
-		(bool malformed, bool invalid, uint120 upperPayout) = _classifyScalarAnswer(questionId, answer);
-		if (malformed) return 'Malformed';
-		if (invalid) return 'Invalid';
+	/// @notice Ordinary outcome count excludes Invalid. maxAnswer is inclusive.
+	function getQuestionShape(uint256 questionId) external view returns (QuestionShape memory) {
+		uint256 maximum = _requireMaxAnswer(questionId);
 		QuestionData storage question = questions[questionId];
-		return ScalarOutcomes.getScalarOutcomeName(upperPayout, question.answerUnit, question.numTicks, question.displayValueMin, question.displayValueMax);
+		return QuestionShape(outcomeLabels[questionId].length, question.numTicks, maximum, question.displayValueMax > question.displayValueMin);
 	}
 
-	/// @dev Bit 255 is set for a non-invalid scalar answer; bits 240..254 are reserved and must be zero.
-	/// Bits 120..239 and 0..119 hold the two uint120 payout numerators. Invalid is only the all-zero
-	/// answer; a non-invalid answer is well formed iff its numerators sum to the question's numTicks.
-	function _classifyScalarAnswer(uint256 questionId, uint256 answer) private view returns (bool malformed, bool invalid, uint120 upperPayout) {
-		if (answer & SCALAR_RESERVED_BITS_MASK != 0) return (true, false, 0);
-		invalid = answer >> SCALAR_FLAG_BIT == 0;
-		uint120 lowerPayout = uint120(answer >> PAYOUT_BITS);
-		upperPayout = uint120(answer);
-		if (invalid) return (lowerPayout != 0 || upperPayout != 0, true, upperPayout);
-		uint256 numTicks = questions[questionId].numTicks;
-		malformed = numTicks == 0 || uint256(lowerPayout) + upperPayout != numTicks;
+	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
+	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool) {
+		return answer > _requireMaxAnswer(questionId);
+	}
+
+	function _requireAnswer(uint256 maximum, uint256 answer) private pure {
+		require(answer <= maximum, 'Malformed answer');
+	}
+
+	/// @dev Registration requires at least two ordinary outcomes, so a zero count means the ID is unknown.
+	function _requireOutcomeCount(uint256 questionId) private view returns (uint256 count) {
+		count = outcomeLabels[questionId].length;
+		require(count != 0, 'Question does not exist');
+	}
+
+	/// @notice Outcome weights are measured in ticks. Invalid comes first, followed by labels in stored order.
+	function encodeAnswer(uint256 questionId, uint256[] calldata weights) external view returns (uint256) {
+		uint256 count = _requireOutcomeCount(questionId);
+		return ConstantSumOutcomes.encode(questions[questionId].numTicks, count, weights);
+	}
+
+	/// @notice Uses the same indices as getOutcomeWeight. Zero is Invalid and ordinary labels start at one.
+	function getOutcomeLabel(uint256 questionId, uint256 outcomeIndex) external view returns (string memory) {
+		uint256 count = _requireOutcomeCount(questionId);
+		if (outcomeIndex == 0) return 'Invalid';
+		require(outcomeIndex <= count, 'Unknown outcome');
+		return outcomeLabels[questionId][outcomeIndex - 1];
+	}
+
+	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
+	function getOutcomeWeight(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
+		uint256 maximum = _requireMaxAnswer(questionId);
+		uint256 count = outcomeLabels[questionId].length;
+		require(outcomeIndex <= count, 'Unknown outcome');
+		_requireAnswer(maximum, answer);
+		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex, maximum);
+	}
+
+	/// @notice Signed 18-decimal display value, rounded down. Invalid has no numeric value.
+	function getScalarValue(uint256 questionId, uint256 answer) external view returns (int256) {
+		_requireAnswer(_requireMaxAnswer(questionId), answer);
+		require(answer != 0, 'Invalid has no scalar value');
+		QuestionData storage question = questions[questionId];
+		int256 minimum = question.displayValueMin;
+		int256 maximum = question.displayValueMax;
+		require(maximum > minimum, 'Not a scalar question');
+
+		// The range can span all of uint256. The validated Upper weight (answer - 1)
+		// is at most numTicks, so the signed result stays between the endpoints.
+		unchecked {
+			uint256 range = uint256(maximum) - uint256(minimum);
+			uint256 offset = Math.mulDiv(answer - 1, range, question.numTicks);
+			return int256(uint256(minimum) + offset);
+		}
 	}
 }

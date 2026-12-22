@@ -6,7 +6,7 @@ import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/qu
 
 const abi = parseAbi([
 	'function securityPool() view returns (address)',
-	'function underwriterLedger(uint248 universeId) view returns (address)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function priceFeed() view returns (address)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
 	'function aggregateExposureRawCollateral() view returns (uint256)',

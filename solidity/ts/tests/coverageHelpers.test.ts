@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { isCoverageBytecodeCompatible, resolveCoverageBytecodeCandidateForTest, resolveCoverageCreationCandidateForTest } from '../testSupport/coverage/bytecodeMatching'
 import { getSolidityBytecodeCoverageConfig } from '../testSupport/coverage/coverageConfig'
 import { type Address, encodeDeployData, encodeFunctionData, getCreateAddress, type Hash, type Hex, privateKeyToAccount, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -37,7 +38,6 @@ import {
 } from '../types/contractArtifact'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
 
-const SCALAR_DECIMALS = 18n
 const ATTO_REP = 10n ** 18n
 const DEFAULT_ANVIL_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 
@@ -777,7 +777,7 @@ describe('Solidity bytecode coverage helpers', () => {
 		if (helperRuntimeBytecode === undefined || helperRuntimeBytecode.length === 0) throw new Error('CoverageHelpersHarness deployed bytecode is unavailable')
 		const overrideCode = helperRuntimeBytecode.startsWith('0x') ? helperRuntimeBytecode : `0x${helperRuntimeBytecode}`
 		const overrideAddress = participantClient.account.address
-		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return (uint256(_universeId) << 8) | uint8(_outcome);')
+		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return uint256(keccak256(abi.encode(universeId, outcome)));')
 		const callData = encodeFunctionData({
 			abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
 			functionName: 'getTokenId',
@@ -812,7 +812,7 @@ describe('Solidity bytecode coverage helpers', () => {
 
 	test.skipIf(!isCoverageEnabled())('traces eth_call coverage using code from the requested historical block instead of latest', async () => {
 		const helperAddress = await deployCoverageHelper()
-		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return (uint256(_universeId) << 8) | uint8(_outcome);')
+		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return uint256(keccak256(abi.encode(universeId, outcome)));')
 		const callData = encodeFunctionData({
 			abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
 			functionName: 'getTokenId',
@@ -1068,8 +1068,8 @@ describe('Solidity bytecode coverage helpers', () => {
 				functionName: 'getTokenId',
 				args: [7n, 1],
 			}),
-			(7n << 8n) | 1n,
-			'token ids should pack universe and outcome',
+			getShareId(7n, 1),
+			'token ids should hash universe and outcome',
 		)
 
 		await transact(
@@ -1080,72 +1080,13 @@ describe('Solidity bytecode coverage helpers', () => {
 				args: [7n, 1],
 			}),
 		)
-		assert.strictEqual(await client.readContract({ abi: helperAbi, address: helperAddress, functionName: 'getTokenUniverseId', args: [(7n << 8n) | 1n] }), 7n, 'token ids should unpack their universe')
-		assert.strictEqual(await client.readContract({ abi: helperAbi, address: helperAddress, functionName: 'getChildTokenId', args: [(7n << 8n) | 2n, 9n] }), (9n << 8n) | 2n, 'child token ids should keep the outcome byte')
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'getScalarOutcomeName',
-				args: [1000n, '', 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'getScalarOutcomeName',
-				args: [500n, 'km', 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'absoluteInt256',
-				args: [5n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'absoluteInt256',
-				args: [-5n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'intToDecimalString',
-				args: [-1234000000000000000n, 18n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'intToDecimalString',
-				args: [42n * 10n ** SCALAR_DECIMALS, 18n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'zeroPadLeft',
-				args: ['7', 3n],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'zeroPadLeft',
-				args: ['1234', 3n],
-			}),
-		)
+		for (const universe of [7n, 7n + (1n << 248n), (1n << 256n) - 1n]) {
+			for (const outcome of [0, 1, 2]) {
+				const id = await client.readContract({ abi: helperAbi, address: helperAddress, functionName: 'getTokenId', args: [universe, outcome] })
+				assert.strictEqual(id, getShareId(universe, outcome))
+			}
+		}
+		assert.notStrictEqual(getShareId(7n, 1), getShareId(7n + (1n << 248n), 1))
 		await transact(
 			helperAddress,
 			encodeFunctionData({

@@ -57,7 +57,7 @@ describe('Statoblast: central reporter custody', () => {
 				args: [0n, outcome, forkQuestion, false],
 			}),
 		)
-		return BigInt.asUintN(248, BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [0n, outcome]))))
+		return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, outcome])))
 	}
 
 	beforeEach(async () => {

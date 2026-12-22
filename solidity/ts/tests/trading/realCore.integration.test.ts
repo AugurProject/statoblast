@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { loadLiveMarket } from '../../../../ui/trading/ts/protocol/live.js'
 import { encodeReceiveBasedRedeemRequest } from '../../../../ui/trading/ts/protocol/authorization.js'
 import { encodeReceiveRequest } from '@zoltar/trading-shared/trading/receiveRequest'
@@ -44,7 +45,7 @@ describe('trading against authoritative Zoltar contracts', () => {
 	const deploy = async (artifact: Readonly<{ abi: Abi; evm: Readonly<{ bytecode: Readonly<{ object: string }> }> }>, args: readonly unknown[] = []) => await deployContract(fixture.client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args }))
 
 	async function shareBalance(owner: Address, outcome: 0n | 1n | 2n) {
-		return await fixture.client.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: native().shareToken, functionName: 'balanceOf', args: [owner, outcome] })
+		return await fixture.client.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: native().shareToken, functionName: 'balanceOf', args: [owner, getShareId(fixture.genesisUniverse, outcome)] })
 	}
 
 	async function loadPoolAccounting() {
@@ -161,7 +162,7 @@ describe('trading against authoritative Zoltar contracts', () => {
 		expect(await fixture.client.readContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'isApprovedForAll', args: [account, router] })).toBe(false)
 
 		const universeId = fixture.genesisUniverse
-		const ids = [universeId << 8n, (universeId << 8n) | 1n, (universeId << 8n) | 2n] as const
+		const ids = [getShareId(universeId, 0), getShareId(universeId, 1), getShareId(universeId, 2)] as const
 		// A round trip pays two AMM fees, so exiting the full entry amount would
 		// require more long shares than the account received. Exit half and send
 		// the full balance as the bound to also exercise the refund path.

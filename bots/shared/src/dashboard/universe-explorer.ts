@@ -105,7 +105,7 @@ export function createUniverseExplorer(host: HTMLElement, options: { onChange: (
 	async function lookupUniverse() {
 		if (lookupPending || state.disabled || options.lookupUniverse === undefined) return
 		const id = lookupInput.value.trim()
-		if (!/^(?:0|[1-9]\d*)$/.test(id) || BigInt(id) >= 2n ** 248n) {
+		if (!/^(?:0|[1-9]\d*)$/.test(id) || BigInt(id) >= 2n ** 256n) {
 			lookupStatus.textContent = 'Enter a non-negative universe ID below 2²⁴⁸.'
 			lookupStatus.dataset['error'] = 'true'
 			return

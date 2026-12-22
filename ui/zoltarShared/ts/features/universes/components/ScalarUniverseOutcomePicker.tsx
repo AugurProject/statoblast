@@ -1,7 +1,7 @@
 import { describeUniverseReadError } from '../lib/universeReadError.js'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import type { ScalarQuestionDetails } from '@zoltar/zoltar-shared/questions/scalarOutcome'
+import type { RankedQuestion } from './UniverseScalarPicker.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { UniverseScalarPicker, resolveScalarUniverseSelection } from './UniverseScalarPicker.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
@@ -20,7 +20,7 @@ import * as copy from '../../../copy/universeNavigation.js'
 export type LoadScalarUniverseOutcome = (address: Address, universeId: bigint, outcomeIndex: bigint) => Promise<UniverseOutcome>
 const loadConnectedOutcome: LoadScalarUniverseOutcome = (address, universeId, outcomeIndex) => loadScalarUniverseOutcome(createConnectedReadClient(), address, universeId, outcomeIndex)
 
-type Props = { address: Address; universeId: bigint; question: ScalarQuestionDetails; loadOutcome?: LoadScalarUniverseOutcome | undefined }
+type Props = { address: Address; universeId: bigint; question: RankedQuestion; loadOutcome?: LoadScalarUniverseOutcome | undefined }
 
 export function ScalarUniverseOutcomePicker({ address, universeId, question, loadOutcome = loadConnectedOutcome }: Props) {
 	const statusId = useId()

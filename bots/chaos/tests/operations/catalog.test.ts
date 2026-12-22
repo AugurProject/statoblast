@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { auctionFixture, readyChildFixture } from '../support/security-pool-fixtures.ts'
 import { describe, expect, test } from 'bun:test'
 import { decodeFunctionData, encodeAbiParameters } from '@zoltar/bot-shared/ethereum'
@@ -446,13 +447,13 @@ describe('chaos operation catalog', () => {
 		if (original === undefined) throw new Error('Expected a position-exit plan')
 		const originalAction = original.steps.at(-1)
 		if (originalAction === undefined || original.steps.length !== 1) throw new Error('Expected one approval-free position-exit action')
-		expect(decodeFunctionData({ abi: erc1155Abi, data: originalAction.data }).args[2]).toEqual([0n, 1n])
+		expect(decodeFunctionData({ abi: erc1155Abi, data: originalAction.data }).args[2]).toEqual([getShareId(0n, 0), getShareId(0n, 1)])
 		shares.no = shares.yes
 
 		const rebuilt = reevaluateOperationContinuation(snapshot, original, options)
 		const rebuiltAction = rebuilt.plan?.steps.at(-1)
 		if (rebuiltAction === undefined) throw new Error('Expected an exact position-exit continuation')
-		expect(decodeFunctionData({ abi: erc1155Abi, data: rebuiltAction.data }).args[2]).toEqual([0n, 1n])
+		expect(decodeFunctionData({ abi: erc1155Abi, data: rebuiltAction.data }).args[2]).toEqual([getShareId(0n, 0), getShareId(0n, 1)])
 		expect(rebuilt.plan?.metadata).toMatchObject({ longOutcome: 1, pair: pair.address })
 
 		shares.yes = '0'
@@ -757,9 +758,9 @@ describe('chaos operation catalog', () => {
 		shares.migrationProgressByRoute['0:0'] = '0'
 		pool.childPoolPreparations['0'] = readyChildFixture(pool.address, pool.securityPool)
 		const first = eligibleOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'trading.shares.migrate')
-		expect(first?.metadata).toMatchObject({ fromId: '0', targetOutcome: '0' })
+		expect(first?.metadata).toMatchObject({ fromId: getShareId(BigInt(pool.universeId), 0).toString(), targetOutcome: '0' })
 		expect(first?.deadlineTimestamp).toBeUndefined()
-		expect(first?.steps[0]?.walletAssetDebits).toEqual([{ amount: shares.invalid, asset: shares.shareToken, category: 'outcome-share', kind: 'erc1155', tokenId: '0' }])
+		expect(first?.steps[0]?.walletAssetDebits).toEqual([{ amount: shares.invalid, asset: shares.shareToken, category: 'outcome-share', kind: 'erc1155', tokenId: getShareId(BigInt(pool.universeId), 0).toString() }])
 
 		shares.migrationProgressByRoute['0:0'] = shares.invalid
 		const repeated = eligibleOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'trading.shares.migrate')
@@ -838,14 +839,14 @@ describe('chaos operation catalog', () => {
 		expect(evaluated.find(operation => operation.definition.id === 'zoltar.child.deploy')?.eligibility.eligible).toBe(true)
 		question.kind = 'scalar'
 		question.numTicks = '100'
-		question.outcomeLabels = []
+		question.outcomeLabels = ['Lower', 'Upper']
 		evaluated = evaluateOperationCatalog(snapshot, permissiveOptions)
 		const scalarPlan = evaluated.find(operation => operation.definition.id === 'zoltar.child.deploy')?.plan
 		expect(scalarPlan).toBeDefined()
-		expect(BigInt(String(scalarPlan?.metadata['outcomeIndex'])) === 0n || BigInt(String(scalarPlan?.metadata['outcomeIndex'])) >> 255n === 1n).toBe(true)
+		expect(BigInt(String(scalarPlan?.metadata['outcomeIndex'])) <= 101n).toBe(true)
 		expect(evaluated.find(operation => operation.definition.id === 'zoltar.migration.split')).toMatchObject({ definition: { classification: 'selectable', risk: 'irreversible' }, eligibility: { eligible: false } })
 
-		const knownScalarOutcome = (1n << 255n) | (37n << 120n) | 63n
+		const knownScalarOutcome = 64n
 		universe.knownChildOutcomes = [knownScalarOutcome.toString()]
 		expect(validForkOutcomeRoutes(question, universe.knownChildOutcomes)).toContain(knownScalarOutcome.toString())
 	})

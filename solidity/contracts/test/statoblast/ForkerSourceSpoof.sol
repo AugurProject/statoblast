@@ -4,7 +4,7 @@ pragma solidity 0.8.39;
 /// @dev Test-only adversary. One contract answers as the source pool, its factory,
 /// its security pool, fork coordinator and reporter ledger, and names a real pool as the "child".
 contract ForkerSourceSpoof {
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	address public immutable victim;
 
 	struct ReporterQuestion {
@@ -14,7 +14,7 @@ contract ForkerSourceSpoof {
 		bool winnerHaircutPaidByFork;
 	}
 
-	constructor(uint248 forkedUniverseId, address victimPool) {
+	constructor(uint256 forkedUniverseId, address victimPool) {
 		universeId = forkedUniverseId;
 		victim = victimPool;
 	}
@@ -37,13 +37,13 @@ contract ForkerSourceSpoof {
 	}
 
 	// Factory surface.
-	function getQuestionLedger(address, uint256, uint248 requestedUniverseId) external view returns (address) {
+	function getQuestionLedger(address, uint256, uint256 requestedUniverseId) external view returns (address) {
 		return requestedUniverseId == universeId ? address(this) : address(0);
 	}
 	function securityPoolOf(address) external view returns (address) {
 		return address(this);
 	}
-	function deployChildQuestionLedger(address, uint248) external view returns (address) {
+	function deployChildQuestionLedger(address, uint256) external view returns (address) {
 		return victim;
 	}
 
@@ -51,14 +51,14 @@ contract ForkerSourceSpoof {
 	function forkController() external view returns (address) {
 		return address(this);
 	}
-	function ensureReady(uint248) external {}
+	function ensureReady(uint256) external {}
 	function registerChildQuestionLedger(address) external {}
-	function originUniverseId() external view returns (uint248) {
+	function originUniverseId() external view returns (uint256) {
 		return universeId;
 	}
 	function reporters() external view returns (address) {
 		return address(this);
 	}
-	function checkpoint(uint248) external {}
-	function question(uint248, uint256) external pure returns (ReporterQuestion memory, bool) {}
+	function checkpoint(uint256) external {}
+	function question(uint256, uint256) external pure returns (ReporterQuestion memory, bool) {}
 }

@@ -26,7 +26,7 @@ contract SecurityPoolSettlementPolicy {
 		available = rate != 0;
 	}
 
-	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint64 collateralStateId, uint248 universeId) external view returns (uint256) {
+	function availableMintCapacity(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint64 collateralStateId, uint256 universeId) external view returns (uint256) {
 		ISecurityPoolForkCoordinator coordinator = poolRoot.forkController();
 		if (address(coordinator) == address(0) || !coordinator.isReady(universeId)) return 0;
 		uint256 capacity = poolRoot.underwriterLedger(universeId).remainingActiveCapacity();
@@ -35,7 +35,7 @@ contract SecurityPoolSettlementPolicy {
 		return Math.min(capacity, claimLedger.mintCapacity(collateralStateId));
 	}
 
-	function feeStream(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint248 universeId, uint64 collateralStateId, IQuestionLedger questionLedger) external view returns (uint128 rate, uint48 stop) {
+	function feeStream(ISecurityPool poolRoot, SecurityPoolClaimLedger claimLedger, uint256 universeId, uint64 collateralStateId, IQuestionLedger questionLedger) external view returns (uint128 rate, uint48 stop) {
 		uint256 questionId = questionLedger.questionId();
 		if (address(questionLedger.escalationGame()) != address(0)) return (0, 0);
 		(SecurityPoolReporterLedger.Question memory reporter, ) = poolRoot.reporters().question(universeId, questionId);

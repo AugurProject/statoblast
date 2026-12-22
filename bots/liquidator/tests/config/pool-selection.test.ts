@@ -36,6 +36,6 @@ test('selections distinguish universes and reject malformed scopes', () => {
 		{ address, universeId: 0n },
 		{ address, universeId: 1n },
 	])
-	expect(() => parseSecurityPoolSelections([{ address, universeId: '-1' }])).toThrow('uint248')
+	expect(() => parseSecurityPoolSelections([{ address, universeId: '-1' }])).toThrow('uint256')
 	expect(() => parseSecurityPoolSelections({})).toThrow('security pool/universe selections')
 })

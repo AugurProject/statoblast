@@ -67,11 +67,11 @@ contract ERC1155NonReceiver {}
 
 contract ShareTokenAuthorizationPoolMock {
 	IShareToken public immutable shareToken;
-	uint248 public immutable universeId;
+	uint256 public immutable universeId;
 	SystemState public systemState = SystemState.ForkMigration;
 	address public constant questionForker = address(0);
 
-	constructor(IShareToken _shareToken, uint248 _universeId) {
+	constructor(IShareToken _shareToken, uint256 _universeId) {
 		shareToken = _shareToken;
 		universeId = _universeId;
 	}

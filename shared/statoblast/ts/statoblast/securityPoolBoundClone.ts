@@ -36,7 +36,7 @@ export function addressCloneBindings(binding: Address): Hex {
 
 /** Bindings of a security pool underwriter ledger clone, as `SecurityPool` appends them. */
 export function capitalCloneBindings(capital: { universeId: bigint; repToken: Address; securityPool: Address; zoltar: Address; securityMultiplierBps: bigint; minimumCommitmentRawCollateral: bigint; underwriterOperationsDelegate: Address; settlementAuthority: Address; forkAuthority: Address }): Hex {
-	return encodeAbiParameters(parseAbiParameters('(uint248 universeId,address repToken,address securityPool,address zoltar,uint256 securityMultiplierBps,uint256 minimumCommitmentRawCollateral,address underwriterOperationsDelegate,address settlement,address forkAuthority)'), [
+	return encodeAbiParameters(parseAbiParameters('(uint256 universeId,address repToken,address securityPool,address zoltar,uint256 securityMultiplierBps,uint256 minimumCommitmentRawCollateral,address underwriterOperationsDelegate,address settlement,address forkAuthority)'), [
 		{ ...capital, settlement: capital.settlementAuthority },
 	])
 }
@@ -67,7 +67,7 @@ export function repairAuctionCloneBindings(auction: {
 	minimumCommitmentRawCollateral: bigint
 	securityMultiplierBps: bigint
 }): Hex {
-	return encodeAbiParameters(parseAbiParameters('address, address, uint248, uint256, uint256, uint256, address, address, uint256, uint256, uint256'), [
+	return encodeAbiParameters(parseAbiParameters('address, address, uint256, uint256, uint256, uint256, address, address, uint256, uint256, uint256'), [
 		auction.forkAuthority,
 		auction.securityPool,
 		auction.universeId,

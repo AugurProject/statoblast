@@ -67,10 +67,10 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			displayValueMax: 10n,
 			answerUnit: 'km',
 		}
-		const scalarQuestionId = getQuestionId(scalarForkQuestion, [])
+		const scalarQuestionId = getQuestionId(scalarForkQuestion, ['Lower', 'Upper'])
 		assert.notEqual(scalarQuestionId, questionId, 'the universe fork question must be unrelated to the QuestionLedger binary question')
 
-		await createQuestion(client, scalarForkQuestion, [])
+		await createQuestion(client, scalarForkQuestion, ['Lower', 'Upper'])
 		await fixture.prepare()
 		await wrapWeth(openInterestHolder, 6n * unit)
 		await fixture.mint(openInterestAmount, questionId, { sender: openInterestHolder })
@@ -157,7 +157,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemShares', args: [0n, MAX_UINT256] }), /Pool inactive/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: poolArtifact.abi, address: questionLedgerAddresses.questionLedger, functionName: 'redeemCompleteSet', args: [1n, 0n, MAX_UINT256] }), /Forked/)
 		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnCompleteSets', args: [genesisUniverse, holderAddress, 1n] }), /not authorized/)
-		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [parentYesTokenId, holderAddress] }), /not authorized/)
+		await assert.rejects(openInterestHolder.writeContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: questionLedgerAddresses.shareToken, functionName: 'burnTokenId', args: [genesisUniverse, 1, holderAddress] }), /not authorized/)
 		assert.deepStrictEqual(await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress), parentBalancesBeforeMigration)
 	})
 
@@ -174,9 +174,9 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 			displayValueMax: 10n,
 			answerUnit: 'km',
 		}
-		const scalarQuestionId = getQuestionId(scalarForkQuestion, [])
+		const scalarQuestionId = getQuestionId(scalarForkQuestion, ['Lower', 'Upper'])
 
-		await createQuestion(client, scalarForkQuestion, [])
+		await createQuestion(client, scalarForkQuestion, ['Lower', 'Upper'])
 		await fixture.prepare()
 		await wrapWeth(openInterestHolder, 6n * unit)
 		await fixture.mint(openInterestAmount, questionId, { sender: openInterestHolder })
@@ -191,7 +191,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const parentBalancesBeforeFailedMigrations = await balanceOfShares(client, questionLedgerAddresses.shareToken, genesisUniverse, holderAddress)
 		const parentYesBalance = ensureDefined(parentBalancesBeforeFailedMigrations[1], 'parent yes balance is undefined')
 
-		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [5n]), /ShareToken target outcome is malformed for the fork question/)
+		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [12n]), /ShareToken target outcome is malformed for the fork question/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [validScalarOutcome, validScalarOutcome]), /ShareToken target outcomes must be provided in strictly increasing order/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, [...sortedScalarOutcomes].reverse()), /ShareToken target outcomes must be provided in strictly increasing order/)
 		await assert.rejects(migrateShares(openInterestHolder, questionLedgerAddresses.shareToken, genesisUniverse, QuestionOutcome.Yes, sortedScalarOutcomes), /ShareToken bulk migration requires canonical child pools/)

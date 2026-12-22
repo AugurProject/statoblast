@@ -1,3 +1,5 @@
+import { isDistribution } from '../../../protocol/helpers.js'
+import { maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as zoltarCopy from '../../../copy/zoltar.js'
@@ -137,7 +139,15 @@ export function deriveZoltarOverviewModel({ account, activeUniverseId, universe,
 	if (remainingByChild.length > 0) {
 		remainingPrepared = remainingByChild.some(value => value === undefined) ? undefined : remainingByChild.reduce<bigint>((maximum, value) => (value !== undefined && value > maximum ? value : maximum), 0n)
 	}
-	if (remainingPrepared === 0n && prepared !== undefined && prepared > 0n && loadedUniverse?.forkQuestionDetails?.marketType === 'scalar' && BigInt(loadedUniverse.childUniverses.length) < loadedUniverse.forkQuestionDetails.numTicks + 2n) remainingPrepared = undefined
+	if (
+		remainingPrepared === 0n &&
+		prepared !== undefined &&
+		prepared > 0n &&
+		loadedUniverse?.forkQuestionDetails !== undefined &&
+		(loadedUniverse.forkQuestionDetails.marketType === 'scalar' || isDistribution(loadedUniverse.forkQuestionDetails)) &&
+		BigInt(loadedUniverse.childUniverses.length) <= maxAnswer(loadedUniverse.forkQuestionDetails.numTicks, Math.max(2, loadedUniverse.forkQuestionDetails.outcomeLabels.length))
+	)
+		remainingPrepared = undefined
 	const migratableRepAttoRep = wallet === 'connected' && status === 'forked' ? sumKnown([account.repBalanceAttoRep, remainingPrepared]) : undefined
 	const forkTime = status === 'forked' && loadedUniverse !== undefined && loadedUniverse.forkTime > 0n ? loadedUniverse.forkTime : undefined
 	return {

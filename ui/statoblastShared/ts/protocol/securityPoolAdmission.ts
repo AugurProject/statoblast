@@ -13,8 +13,8 @@ import * as copy from '../copy/securityPool.js'
 const admissionAbi = parseAbi([
 	'function questionData() view returns (address)',
 	'function maximumQuestionHorizonSeconds() view returns (uint256)',
-	'function universeId() view returns (uint248)',
-	'function isQuestionAllowed(address securityPool,uint248 universeId,uint256 questionId) view returns (bool)',
+	'function universeId() view returns (uint256)',
+	'function isQuestionAllowed(address securityPool,uint256 universeId,uint256 questionId) view returns (bool)',
 	'function questionCount() view returns (uint256)',
 	'function getQuestions(uint256 start,uint256 count) view returns (uint256[])',
 ])
@@ -86,8 +86,8 @@ export function securityPoolAdmissionCreationRequest(owner: Address, mode: 'hori
 /** New registrations require an existing question that has not closed. */
 export async function requireSecurityPoolQuestionOpen(client: Pick<ReadClient, 'readContract'>, questionId: bigint, blockNumber: bigint | undefined, inclusionTimestamp: bigint) {
 	const registry = { address: getZoltarContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, args: [questionId], blockNumber } as const
-	const created = await client.readContract({ ...registry, functionName: 'questionCreatedTimestamp' })
-	if (requireBigintValue(created, 'question creation time') === 0n) throw createUserFacingError(copy.questionMissingForRegistration)
+	const maxAnswer = await client.readContract({ ...registry, functionName: 'maxAnswer' })
+	if (requireBigintValue(maxAnswer, 'maximum answer') === 0n) throw createUserFacingError(copy.questionMissingForRegistration)
 	const end = requireBigintValue(await client.readContract({ ...registry, functionName: 'getQuestionEndDate' }), 'question end time')
 	if (end <= inclusionTimestamp) throw createUserFacingError(copy.questionEndedForRegistration)
 }
@@ -99,12 +99,15 @@ export async function requireSecurityPoolQuestionAdmission(client: Pick<ReadClie
 /** Checks the factory's binary question shape and minimum escalation headroom at one block. */
 export async function requireSecurityPoolQuestionEligibility(client: Pick<ReadClient, 'readContract'>, universeId: bigint, questionId: bigint, blockNumber?: bigint) {
 	const addresses = getZoltarContractAddresses()
-	const [labels, thresholdValue, supplyValue] = await Promise.all([
-		client.readContract({ address: addresses.zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, functionName: 'getOutcomeLabels', args: [questionId, 0n, 3n], blockNumber }),
+	const registry = { address: addresses.zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, blockNumber }
+	const [shape, first, second, thresholdValue, supplyValue] = await Promise.all([
+		client.readContract({ ...registry, functionName: 'getQuestionShape', args: [questionId] }),
+		client.readContract({ ...registry, functionName: 'getOutcomeLabel', args: [questionId, 1n] }),
+		client.readContract({ ...registry, functionName: 'getOutcomeLabel', args: [questionId, 2n] }),
 		client.readContract({ address: addresses.zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getForkThresholdAttoRep', args: [universeId], blockNumber }),
 		client.readContract({ address: addresses.zoltar, abi: Zoltar_Zoltar.abi, functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universeId], blockNumber }),
 	])
-	if (!Array.isArray(labels) || labels.length !== 2 || labels[0] !== 'Yes' || labels[1] !== 'No') throw createUserFacingError(copy.questionOutcomeRegistrationRequired)
+	if (shape.numTicks !== 1n || shape.outcomeCount !== 2n || first !== 'Yes' || second !== 'No') throw createUserFacingError(copy.questionOutcomeRegistrationRequired)
 	const threshold = nonDecisionThresholdAttoRep(requireBigintValue(thresholdValue, 'fork threshold'))
 	const supply = requireBigintValue(supplyValue, 'universe theoretical REP supply')
 	const supplyBasedDeposit = supply / 10_000_000n

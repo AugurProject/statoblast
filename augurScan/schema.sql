@@ -76,6 +76,16 @@ CREATE TABLE public.address_balance_snapshots (
 );
 
 
+-- A deterministic dictionary, independent of chain state and canonical history.
+CREATE TABLE public.share_token_ids (
+    universe_id numeric(78,0) NOT NULL,
+    outcome integer NOT NULL,
+    token_id numeric(78,0) NOT NULL,
+    CONSTRAINT share_token_ids_pkey PRIMARY KEY (universe_id, outcome),
+    CONSTRAINT share_token_ids_token_key UNIQUE (token_id)
+);
+
+
 --
 -- Name: amm_markets; Type: TABLE; Schema: public; Owner: -
 --

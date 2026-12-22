@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { readForkLabel } from '@zoltar/ui-statoblast-shared/protocol/securityPoolFork.js'
 import { keccak256, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
@@ -58,7 +59,9 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 					case 'choices':
 						expect(call.args).toEqual([0n, owner])
 						return result([2n, call.address === controller])
-					case 'getAnswerOptionName':
+					case 'questions':
+						return result(['Fork', '', 0n, 0n, 1n, 0n, 0n, ''])
+					case 'getOutcomeLabel':
 						expect(call.args).toEqual([1n, 2n])
 						return result('No')
 					case 'getChildUniverseId':
@@ -169,3 +172,15 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 		expect(calls.filter(name => name === 'accountOf')).toHaveLength(state === 'public' || state === 'owner-failed' || state === 'idle' ? 0 : 1)
 	})
 }
+
+test('fork choices format splits off-chain and tolerate unavailable labels', async () => {
+	const question = ['Fork', '', 0n, 1n, 2n, 0n, 0n, ''] as const
+	const labels = Array.from({ length: 31 }, (_, i) => 'Team ' + i)
+	const readLabel = async () => {
+		throw new Error('A split answer is not a label index')
+	}
+	const name = await readForkLabel(question, 2n, readLabel, async () => labels)
+	expect(name).toBe(labels.map((label, index) => label + (index < 2 ? ': 1' : ': 0')).join(', '))
+	expect(await readForkLabel(question, 2n, readLabel, async () => undefined)).toBeUndefined()
+	expect(await readForkLabel(question, 0n, readLabel, readLabel)).toBe('Invalid')
+})

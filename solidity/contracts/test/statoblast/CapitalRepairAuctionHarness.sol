@@ -39,7 +39,7 @@ contract CapitalRepairAuctionHarness is UnderwriterLedgerHarness {
 		return address(this);
 	}
 	/// @dev Plays the fork coordinator's registry so the adapter may record bidders.
-	function repairAuctions(uint248) external view returns (address) {
+	function repairAuctions(uint256) external view returns (address) {
 		return repairAuction;
 	}
 	function setRepairAuction(address adapter) external {
@@ -67,10 +67,10 @@ contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
 		lastSettlementTimestamp = block.timestamp;
 		priceValidUntil = block.timestamp + 7 days;
 	}
-	function underwriterLedger(uint248) external view returns (SecurityPoolUnderwriterLedger) {
+	function underwriterLedger(uint256) external view returns (SecurityPoolUnderwriterLedger) {
 		return ledger;
 	}
-	function oracleExposure(uint248) external pure returns (uint256) {
+	function oracleExposure(uint256) external pure returns (uint256) {
 		return 0;
 	}
 	function setMinimum(uint256 minimum) external {
@@ -78,7 +78,7 @@ contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
 	}
 	/// @notice Clones `implementation` for universe one as the fork coordinator would, with this harness as pool and authority.
 	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall) external returns (SecurityPoolRepairAuction auction) {
-		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint248(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, ledger.securityMultiplierBps(), SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
+		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint256(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, ledger.securityMultiplierBps(), SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
 		auction.initialize();
 	}
 }

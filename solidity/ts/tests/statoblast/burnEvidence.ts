@@ -18,7 +18,7 @@ export function traceCalls(frame: unknown): string[] {
 
 // The redemption reuses the pre-burn checkpoint. Inspect the unfiltered
 // CALL sequence so even a new receiver hook with an unknown selector fails.
-export async function expectCheckpointedBurn(client: ReadClient, calls: string[], capital: Address, token: Address, settlement: Address, signature: 'burnCompleteSets(uint248,address,uint256)' | 'burnTokenId(uint256,address)') {
+export async function expectCheckpointedBurn(client: ReadClient, calls: string[], capital: Address, token: Address, settlement: Address, signature: 'burnCompleteSets(uint256,address,uint256)' | 'burnTokenId(uint256,uint8,address)') {
 	const call = (address: Address, method: string) => address.toLowerCase() + keccak256(method).slice(0, 10)
 	const burn = call(token, signature)
 	const index = calls.indexOf(burn)

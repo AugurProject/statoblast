@@ -33,7 +33,7 @@ function parseSymbol(read: RawRead | undefined) {
  */
 async function loadZoltarReputationTokens(client: Pick<ReadClient, 'multicall'>, candidates: readonly { token: Address; universeId: unknown }[]) {
 	const verified = new Set<string>()
-	const claims = candidates.flatMap(({ token, universeId }) => (typeof universeId === 'bigint' && universeId > 0n && universeId < 1n << 248n ? [{ token, universeId }] : []))
+	const claims = candidates.flatMap(({ token, universeId }) => (typeof universeId === 'bigint' && universeId > 0n && universeId < 1n << 256n ? [{ token, universeId }] : []))
 	if (claims.length === 0) return verified
 	const zoltar = getZoltarAddress()
 	const universes = await readOptionalMulticall(

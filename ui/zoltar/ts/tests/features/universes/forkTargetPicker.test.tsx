@@ -1,3 +1,5 @@
+import { DistributionPicker } from '@zoltar/ui-zoltar-shared/features/universes/components/DistributionPicker.js'
+import { act } from 'preact/test-utils'
 import { describe, expect, mock, test } from 'bun:test'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { fireEvent, within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
@@ -69,4 +71,38 @@ describe('ForkTargetPicker', () => {
 		fireEvent.click(shortcut)
 		expect(onToggle).not.toHaveBeenCalled()
 	})
+})
+
+test('only enables complete allocations and keeps Invalid exclusive', async () => {
+	const onToggle = mock((_outcomeIndex: bigint) => undefined)
+	const details = { answerUnit: '', displayValueMax: 0n, displayValueMin: 0n, numTicks: 10n, outcomeLabels: ['A', 'B', 'C'] }
+	cleanup = (await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'scalar', deployedTargets: [], details, resolveTarget: outcomeIndex => ({ label: outcomeIndex.toString(), outcomeIndex, status: ready }) }} selectedOutcomeIndexes={[]} />)).cleanup
+	const page = within(document.body)
+	const add = page.getByRole('button', { name: 'Add target' })
+	await act(() => {
+		fireEvent.input(page.getByRole('textbox', { name: 'A' }), { target: { value: '4' } })
+	})
+	expect(add.hasAttribute('disabled')).toBe(true)
+	await act(() => {
+		fireEvent.input(page.getByRole('textbox', { name: 'B' }), { target: { value: '6' } })
+	})
+	fireEvent.click(add)
+	expect(onToggle.mock.calls).toEqual([[22n]])
+	await act(() => {
+		fireEvent.click(page.getByRole('checkbox', { name: 'Invalid' }))
+	})
+	expect(page.getByRole('textbox', { name: 'B' }).hasAttribute('disabled')).toBe(true)
+	fireEvent.click(add)
+	expect(onToggle.mock.calls).toEqual([[22n], [0n]])
+})
+
+test('an unselected branch shows no allocation until the user enters a split', async () => {
+	const onChange = mock((_answer: bigint | undefined) => undefined)
+	cleanup = (await renderIntoDocument(<DistributionPicker labels={['Alpha', 'Beta']} ticks={100n} answer={undefined} disabled={false} onChange={onChange} />)).cleanup
+	const page = within(document.body)
+	expect(page.getByText('Outcome weights (ticks)').tagName).toBe('LEGEND')
+	expect(page.getByText('Allocated 0 of 100 ticks')).toBeDefined()
+	fireEvent.input(page.getByRole('textbox', { name: 'Alpha' }), { target: { value: '40' } })
+	fireEvent.input(page.getByRole('textbox', { name: 'Beta' }), { target: { value: '60' } })
+	expect(onChange.mock.calls).toEqual([[undefined], [61n]])
 })

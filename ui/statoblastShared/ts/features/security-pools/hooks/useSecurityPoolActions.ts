@@ -54,7 +54,7 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 	const feedback = useSignal<string | undefined>(undefined)
 	const coordinationReason = journal.coordinationReason()
 	const snapshot = model.snapshot
-	const universeId = snapshot?.universeId ?? securityPoolUnsignedId(model.universeInput, 248) ?? 0n
+	const universeId = snapshot?.universeId ?? securityPoolUnsignedId(model.universeInput, 256) ?? 0n
 	const scope = mergeTransactionScopes(createTransactionScope('securityPool', snapshot?.securityPool), createTransactionScope('security-pool-capital', snapshot?.underwriterLedger))
 	const walletReason = parameters.accountAddress === undefined ? (walletUnavailableReason ?? copy.connect) : undefined
 	const ownerReason =
@@ -82,7 +82,7 @@ export function useSecurityPoolActions(model: ReturnType<typeof useSecurityPool>
 	useEffect(() => {
 		if (!checkDeploymentOrigin) return
 		let current = true
-		const originUniverse = securityPoolUnsignedId(draft.originInput, 248)
+		const originUniverse = securityPoolUnsignedId(draft.originInput, 256)
 		// Check deployment eligibility again before either transaction.
 		const load = async () => {
 			if (originUniverse === undefined) return

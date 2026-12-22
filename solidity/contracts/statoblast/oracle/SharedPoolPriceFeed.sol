@@ -156,8 +156,8 @@ contract SharedPoolPriceFeed {
 	function securityPool() public view returns (ISecurityPool) {
 		return ISecurityPool(SecurityPoolBoundClones.boundAddress(0, BINDING_WORDS));
 	}
-	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(1, BINDING_WORDS));
+	function universeId() public view returns (uint256) {
+		return SecurityPoolBoundClones.word(1, BINDING_WORDS);
 	}
 	function reputationToken() public view returns (ReputationToken) {
 		return ReputationToken(SecurityPoolBoundClones.boundAddress(2, BINDING_WORDS));

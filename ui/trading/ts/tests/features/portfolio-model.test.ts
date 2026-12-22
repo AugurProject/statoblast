@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { maximumInsuredExit } from '@zoltar/trading-shared/trading/positions'
@@ -37,7 +38,7 @@ const market = liveMarketFixture({
 type Amounts = Partial<Pick<LiveBalances, 'yes' | 'no' | 'invalid' | 'lp'>>
 
 function entry(marketOverrides: Partial<LiveMarket>, amounts: Amounts): PortfolioBalanceEntry {
-	return { market: { ...market, ...marketOverrides }, balances: { scope: { pool, shareToken, invalidTokenId: 1_792n, yesTokenId: 1_793n, noTokenId: 1_794n }, yes: 0n, no: 0n, invalid: 0n, lp: 0n, ...amounts }, error: undefined }
+	return { market: { ...market, ...marketOverrides }, balances: { scope: { pool, shareToken, invalidTokenId: getShareId(7n, 0), yesTokenId: getShareId(7n, 1), noTokenId: getShareId(7n, 2) }, yes: 0n, no: 0n, invalid: 0n, lp: 0n, ...amounts }, error: undefined }
 }
 
 function row(value: PortfolioBalanceEntry) {

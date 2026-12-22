@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import type { Address, Hash } from '@zoltar/core-shared/evm/ethereum'
 import { createTransactionFailureError } from '@zoltar/ui-core-shared/transactions/transactionLifecycle.js'
-import { transactionActivity } from '@zoltar/ui-core-shared/transactions/transactionActivityStore.js'
+import { resetTransactionActivityForTesting, transactionActivity } from '@zoltar/ui-core-shared/transactions/transactionActivityStore.js'
 import { createMarketTransactionActivity, isMarketTransactionPending } from '../../features/live/marketTransactionActivity.js'
 
 const market: Address = `0x${'22'.repeat(20)}`
@@ -10,9 +10,8 @@ const hash: Hash = `0x${'a8'.repeat(32)}`
 const cancellationHash: Hash = `0x${'a9'.repeat(32)}`
 
 describe('market transaction activity', () => {
-	beforeEach(() => {
-		transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
-	})
+	beforeEach(resetTransactionActivityForTesting)
+	afterEach(resetTransactionActivityForTesting)
 
 	test('locks only its market while pending and unlocks on the receipt', () => {
 		const activity = createMarketTransactionActivity(market, 'Trade · Will this resolve?')

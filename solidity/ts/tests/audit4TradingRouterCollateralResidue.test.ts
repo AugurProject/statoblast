@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData, type Abi, maxUint256 } from '@zoltar/core-shared/evm/ethereum'
 import { encodeReceiveRequest } from '@zoltar/trading-shared/trading/receiveRequest'
@@ -40,10 +41,10 @@ const zoltarForkAbi = [
 		name: 'getChildUniverseId',
 		stateMutability: 'pure',
 		inputs: [
-			{ name: 'universeId', type: 'uint248' },
+			{ name: 'universeId', type: 'uint256' },
 			{ name: 'outcomeIndex', type: 'uint256' },
 		],
-		outputs: [{ type: 'uint248' }],
+		outputs: [{ type: 'uint256' }],
 	},
 ] as const satisfies Abi
 
@@ -65,7 +66,7 @@ describe('audit4: router keeps no wrapped collateral or services allowance', () 
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const deadline = fixture.base.questionData.endTime - 1n
 		const universeId = fixture.base.genesisUniverse
-		const ids = [universeId << 8n, (universeId << 8n) | 1n, (universeId << 8n) | 2n] as const
+		const ids = [getShareId(universeId, 0), getShareId(universeId, 1), getShareId(universeId, 2)] as const
 		const expectEmptyRouter = async () => {
 			expect(await owner.getBalance({ address: router })).toBe(0n)
 			expect(await owner.readContract({ abi: erc20Abi, address: collateral, functionName: 'balanceOf', args: [router] })).toBe(0n)
@@ -140,7 +141,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		const pair = await provide(ledger)
 		expect(pair).not.toBe(parent)
 		const token = { abi: sharesArtifact.abi, address: native.shareToken }
-		const ids = [child << 8n, (child << 8n) | 1n, (child << 8n) | 2n] as const
+		const ids = [getShareId(child, 0), getShareId(child, 1), getShareId(child, 2)] as const
 		for (const side of [1, 2] as const) {
 			const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition', args: [pair, unit, side, 1n, account, maxUint256, unit], value: unit } as const
 			const { result } = await client.simulateContract(entry)
@@ -156,7 +157,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		await approveToken(client, await client.readContract({ ...pool, functionName: 'collateralToken' }), custody)
 		await writeContractAndWait(client, () => client.writeContract({ ...pool, functionName: 'createCompleteSet', args: [child, securityPool.secondQuestionId, unit, account, unit, 0n] }))
 		const redeem = encodeReceiveRequest([3, 1, ledger, pair, 3, unit, 0n, 0n, account, account, maxUint256])
-		const parentIds = ids.map(id => (fixture.genesisUniverse << 8n) | (id & 255n))
+		const parentIds = ids.map((_, outcome) => getShareId(fixture.genesisUniverse, outcome))
 		await expect(client.simulateContract({ ...token, functionName: 'safeBatchTransferFrom', args: [account, router, parentIds, [unit, unit, unit], redeem] })).rejects.toThrow('ERC1155: receiver rejected tokens during batch-transfer acceptance check')
 		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'safeBatchTransferFrom', args: [account, router, ids, [unit, unit, unit], redeem] }))
 		expect(await reserves()).toEqual(before)
@@ -176,7 +177,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, amount, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, account, deadline, amount], value: amount }))
 		const pair = await client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 		const universeId = fixture.genesisUniverse
-		const yesId = (universeId << 8n) | 1n
+		const yesId = getShareId(universeId, 1)
 		const balance = async (owner: `0x${string}`, id: bigint) => await client.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'balanceOf', args: [owner, id] })
 
 		await fixture.mockWindow.setTime(fixture.questionData.endTime + 1n)
@@ -212,8 +213,8 @@ describe('audit4: LP claims survive a universe fork', () => {
 		expect(activatedAt).toBe((await client.getBlock()).timestamp)
 		expect(await client.readContract({ ...coordinator, functionName: 'securityPoolTime', args: [childUniverse] })).toBe(inherited + 1n)
 		expect(await client.readContract({ ...coordinator, functionName: 'securityPoolTimeForNative', args: [childUniverse, activatedAt - 1n] })).toBe(inherited)
-		await writeContractAndWait(client, () => client.writeContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'migrate', args: [yesId, [1n]] }))
-		expect(await balance(account, (childUniverse << 8n) | 1n)).toBe(await balance(account, yesId))
+		await writeContractAndWait(client, () => client.writeContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'migrate', args: [universeId, 1, [1n]] }))
+		expect(await balance(account, getShareId(childUniverse, 1))).toBe(await balance(account, yesId))
 		expect(await client.readContract({ ...coordinator, functionName: 'securityPoolTimeForNative', args: [childUniverse, activatedAt] })).toBe(inherited + 1n)
 		const childLedger = await client.readContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'canonicalQuestionLedgerByUniverse', args: [childUniverse] })
 		await writeContractAndWait(client, () => client.writeContract({ abi: factoryArtifact.abi, address: factory, functionName: 'createPair', args: [childLedger] }))
@@ -221,7 +222,7 @@ describe('audit4: LP claims survive a universe fork', () => {
 		expect(childPair).not.toBe(pair)
 		const market = { abi: pairArtifact.abi, address: childPair }
 		expect(await client.readContract({ ...market, functionName: 'universeId' })).toBe(childUniverse)
-		expect(await client.readContract({ ...market, functionName: 'yesTokenId' })).toBe((childUniverse << 8n) | 1n)
+		expect(await client.readContract({ ...market, functionName: 'yesTokenId' })).toBe(getShareId(childUniverse, 1))
 		await expect(client.simulateContract({ ...market, functionName: 'initialize', args: [amount, amount, 1n, account, maxUint256] })).rejects.toThrow('Question ended')
 	})
 })

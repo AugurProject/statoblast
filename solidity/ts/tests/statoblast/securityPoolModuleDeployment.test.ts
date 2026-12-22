@@ -44,7 +44,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		] as const
 		const code = await client.getCode({ address })
 		if (code === undefined) throw new Error('Pool clone runtime missing')
-		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,uint256,uint248,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48'), expected))
+		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,uint256,uint256,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48'), expected))
 		const actual = await Promise.all([
 			client.readContract({ ...pool, functionName: 'collateralToken' }),
 			client.readContract({ ...pool, functionName: 'minimumReportCollateral' }),
@@ -70,7 +70,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const expected = [fixture.securityPool, zeroAddress, shareToken, priceFeed, getRepTokenAddress(genesisUniverse), genesisUniverse, questionId, multiplier] as const
 		const code = await client.getCode({ address: questionLedger })
 		if (code === undefined) throw new Error('Question ledger clone runtime missing')
-		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,address,address,address,address,uint248,uint256,uint256'), expected))
+		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,address,address,address,address,uint256,uint256,uint256'), expected))
 		const getters = ['securityPool', 'parent', 'shareToken', 'priceFeed', 'repToken', 'universeId', 'questionId', 'statoblastSecurityMultiplierBps'] as const
 		expect(await Promise.all(getters.map(functionName => client.readContract({ abi: questionArtifact.abi, address: questionLedger, functionName })))).toEqual([...expected])
 	})
@@ -119,7 +119,7 @@ describe('Statoblast: production security pool module deployment', () => {
 		const expected = [fixture.base.genesisUniverse, rep, fixture.securityPool, getZoltarAddress(), multiplier, minimum, infrastructure.securityPoolUnderwriterOperationsDelegate, settlement, forks] as const
 		const code = await client.getCode({ address: fixture.underwriterLedger })
 		if (code === undefined) throw new Error('Capital clone runtime missing')
-		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('uint248,address,address,address,uint256,uint256,address,address,address'), expected))
+		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('uint256,address,address,address,uint256,uint256,address,address,address'), expected))
 		const actual = await Promise.all([
 			client.readContract({ ...capital, functionName: 'universeId' }),
 			client.readContract({ ...capital, functionName: 'repToken' }),

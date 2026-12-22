@@ -49,7 +49,7 @@ function createForkedCategoricalQuestion(currentTimestamp: bigint): { marketType
 			displayValueMax: 0n,
 			displayValueMin: 0n,
 			endTime: currentTimestamp - DAY_IN_SECONDS,
-			numTicks: 0n,
+			numTicks: 1n,
 			startTime: currentTimestamp - 30n * DAY_IN_SECONDS,
 			title: 'Which outcome wins the first fork?',
 		},
@@ -95,8 +95,8 @@ async function seedTwoQuestionsScenario({ accounts, createWriteClient, memoryCli
 	const currentTimestamp = await getSimulationChainTimestamp(memoryClient)
 	const writeClient = createWriteClient(primaryAccount)
 	const questions: QuestionData[] = [
-		{ answerUnit: '', description: 'A seeded binary question for simulator QA.', displayValueMax: 0n, displayValueMin: 0n, endTime: currentTimestamp - DAY_IN_SECONDS, numTicks: 0n, startTime: currentTimestamp - 2n * DAY_IN_SECONDS, title: 'Did the first proposal pass?' },
-		{ answerUnit: '', description: 'A second seeded binary question for list and selection QA.', displayValueMax: 0n, displayValueMin: 0n, endTime: currentTimestamp + 2n * DAY_IN_SECONDS, numTicks: 0n, startTime: currentTimestamp, title: 'Will the second proposal pass?' },
+		{ answerUnit: '', description: 'A seeded binary question for simulator QA.', displayValueMax: 0n, displayValueMin: 0n, endTime: currentTimestamp - DAY_IN_SECONDS, numTicks: 1n, startTime: currentTimestamp - 2n * DAY_IN_SECONDS, title: 'Did the first proposal pass?' },
+		{ answerUnit: '', description: 'A second seeded binary question for list and selection QA.', displayValueMax: 0n, displayValueMin: 0n, endTime: currentTimestamp + 2n * DAY_IN_SECONDS, numTicks: 1n, startTime: currentTimestamp, title: 'Will the second proposal pass?' },
 	]
 	for (const [index, questionData] of questions.entries()) {
 		await scenarioProtocol.createMarket(writeClient, { marketType: 'binary', outcomeLabels: ['Yes', 'No'], questionData })

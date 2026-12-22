@@ -25,7 +25,7 @@ test('rejects duplicate identities, fractional lots, invalid health, and unbound
 		[{ ...bid, lots: '0.5' }],
 		[{ ...scope, action: 'capital-health', targetHealthFactorBps: '9999' }],
 		[{ ...scope, action: 'vault-withdraw', vault: scope.securityPool, amountAttoRep: '1' }],
-		[{ ...bid, universeId: (2n ** 248n).toString() }],
+		[{ ...bid, universeId: (2n ** 256n).toString() }],
 		[{ ...bid, maximumCollateral: '0' }],
 		[{ ...scope, action: 'auction-claim', bidIds: [] }],
 		[{ ...scope, action: 'auction-claim', bidIds: ['0'] }],

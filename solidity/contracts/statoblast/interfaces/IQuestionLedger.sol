@@ -42,7 +42,7 @@ interface IQuestionLedger {
 	function refreshSecurityPoolFees() external;
 
 	function questionId() external view returns (uint256);
-	function universeId() external view returns (uint248);
+	function universeId() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
 	function systemState() external view returns (SystemState);
 	function shareToken() external view returns (IShareToken);
@@ -71,23 +71,23 @@ interface ISecurityPoolFactory {
 	function maximumReportCollateral() external view returns (uint256);
 	function maximumReportPriorityFeeAttoEthPerGas() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
-	function ensurePriceFeed(address securityPool, uint248 universeId) external returns (address);
+	function ensurePriceFeed(address securityPool, uint256 universeId) external returns (address);
 
 	struct QuestionLedgerDeployment {
 		IQuestionLedger questionLedger;
 		SharedPoolPriceFeed priceFeed;
 		IShareToken shareToken;
 		IQuestionLedger parent;
-		uint248 universeId;
+		uint256 universeId;
 		uint256 questionId;
 		uint256 statoblastSecurityMultiplierBps;
 		uint256 initialReportPriorityFeeAttoEthPerGas;
 	}
 
-	function deployChildQuestionLedger(IQuestionLedger parent, uint248 universeId) external returns (IQuestionLedger questionLedger);
-	function deploySecurityPoolQuestionLedger(uint248 universeId, uint256 questionId) external returns (IQuestionLedger questionLedger);
+	function deployChildQuestionLedger(IQuestionLedger parent, uint256 universeId) external returns (IQuestionLedger questionLedger);
+	function deploySecurityPoolQuestionLedger(uint256 universeId, uint256 questionId) external returns (IQuestionLedger questionLedger);
 	function securityPoolOf(IQuestionLedger questionLedger) external view returns (address securityPool);
-	function sharedPriceFeeds(address securityPool, uint248 universeId) external view returns (address);
-	function getQuestionLedger(address securityPool, uint256 questionId, uint248 universeId) external view returns (IQuestionLedger questionLedger);
+	function sharedPriceFeeds(address securityPool, uint256 universeId) external view returns (address);
+	function getQuestionLedger(address securityPool, uint256 questionId, uint256 universeId) external view returns (IQuestionLedger questionLedger);
 	function questionLedgerDeploymentsRange(uint256 startIndex, uint256 count) external view returns (QuestionLedgerDeployment[] memory deployments);
 }

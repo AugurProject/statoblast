@@ -68,7 +68,7 @@ export function ForkMigrationTargets({
 					: {
 							kind: 'scalar',
 							deployedTargets: context.availableTargets.map(option),
-							details: context,
+							details: { ...context, outcomeLabels: context.question.outcomeLabels },
 							resolveTarget: outcomeIndex => option(createScalarForkTarget(context, outcomeIndex)),
 						}
 			}

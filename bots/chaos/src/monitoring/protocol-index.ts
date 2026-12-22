@@ -88,7 +88,7 @@ const DEPOSIT_ON_OUTCOME = abiEventTopic(escalationGameAbi, 'DepositOnOutcome')
 const GAME_SETTLEMENT_INITIALIZED = abiEventTopic(escalationGameAbi, 'GameSettlementInitialized')
 const CLAIM_DEPOSIT = abiEventTopic(escalationGameAbi, 'ClaimDeposit')
 const MIGRATION_REP_SPLIT = abiEventTopic(zoltarAbi, 'MigrationRepSplit')
-const UINT248_LIMIT = 1n << 248n
+const UINT256_LIMIT = 1n << 256n
 const MAXIMUM_ACTIVE_SIGNER_REPORTS = 64
 
 /** Every OpenOracle settlement plan uses this explicit transaction gas limit. */
@@ -205,9 +205,9 @@ function strictTopicUnsigned(topic: Hash | undefined, bits: number, label: strin
 }
 
 function deriveChildUniverseId(universeId: bigint, outcomeIndex: bigint) {
-	if (universeId < 0n || universeId >= UINT248_LIMIT) throw new Error('Parent universe ID exceeds uint248')
+	if (universeId < 0n || universeId >= UINT256_LIMIT) throw new Error('Parent universe ID exceeds uint256')
 	if (outcomeIndex < 0n || outcomeIndex >= 1n << 256n) throw new Error('Fork outcome exceeds uint256')
-	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [universeId, outcomeIndex]))) & (UINT248_LIMIT - 1n)
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [universeId, outcomeIndex])))
 }
 
 function decodePackedOracleReport(reportId: bigint, openOracle: Address, packed: `0x${string}`): OracleGameSnapshot {
@@ -303,9 +303,9 @@ function migrationProgressKey(universeId: string, outcomeIndex: string) {
 function indexedMigrationProgress(source: readonly MigrationRepSplitProgressSnapshot[]) {
 	const indexed = new Map<string, MigrationRepSplitProgressSnapshot>()
 	for (const progress of source) {
-		const universeId = unsignedProgressValue(progress.universeId, 'Migration progress universe ID', 248)
+		const universeId = unsignedProgressValue(progress.universeId, 'Migration progress universe ID', 256)
 		const outcomeIndex = unsignedProgressValue(progress.outcomeIndex, 'Migration progress outcome index')
-		const childUniverseId = unsignedProgressValue(progress.childUniverseId, 'Migration progress child universe ID', 248)
+		const childUniverseId = unsignedProgressValue(progress.childUniverseId, 'Migration progress child universe ID', 256)
 		unsignedProgressValue(progress.childMigrationRepAmountAttoRep, 'Migration progress cumulative REP')
 		if (childUniverseId !== deriveChildUniverseId(universeId, outcomeIndex)) throw new Error('Persisted migration progress child universe ID does not match its parent/outcome derivation')
 		const key = migrationProgressKey(progress.universeId, progress.outcomeIndex)
@@ -407,8 +407,8 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 				if (log.topics.length !== 4) throw new Error('MigrationRepSplit has an invalid indexed-field count')
 				const migrator = strictTopicAddress(log.topics[1], 'MigrationRepSplit migrator')
 				if (migrator.toLowerCase() !== context.wallet.toLowerCase()) continue
-				const universeId = strictTopicUnsigned(log.topics[2], 248, 'MigrationRepSplit universe id')
-				const childUniverseId = strictTopicUnsigned(log.topics[3], 248, 'MigrationRepSplit child universe id')
+				const universeId = strictTopicUnsigned(log.topics[2], 256, 'MigrationRepSplit universe id')
+				const childUniverseId = strictTopicUnsigned(log.topics[3], 256, 'MigrationRepSplit child universe id')
 				const data = hexToBytes(log.data)
 				if (data.length !== 96) throw new Error('MigrationRepSplit has an invalid data length')
 				const outcomeIndex = readUnsigned(data, 0, 32)

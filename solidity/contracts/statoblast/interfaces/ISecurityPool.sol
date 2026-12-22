@@ -16,7 +16,7 @@ import { SecurityPoolCollateralCustody } from '../securityPool/settlement/Securi
 interface ISecurityPool {
 	function factory() external view returns (ISecurityPoolFactory);
 	function zoltar() external view returns (Zoltar);
-	function originUniverseId() external view returns (uint248);
+	function originUniverseId() external view returns (uint256);
 	function questionAdmissionPolicy() external view returns (ISecurityPoolQuestionAdmissionPolicy);
 	function collateralToken() external view returns (IERC20);
 	function minimumReportCollateral() external view returns (uint256);
@@ -32,21 +32,21 @@ interface ISecurityPool {
 	function collateralCustody() external view returns (SecurityPoolCollateralCustody);
 	function reporters() external view returns (SecurityPoolReporterLedger);
 	function forkController() external view returns (ISecurityPoolForkCoordinator);
-	function underwriterLedger(uint248 universeId) external view returns (SecurityPoolUnderwriterLedger);
-	function priceFeed(uint248 universeId) external view returns (address);
-	function getQuestionLedger(uint256 questionId, uint248 universeId) external view returns (IQuestionLedger);
-	function oracleExposure(uint248 universeId) external view returns (uint256);
-	function oracleRepExposure(uint248 universeId) external view returns (uint256);
+	function underwriterLedger(uint256 universeId) external view returns (SecurityPoolUnderwriterLedger);
+	function priceFeed(uint256 universeId) external view returns (address);
+	function getQuestionLedger(uint256 questionId, uint256 universeId) external view returns (IQuestionLedger);
+	function oracleExposure(uint256 universeId) external view returns (uint256);
+	function oracleRepExposure(uint256 universeId) external view returns (uint256);
 
 	/// @dev The factory only, once, in the transaction that clones the pool: a clone has no constructor.
 	function initialize() external;
-	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256);
+	function createCompleteSet(uint256 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256);
 	function registerChildQuestionLedger(IQuestionLedger questionLedger) external;
 
 	/// @dev Fork coordinator only.
-	function prepareForkChild(uint248 parent, uint256 outcome) external;
+	function prepareForkChild(uint256 parent, uint256 outcome) external;
 	/// @dev Fork coordinator only.
-	function activateForkChild(uint248 child) external;
+	function activateForkChild(uint256 child) external;
 	/// @dev Excludes redemption while the root admits a purchase.
 	function purchaseActive() external view returns (bool);
 	/// @dev A registered question ledger only.

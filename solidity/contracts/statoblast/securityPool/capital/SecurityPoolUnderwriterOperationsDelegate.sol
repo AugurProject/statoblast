@@ -352,7 +352,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		auctionPosition.unallocatedFeesRawCollateral -= fees;
 	}
 
-	function _repairAuction(address authority, uint248 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
+	function _repairAuction(address authority, uint256 universe) private view returns (ISecurityPoolRepairAuctionCapital auction) {
 		auction = ISecurityPoolForkCoordinator(authority).repairAuctions(universe);
 		require(address(auction) != address(0), 'Auction capital unavailable');
 	}

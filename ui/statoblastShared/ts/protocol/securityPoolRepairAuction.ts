@@ -17,7 +17,7 @@ const custodyAbi = parseAbi([
 	'function collateralCustody() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function repairAuctionImplementation() view returns (address)',
-	'function originUniverseId() view returns (uint248)',
+	'function originUniverseId() view returns (uint256)',
 	'function minimumCommitmentRawCollateral() view returns (uint256)',
 	'function statoblastSecurityMultiplierBps() view returns (uint256)',
 ])
@@ -39,7 +39,7 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 	const blockNumber = snapshot.blockNumber
 	await verifySecurityPoolClone(client, securityPool, blockNumber)
 	const originUniverseId = await client.readContract({ abi: custodyAbi, address: securityPool, functionName: 'originUniverseId', blockNumber })
-	const forkBindings = encodeAbiParameters(parseAbiParameters('address, address, uint248'), [securityPool, snapshot.zoltar, originUniverseId])
+	const forkBindings = encodeAbiParameters(parseAbiParameters('address, address, uint256'), [securityPool, snapshot.zoltar, originUniverseId])
 	verifyBoundCloneCode(await client.getCode({ address: snapshot.controller, blockNumber }), boundCloneRuntimeCode(infrastructure.securityPoolForkCoordinatorImplementation, forkBindings), 'fork contract')
 	const auction = snapshot.auction
 	if (auction !== undefined) {

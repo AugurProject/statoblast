@@ -26,7 +26,7 @@ import { securityPoolEconomics, unit, useSecurityPoolFixture } from './statoblas
 // The factory now deploys every security pool itself as a clone of the implementation its constructor created with
 // pinned module implementations, and initializes it in the same transaction.
 const securityPoolConfigurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 const weth: Address = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'
 
@@ -158,7 +158,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 			['settlement', settlement, infra.securityPoolCollateralCustodyImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, await read('collateralToken')]), settlementArtifact],
 			['claim ledger', await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' }), infra.securityPoolClaimLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [settlement, await read('minimumOutcomeRate')]), claimLedgerArtifact],
 			['reporter ledger', await read('reporters'), infra.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [created, zoltar]), reporterArtifact],
-			['fork coordinator', await read('forkController'), infra.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [created, zoltar, universeId]), forkArtifact],
+			['fork coordinator', await read('forkController'), infra.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint256'), [created, zoltar, universeId]), forkArtifact],
 			[
 				'underwriter ledger',
 				capital,

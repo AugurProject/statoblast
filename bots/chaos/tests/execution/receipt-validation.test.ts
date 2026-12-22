@@ -56,15 +56,15 @@ describe('chaos semantic receipt validation', () => {
 	})
 
 	test('decodes a security pool event field instead of trusting the event topic alone', () => {
-		const signature = 'UniversePrepared(uint248,address)'
+		const signature = 'UniversePrepared(uint256,address)'
 		const preparedTopic = keccak256(toHex(signature))
 		const underwriterLedger = '0x00000000000000000000000000000000000000c1'
 		const preparedReceipt = {
 			...receipt,
-			logs: [{ address: emitter, data: encodeAbiParameters([{ name: 'underwriterLedger', type: 'address' }], [underwriterLedger]), topics: [preparedTopic, encodeAbiParameters([{ type: 'uint248' }], [1n])] }],
+			logs: [{ address: emitter, data: encodeAbiParameters([{ name: 'underwriterLedger', type: 'address' }], [underwriterLedger]), topics: [preparedTopic, encodeAbiParameters([{ type: 'uint256' }], [1n])] }],
 		}
 		const evidence = {
-			abi: 'event UniversePrepared(uint248 indexed universeId, address underwriterLedger)',
+			abi: 'event UniversePrepared(uint256 indexed universeId, address underwriterLedger)',
 			emitter,
 			equals: '0x00000000000000000000000000000000000000c2',
 			field: 'underwriterLedger',
@@ -73,7 +73,7 @@ describe('chaos semantic receipt validation', () => {
 			signature,
 			topic0: preparedTopic,
 		}
-		expect(() => stepReceiptEvidenceDisposition(step([evidence]), preparedReceipt)).toThrow('UniversePrepared(uint248,address).underwriterLedger to equal 0x00000000000000000000000000000000000000c2')
+		expect(() => stepReceiptEvidenceDisposition(step([evidence]), preparedReceipt)).toThrow('UniversePrepared(uint256,address).underwriterLedger to equal 0x00000000000000000000000000000000000000c2')
 		expect(() => stepReceiptEvidenceDisposition(step([{ ...evidence, equals: underwriterLedger, indexed: { universeId: '2' } }]), preparedReceipt)).toThrow('did not match the required indexed fields')
 		expect(stepReceiptEvidenceDisposition(step([{ ...evidence, equals: underwriterLedger }]), preparedReceipt)).toBe('confirmed')
 	})

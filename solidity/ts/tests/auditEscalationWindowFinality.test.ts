@@ -141,7 +141,7 @@ describe("audit: a carried game's resumed curve keeps game, claim ledger and rep
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
 		await expect(honest.simulateContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 500n * unit] })).rejects.toThrow('Invalid deposit preview')
 		const shares = { abi: shareArtifact.abi, address: fixture.poolFor(fixture.base.questionId).shareToken }
-		await writeContractAndWait(honest, () => honest.writeContract({ ...shares, functionName: 'migrate', args: [fixture.base.genesisUniverse * 256n + 1n, [1n]] }))
+		await writeContractAndWait(honest, () => honest.writeContract({ ...shares, functionName: 'migrate', args: [fixture.base.genesisUniverse, 1, [1n]] }))
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const final = await schedules(child.game, child.universe)
 		// The impaired child pays only burned shares. They left the active basket for a reserve first, and burning them all empties it.

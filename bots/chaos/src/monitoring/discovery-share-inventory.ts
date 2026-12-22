@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { canonicalPoolReportRoutes } from './discovery-price-feed.ts'
 import type { DiscoveryIssue } from '../operations/types.ts'
 import { DISCOVERY_AGGREGATE_ITEM_LIMIT, type EcosystemDiscoveryContext } from './discovery-context.ts'
@@ -65,9 +66,9 @@ export async function discoverShareInventory(context: EcosystemDiscoveryContext,
 		const key = `${pool.shareToken.toLowerCase()}:${pool.universeId}`
 		if (seen.has(key)) continue
 		seen.add(key)
-		const base = BigInt(pool.universeId) << 8n
+		const universeId = BigInt(pool.universeId)
 		const operators = operatorsFor(pool.shareToken)
-		const [invalid, yes, no] = await drainConcurrent([0n, 1n, 2n].map(outcome => client.readContract({ abi: erc1155Abi, address: pool.shareToken, args: [wallet, base | outcome], blockNumber, functionName: 'balanceOf' })))
+		const [invalid, yes, no] = await drainConcurrent([0n, 1n, 2n].map(outcome => client.readContract({ abi: erc1155Abi, address: pool.shareToken, args: [wallet, getShareId(universeId, outcome)], blockNumber, functionName: 'balanceOf' })))
 		if (invalid === undefined || yes === undefined || no === undefined) throw new Error(`Share token ${pool.shareToken} returned incomplete balances`)
 		const approvals: Record<string, boolean> = {}
 		for (const operator of operators.values()) {
@@ -80,7 +81,7 @@ export async function discoverShareInventory(context: EcosystemDiscoveryContext,
 			const balances = [invalid, yes, no]
 			for (let sourceOutcome = 0; sourceOutcome < balances.length; sourceOutcome += 1) {
 				if ((balances[sourceOutcome] ?? 0n) === 0n) continue
-				const fromId = base | BigInt(sourceOutcome)
+				const fromId = getShareId(universeId, sourceOutcome)
 				for (let targetIndex = 0; targetIndex < childUniverses.length; targetIndex += 1) {
 					const targetUniverseId = childUniverses[targetIndex]
 					const targetOutcome = targetOutcomes[targetIndex]

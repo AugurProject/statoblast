@@ -64,7 +64,12 @@ export function getEscalationSideLabel(key: ReportingOutcomeKey) {
 }
 
 export function getMarketType(questionData: QuestionData, outcomeLabels: readonly string[]): MarketType {
-	if (outcomeLabels.length === 0 && questionData.numTicks > 0n) return 'scalar'
-	if (outcomeLabels.length === 2 && outcomeLabels[0] === 'Yes' && outcomeLabels[1] === 'No') return 'binary'
+	if (questionData.displayValueMax > questionData.displayValueMin && outcomeLabels.length === 2 && outcomeLabels[0] === 'Lower' && outcomeLabels[1] === 'Upper') return 'scalar'
+	if (questionData.numTicks === 1n && outcomeLabels.length === 2 && outcomeLabels[0] === 'Yes' && outcomeLabels[1] === 'No') return 'binary'
 	return 'categorical'
+}
+
+/** Multi-tick named questions have a combinatorial domain, independent of the label count. */
+export function isDistribution(question: { displayValueMax?: bigint | undefined; displayValueMin?: bigint | undefined; numTicks?: bigint | undefined; outcomeLabels?: readonly string[] | undefined; marketAddress?: string | undefined } | undefined) {
+	return question !== undefined && question.marketAddress === undefined && (question.displayValueMax ?? 0n) === (question.displayValueMin ?? 0n) && (question.outcomeLabels?.length ?? 0) >= 2 && (question.numTicks ?? 0n) > 1n
 }

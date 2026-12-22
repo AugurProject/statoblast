@@ -101,7 +101,7 @@ contract QuestionLedger {
 		require(msg.sender == address(securityPoolFactory), 'Only security pool factory');
 		require(!initialized, 'Already initialized');
 		initialized = true;
-		uint248 universe = universeId();
+		uint256 universe = universeId();
 		ISecurityPoolForkCoordinator forkController = securityPool().forkController();
 		initialEscalationGameDepositAttoRep = SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(zoltar.getUniverseTheoreticalSupplyAttoRep(universe));
 		if (address(parent()) != address(0x0)) {
@@ -134,8 +134,8 @@ contract QuestionLedger {
 		return ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
-	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(QuestionLedgerBindings.UNIVERSE_ID, QuestionLedgerBindings.WORDS));
+	function universeId() public view returns (uint256) {
+		return SecurityPoolBoundClones.word(QuestionLedgerBindings.UNIVERSE_ID, QuestionLedgerBindings.WORDS);
 	}
 
 	function questionId() public view returns (uint256) {
@@ -287,7 +287,7 @@ contract QuestionLedger {
 		BinaryOutcomes.BinaryOutcome outcome = IQuestionForker(questionForker).getQuestionOutcome(IQuestionLedger(address(this)));
 		require(outcome != BinaryOutcomes.BinaryOutcome.None, 'Question not final');
 		IShareToken token = shareToken();
-		uint256 winningSharesBurnedAttoShares = token.burnTokenId(token.getTokenId(universeId(), outcome), msg.sender);
+		uint256 winningSharesBurnedAttoShares = token.burnTokenId(universeId(), outcome, msg.sender);
 		cash = _redeemSecurityPoolSettlement(msg.sender, winningSharesBurnedAttoShares, minimumCash);
 		emit SharesRedeemed(msg.sender, winningSharesBurnedAttoShares, cash, shareTokenSupplyAttoShares, settlementRawCollateral);
 		_emitAccountingCheckpoint(AccountingReason.CollateralReconciliation);
@@ -333,7 +333,7 @@ contract QuestionLedger {
 	/// @dev Wallet-funded deposits enter dispute escrow directly and never acquire pool backing or capacity.
 	function depositWalletRepToEscalationGame(BinaryOutcomes.BinaryOutcome outcome, uint256 maximumDepositAttoRep) external {
 		if (hasInheritedForkOutcome) revert('Forked');
-		uint248 universe = universeId();
+		uint256 universe = universeId();
 		_requireUnforkedOperational(zoltar.getForkTime(universe));
 		EscalationGame game = escalationGame;
 		if (address(game) == address(0)) {

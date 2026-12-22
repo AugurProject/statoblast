@@ -49,13 +49,13 @@ function reader(options: { sharedFeed?: boolean; missingCandidate?: boolean; wro
 			}
 			if (to.toLowerCase() === pool.toLowerCase() || to.toLowerCase() === secondPool.toLowerCase()) {
 				const call = decodeFunctionData({ abi: questionLedgerAbi, data })
-				if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint248' }], [0n])
+				if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint256' }], [0n])
 				return encodeAbiParameters([{ type: 'address' }], [options.wrongCoordinator || to.toLowerCase() === secondPool.toLowerCase() ? other : coordinator])
 			}
 			if (to.toLowerCase() !== coordinator.toLowerCase() && (!options.sharedFeed || (to.toLowerCase() !== feed.toLowerCase() && to.toLowerCase() !== other.toLowerCase()))) throw new Error('Untrusted coordinator queried')
 			const call = decodeFunctionData({ abi: [...sharedPoolPriceFeedAbi, ...sharedPoolPriceFeedAbi], data })
 			if (call.functionName === 'securityPool') return encodeAbiParameters([{ type: 'address' }], [securityPool])
-			if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint248' }], [options.unapproved ? 1n : 0n])
+			if (call.functionName === 'universeId') return encodeAbiParameters([{ type: 'uint256' }], [options.unapproved ? 1n : 0n])
 			if (call.functionName === 'pendingReportId') return encodeAbiParameters([{ type: 'uint256' }], [7n])
 			if (call.functionName === 'reportCallback') return encodeAbiParameters([{ type: 'address' }], [relay])
 			if (call.functionName === 'reportCandidates') {

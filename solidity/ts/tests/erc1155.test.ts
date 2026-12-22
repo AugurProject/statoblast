@@ -333,7 +333,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 		const invalidTokenId = await readTokenId(shareTokenAddress, 0)
 		assert.strictEqual(await client.readContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'balanceOf', args: [firstLedger, invalidTokenId] }), 1n)
 		await assert.rejects(
-			writeContractAndWait(operatorClient, () => operatorClient.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'burnTokenId', args: [(1n << 8n) | 1n, firstLedger] })),
+			writeContractAndWait(operatorClient, () => operatorClient.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'burnTokenId', args: [1n, 1, firstLedger] })),
 			/ShareToken caller is not authorized to burn this token id/,
 		)
 		await assert.rejects(
@@ -389,7 +389,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: tokenAbi,
 					address: shareTokenAddress,
 					functionName: 'burnTokenId',
-					args: [tokenId, client.account.address],
+					args: [0n, 1, client.account.address],
 				}),
 			),
 			/ShareToken caller is not authorized to burn this token id/,
@@ -402,11 +402,10 @@ describe('ERC1155 Compliance Test Suite', () => {
 		const shareTokenAddress = await deployShareToken(1n, false)
 		const tokenAbi = statoblast_tokens_ShareToken_ShareToken.abi
 		const sourceTokenId = await readTokenId(shareTokenAddress, 1)
-		const unknownUniverseTokenId = (999n << 8n) | 1n
-		const migrate = (tokenId: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'migrate', args: [tokenId, [1n]] }))
+		const migrate = (universeId: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'migrate', args: [universeId, 1, [1n]] }))
 
-		await assert.rejects(migrate(unknownUniverseTokenId), /Unknown universe/)
-		await assert.rejects(migrate(sourceTokenId), /ShareToken universe has not forked, so shares cannot migrate/)
+		await assert.rejects(migrate(999n), /Unknown universe/)
+		await assert.rejects(migrate(0n), /ShareToken universe has not forked, so shares cannot migrate/)
 
 		const questionData = makeQuestion('ERC1155 migration guard question')
 		const outcomes = sortStringArrayByKeccak(['Yes', 'No'])
@@ -420,7 +419,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: tokenAbi,
 					address: shareTokenAddress,
 					functionName: 'migrate',
-					args: [sourceTokenId, []],
+					args: [0n, 1, []],
 				}),
 			),
 			/ShareToken migration requires at least one target outcome/,
@@ -431,7 +430,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: tokenAbi,
 					address: shareTokenAddress,
 					functionName: 'migrate',
-					args: [sourceTokenId, [1n]],
+					args: [0n, 1, [1n]],
 				}),
 			),
 			/ShareToken holder has no balance to migrate from the source token id/,
@@ -461,7 +460,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: tokenAbi,
 					address: shareTokenAddress,
 					functionName: 'migrate',
-					args: [sourceTokenId, [1n]],
+					args: [0n, 1, [1n]],
 				}),
 			),
 			// The pool is in fork migration and has no forker, so entering fork mode on its behalf fails.
@@ -833,7 +832,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: statoblast_tokens_ShareToken_ShareToken.abi,
 					address: shareTokenAddress,
 					functionName: 'burnTokenId',
-					args: [yesTokenId, client.account.address],
+					args: [0n, 1, client.account.address],
 				}),
 		)
 		assert.strictEqual(await shareTokenSupply(client, shareTokenAddress, yesTokenId), 0n, 'single-token burn should clear the remaining supply')
@@ -931,7 +930,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 					abi: statoblast_tokens_ShareToken_ShareToken.abi,
 					address: shareTokenAddress,
 					functionName: 'burnTokenId',
-					args: [tokenIds[2], thirdClient.account.address],
+					args: [0n, 2, thirdClient.account.address],
 				}),
 		)
 		modeledBalances[2][2] = 0n

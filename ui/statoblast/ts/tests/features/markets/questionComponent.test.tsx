@@ -50,12 +50,22 @@ describe('Question component', () => {
 	})
 
 	test('shows all fork facts, including start time, scalar range, unit, and complete resolution paragraphs', async () => {
-		const question = createQuestion({ title: 'Highest temperature?', description: 'Use the final station report.\n\nDiscard provisional measurements.', marketType: 'scalar', startTime: 150n, numTicks: 100n, displayValueMin: -10n * 10n ** 18n, displayValueMax: 40n * 10n ** 18n, answerUnit: '°C', outcomeLabels: [] })
+		const question = createQuestion({
+			title: 'Highest temperature?',
+			description: 'Use the final station report.\n\nDiscard provisional measurements.',
+			marketType: 'scalar',
+			startTime: 150n,
+			numTicks: 100n,
+			displayValueMin: -10n * 10n ** 18n,
+			displayValueMax: 40n * 10n ** 18n,
+			answerUnit: '°C',
+			outcomeLabels: ['Lower', 'Upper'],
+		})
 		const rendered = await renderIntoDocument(<ForkQuestion question={question} />)
 		cleanupRenderedComponent = rendered.cleanup
 		expect(document.querySelector('h4')?.textContent).toBe('Fork question')
 		expect(document.querySelectorAll('.question-summary-heading p')).toHaveLength(2)
-		for (const value of [question.questionId, 'Starts', '1970-01-01 00:02:30 UTC', 'End time', '-10 to 40\u00a0°C', '100', 'Answer unit', 'ScalarInvalid']) expect(document.body.textContent).toContain(value)
+		for (const value of [question.questionId, 'Starts', '1970-01-01 00:02:30 UTC', 'End time', '-10 to 40\u00a0°C', '100', 'Answer unit', 'LowerUpperInvalid']) expect(document.body.textContent).toContain(value)
 	})
 
 	test('labels a bounded outcome page without inventing Invalid or hiding the rest of the question', async () => {
@@ -140,7 +150,7 @@ describe('Question component', () => {
 					displayValueMin: 1n * 10n ** 18n,
 					marketType: 'scalar',
 					numTicks: 9n,
-					outcomeLabels: [],
+					outcomeLabels: ['Lower', 'Upper'],
 				})}
 			/>,
 		)

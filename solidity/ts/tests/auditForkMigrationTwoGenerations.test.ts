@@ -1,3 +1,4 @@
+import { getShareId, shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { writeForkChoice } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -108,8 +109,8 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		expect((await owner.readContract({ abi: poolArtifact.abi, address: pool2A1, functionName: 'parent' })).toLowerCase()).toBe(source2.toLowerCase())
 		// The intermediate pool can still be prepared explicitly and tokens migrated through it.
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source2, A, false] }))
-		for (const outcome of [0n, 1n, 2n]) await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [U0 * 256n + outcome, [1n]] }))
-		for (const outcome of [0n, 1n, 2n]) await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [A * 256n + outcome, [1n]] }))
+		for (const outcome of [0n, 1n, 2n]) await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [U0, shareOutcome(outcome), [1n]] }))
+		for (const outcome of [0n, 1n, 2n]) await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [A, shareOutcome(outcome), [1n]] }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source2, A1, true] }))
 		const balanceA1 = await trader.readContract({ ...shares2, functionName: 'balanceOfShares', args: [A1, trader.account.address] })
 		expect(balanceA1[0]).toBe(10n * unit)
@@ -124,7 +125,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		for (const universe of [U0, A]) expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [universe] })).toBe(0n)
 
 		// ---- Q1 (final in the forked, never materialized A) ----
-		await writeContractAndWait(trader, () => trader.writeContract({ ...shares1, functionName: 'migrate', args: [U0 * 256n + 1n, [1n]] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...shares1, functionName: 'migrate', args: [U0, 1, [1n]] }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source1, A, true] }))
 		const pool1A = await owner.readContract({ ...p, functionName: 'getQuestionLedger', args: [q1, A] })
 		expect(Number(await owner.readContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'systemState' }))).toBe(0)
@@ -132,7 +133,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		const game1A = await owner.readContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'escalationGame' })
 		// A continuation starts with that inherited backing as its whole dispute escrow.
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: game1A, functionName: 'getDisputeBackingAttoRep' })).toBe(170n * unit)
-		await expect(trader.simulateContract({ ...shares1, functionName: 'migrate', args: [A * 256n + 1n, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
+		await expect(trader.simulateContract({ ...shares1, functionName: 'migrate', args: [A, 1, [1n]] })).rejects.toThrow('ShareToken question finalized before fork')
 		before = await cash(trader.account.address)
 		await writeContractAndWait(trader, () => trader.writeContract({ abi: poolArtifact.abi, address: pool1A, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		const q1FromA = (await cash(trader.account.address)) - before
@@ -238,7 +239,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		// Preparing the question in its live universe activates it at once.
 		await writeContractAndWait(trader, () => trader.writeContract({ ...forker, functionName: 'materialize', args: [source2, A, false] }))
 		const poolA = await owner.readContract({ ...p, functionName: 'getQuestionLedger', args: [q2, A] })
-		await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [U0 * 256n + 1n, [1n]] }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [U0, 1, [1n]] }))
 		const stateBefore = Number(await owner.readContract({ abi: poolArtifact.abi, address: poolA, functionName: 'systemState' }))
 		await base.mockWindow.setTime(fork1 + 63n * DAY + 30n * DAY)
 		await approveToken(owner, getRepTokenAddress(A), getZoltarAddress())
@@ -253,8 +254,8 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [A, 1n], gas: 16_777_216n }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'startBranch', args: [A, 1n], gas: 16_777_216n }))
 		await writeContractAndWait(trader, () => trader.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A1], gas: 16_777_216n }))
-		await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [A * 256n + 1n, [1n]], gas: 16_777_216n }))
+		await writeContractAndWait(trader, () => trader.writeContract({ ...shares2, functionName: 'migrate', args: [A, 1, [1n]], gas: 16_777_216n }))
 		expect(Number(await owner.readContract({ abi: poolArtifact.abi, address: poolA, functionName: 'systemState' }))).toBe(1)
-		expect(await trader.readContract({ ...shares2, functionName: 'balanceOf', args: [trader.account.address, A1 * 256n + 1n] })).toBe(10n * unit)
+		expect(await trader.readContract({ ...shares2, functionName: 'balanceOf', args: [trader.account.address, getShareId(A1, 1)] })).toBe(10n * unit)
 	})
 })

@@ -1,3 +1,4 @@
+import { isDistribution } from '../../../protocol/helpers.js'
 import { describeUniverseReadError } from '../lib/universeReadError.js'
 import { ForkUniverseNavigation } from '@zoltar/ui-core-shared/components/ForkUniverseNavigation.js'
 import { OutcomeUniverseList } from '@zoltar/ui-core-shared/components/OutcomeUniverseList.js'
@@ -25,8 +26,8 @@ export type { LoadScalarUniverseOutcome } from './ScalarUniverseOutcomePicker.js
 type Props = { universe: ZoltarUniverseSummary; loadPage?: LoadUniverseOutcomes; loadOutcome?: LoadScalarUniverseOutcome }
 
 function getScalarQuestion(question: ForkQuestionDetails | undefined) {
-	if (question?.marketType !== 'scalar' || question.numTicks === undefined || question.displayValueMin === undefined || question.displayValueMax === undefined || question.answerUnit === undefined) return undefined
-	return { numTicks: question.numTicks, displayValueMin: question.displayValueMin, displayValueMax: question.displayValueMax, answerUnit: question.answerUnit }
+	if (question === undefined || (question.marketType !== 'scalar' && !isDistribution(question)) || question.numTicks === undefined || question.displayValueMin === undefined || question.displayValueMax === undefined || question.answerUnit === undefined) return undefined
+	return { outcomeLabels: question.outcomeLabels, numTicks: question.numTicks, displayValueMin: question.displayValueMin, displayValueMax: question.displayValueMax, answerUnit: question.answerUnit }
 }
 
 /** Keying by universe prevents a selected outcome or page from leaking into the next generation. */

@@ -3,13 +3,18 @@ import { SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblas
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const coreContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: 'fb65e8a3f4c5f13c8996e95081f58b6c5d865d7a90d97c67fcc59db43ef7fddd',
+		compiledAbiFingerprint: '1f8e41114a47b0f809afe414811e78974f531b1f0d879b64caa2a26f5b86c6d4',
 		name: 'ZoltarQuestionData',
-		purpose: 'Creates immutable, content-addressed scalar or categorical questions and exposes their display metadata.',
-		readAbiFingerprint: '016fcfe414b70b5b5cd21d12287325b4e75ccd861e003316a8c6a26a6dab666e',
+		purpose: 'Registers immutable, content-addressed questions and maps constant-sum outcome weights to uint256 answers.',
+		readAbiFingerprint: '57f5170cb9b54a79f5c0e2e42e6a8909ec1199fe1f0cacf6554eb50f13b089dc',
 		readSurface:
-			'Use `getQuestionId` before submission; `questionCreatedTimestamp` and `questions` for direct lookup; `getQuestionCount` and `getQuestions` for indexed or paged discovery; and `getQuestionEndDate`, `getOutcomeLabels`, `isMalformedAnswerOption`, and `getAnswerOptionName` when validating or displaying answers. In the `QuestionData` tuple, `startTime` and `endTime` are `uint48`, while `numTicks` is `uint120`; clients must use these exact widths because they determine the `getQuestionId` and `createQuestion` selectors. Check `questionCreatedTimestamp` first. If it is zero, the four validation and display getters revert with `Question does not exist`, even for answer zero. A registered question can have a zero end time, and scalar questions have no outcome labels. When a scalar range spans fewer 18-decimal units than it has ticks, a tick whose value is rounded down is named with its index, for example `0 (tick 1 of 2)`, so distinct answers never share a name.',
+			'Use `getQuestionId` before submission. Use `getQuestionCount` and `getQuestions` to page through IDs. Read one record with `questions` or pass an array to `getQuestionsByIds` for one result per ID, in input order, including duplicates. Each result contains `exists`, the creation timestamp `createdAt`, the ordinary `outcomeCount` and the `QuestionData` record in `question`. An unknown ID returns `exists = false` with zero or empty fields at that index. Other results are unaffected. Use `questionCreatedTimestamp` for the creation time or `getQuestionEndDate` to read just the end time. The `QuestionData` tuple uses uint48 for both times and uint256 for numTicks. Read `getQuestionShape` for the ordinary outcome count N, tick count T, inclusive maximum answer and display-range flag. For an unknown question, `maxAnswer` returns zero and the shape, end date, label, answer and encoding functions revert. For a registered question, `isMalformedAnswerOption` rejects answers above C(T + N − 1, N − 1) by returning true. Each integer from 1 through that bound identifies one split. Zero assigns all ticks to Invalid. `encodeAnswer` accepts weights summing to T, with Invalid first (zero or T), followed by ordinary outcomes in stored order. `getOutcomeLabel` and `getOutcomeWeight` use index zero for Invalid and indices 1 through N for ordinary outcomes. For multiple labels, batch indexed reads or use the ordered labels emitted in `QuestionCreated`. With one tick, the answer is the winning index. Weight lookups use direct arithmetic for up to three labels or up to two ticks. Other splits can require several steps, so decode full distributions off-chain. For a scalar, the answer is the Upper weight plus one. `getScalarValue` returns a signed 18-decimal value rounded down and reverts for Invalid, malformed answers and questions without a display range. Clients format units and can show the tick index when rounding would give distinct answers the same label.',
 		readDeclarations: [
+			{ name: 'getQuestionsByIds' },
+			{ name: 'getQuestionShape' },
+			{ name: 'encodeAnswer' },
+			{ name: 'getOutcomeLabel' },
+			{ name: 'getOutcomeWeight' },
 			{
 				name: 'getQuestionId',
 			},
@@ -23,16 +28,14 @@ export const coreContractReferences: ContractReference[] = [
 				name: 'getQuestionEndDate',
 			},
 			{
-				name: 'getOutcomeLabels',
-			},
-			{
 				name: 'isMalformedAnswerOption',
 			},
 			{
-				name: 'getAnswerOptionName',
+				name: 'getScalarValue',
 			},
 		],
 		readStorageDeclarations: [
+			{ name: 'maxAnswer' },
 			{
 				name: 'questionCreatedTimestamp',
 			},
@@ -45,27 +48,30 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				call: '`createQuestion(questionData, outcomeOptions)`',
 				caller: 'Anyone',
-				effect: 'Stores the question at its deterministic content hash, records the creation timestamp, appends it to discovery order, and stores categorical labels when supplied.',
+				effect: 'Stores the question at its deterministic content hash, records the creation timestamp, appends it to discovery order, and stores all ordinary outcome labels.',
 				declarations: [
 					{
 						name: 'createQuestion',
 					},
 				],
 				preconditions:
-					'Question ID not already created; end time is on or after start time. Scalar questions use no labels, require display maximum greater than minimum, and positive ticks. For categorical questions, set `numTicks`, `displayValueMin` and `displayValueMax` to zero and leave `answerUnit` empty. Labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (`Reserved protocol outcome label`). Their `keccak256(abi.encode(label))` values are strictly descending.',
+					'Question ID not already created; end time is on or after start time. Set `numTicks` above zero. The maximum answer must fit uint256. Supply at least two labels. A scalar uses exactly `Lower`, `Upper` in that order and requires the display maximum to exceed the minimum. Its tick limit is 2²⁵⁶ − 2 because both endpoints and Invalid need distinct answers. For other questions, set `displayValueMin` and `displayValueMax` to zero and leave `answerUnit` empty. Labels use 1–64 printable ASCII characters with single interior spaces, must be unique ignoring ASCII case, and cannot use the reserved protocol names Invalid or Malformed (`Reserved protocol outcome label`). Outside the scalar template, sort labels by strictly descending `keccak256` of the lowercase ASCII bytes, including interior spaces and without ABI padding. Preserve the original spelling when computing the question ID.',
 				signals: '`QuestionCreated`',
 			},
 		],
 	},
 	{
-		compiledAbiFingerprint: 'b5f0ea6cb3858a6d8262ad46a6d300ce21393a16f32229c283141bfe30771b68',
+		compiledAbiFingerprint: '4dd3516ee66e7255bc78b7f96fca94ade6f7930f71a1a1c8fae7cfe91254196b',
 		name: 'Zoltar',
 		purpose: 'Registers universe forks, charges the [fork haircut](./glossary.html#fork-haircut), and mints branch-specific [child REP](./glossary.html#child-rep).',
-		readAbiFingerprint: '4d2bd40cc0b1cab13197c148121e27bd42d58c2df0afd49e0b083c8c6b9b63eb',
+		readAbiFingerprint: 'd490afe7c8d31bade7f1cd0074e5e389d1d9145aa806f65063de620e89850d59',
 		readSurface:
-			'Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
+			'For an unforked universe with positive supply, `previewFork` quotes the threshold, permanent haircut, initiator credit and fixed supply cap for each child. Check question timing and wallet funding separately. For a valid answer after a fork, `previewMigration(migrator, universeId, answer)` returns the child ID, REP address (zero until deployment), cumulative amount minted and remaining credit before preparation. `getSupplyAccounting` reports raw ERC-20 supply, theoretical supply, aggregate migration credit, permanent burns including the fork haircut, the haircut itself and the child supply cap. Genesis transfers to the burn address leave raw token supply unchanged. Credit counts each conversion once regardless of how many children receive REP. The cap and haircut are zero before the fork. Use `universes`, `forkThresholdDivisor`, `forkBurnDivisor`, `zoltarQuestionData`, `genesisReputationToken`, `childReputationTokenCount`, `getForkTime`, `getRepToken`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getChildUniverseId`, `getDeployedChildUniverses`, `getMigrationRepBalanceAttoRep`, and `getChildMigrationRepAmountsAttoRep` to reconstruct universe and migration state. `getDeployedChildUniverses` returns the child IDs and their universe records in deployment order. Read the parent answer from each record’s `forkingOutcomeIndex`. A universe’s `forkQuestionId` is the question it forked on and stays zero until it forks; the question that created a child universe is its parent’s `forkQuestionId`. A child universe can fork as soon as it exists. For an undeployed universe, `getRepToken` returns the zero address. For that same ID, `getForkTime`, `getForkThresholdAttoRep`, `getUniverseTheoreticalSupplyAttoRep`, `getDeployedChildUniverses` and `forkUniverse` revert with `Unknown universe`. Statoblast owner-choice and recapitalization deadlines are not Zoltar state. The child migration getter accepts an array of child universe IDs and returns cumulative amounts in the same order, with zero for unused IDs. Before the first genesis fork, theoretical supply follows the external REP token minus Zoltar burns. The external token’s gross theoretical supply must remain at least the cumulative Zoltar genesis burns and at most 11,000,000 REP (18 decimals). Outside that range, the supply getter and dependent genesis fork and burn calls revert, even if the net supply would fit. At the first genesis fork the net value is frozen; that fork freezes the child admission caps. Later external supply changes do not enlarge them. The fork threshold is the live universe theoretical supply divided by `forkThresholdDivisor`, rounded up, so every nonzero-supply universe has a positive fork cost. `UniverseInitialized` contains the genesis supply snapshot. Read the current supply from `getUniverseTheoreticalSupplyAttoRep` and discover children and their REP tokens through `DeployChild`. The [constructor](solidity/contracts/Zoltar.sol) enforces the genesis REP supply and divisor bounds. Genesis REP uses ordinary ERC-20 approvals because the configured mainnet genesis tokens, Augur V2’s REP Yes and REP No fork child tokens, do not implement ERC-2612 or ERC-3009. [Mainnet genesis tokens](../explanation/zoltar.html#mainnet-genesis-tokens) explains their supply growth and the low REP No fork threshold.',
 		securityBoundary: 'Fork eligibility follows the onchain question and time checks. Interpreting an outcome requires [A-UNIQUE-ANSWER](./security-model.html#a-unique-answer). Assess threshold reachability with the [configuration check](./security-model.html#configuration-check).',
 		readDeclarations: [
+			{ name: 'previewFork' },
+			{ name: 'previewMigration' },
+			{ name: 'getSupplyAccounting' },
 			{
 				name: 'getForkTime',
 			},
@@ -140,13 +146,13 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				call: '`ensureChild(universeId, outcomeIndex)`',
 				caller: 'Anyone',
-				effect: 'Returns the child universe ID, first deploying the deterministic child REP token and initializing the child universe if the child does not exist yet. An existing child is returned unchanged.',
+				effect: 'Returns the child universe ID. On first use, deploys the deterministic REP token and initializes the child universe.',
 				declarations: [
 					{
 						name: 'ensureChild',
 					},
 				],
-				preconditions: 'For a missing child: parent forked and outcome well formed.',
+				preconditions: 'Creating a child requires a forked parent and a well-formed outcome. Zoltar reuses an existing child by its derived ID.',
 				signals: '`ReputationTokenInitialized` and `DeployChild` only when the child is deployed',
 			},
 			{
@@ -162,6 +168,14 @@ export const coreContractReferences: ContractReference[] = [
 				signals: 'The REP burn events (genesis REP `Transfer` to the burn address, or child REP `Transfer` and `Burn`), then `MigrationRepAdded`',
 			},
 			{
+				call: '`migrateRep(universeId, preparationAttoRep, targets)`',
+				caller: 'Migration-balance or parent REP holder',
+				effect: 'Converts the optional preparation amount to reusable credit once, then mints each target’s own amount into its child. Missing children deploy on demand. A failure rolls back the entire batch, including preparation.',
+				declarations: [{ name: 'migrateRep' }],
+				preconditions: 'Forked universe. Supply a nonempty array of `(answer, amountAttoRep)` pairs with strictly increasing valid answers and positive amounts. Each amount must fit that child’s remaining credit plus preparation. Fund preparation with parent REP and approve Zoltar for genesis REP.',
+				signals: 'Optional `MigrationRepAdded`, then `ReputationTokenInitialized` and `DeployChild` for new children and a child REP `Transfer` and `MigrationRepSplit` for each target',
+			},
+			{
 				call: '`splitMigrationRep(universeId, amountAttoRep, outcomeIndexes, preparationAttoRep)`',
 				caller: 'Migration-balance or parent REP holder',
 				effect:
@@ -171,16 +185,17 @@ export const coreContractReferences: ContractReference[] = [
 						name: 'splitMigrationRep',
 					},
 				],
-				preconditions: "Universe forked; positive split amount; nonempty list of well-formed outcomes in any order; sufficient parent REP for the exact `preparationAttoRep` supplied (genesis REP requires allowance; child REP needs none); the cumulative amount per child must not exceed the caller's migration balance.",
+				preconditions:
+					"Universe forked; positive split amount; nonempty list of well-formed outcomes in strictly increasing order; sufficient parent REP for the exact `preparationAttoRep` supplied (genesis REP requires allowance; child REP needs none); the cumulative amount per child must not exceed the caller's migration balance.",
 				signals: 'The `addRepToMigrationBalance` signals when `preparationAttoRep` is positive; `ReputationTokenInitialized` and `DeployChild` when children are deployed; child REP `Transfer`, then `MigrationRepSplit`, per selected branch',
 			},
 		],
 	},
 	{
-		compiledAbiFingerprint: '8760cd87bfea4683e3a9c720e71de5fb33bb14e1f4ae5cf56b5b4f8b94478406',
+		compiledAbiFingerprint: '812b85224ee097a62e08bc4f8d05e567b5c9812ff6e19fc266319e0e45e0a440',
 		name: 'ReputationToken',
 		purpose: 'Implements universe-specific ERC-20 REP, ERC-2612 permits, and ERC-3009 transfers while enforcing the supply ceiling maintained by Zoltar.',
-		readAbiFingerprint: '1cedbd5efbd60e56cb8f88586096eba913a58cbf7fc5d9908649ea4cc8a0658b',
+		readAbiFingerprint: '61b89df4fb81c7faff5bc51f04593d33d577925e23cfdf22c44b3cd9b3e1cf5d',
 		readSurface:
 			'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances; and `nonces`, `DOMAIN_SEPARATOR`, and `authorizationState` to build and check ERC-2612 and ERC-3009 signatures.',
 		readDeclarations: [
@@ -367,7 +382,7 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '4e4cc67c479f8bedea4d24bc2c7bd6cbe4437ce2819b10ea02b549839b0960fe',
+		compiledAbiFingerprint: '6d0305d7ef2bbc660bff0871c4af48ac71d0436c88501971b761252a20a5876d',
 		name: 'SecurityPoolFactory',
 		moduleSections: [
 			{
@@ -415,7 +430,7 @@ export const coreContractReferences: ContractReference[] = [
 			},
 		],
 		purpose: 'Deploys every security pool as a clone of one implementation with pinned shared module implementations, and deploys and registers their question ledgers and shared price feeds. No standalone deployment entry point exists.',
-		readAbiFingerprint: '64e5d4a950590b681eca0eb17711ee70f861fefbea7279c8961a3dd724f662a0',
+		readAbiFingerprint: '4b96257313fcf8fed06bfd24930a1c6ae7364925a3d60710245faccef7a96ff2',
 		readSurface:
 			'Each question ledger derives its configured start bond as max(1 REP, universe theoretical REP supply / 10,000,000). The Escalation Game uses that amount [capped below the non-decision threshold](./contracts/escalationgame.html#required-support-threshold). `questionLedgerDeploymentCount` and strict `questionLedgerDeploymentsRange` enumerate canonical question ledgers. `isSecurityPool` is true only for a security pool this factory deployed, and every such pool is an EIP-1167 clone of `securityPoolImplementation`, which this factory\u2019s constructor deploys with the nine pinned module implementations. `securityPoolCount` and strict `securityPoolsRange` enumerate, in deployment order, the security pools this factory deployed; `deploySecurityPool` records each one. The factory holds the only registry of question ledgers: `getQuestionLedger(securityPool, questionId, universeId)` returns a security pool\u2019s canonical ledger of a question in a universe, or zero, and `securityPoolOf` returns the security pool of a canonical ledger and zero for any other address. `sharedPriceFeeds` is indexed by security pool and universe; each feed is a clone of `sharedPriceFeedImplementation`. Every question ledger is a CREATE2 clone of `questionLedgerImplementation`, which this factory\u2019s constructor deploys, salted with `keccak256(abi.encode(securityPool, questionId, universeId))`; a question\u2019s share token is salted with `keccak256(abi.encode(securityPool, questionId))`. `maximumReportCollateral` exposes the largest collateral report floor whose escalation halt fits the oracle amount domain. `maximumReportPriorityFeeAttoEthPerGas` returns the shared price feed implementation\u2019s `maximumReportPriorityFeeAttoEthPerGas`, the ceiling a security pool\u2019s `initialize` uses to reject an over-cap priority fee before setup. `zoltar` identifies the protocol root.',
 		readDeclarations: [
@@ -499,7 +514,7 @@ export const coreContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'The caller satisfies `isSecurityPool` (`Security pool is not canonical`). The question exists (`Question does not exist`), has not ended, has exactly the outcomes `Yes` and `No`, and the universe escalation threshold exceeds the initial escalation deposit; the caller has no ledger of this question in the universe yet (`Question ledger already deployed`). The factory reads the security multiplier and priority fee from the calling pool, their only home; the canonical pool guarantees an unforked origin universe and that universe\u2019s REP token, so the factory does not recheck them. The namespace is derived from msg.sender and cannot be supplied on behalf of another security pool.',
+					'The caller satisfies `isSecurityPool` (`Security pool is not canonical`). The question exists (`Question does not exist`), has not ended, has exactly one tick and the outcomes `Yes` and `No`, and the universe escalation threshold exceeds the initial escalation deposit; the caller has no ledger of this question in the universe yet (`Question ledger already deployed`). The factory reads the security multiplier and priority fee from the calling pool, their only home; the canonical pool guarantees an unforked origin universe and that universe\u2019s REP token, so the factory does not recheck them. The namespace is derived from msg.sender and cannot be supplied on behalf of another security pool.',
 				signals: '`DeployQuestionLedger`',
 			},
 			{

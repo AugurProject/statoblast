@@ -266,7 +266,8 @@ interface GraphOverrides {
 	forkerZoltar?: Address
 	historicalBlockErrors?: readonly string[]
 	historicalBlockHashes?: Readonly<Record<string, `0x${string}`>>
-	outcomeLabelPage?: (questionId: bigint, start: bigint, count: bigint) => readonly string[]
+	beforeLabelRead?: () => Promise<void>
+	outcomeCount?: bigint
 	outcomeLabelsByQuestion?: Readonly<Record<string, readonly string[]>>
 	poolDeployments?: readonly {
 		parent: Address
@@ -406,7 +407,7 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					if (typeof universeId !== 'bigint' || typeof start !== 'bigint' || typeof count !== 'bigint') throw new Error('Child-universe page arguments required')
 					const outcomes = [...(graph.childOutcomesByUniverse?.[universeId.toString()] ?? [])].slice(Number(start), Number(start + count))
 					const childIds = outcomes.map(outcome => (universeId === 0n ? outcome : universeId * 100n + outcome))
-					return [outcomes, childIds, childIds.map(() => ({}))]
+					return [childIds, outcomes.map(forkingOutcomeIndex => ({ forkingOutcomeIndex }))]
 				}
 				case 'getQuestionCount':
 					return BigInt(graph.questionIds?.length ?? 0)
@@ -417,16 +418,18 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return [...(graph.questionIds ?? [])].slice(Number(start), Number(start + count))
 				}
 				case 'questions':
-					return ['Question', 'Description', 1_000n, 2_000n, 2n, 0n, 1n, 'shares']
+					return ['Question', 'Description', 1_000n, 2_000n, 1n, 0n, 0n, '']
 				case 'questionCreatedTimestamp':
 					return 900n
-				case 'getOutcomeLabels': {
-					const questionId = parameters.args?.[0]
-					const start = parameters.args?.[1]
-					const count = parameters.args?.[2]
-					if (typeof questionId !== 'bigint' || typeof start !== 'bigint' || typeof count !== 'bigint') throw new Error('Outcome-label page arguments required')
-					if (graph.outcomeLabelPage !== undefined) return graph.outcomeLabelPage(questionId, start, count)
-					return [...(graph.outcomeLabelsByQuestion?.[questionId.toString()] ?? ['Yes', 'No'])].slice(Number(start), Number(start + count))
+				case 'getQuestionShape':
+				case 'getOutcomeLabel': {
+					const [questionId, index] = parameters.args ?? []
+					if (typeof questionId !== 'bigint') throw new Error('Question ID required')
+					const labels = graph.outcomeLabelsByQuestion?.[questionId.toString()] ?? ['Yes', 'No']
+					if (parameters.functionName === 'getQuestionShape') return { outcomeCount: graph.outcomeCount ?? BigInt(labels.length) }
+					if (typeof index !== 'bigint' || index < 1n || index > BigInt(labels.length)) throw new Error('Unexpected outcome index')
+					await graph.beforeLabelRead?.()
+					return labels[Number(index - 1n)]
 				}
 				case 'questionLedgerDeploymentCount':
 					return BigInt(graph.poolDeployments?.length ?? 0)
@@ -1025,7 +1028,7 @@ describe('anchored ecosystem discovery', () => {
 			expect(fake.contractReads.filter(read => read.functionName === 'questionLedgerDeploymentsRange')).toHaveLength(1)
 			expect(fake.contractReads.filter(read => read.functionName === 'questions')).toHaveLength(0)
 			expect(fake.contractReads.filter(read => read.functionName === 'questionCreatedTimestamp')).toHaveLength(0)
-			expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabels')).toHaveLength(0)
+			expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabel')).toHaveLength(0)
 			await saveImmutableTopologyCache(statePath, topologyIdentity(), checkpoint, limits)
 			previousAnchor = anchor
 		}
@@ -1036,45 +1039,35 @@ describe('anchored ecosystem discovery', () => {
 		expect(exact?.poolDeployments).toEqual([])
 	})
 
-	test('exhausts categorical outcome labels beyond the first 256-entry page', async () => {
-		const labels = Array.from({ length: 512 }, (_, index) => `Outcome ${index.toString()}`)
+	const labelDeployments = { openOracle: address(6), questionData: address(3), securityPoolFactory: address(4), questionForker: address(5), tradingFactory: address(8), tradingRouter: address(9), weth: address(7), zoltar: address(2) }
+
+	test.each([1, DISCOVERY_RPC_CONCURRENCY])('bounds indexed label reads across %i simultaneous questions', async count => {
+		const labels = Array.from({ length: count === 1 ? 512 : 12 }, (_, index) => `Outcome ${index.toString()}`)
+		const questionIds = Array.from({ length: count }, (_, i) => BigInt(i + 101))
+		let active = 0
+		let peak = 0
 		const fake = fakeClient(10n, hash(1), {
-			outcomeLabelsByQuestion: { '101': labels },
-			questionIds: [101n],
+			outcomeLabelsByQuestion: Object.fromEntries(questionIds.map(id => [id, labels])),
+			questionIds,
+			beforeLabelRead: async () => {
+				peak = Math.max(peak, ++active)
+				await Bun.sleep(1)
+				active--
+			},
 		})
-		const snapshot = await discoverEcosystemSnapshot({
-			anchorBlockNumber: 10n,
-			client: fake.client,
-			deployments: { openOracle: address(6), questionData: address(3), securityPoolFactory: address(4), questionForker: address(5), tradingFactory: address(8), tradingRouter: address(9), weth: address(7), zoltar: address(2) },
-			wallet: address(1),
-		})
-		expect(snapshot.questions[0]?.outcomeLabels).toEqual(labels)
-		expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabels').map(read => read.args)).toEqual([
-			[101n, 0n, 256n],
-			[101n, 256n, 256n],
-			[101n, 512n, 256n],
-		])
+		const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: labelDeployments, wallet: address(1) })
+		expect(peak).toBeLessThanOrEqual(DISCOVERY_RPC_CONCURRENCY)
+		expect(snapshot.questions.map(question => question.outcomeLabels)).toEqual(questionIds.map(() => labels))
+		for (const id of questionIds) expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabel' && read.args?.[0] === id).map(read => read.args?.[1])).toEqual(labels.map((_, index) => BigInt(index + 1)))
 	})
 
-	test('rejects a provider that returns a full outcome-label page forever', async () => {
+	test('rejects an excessive outcome count before requesting any labels', async () => {
 		const fake = fakeClient(10n, hash(1), {
-			outcomeLabelPage: (_questionId, start, count) => Array.from({ length: Number(count) }, (_, index) => `Outcome ${(start + BigInt(index)).toString()}`),
+			outcomeCount: 1n << 200n,
 			questionIds: [101n],
 		})
-		await expect(
-			discoverEcosystemSnapshot({
-				anchorBlockNumber: 10n,
-				client: fake.client,
-				deployments: { openOracle: address(6), questionData: address(3), securityPoolFactory: address(4), questionForker: address(5), tradingFactory: address(8), tradingRouter: address(9), weth: address(7), zoltar: address(2) },
-				limits: { maxOutcomeLabelsPerQuestion: 512 },
-				wallet: address(1),
-			}),
-		).rejects.toThrow('Question 101 exceeds the configured 512-label discovery limit')
-		expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabels').map(read => read.args)).toEqual([
-			[101n, 0n, 256n],
-			[101n, 256n, 256n],
-			[101n, 512n, 1n],
-		])
+		await expect(discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: labelDeployments, limits: { maxOutcomeLabelsPerQuestion: 512 }, wallet: address(1) })).rejects.toThrow('Question 101 exceeds the configured 512-label discovery limit')
+		expect(fake.contractReads.filter(read => read.functionName === 'getOutcomeLabel')).toHaveLength(0)
 	})
 
 	test('rejects outcome labels that exceed the configured UTF-8 byte budget', async () => {
@@ -1082,15 +1075,7 @@ describe('anchored ecosystem discovery', () => {
 			outcomeLabelsByQuestion: { '101': ['é'] },
 			questionIds: [101n],
 		})
-		await expect(
-			discoverEcosystemSnapshot({
-				anchorBlockNumber: 10n,
-				client: fake.client,
-				deployments: { openOracle: address(6), questionData: address(3), securityPoolFactory: address(4), questionForker: address(5), tradingFactory: address(8), tradingRouter: address(9), weth: address(7), zoltar: address(2) },
-				limits: { maxOutcomeLabelUtf8BytesPerQuestion: 1 },
-				wallet: address(1),
-			}),
-		).rejects.toThrow('Question 101 outcome labels exceed the configured 1-byte UTF-8 discovery limit')
+		await expect(discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: labelDeployments, limits: { maxOutcomeLabelUtf8BytesPerQuestion: 1 }, wallet: address(1) })).rejects.toThrow('Question 101 outcome labels exceed the configured 1-byte UTF-8 discovery limit')
 	})
 
 	test('discovers and persists an escaped outcome label at the shared UTF-8 byte boundary', async () => {
@@ -1170,7 +1155,7 @@ describe('anchored ecosystem discovery', () => {
 		expect(snapshot.universes.map(universe => universe.id)).toEqual(['0', '1', '2', '3', '4'])
 		expect(next.contractReads.filter(read => read.functionName === 'questions')).toHaveLength(1)
 		expect(next.contractReads.filter(read => read.functionName === 'questionCreatedTimestamp')).toHaveLength(1)
-		expect(next.contractReads.filter(read => read.functionName === 'getOutcomeLabels')).toHaveLength(1)
+		expect(next.contractReads.filter(read => read.functionName === 'getOutcomeLabel')).toHaveLength(2)
 		expect(next.contractReads.filter(read => read.functionName === 'getQuestions').map(read => read.args)).toEqual([[3n, 1n]])
 		expect(next.contractReads.filter(read => read.functionName === 'forkBurnDivisor')).toHaveLength(0)
 		expect(next.contractReads.filter(read => read.functionName === 'getDeployedChildUniverses' && read.args?.[0] === 0n).map(read => read.args)).toEqual([[0n, 3n, 7n]])

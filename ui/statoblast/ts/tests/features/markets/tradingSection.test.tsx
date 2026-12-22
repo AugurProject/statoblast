@@ -168,7 +168,7 @@ function createScalarForkUniverse(): ZoltarUniverseSummary {
 			displayValueMin: 0n,
 			marketType: 'scalar',
 			numTicks: 10n,
-			outcomeLabels: [],
+			outcomeLabels: ['Lower', 'Upper'],
 		},
 		forkTime: 1n,
 		forkingOutcomeIndex: 0n,
@@ -206,7 +206,7 @@ function createBinaryForkUniverse(): ZoltarUniverseSummary {
 		forkQuestionDetails: {
 			...createMarketDetails(),
 			marketType: 'binary',
-			numTicks: 2n,
+			numTicks: 1n,
 			outcomeLabels: ['Yes', 'No'],
 		},
 		forkTime: 1n,

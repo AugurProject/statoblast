@@ -116,7 +116,7 @@ export const { getQuestionLedgerAddresses } = createQuestionLedgerAddressHelper(
 	getPriceFeedAddress: (securityPool, universeId) => {
 		const infra = getInfraContractAddresses()
 		const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
-		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint248' }], [securityPool, universeId]))
+		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, universeId]))
 		return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
 	},
 	getRepTokenAddress,

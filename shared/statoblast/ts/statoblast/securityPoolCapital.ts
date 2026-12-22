@@ -16,15 +16,15 @@ const abi = [
 		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
-		'function originUniverseId() view returns (uint248)',
-		'function underwriterLedger(uint248 universeId) view returns (address)',
+		'function originUniverseId() view returns (uint256)',
+		'function underwriterLedger(uint256 universeId) view returns (address)',
 		'function collateralCustody() view returns (address)',
 		'function annualFeeBps() view returns (uint256)',
 		'function minimumPurchaseFeeRawCollateral() view returns (uint256)',
 		'function minimumCommitmentRawCollateral() view returns (uint256)',
 		'function purchaseFeePeriod() view returns (uint48)',
 		'function resolutionFeePeriod() view returns (uint48)',
-		'function priceFeed(uint248 universeId) view returns (address)',
+		'function priceFeed(uint256 universeId) view returns (address)',
 		'function acceptedExposureLimitRawCollateral() view returns (uint256)',
 		'function claimLedger() view returns (address)',
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
@@ -285,7 +285,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	if (!Number.isSafeInteger(chainId) || chainId <= 0 || block.number === undefined || block.hash === undefined) throw new Error('A confirmed block is required for capital accounting.')
 	const blockNumber = block.number
 	const read = (target: Address, functionName: string, args: readonly AbiValue[] = []) => client.readContract({ address: target, abi, functionName, args, blockNumber })
-	const universe = parameters.universeId === undefined ? read(securityPool, 'originUniverseId').then(value => decodeUint(value, 'Universe ID', 248)) : Promise.resolve(decodeUint(parameters.universeId, 'Universe ID', 248))
+	const universe = parameters.universeId === undefined ? read(securityPool, 'originUniverseId').then(value => decodeUint(value, 'Universe ID', 256)) : Promise.resolve(decodeUint(parameters.universeId, 'Universe ID', 256))
 	const readStates = async () => {
 		const universeId = await universe
 		const underwriterLedger = decodeAddress(await read(securityPool, 'underwriterLedger', [universeId]), 'Capital contract')
@@ -348,7 +348,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			],
 			'Invalid capital pool snapshot.',
 		)
-	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 248) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
+	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 256) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
 	const commitmentIndex = decodeAddress(indexValue, 'Pool capacity contract')
 
 	let account: SecurityPoolCapitalOwner = { freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }
@@ -469,7 +469,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 export async function loadSecurityPoolUnclaimedRepairAuctionBids(parameters: { client: SecurityPoolReadClient; securityPool: Address; owner: Address; universeId: bigint; blockNumber: bigint }) {
 	const { client, blockNumber } = parameters
 	const owner = decodeAddress(parameters.owner, 'Owner')
-	const ledger = decodeAddress(await client.readContract({ address: decodeAddress(parameters.securityPool, 'Security pool'), abi, functionName: 'underwriterLedger', args: [decodeUint(parameters.universeId, 'Universe id', 248)], blockNumber }), 'Capital contract', true)
+	const ledger = decodeAddress(await client.readContract({ address: decodeAddress(parameters.securityPool, 'Security pool'), abi, functionName: 'underwriterLedger', args: [decodeUint(parameters.universeId, 'Universe id', 256)], blockNumber }), 'Capital contract', true)
 	if (ledger === zeroAddress) return 0n
 	return decodeUint(await client.readContract({ address: ledger, abi, functionName: 'unclaimedRepairAuctionBids', args: [owner], blockNumber }), 'Unclaimed repair auction bids')
 }
