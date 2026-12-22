@@ -108,6 +108,10 @@ contract CoverageHelpersHarness {
 		return ScalarOutcomes.valueAt(tickIndex, numTicks, minValue, maxValue);
 	}
 
+	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {
+		return DecimalStrings.intToDecimalString(value, decimals);
+	}
+
 	function uintToString(uint256 value) external pure returns (string memory) {
 		return DecimalStrings.toString(value);
 	}

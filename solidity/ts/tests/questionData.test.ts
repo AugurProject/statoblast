@@ -8,12 +8,13 @@ import { ensureZoltarDeployed } from '../testSupport/simulator/utils/contracts/z
 import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import assert from '../testSupport/simulator/utils/assert'
-import { createQuestion, readAnswerLabel, readOrdinaryLabels, getQuestionData, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { createQuestion, readAnswerLabel, readOrdinaryLabels, getQuestionData, getScalarValue, isMalformedAnswerOption } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { encodeAnswer, decodeAnswer, formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { areEqualArrays } from '../testSupport/simulator/utils/array-utils'
-import { ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
-import { decodeEventLog } from '@zoltar/core-shared/evm/ethereum'
+import { deployContract } from '../testSupport/deployContract'
+import { test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness as formatter, ZoltarQuestionData_ZoltarQuestionData } from '../types/contractArtifact'
+import { decodeEventLog, encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import {
 	SCALAR_PARITY_ENCODING_FIXTURES,
 	SCALAR_PARITY_LABEL_FIXTURES,
@@ -593,12 +594,33 @@ describe('Question Data', () => {
 		assert.ok(name !== 'Malformed' && name !== 'Invalid', 'should return valid outcome name')
 	})
 
+	test('negative scalar values retain their sign and precision through Solidity formatting', async () => {
+		const unit = 10n ** 18n
+		const question = await futureQuestion({ title: 'Temperature', numTicks: 8n, displayValueMin: -3n * unit, displayValueMax: unit, answerUnit: '°C' })
+		const labels = ['Lower', 'Upper']
+		await createQuestion(client, question, labels)
+		const id = getQuestionId(question, labels)
+		const address = await deployContract(client, encodeDeployData({ abi: formatter.abi, bytecode: `0x${formatter.evm.bytecode.object}` }))
+		for (const [answer, expected, text] of [
+			[1n, -3n * unit, '-3'],
+			[2n, (-5n * unit) / 2n, '-2.5'],
+			[6n, -unit / 2n, '-0.5'],
+			[7n, 0n, '0'],
+			[8n, unit / 2n, '0.5'],
+		] as const) {
+			const value = await getScalarValue(client, id, answer)
+			expect(value).toBe(expected)
+			expect(await client.readContract({ address, abi: formatter.abi, functionName: 'intToDecimalString', args: [value, 18n] })).toBe(text)
+		}
+	})
+
 	test('getScalarValue handles int256 min without reverting', async () => {
 		const int256Min = -(1n << 255n)
 		const question = await futureQuestion({ title: 'int256 min', numTicks: 1000n, displayValueMin: int256Min, displayValueMax: int256Min + 1000n })
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const questionId = getQuestionId(question, ['Lower', 'Upper'])
 		const answer = 1n
+		expect(await getScalarValue(client, questionId, answer)).toBe(int256Min)
 		const name = await readAnswerLabel(client, questionId, answer)
 		assert.ok(name.length > 0, 'should return a formatted scalar outcome')
 	})
