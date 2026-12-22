@@ -86,8 +86,8 @@ export function securityPoolAdmissionCreationRequest(owner: Address, mode: 'hori
 /** New registrations require an existing question that has not closed. */
 export async function requireSecurityPoolQuestionOpen(client: Pick<ReadClient, 'readContract'>, questionId: bigint, blockNumber: bigint | undefined, inclusionTimestamp: bigint) {
 	const registry = { address: getZoltarContractAddresses().zoltarQuestionData, abi: ZoltarQuestionData_ZoltarQuestionData.abi, args: [questionId], blockNumber } as const
-	const created = await client.readContract({ ...registry, functionName: 'questionCreatedTimestamp' })
-	if (requireBigintValue(created, 'question creation time') === 0n) throw createUserFacingError(copy.questionMissingForRegistration)
+	const maxAnswer = await client.readContract({ ...registry, functionName: 'maxAnswer' })
+	if (requireBigintValue(maxAnswer, 'maximum answer') === 0n) throw createUserFacingError(copy.questionMissingForRegistration)
 	const end = requireBigintValue(await client.readContract({ ...registry, functionName: 'getQuestionEndDate' }), 'question end time')
 	if (end <= inclusionTimestamp) throw createUserFacingError(copy.questionEndedForRegistration)
 }

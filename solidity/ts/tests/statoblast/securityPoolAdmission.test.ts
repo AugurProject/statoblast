@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { encodeDeployData, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { join } from 'node:path'
+import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
+import { encodeAbiParameters, encodeDeployData, keccak256, parseAbiParameters, zeroAddress, zeroHash } from '@zoltar/core-shared/evm/ethereum'
 import { buildSecurityPoolAddQuestionRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
+	ZoltarQuestionData_ZoltarQuestionData as registryArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
@@ -34,6 +37,24 @@ describe('Statoblast: pluggable question admission', () => {
 		await expect(deployHorizon(1n << 48n)).rejects.toThrow('Invalid question horizon')
 		await expect(deployHorizon(DAY, zeroAddress)).rejects.toThrow('Question registry has no code')
 		await expect(deployHorizon((1n << 48n) - 1n)).resolves.toBeDefined()
+	})
+
+	test('horizon accepts a registered question created at timestamp zero', async () => {
+		const policy = await deployHorizon(DAY)
+		const pool = await fixture.deploySecurityPool(policy)
+		const { questionId, questionData, genesisUniverse, mockWindow } = fixture.base
+		const registry = getInfraContractAddresses().zoltarQuestionData
+		// Anvil cannot rewind to genesis. Change only the stored creation time.
+		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/ZoltarQuestionData.sol', 'ZoltarQuestionData'))
+		const field = layout.find(entry => entry.label === 'questionCreatedTimestamp')
+		if (field === undefined) throw new Error('Missing question creation timestamp storage')
+		const slot = keccak256(encodeAbiParameters(parseAbiParameters('uint256,uint256'), [questionId, BigInt(field.slot)]))
+		await mockWindow.request({ method: 'anvil_setStorageAt', params: [registry, slot, zeroHash] })
+		await mockWindow.setTime(questionData.endTime - DAY)
+		const owner = fixture.owner()
+		expect(await owner.readContract({ abi: registryArtifact.abi, address: registry, functionName: 'questionCreatedTimestamp', args: [questionId] })).toBe(0n)
+		expect(await owner.readContract({ abi: horizonArtifact.abi, address: policy, functionName: 'isQuestionAllowed', args: [pool, genesisUniverse, questionId] })).toBe(true)
+		await fixture.register(questionId, pool)
 	})
 
 	test('horizon applies only at first registration, includes its boundary, and keeps closed registered questions admitted', async () => {
