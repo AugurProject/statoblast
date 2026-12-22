@@ -111,10 +111,11 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		let paid = 0n
 		return (receiver: string, requested: bigint, elapsed: bigint, deposit: bigint) => {
 			const target = root.positions.get(receiver) ?? { rep: 0n, commitment: 0n }
-			const age = minimum(elapsed, 7200n)
+			// A tenth is available at once and the rest vests linearly.
+			const weight = 7200n + 9n * minimum(elapsed, 7200n)
 			const backing = ceil(ceil(source.commitment * price, 10n ** 18n) * multiplier, 10000n)
-			const vested = (original * age) / 7200n
-			const rewardBudget = minimum(((backing - source.rep) * age) / 3600n, vested > paid ? vested - paid : 0n)
+			const vested = (original * weight) / 72_000n
+			const rewardBudget = minimum((2n * (backing - source.rep) * weight) / 72_000n, vested > paid ? vested - paid : 0n)
 			const supported = ((((source.rep - rewardBudget) * 10000n) / multiplier) * 10n ** 18n) / price
 			const full = source.commitment - (supported < minimumCommitment ? 0n : supported)
 			let commitment = minimum(requested, full)

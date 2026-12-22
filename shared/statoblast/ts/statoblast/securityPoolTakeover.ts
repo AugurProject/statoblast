@@ -1,3 +1,13 @@
+const AUCTION_SECONDS = 7200n
+/** Share of the maximum takeover reward available as soon as liquidation starts. */
+export const securityPoolStartingRewardBps = 1_000n
+
+/** Share of `amount` vested after `elapsed` seconds: a starting share at once, then linear growth to the whole amount. */
+function securityPoolVestedReward(amount: bigint, elapsed: bigint) {
+	const seconds = elapsed < AUCTION_SECONDS ? elapsed : AUCTION_SECONDS
+	return (amount * (AUCTION_SECONDS * securityPoolStartingRewardBps + seconds * (10_000n - securityPoolStartingRewardBps))) / (AUCTION_SECONDS * 10_000n)
+}
+
 /**
  * Quote a full takeover after the available unpaid cut. A cut that restores backing needs no transfer.
  * For a paid transfer, use securityPoolTakeoverFill to determine the proportional cut.
@@ -38,10 +48,9 @@ export function securityPoolTakeoverSource(
 	const shortfall = required > position.rep ? required - position.rep : 0n
 	// The pledge ceiling includes earlier payments. The live shortfall already
 	// reflects earlier transfers, so its ceiling needs no further deduction.
-	const seconds = elapsed < 7200n ? elapsed : 7200n
-	const vested = (pledge * seconds) / 7200n
+	const vested = securityPoolVestedReward(pledge, elapsed)
 	const unpaid = vested > takeoverRewardPaidAttoRep ? vested - takeoverRewardPaidAttoRep : 0n
-	const repairReward = (2n * shortfall * seconds) / 7200n
+	const repairReward = securityPoolVestedReward(2n * shortfall, elapsed)
 	const healthy = commitment <= supported
 	const cappedReward = unpaid < repairReward ? unpaid : repairReward
 	const maximumTakeoverReward = minimumBlocked || healthy ? 0n : cappedReward

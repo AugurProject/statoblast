@@ -7,6 +7,9 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 /// @dev Prices use PRICE_PRECISION. REP amounts use attoREP and commitments use raw collateral units.
 library SecurityPoolCapitalMath {
 	uint256 internal constant LIQUIDATION_AUCTION_DURATION = 2 hours;
+	/// @dev Share of the full takeover reward available as soon as the clock starts, so a takeover
+	/// attached to the triggering price report is paid.
+	uint256 internal constant STARTING_REWARD_BPS = 1_000;
 
 	/// @dev Commitment that `amountAttoRep` backs at price `divisor`, or equivalently the
 	/// highest price at which it backs commitment `divisor`. Both divisions round
@@ -64,13 +67,14 @@ library SecurityPoolCapitalMath {
 		return requiredRepOf(commitment, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR) - rep;
 	}
 
-	/// @dev Vest both ceilings linearly. Only the original pledge includes prior
+	/// @dev Vest both ceilings linearly from the starting share to the full amount. Only the original pledge includes prior
 	/// payments. The live shortfall already excludes the work of earlier fills.
 	function vestedRewardRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 shortfall) internal pure returns (uint256) {
-		uint256 duration = LIQUIDATION_AUCTION_DURATION;
-		uint256 age = Math.min(elapsed, duration);
-		uint256 vested = Math.mulDiv(remainingRep + paid, age, duration);
-		return Math.min(Math.saturatingSub(vested, paid), Math.mulDiv(2 * shortfall, age, duration));
+		uint256 full = SecurityPoolUtils.BPS_DENOMINATOR;
+		uint256 scale = LIQUIDATION_AUCTION_DURATION * full;
+		uint256 weight = LIQUIDATION_AUCTION_DURATION * STARTING_REWARD_BPS + Math.min(elapsed, LIQUIDATION_AUCTION_DURATION) * (full - STARTING_REWARD_BPS);
+		uint256 vested = Math.mulDiv(remainingRep + paid, weight, scale);
+		return Math.min(Math.saturatingSub(vested, paid), Math.mulDiv(2 * shortfall, weight, scale));
 	}
 
 	struct TakeoverTerms {

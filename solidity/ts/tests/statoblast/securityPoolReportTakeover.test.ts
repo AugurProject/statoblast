@@ -1,5 +1,6 @@
 import { readOwnerCollateral, readRepairAuctionPositions } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact } from '../../types/contractArtifact'
@@ -39,10 +40,10 @@ function operationBatch(intent: {
 describe('Statoblast: report sponsor takeover priority', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
-	const prepare = async () => {
+	const prepare = async (alreadyDistressed = true) => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		await fixture.mint(100n * unit)
-		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
+		if (alreadyDistressed) await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
 		await fixture.base.mockWindow.advanceTime(7201n)
 		const sponsor = fixture.other()
 		await fixture.deposit(3_000n * unit, sponsor)
@@ -89,6 +90,27 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(source[0] + receiver[0]).toBe(3400n * unit)
 		expect(receiver[0]).toBe(3400n * unit)
 		expect(source[1] + receiver[1]).toBe(100n * unit)
+	})
+	test.each([
+		{ shortage: 'a small', severe: false, price: (22n * unit) / 10n },
+		{ shortage: 'a severe', severe: true, price: 4n * unit },
+	])('a takeover attached to the report that starts $shortage shortage earns a tenth of the maximum reward', async ({ price, severe }) => {
+		const { sponsor, feed, intent } = await prepare(false)
+		const multiplier = await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' })
+		Object.assign(intent, { minimumPrice: price, maximumPrice: price, minimumTakeoverReward: unit })
+		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: requestAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, 10n * unit, bounty, MAX_UINT256, operationBatch(intent)], value: bounty }))
+		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		await fixture.base.mockWindow.advanceTime(481n)
+		await openOracleSettle(fixture.owner(), report)
+		const receiver = await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)
+		const pledge = 400n * unit
+		const conservativePrice = await sponsor.readContract({ ...capital(), functionName: 'conservativePrice' })
+		const required = ceilDiv(ceilDiv(100n * unit * conservativePrice, unit) * multiplier, 10_000n)
+		const maximumReward = 2n * (required - pledge) < pledge ? 2n * (required - pledge) : pledge
+		expect(maximumReward === pledge).toBe(severe)
+		expect(receiver[0]).toBe(3_000n * unit + maximumReward / 10n)
+		expect(receiver[1]).toBeGreaterThan(0n)
 	})
 	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'batch', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {

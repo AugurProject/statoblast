@@ -64,7 +64,7 @@ test('the liquidation timeline and position comparison reflect the selected take
 	await waitFor(() => expect(selected()?.textContent).toContain('Liquidation below 100%'))
 	const timeline = view.container.querySelector('.statoblast-liquidation-reward')
 	expect(Array.from(timeline?.querySelectorAll('time') ?? [], time => time.dateTime)).toEqual(['1970-01-01T02:38:20.000Z', '1970-01-01T02:46:40.000Z', '1970-01-01T04:31:40.000Z'])
-	expect(timeline?.querySelector('progress')?.value).toBe(0.125)
+	expect(timeline?.querySelector('progress')?.value).toBe(0.2125)
 	expect(timeline?.textContent).toContain('twice the current REP shortfall')
 	const commitment = [...view.container.querySelectorAll('label')].find(label => label.textContent?.startsWith('Commitment to take over'))?.control
 	await fill(commitment instanceof HTMLInputElement ? commitment : undefined, '1')
@@ -150,10 +150,10 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	expect(decoded.functionName).toBe('takeOverWithBounds')
 	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
-	expect(decoded.args).toEqual([2n, 10n * unit, (15n * unit) / 10n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
+	expect(decoded.args).toEqual([2n, 10n * unit, (255n * unit) / 100n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n, expectedSourceBatch: 0n }])
 	await request.validateBeforeSubmit?.()
 	const rows = request.readReviewRows?.()
-	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 1.5 REP if taken over' })
+	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 2.55 REP if taken over' })
 	expect(rows).toContainEqual({ label: 'Additional commitment', value: '0 WETH → up to 10 WETH' })
 	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 1800n, 0n], index)
 	await request.validateBeforeSubmit?.()
@@ -299,7 +299,8 @@ test.each([
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
 	const reader = installTakeoverReader(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 8n * unit }, index)
-	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit, 0n, 0n], index)
+	// Earlier fills already earned the vested reward, so only the reduction batch changes.
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 5n * unit, 0n, 5n * unit], index)
 	const requests: SecurityPoolTransaction[] = []
 	const view = await renderTakeover(snapshot, {
 		...idleActions,

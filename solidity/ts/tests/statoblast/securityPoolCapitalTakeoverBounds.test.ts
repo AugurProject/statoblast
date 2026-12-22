@@ -23,7 +23,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 		return { source, bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n } }
 	}
-	// At half the reward ramp, half the pledged REP remains to back the source.
+	// Half the reward has vested after 3,200 seconds, so half the pledged REP remains to back the source.
 	for (const [principal, residual] of [
 		[4_199_999_999_999_996n, 0n],
 		[4_200_000_000_000_000n, 1_000_000_000_000_000n],
@@ -37,7 +37,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			const source = await fixture.authorize(0, commitment)
 			await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [commitment] }))
 			await fixture.price(2n * E)
-			await fixture.getAnvilWindowEthereum().advanceTime(3599n)
+			await fixture.getAnvilWindowEthereum().advanceTime(3199n)
 			const buyer = fixture.client(1)
 			await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, commitment, principal / 2n, E)))
 			expect((await fixture.position((await fixture.owner(1)).positionId)).commitment).toBe(commitment - residual)
@@ -82,12 +82,12 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		await setDemand(75n * E)
 		await fixture.price(2n * E)
 		const started = (await fixture.client().getBlock()).timestamp
-		await fixture.getAnvilWindowEthereum().setTime(started + 3599n)
+		await fixture.getAnvilWindowEthereum().setTime(started + 3199n)
 		const buyer = fixture.client(1)
 		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, requested * E, 0n, 500n * E)))
 		const receiver = await fixture.position((await fixture.owner(1)).positionId)
 		const remaining = await fixture.position(source)
-		// At one hour a full repair transfers 50 and removes 25. The 25-unit
+		// Once half the reward has vested, a full repair transfers 50 and removes 25. The 25-unit
 		// fill cuts 12.5, leaving 7.5 queued. The 45-unit fill clears all 20.
 		const filled = requested < 50n ? requested * E : 50n * E
 		expect(remaining).toMatchObject({ batch: 0n, targetCommitment: 0n, commitment: 100n * E - filled - filled / 2n })

@@ -5297,14 +5297,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x0d0926c2e76371e05bdcff0fd5490f595800fc67f5b278726b27417eb20bba8b', runtimeCodeLength: 22266, immutableReferences: { '36170': [{ length: 32, start: 12294 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x0d0926c2e76371e05bdcff0fd5490f595800fc67f5b278726b27417eb20bba8b', runtimeCodeLength: 22266, immutableReferences: { '36190': [{ length: 32, start: 12294 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xba3a0795cfa3bbc8795cacb671ded95f336e720b0722c9f68e209df36d1dcb87', runtimeCodeLength: 21922, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'59498': [
+			'59518': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5330,18 +5330,18 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x84940a02dacccb0c04030a0ad784156569699fa9603b84907a32d87a91ce7758', runtimeCodeLength: 15197, immutableReferences: {} },
 	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x9eafb4150ac592bcff46cafee0225e5fa67f27c042d131e49dd09bb90bf16bdb', runtimeCodeLength: 18773, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0xdbd5f62008a20fbc437c51bc04e94fe1db6f9c49039832edbd67dd8d783a9183',
-		runtimeCodeLength: 17371,
+		runtimeCodeHash: '0xd5702a8d2a4cbdfa67fe6df23c03c94c57a9bf323d3d73666e4b87dc2d8295a9',
+		runtimeCodeLength: 17427,
 		immutableReferences: {
-			'38944': [
+			'38964': [
 				{ length: 32, start: 550 },
-				{ length: 32, start: 4467 },
-				{ length: 32, start: 5249 },
-				{ length: 32, start: 6557 },
-				{ length: 32, start: 6841 },
-				{ length: 32, start: 7473 },
-				{ length: 32, start: 7839 },
-				{ length: 32, start: 7974 },
+				{ length: 32, start: 4517 },
+				{ length: 32, start: 5299 },
+				{ length: 32, start: 6607 },
+				{ length: 32, start: 6891 },
+				{ length: 32, start: 7523 },
+				{ length: 32, start: 7889 },
+				{ length: 32, start: 8024 },
 			],
 		},
 	},
