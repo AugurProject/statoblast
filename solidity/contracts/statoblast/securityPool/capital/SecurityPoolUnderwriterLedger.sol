@@ -121,7 +121,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	// Principal and health targets
-	/// @dev Every deposit immediately backs the owner's entire live commitment.
+	/// @notice Every deposit immediately backs the owner's entire live commitment.
+	/// @dev While a fork branch prepares, only an owner whose position it imported can deposit. Activation or the
+	/// first report after it can start a liquidation, so the owner must be able to answer the price before then.
 	function deposit(uint256 amount) external nonReentrant {
 		_deposit(msg.sender, amount);
 	}
@@ -136,11 +138,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _deposit(address owner, uint256 amount) private {
-		_requireOpen();
+		require(zoltar().getForkTime(universeId()) == 0, 'Capital universe inactive');
 		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
-		_checkpoint(MaturedClaims.KeepPending);
-		_creditOwner(owner);
 		Owner storage account = owners[owner].account;
+		if (importing) {
+			// A later choice imports a fresh account, so no free REP may exist before it. An imported position has no income to credit.
+			require(account.positionId != 0, 'Choose this branch before depositing');
+		} else {
+			_checkpoint(MaturedClaims.KeepPending);
+			_creditOwner(owner);
+		}
 		if (account.positionId == 0) {
 			account.freeAttoRep += amount;
 			totalFreeAttoRep += amount;

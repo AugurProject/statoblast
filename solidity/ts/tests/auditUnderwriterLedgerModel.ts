@@ -703,11 +703,15 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			return undefined
 		case 'deposit':
 		case 'depositTarget': {
-			requireOpen(m)
+			requireModel(m.forkTime === 0n && !m.frozen, 'Capital universe inactive')
 			requireModel(op.amount > 0n, 'Invalid capital deposit')
-			checkpoint(m)
-			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
+			if (m.importing) {
+				requireModel(owner.positionId !== 0n, 'Choose this branch before depositing')
+			} else {
+				checkpoint(m)
+				settle(m, op.o)
+			}
 			if (owner.positionId === 0n) {
 				owner.free += op.amount
 				m.totalFree += op.amount

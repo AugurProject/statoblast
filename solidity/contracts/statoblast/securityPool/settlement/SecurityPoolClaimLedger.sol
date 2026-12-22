@@ -32,6 +32,12 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	uint256 internal constant EXCHANGE_RATE_SCALE = 1e18;
 	uint256 internal constant UNIT_SCALE = SettlementMath.SCALE;
+	/// @dev A fork child short by at most this share of its required cash opens fully funded at the cash it holds.
+	/// Nothing adds collateral to a branch after its repair auction, and one minimum-size provider choosing another
+	/// branch can leave a single lot that no bid can fill. Runoff would then close purchases and stop provider fees
+	/// until the last inherited claim is final, although its claims are worth the same pro rata amount either way.
+	uint256 private constant MAX_ACCEPTED_SHORTFALL_BPS = 200;
+	uint256 private constant BPS_DENOMINATOR = 10_000;
 
 	/// @dev Each claim ledger clone binds its authority and its minimum outcome exchange rate as ABI words.
 	uint256 private constant BINDING_WORDS = 2;
@@ -244,10 +250,13 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash) external onlySettlement returns (uint64 collateralStateId) {
 		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
-		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
+		uint256 required = requiredForkCash(sourceStateId);
+		require(fundedCash <= required, 'Child cash exceeds liabilities');
 		collateralStateId = ++lastCollateralStateId;
 		UniverseCollateralState storage child = collateralStates[collateralStateId];
-		fundingTargets[collateralStateId] = _childTarget(sourceStateId, source);
+		// The remaining shortfall includes any the source inherited. Accepting it lowers every claim pro rata, like a holding fee.
+		bool acceptsShortfall = fundedCash < required && required - fundedCash <= Math.mulDiv(required, MAX_ACCEPTED_SHORTFALL_BPS, BPS_DENOMINATOR);
+		fundingTargets[collateralStateId] = acceptsShortfall ? FundingTarget(fundedCash * UNIT_SCALE, source.units) : _childTarget(sourceStateId, source);
 		child.rawCash = fundedCash;
 		child.units = source.units;
 		child.questionRoot = source.questionRoot;

@@ -182,9 +182,9 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 			streams.push(await register(`Combined gas fee stream ${index}`, streamEnd))
 		}
 		await fixture.prepare()
-		await writeContractAndWait(owner, () => owner.writeContract({ address: rep, abi: tokenArtifact.abi, functionName: 'transfer', args: [other.account.address, 5n * unit] }))
-		await fixture.deposit(5n * unit, other)
-		await fixture.authorize(unit, other)
+		await writeContractAndWait(owner, () => owner.writeContract({ address: rep, abi: tokenArtifact.abi, functionName: 'transfer', args: [other.account.address, 50n * unit] }))
+		await fixture.deposit(50n * unit, other)
+		await fixture.authorize(10n * unit, other)
 		await fixture.mint(unit, forkQuestion)
 		await fixture.mint(unit, fixture.base.questionId)
 		for (const { id } of reported) await fixture.mint(unit, id)

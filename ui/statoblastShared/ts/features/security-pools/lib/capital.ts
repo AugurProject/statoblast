@@ -78,6 +78,9 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 	return copy.amountAboveWithdrawable
 }
 
-export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions'>) {
+/** A preparing fork branch takes deposits only into a position its owner already moved there. */
+export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions' | 'forkTime' | 'frozen' | 'importing'>) {
+	if (snapshot.forkTime > 0n || snapshot.frozen) return copy.depositsClosed
+	if (snapshot.importing && !snapshot.positions.some(position => position.commitment > 0n)) return copy.chooseBranchBeforeDeposit
 	return snapshot.positions.some(position => position.liquidationStarted !== 0n) ? copy.liquidationActive : undefined
 }

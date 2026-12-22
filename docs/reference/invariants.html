@@ -1085,7 +1085,7 @@
 					<details class="invariant-entry" id="i-share-backing">
 						<summary><code>I-SHARE-BACKING</code><span class="invariant-title">Question shares and backing floor</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each question has its own outcome shares and cash entitlement. Purchases check healthy aggregate capacity and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor. Finalized claims use their protected settlement state.</div>
+							<div class="invariant-property">Each question has its own outcome shares and cash entitlement. Purchases check healthy aggregate capacity and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor, except that a fork child that accepted a shortfall can end an inherited fee stream below the floor by that same share. Finalized claims use their protected settlement state.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1600,7 +1600,7 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and keep that rate in their own reserve. Within a universe, no call adds cash for existing claims; only a fork’s child can be funded up to the inherited target.</div>
+							<div class="invariant-property">A fork child funded more than 2% below its source’s funding target keeps that target, so partial or zero funding cannot lower the amount required for those same liabilities. A child short by at most 2% takes the cash it holds as its target and is funded. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and keep that rate in their own reserve. Within a universe, no call adds cash for existing claims; only a fork’s child can be funded up to the inherited target.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

@@ -4,6 +4,7 @@ pragma solidity 0.8.39;
 import { OraclePriceMath } from './OraclePriceMath.sol';
 import { Collateral } from '../../Collateral.sol';
 import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
+import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.sol';
@@ -98,6 +99,7 @@ contract SharedPoolPriceFeed {
 	struct ReportCandidate {
 		address sponsor;
 		uint8 outcome;
+		uint48 requestedAt;
 		uint256 maxSettlementBaseFee;
 	}
 	mapping(uint256 => ReportCandidate) private reports;
@@ -286,7 +288,7 @@ contract SharedPoolPriceFeed {
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, bountyAttoEth, callbackGasLimit);
 		pendingReportId = reportId;
-		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas });
+		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, requestedAt: uint48(block.timestamp), maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas });
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
 		emit ReportFundingAssigned(reportId, msg.sender);
 	}
@@ -478,7 +480,11 @@ contract SharedPoolPriceFeed {
 	function _validateSettledReport(uint256 reportId, uint256 amount1, uint256 amount2) private view returns (PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) {
 		// Before activation, closing is anchored to the native recap deadline.
 		// A later callback must reject the candidate without replacing its frozen quote.
-		if (!securityPool().forkController().isPriceReportingOpen(universeId())) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
+		// Activation opens a new window: a candidate requested before it stays rejected, so its outcome does not
+		// depend on who orders settlement and activation, and every later observation was requested in the open branch.
+		ISecurityPoolForkCoordinator coordinator = securityPool().forkController();
+		(, uint48 activatedAt, ) = coordinator.clocks(universeId());
+		if (!coordinator.isPriceReportingOpen(universeId()) || reports[reportId].requestedAt < activatedAt) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
 		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
 		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
