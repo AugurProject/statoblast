@@ -27,6 +27,47 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
 })
 
+test.each(['takeOverWithBounds', 'takeOverBatch'] as const)('%s requires a real queue change before treating a revert as expired', async action => {
+	const { intent, receipt } = await securityPoolReceiptIntent(action)
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const target = action === 'takeOverBatch' ? 2n : 1n
+	const explain = async (before: bigint, after: bigint) => {
+		const fixture = securityPoolClient({
+			acceptedPriceEpoch: 2n,
+			liquidationStarted: 5n,
+			accountOf: ([id]: readonly unknown[], blockNumber: bigint) => {
+				const targetBatch = blockNumber === intent.submissionBlock ? before : after
+				const batch = id === target ? targetBatch : 0n
+				return { owner: getAddress('0x0000000000000000000000000000000000000077'), batch, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: batch === 0n ? 0n : 99n }
+			},
+		})
+		receipt.blockHash = fixture.observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)
+	}
+	// The signed batch is zero because the planned cut satisfies the queued reduction.
+	// A revert rolls back that cut, so an unchanged queue is still visible.
+	expect(await explain(3n, 3n)).toBeUndefined()
+	expect(await explain(0n, 3n)).toBe('Target reduction batch changed')
+	expect(await explain(3n, 0n)).toBeUndefined()
+})
+
+test('a queued auction position at receipt alone cannot establish a batch change', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
+	const bidder = getAddress('0x0000000000000000000000000000000000000077')
+	const fixture = securityPoolClient({
+		acceptedPriceEpoch: 2n,
+		repairAuctionPositions: [{ bidder, principal: 5n, commitment: 5n, liquidationStarted: 5n, claimed: true, earnedRawCollateral: 0n }],
+		ownerAccount: { positionId: 7n },
+		accountOf: { owner: bidder, batch: 3n, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 99n },
+		liquidationStarted: 5n,
+	})
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)).toBeUndefined()
+})
+
 test('an inactive universe explains a reverted auction fill but price expiry alone does not', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'

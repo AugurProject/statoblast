@@ -67,7 +67,9 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 		if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
 		if (state.oldDemand !== state.demand) return 'Security pool demand changed'
 		if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
-		if (state.position !== undefined && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
+		// The signed batch is after the cut, which a revert rolls back. Compare stored
+		// batches only when we can identify the same position at both blocks.
+		if (state.position !== undefined && state.priorPosition !== undefined && state.position.batch !== state.priorPosition.batch && state.position.batch !== bounds.expectedSourceBatch) return 'Target reduction batch changed'
 		// Only a liquidation that was running when the takeover was signed and ended before it landed is an expiry.
 		if (state.position !== undefined && state.priorLiquidationStarted !== 0n && state.priorLiquidationStarted !== undefined && state.liquidationStarted === 0n) return 'Target position is no longer liquidating'
 		if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
