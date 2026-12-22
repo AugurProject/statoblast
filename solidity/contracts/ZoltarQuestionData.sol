@@ -42,7 +42,7 @@ contract ZoltarQuestionData {
 
 	function createQuestion(QuestionData memory questionData, string[] calldata outcomeOptions) external returns (uint256) {
 		uint256 questionId = getQuestionId(questionData, outcomeOptions);
-		require(questionCreatedTimestamp[questionId] == 0, 'Question already exists and cannot be created twice');
+		require(maxAnswer[questionId] == 0, 'Question already exists and cannot be created twice');
 		require(questionData.endTime >= questionData.startTime, 'Question end time must be on or after the start time');
 		maxAnswer[questionId] = ConstantSumOutcomes.maxAnswer(questionData.numTicks, outcomeOptions.length);
 		// Range metadata fixes the label order so the second weight increases
@@ -96,15 +96,24 @@ contract ZoltarQuestionData {
 	}
 
 	function getQuestions(uint256 startIndex, uint256 numberOfEntries) external view returns (uint256[] memory returnQuestionIds) {
-		uint256 iterateUntil = Pagination.sliceEnd(startIndex, numberOfEntries, questionIds.length);
-		returnQuestionIds = new uint256[](iterateUntil - startIndex);
-		for (uint256 i = startIndex; i < iterateUntil; i++) {
-			returnQuestionIds[i - startIndex] = questionIds[i];
+		return Pagination.questionPage(questionIds, startIndex, numberOfEntries);
+	}
+
+	/// @notice Returns question data in request order, including duplicates. An unknown ID reverts the batch.
+	/// @dev Callers choose the batch size. Outcome labels are read separately with getOutcomeLabel.
+	function getQuestionsByIds(uint256[] calldata ids) external view returns (QuestionData[] memory results) {
+		results = new QuestionData[](ids.length);
+		for (uint256 i; i < ids.length; i++) {
+			uint256 id = ids[i];
+			_requireQuestion(id);
+			results[i] = questions[id];
 		}
 	}
 
-	function _requireQuestion(uint256 questionId) private view {
-		require(questionCreatedTimestamp[questionId] != 0, 'Question does not exist');
+	/// @dev Every registered question has at least two ordinary answers.
+	function _requireQuestion(uint256 questionId) private view returns (uint256 maximum) {
+		maximum = maxAnswer[questionId];
+		require(maximum != 0, 'Question does not exist');
 	}
 
 	function getQuestionEndDate(uint256 questionId) external view returns (uint256) {
@@ -114,19 +123,17 @@ contract ZoltarQuestionData {
 
 	/// @notice Ordinary outcome count excludes Invalid. maxAnswer is inclusive.
 	function getQuestionShape(uint256 questionId) external view returns (QuestionShape memory) {
-		_requireQuestion(questionId);
+		uint256 maximum = _requireQuestion(questionId);
 		QuestionData storage question = questions[questionId];
-		return QuestionShape(outcomeLabels[questionId].length, question.numTicks, maxAnswer[questionId], question.displayValueMax > question.displayValueMin);
+		return QuestionShape(outcomeLabels[questionId].length, question.numTicks, maximum, question.displayValueMax > question.displayValueMin);
 	}
 
 	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
 	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool) {
-		_requireQuestion(questionId);
-		return answer > maxAnswer[questionId];
+		return answer > _requireQuestion(questionId);
 	}
 
-	function _requireAnswer(uint256 questionId, uint256 answer) private view returns (uint256 maximum) {
-		maximum = maxAnswer[questionId];
+	function _requireAnswer(uint256 maximum, uint256 answer) private pure {
 		require(answer <= maximum, 'Malformed answer');
 	}
 
@@ -146,17 +153,16 @@ contract ZoltarQuestionData {
 
 	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
 	function getOutcomeWeight(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
-		_requireQuestion(questionId);
+		uint256 maximum = _requireQuestion(questionId);
 		uint256 count = outcomeLabels[questionId].length;
 		require(outcomeIndex <= count, 'Unknown outcome');
-		uint256 maximum = _requireAnswer(questionId, answer);
+		_requireAnswer(maximum, answer);
 		return ConstantSumOutcomes.weightAt(questions[questionId].numTicks, count, answer, outcomeIndex, maximum);
 	}
 
 	/// @notice Signed 18-decimal display value, rounded down. Invalid has no numeric value.
 	function getScalarValue(uint256 questionId, uint256 answer) external view returns (int256) {
-		_requireQuestion(questionId);
-		_requireAnswer(questionId, answer);
+		_requireAnswer(_requireQuestion(questionId), answer);
 		require(answer != 0, 'Invalid has no scalar value');
 		QuestionData storage question = questions[questionId];
 		int256 minimum = question.displayValueMin;

@@ -727,6 +727,20 @@ describe('Question Data', () => {
 		assert.deepStrictEqual(labels2, ['Yes', 'No'], 'binary outcome labels should match')
 	})
 
+	test('getQuestionsByIds preserves order, duplicates and signed fields and rejects unknown IDs', async () => {
+		const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address: getInfraContractAddresses().zoltarQuestionData }
+		const batch = (ids: bigint[]) => client.readContract({ ...registry, functionName: 'getQuestionsByIds', args: [ids] })
+		const binary = await futureQuestion({ title: 'Binary', startTime: 0n, endTime: 0n })
+		const scalar = await futureQuestion({ title: 'Temperature', description: 'Daily low in degrees Celsius at the weather station', numTicks: 10n, displayValueMin: -5n * 10n ** 18n, displayValueMax: 5n * 10n ** 18n, answerUnit: '°C' })
+		const binaryId = getQuestionId(binary, ['Yes', 'No'])
+		const scalarId = getQuestionId(scalar, ['Lower', 'Upper'])
+		expect(await batch([])).toEqual([])
+		await createQuestion(client, binary, ['Yes', 'No'])
+		await assert.rejects(batch([binaryId, scalarId, binaryId]), /Question does not exist/)
+		await createQuestion(client, scalar, ['Lower', 'Upper'])
+		expect(await batch([scalarId, binaryId, scalarId])).toEqual([scalar, binary, scalar])
+	})
+
 	test('question pagination returns exact-length pages without zero padding', async () => {
 		const question = await futureQuestion({ title: 'Paged Question' })
 		const firstOutcomes = sortStringArrayByKeccak(['Alpha', 'Beta', 'Gamma'])

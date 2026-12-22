@@ -254,10 +254,13 @@ contract Zoltar {
 	}
 
 	/// @notice Deploys the child and its ERC-20 once, returning the same ID on later calls.
-	function ensureChild(uint256 universeId, uint256 outcomeIndex) public returns (uint256 childUniverseId) {
-		ReputationToken childReputationToken;
+	function ensureChild(uint256 universeId, uint256 outcomeIndex) external returns (uint256 childUniverseId) {
+		(childUniverseId, ) = _ensureChild(universeId, outcomeIndex);
+	}
+
+	function _ensureChild(uint256 universeId, uint256 outcomeIndex) private returns (uint256 childUniverseId, ReputationToken childReputationToken) {
 		(childUniverseId, childReputationToken) = _validatedChild(universeId, outcomeIndex);
-		if (address(childReputationToken) != address(0)) return childUniverseId;
+		if (address(childReputationToken) != address(0)) return (childUniverseId, childReputationToken);
 		childReputationToken = new ReputationToken{ salt: bytes32(childUniverseId) }(address(this));
 		uint256 childUniverseTheoreticalSupplyAttoRep = supplyTotals[universeId].childSupplyCapAttoRep;
 		childReputationToken.initialize(childUniverseId, childUniverseTheoreticalSupplyAttoRep, ++childReputationTokenCount);
@@ -329,12 +332,12 @@ contract Zoltar {
 	function _mintMigration(uint256 universeId, uint256 answer, uint256 amountAttoRep) private {
 		require(amountAttoRep > 0, 'Split amount must be greater than zero');
 		MigrationCredit storage migration = migrationCredits[msg.sender][universeId];
-		uint256 childUniverseId = ensureChild(universeId, answer);
+		(uint256 childUniverseId, ReputationToken token) = _ensureChild(universeId, answer);
 		uint256 mintedAttoRep = migration.mintedByChildAttoRep[childUniverseId];
 		require(amountAttoRep <= migration.limitAttoRep - mintedAttoRep, 'Cannot migrate more than internal balance: requested child REP exceeds sender migration REP');
 		mintedAttoRep += amountAttoRep;
 		migration.mintedByChildAttoRep[childUniverseId] = mintedAttoRep;
-		universes[childUniverseId].reputationToken.mint(msg.sender, amountAttoRep);
+		token.mint(msg.sender, amountAttoRep);
 		emit MigrationRepSplit(msg.sender, universeId, answer, childUniverseId, amountAttoRep, mintedAttoRep);
 	}
 

@@ -7,7 +7,7 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 	'solidity/contracts/Zoltar.sol': {
 		forkUniverse: ['external(uint256,uint256,uint256)'],
 		burnRep: ['external(uint256,uint256)'],
-		ensureChild: ['public(uint256,uint256)'],
+		ensureChild: ['external(uint256,uint256)'],
 		addRepToMigrationBalance: ['external(uint256,uint256)'],
 		migrateRep: ['external(uint256,uint256,MigrationTarget[])'],
 		splitMigrationRep: ['external(uint256,uint256,uint256[],uint256)'],
@@ -92,7 +92,7 @@ export const stateChangingAbiFingerprintBySource: Record<string, string> = {
 	'solidity/contracts/statoblast/escalation/EscalationGame.sol': '25b933929aad24a4c3f82d430db5c5d49893f8a5c7ce9aec735d5380bcd825e2',
 	'solidity/contracts/ERC20.sol': '6c4161bf27a2ed1bc2de94b58253a8ec4201e28d125571cb2124238753387a22',
 	'solidity/contracts/ReputationToken.sol': '16cd8a3b434da6181c28509a63a0bb1d7243502af59921c1b3e665839ff3f349',
-	'solidity/contracts/Zoltar.sol': '1cdbb262c755c5f73ba8332fadc18dcd6924d27d15afedd87e8074aa0e870a03',
+	'solidity/contracts/Zoltar.sol': '3a1eba1ef3de562991eae76d5f90091e85098a15e372a4177bb6ad76dc3393d0',
 	'solidity/contracts/ZoltarQuestionData.sol': '904b4369195f070fa3b04bbcbc1acba529810ffa2da4667569cd9168ac568d65',
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': '3d45306b66d67e62b8c85495d886e83fc44525875114133c14a6750e6099e151',
 	'solidity/contracts/statoblast/questions/QuestionLedger.sol': 'd2e4e74a00c1f9062f1c38dfa25555b1777f579f3cb871cc0ba4cb15fc3fdc31',
