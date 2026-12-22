@@ -16,6 +16,12 @@ interface ICommitmentTreeValidation {
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
 
+	/// Inject arbitrary keys for tree ordering and price history tests.
+	function testUpdate(uint96 id, uint256 rep, uint256 commitment, uint256 price, bool recover) external onlyUnderwriterLedger {
+		_updatePosition(id, rep, commitment, price);
+		if (recover) _resolveAt(id);
+	}
+
 	/// Exercise synthetic cuts independently of a funded transfer, including
 	/// arbitrary multipliers and minimums which a production ledger cannot supply.
 	function testRemoval(uint96 id, uint256 price, uint256 multiplier, uint256 minimum, uint256 demand, uint256 target, bool ownerExit, uint256 maximumCut) external onlyUnderwriterLedger operational returns (uint256 removed, uint256 freedRep) {
@@ -30,13 +36,25 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 			uint256 deficit = Math.saturatingSub(leaf.commitment, CapitalMath.repBackedAmount(rep, backingMultiplierBps, price));
 			if (!ownerExit && target == 0) {
 				spare = _allowance(deficit, 1, price, demand);
-				uint256 supported = CapitalMath.repBackedAmount(rep, multiplier, price);
-				if (supported < minimum && supported < leaf.commitment) require(Math.min(spare, maximumCut) < leaf.commitment - supported, 'Backing already covers demand');
 			} else if (healthyCommitment(current) >= demand) {
 				spare = ownerExit ? Math.min(deficit, Math.saturatingSub(leaf.commitment, minimum)) : deficit;
 			}
 		}
-		removed = _reduceUnbacked(id, epoch, price, multiplier, minimum, target, ownerExit, Math.min(spare, maximumCut));
+		uint256 supported = CapitalMath.repBackedAmount(rep, multiplier, price);
+		spare = Math.min(spare, maximumCut);
+		if (supported >= leaf.commitment) {
+			_resolveAt(id);
+			return (0, 0);
+		}
+		if (!ownerExit && target == 0) {
+			if (epoch != 0 && supported < minimum) require(spare < leaf.commitment - supported, 'Backing already covers demand');
+			removed = CapitalMath.takeoverCut(leaf.commitment, rep, supported, minimum, spare);
+		} else {
+			// Synthetic full exits may also supply a cap on the requested amount.
+			if (ownerExit) spare = Math.min(spare, leaf.commitment - target);
+			removed = CapitalMath.ownerCut(leaf.commitment, rep, supported, ownerExit ? 0 : target, minimum, spare);
+		}
+		_finishReduction(id, epoch, leaf.commitment, supported, removed, multiplier);
 		freedRep = rep - leaf.rep;
 	}
 
@@ -184,7 +202,7 @@ contract CommitmentIndexHarness {
 		return index.create(owner, rep, commitment, price);
 	}
 	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.updatePosition(id, rep, commitment, price);
+		index.testUpdate(id, rep, commitment, price, false);
 	}
 	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external returns (uint96) {
 		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment, rep);
@@ -209,8 +227,7 @@ contract CommitmentIndexHarness {
 		index.recordObservation(second, second, 0);
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.updatePosition(id, rep, commitment, price);
-		index.clearLiquidation(id);
+		index.testUpdate(id, rep, commitment, price, true);
 	}
 	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
 		index.testRemoval(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);

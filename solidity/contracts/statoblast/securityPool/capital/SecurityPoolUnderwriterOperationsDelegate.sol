@@ -92,11 +92,15 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			id = commitmentIndex.create(ownerAddress, rep, commitment, maxPrice);
 			owner.positionId = id;
 		} else {
-			_replaceAndClear(id, rep, commitment, maxPrice);
+			_replaceOwnerPosition(id, rep, commitment, maxPrice);
 		}
 		// Keeping the commitment adds no exposure.
 		if (!useReport && commitment > oldCommitment) feed.validateExposure();
 		emit CommitmentAuthorized(ownerAddress, id, rep, commitment, health);
+	}
+
+	function _replaceOwnerPosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) private {
+		commitmentIndex.replaceOwnerPosition(id, rep, commitment, maxPrice, liquidationPrice);
 	}
 
 	/// @notice Move all of an owner's free REP into the position that just received winning auction lots.
@@ -111,7 +115,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, position.commitment, securityMultiplierBps());
 		owner.freeAttoRep = 0;
 		totalFreeAttoRep -= free;
-		_replaceAndClear(id, rep, position.commitment, maxPrice);
+		_replaceOwnerPosition(id, rep, position.commitment, maxPrice);
 		emit FreePrincipalPledged(ownerAddress, id, free, rep, position.commitment);
 	}
 
@@ -134,7 +138,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(ownerAddress, position.commitment, _target(owner), multiplier), 'Owner collateral too low');
 			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
 			// A zero commitment prices at the maximum, so it also clears the liquidation.
-			_replaceAndClear(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
+			_replaceOwnerPosition(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
 		}
 		repToken().safeTransfer(recipient, amount);
 		emit PrincipalWithdrawn(ownerAddress, recipient, amount);
@@ -186,7 +190,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// removes the same fraction of the current cut as of the quoted commitment.
 	/// Each later fill recomputes spare from the remaining deficit.
 	function _planTakeover(SecurityPoolCommitmentIndex.RepairSource memory source, address receiver, uint256 requested, uint256 minimum, uint256 multiplier) private pure returns (TakeoverPlan memory plan) {
-		plan.cut = CapitalMath.removableUnbackedCommitment({ commitment: source.commitment, amountAttoRep: source.rep, supported: source.supported, targetCommitment: 0, minimumCommitment: minimum, spare: source.spare, ownerExit: false });
+		plan.cut = CapitalMath.takeoverCut(source.commitment, source.rep, source.supported, minimum, source.spare);
 		uint256 outstanding = source.commitment - plan.cut;
 		if (outstanding > source.supported) {
 			require(source.supported >= minimum || source.spare < source.commitment - source.supported, 'Backing already covers demand');

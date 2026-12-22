@@ -33,34 +33,28 @@ library SecurityPoolCapitalMath {
 		return Math.mulDiv(base, healthBps, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
 	}
 
-	/// @dev Called for an underbacked position with the reduction target below its commitment.
-	/// The removal spends only spare capacity and, while any REP is pledged, never exceeds the
-	/// deficit: a larger cut would free supported REP ahead of the reduction queue.
-	/// Any remaining owner reduction enters that queue.
-	function removableUnbackedCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 targetCommitment, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
-		uint256 requested = commitment - targetCommitment;
-		// `supported` rounds down, so the deficit rounds up and removing it leaves
-		// a residual that the remaining REP fully backs.
-		uint256 reduction = commitment - supported;
-		// Preserve supported commitment when an owner's reduction queues (#1364, #1449).
-		if ((ownerExit || targetCommitment != 0) && reduction < minimumCommitment) return 0;
-		removed = Math.min(requested, Math.min(reduction, spare));
-		// An atomic repair can use even a tiny allowance. A voluntary
-		// reduction still needs to satisfy the owner's size rules.
-		if (amountAttoRep == 0 && removed == commitment) return removed;
-		if (!ownerExit && targetCommitment == 0) return Math.min(removed, Math.saturatingSub(commitment, minimumCommitment));
-		if (removed < minimumCommitment && removed != reduction) removed = 0;
-		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial reduction request or left as the owner's live commitment. An owner's full exit may queue any rest.
-		// Cut less so the rest is the minimum, or nothing if that cut is below the minimum.
+	/// @dev An atomic repair can use a sub-minimum cut. Leave a live position
+	/// unless the source has no REP and its entire commitment can be removed.
+	function takeoverCut(uint256 commitment, uint256 rep, uint256 supported, uint256 minimum, uint256 spare) internal pure returns (uint256) {
+		uint256 cut = Math.min(commitment - supported, spare);
+		if (rep == 0 && cut == commitment) return cut;
+		return Math.min(cut, Math.saturatingSub(commitment, minimum));
+	}
+
+	/// @dev Only unsupported commitment may be removed ahead of the queue.
+	/// A full exit may queue any remainder, but cannot release pledged REP.
+	function ownerCut(uint256 commitment, uint256 rep, uint256 supported, uint256 target, uint256 minimum, uint256 spare) internal pure returns (uint256 removed) {
+		uint256 deficit = commitment - supported;
+		uint256 requested = commitment - target;
+		removed = Math.min(requested, Math.min(deficit, spare));
+		if (removed < minimum) return 0;
+		if (target == 0) return rep != 0 && removed == commitment ? 0 : removed;
+		// Leave at least the minimum for a pending partial reduction (#1364, #1449).
 		uint256 residual = requested - removed;
-		if (!ownerExit && residual != 0 && residual < minimumCommitment) {
-			uint256 shortfall = minimumCommitment - residual;
-			removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
+		if (residual != 0 && residual < minimum) {
+			uint256 extra = minimum - residual;
+			return removed >= minimum + extra ? removed - extra : 0;
 		}
-		// Removing the whole commitment would release all pledged REP outside the
-		// queue, even when that REP supports none of it.
-		if (amountAttoRep != 0 && removed == commitment) removed = 0;
 	}
 
 	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice

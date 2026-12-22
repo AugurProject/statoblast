@@ -117,7 +117,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev A closed reduction batch may shrink or gain collateral, never gain commitment, preserving reduction priority.
-	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger operational {
+	function _updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) internal onlyUnderwriterLedger operational {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
@@ -246,6 +246,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		position.lastRestoredHealthyEpoch = latestObservationEpoch;
 	}
 
+	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
+	/// An ordinary position is a single lot.
+	function _lotBacking(uint96 id, Node storage leaf, uint256 price) private view returns (uint256 lots, uint256 supported) {
+		lots = id == auctionId ? leaf.commitment / lotSize : 1;
+		supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, price);
+	}
+
 	/// @notice Review one candidate without funding a takeover. A virtual
 	/// auction must remain divisible into identical, independently valid lots.
 	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed, uint256 newLotSize) {
@@ -254,9 +261,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 minimum = minimumPosition;
 		Node storage leaf = nodes[positions[id].node];
 		uint256 price = liquidationPrices.repairPrice(latestObservationEpoch);
-		uint256 lots = id == auctionId ? leaf.commitment / lotSize : 1;
-		// Before claims, each lot must independently support its new size.
-		uint256 supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, price);
+		(uint256 lots, uint256 supported) = _lotBacking(id, leaf, price);
 		if (supported < minimum || supported >= leaf.commitment / lots) return (0, 0);
 		uint256 remaining = supported * lots;
 		if (healthyCommitment(price) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return (0, 0);
@@ -267,7 +272,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			newLotSize = lotSize;
 		}
 		_resolveAt(id);
-		updatePosition(id, leaf.rep, remaining, threshold);
+		_updatePosition(id, leaf.rep, remaining, threshold);
 	}
 
 	/// @dev A changed position has a pinned trigger or starts looking after
@@ -318,8 +323,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.rep = leaf.rep;
 		source.commitment = leaf.commitment;
 		source.price = liquidationPrices.repairPrice(latestObservationEpoch);
-		uint256 lots = id == auctionId ? leaf.commitment / lotSize : 1;
-		uint256 supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, source.price);
+		(uint256 lots, uint256 supported) = _lotBacking(id, leaf, source.price);
 		source.supported = supported * lots;
 		source.spare = _allowance(Math.saturatingSub(leaf.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		source.elapsed = block.timestamp - _started(source.epoch);
@@ -357,16 +361,19 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return epoch != 0 && epoch == _distressObservation(id) ? rewardsPaid[id] : 0;
 	}
 
-	/// @dev The caller has ruled out an open auction. Later lookups start after the latest observation.
-	function clearLiquidation(uint96 id) external onlyUnderwriterLedger {
-		_resolveAt(id);
+	/// @dev Check the old threshold before applying the new one. Only a covered
+	/// replacement or a closed position resets the price history boundary.
+	function replaceOwnerPosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice, uint256 liquidationPrice) external onlyUnderwriterLedger {
+		require(liquidationStarted(id) == 0, 'Liquidation active');
+		_updatePosition(id, rep, commitment, maxPrice);
+		if (commitment == 0 || maxPrice >= liquidationPrice) _resolveAt(id);
 	}
 
 	/// A partial fill is final, but cannot veto recovery of the remaining exposure.
 	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice, uint256 freshOwnerFloor) external onlyUnderwriterLedger {
 		if (_distressObservation(id) != 0) require(freshOwnerFloor != 0 && maxPrice >= Math.max(freshOwnerFloor, liquidationPrices.repairPrice(latestObservationEpoch)), 'Liquidation active');
 		_resolveAt(id);
-		updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
+		_updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
 	}
 
 	// Unbacked commitment removal and takeovers
@@ -382,22 +389,21 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			spare = _spare(demand);
 			if (epoch != 0 && targetCommitment == 0) spare = Math.min(spare, Math.saturatingSub(nodes[positions[id].node].commitment, minimumPosition));
 		}
-		return _reduceUnbacked(id, epoch, epoch == 0 ? price : repairPrice, backingMultiplierBps, minimumPosition, targetCommitment, targetCommitment == 0, spare);
-	}
-
-	/// @dev A reduction never pays out principal. A complete cut is possible
-	/// only for a zero pledge, otherwise any remaining exit goes through the queue.
-	function _reduceUnbacked(uint96 id, uint64 epoch, uint256 price, uint256 multiplier, uint256 minimum, uint256 target, bool ownerExit, uint256 spare) internal returns (uint256 removed) {
 		Node storage leaf = nodes[positions[id].node];
-		require(!leaf.released && leaf.commitment > target, 'Position is not live');
-		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, multiplier, price);
+		require(!leaf.released && leaf.commitment > targetCommitment, 'Position is not live');
+		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, backingMultiplierBps, epoch == 0 ? price : repairPrice);
 		if (supported >= leaf.commitment) {
 			_resolveAt(id);
 			return 0;
 		}
-		removed = CapitalMath.removableUnbackedCommitment(leaf.commitment, leaf.rep, supported, target, minimum, spare, ownerExit);
-		if (removed == 0) return 0;
-		uint256 remaining = leaf.commitment - removed;
+		uint256 removed = CapitalMath.ownerCut(leaf.commitment, leaf.rep, supported, targetCommitment, minimumPosition, spare);
+		_finishReduction(id, epoch, leaf.commitment, supported, removed, backingMultiplierBps);
+		return removed;
+	}
+
+	function _finishReduction(uint96 id, uint64 epoch, uint256 commitment, uint256 supported, uint256 removed, uint256 multiplier) internal {
+		if (removed == 0) return;
+		uint256 remaining = commitment - removed;
 		if (remaining <= supported) {
 			_resolveAt(id);
 		} else if (epoch != 0) {
@@ -406,7 +412,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_applyCut(id, remaining, multiplier);
 	}
 
-	function _resolveAt(uint96 id) private {
+	function _resolveAt(uint96 id) internal {
 		delete rewardsPaid[id];
 		positions[id].pinnedEpoch = 0;
 		positions[id].lastRestoredHealthyEpoch = latestObservationEpoch;
@@ -414,7 +420,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	function _applyCut(uint96 id, uint256 remaining, uint256 multiplier) private {
 		uint256 rep = nodes[positions[id].node].rep;
-		updatePosition(id, rep, remaining, remaining == 0 ? 0 : CapitalMath.maximumHealthyPriceOf(rep, remaining, multiplier));
+		_updatePosition(id, rep, remaining, remaining == 0 ? 0 : CapitalMath.maximumHealthyPriceOf(rep, remaining, multiplier));
 	}
 
 	/// @dev Only the bound ledger can commit its immediately preceding repair quote.
