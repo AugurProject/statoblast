@@ -185,6 +185,36 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	expect(button.disabled).toBe(true)
 })
 
+test('single and batch takeovers reject amounts above the source commitment, including on refresh', async () => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
+	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))
+	const reader = installTakeoverReader(snapshot)
+	reader.setRead('liquidationTerms', [snapshot.liquidationPrice, snapshot.conservativePrice, 0n, 900n, 0n], index)
+	const requests: SecurityPoolTransaction[] = []
+	const view = await renderTakeover(snapshot, {
+		...idleActions,
+		runSecurityPoolAction: async (_action, _label, build) => {
+			requests.push(await build())
+		},
+	})
+	const fields = [...view.container.querySelectorAll('input')]
+	for (const [offset, value] of ['2', '10', '20', '200', '100', '0.1'].entries()) await fill(fields[offset], value)
+	await openTypedPosition(view)
+	await waitFor(() => expect(action(view, 'Add to batch')?.disabled).toBe(false))
+	await fill(fields[1], '10.000000000000000001')
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
+	expect(action(view, 'Add to batch')?.disabled).not.toBe(false)
+	expect(view.container.textContent).toContain('exceeds the position’s current commitment')
+	await fill(fields[1], '10')
+	expect(action(view, 'Add to batch')?.disabled).toBe(false)
+	await act(() => action(view, 'Take over position')?.click())
+	const request = requests[0]
+	if (!request) throw new Error('Missing takeover request')
+	await request.validateBeforeSubmit?.()
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit - 1n, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	await expect(request.refreshReviewData?.()).rejects.toThrow(changedSinceReview)
+})
+
 test('a bidder can review a lower positive reward limit as the checkpointed allowance grows', async () => {
 	const snapshot = capitalSnapshot({ demandRawCollateral: 20n * unit })
 	snapshot.positions = snapshot.positions.map(position => ({ ...position, rep: 40n * unit }))

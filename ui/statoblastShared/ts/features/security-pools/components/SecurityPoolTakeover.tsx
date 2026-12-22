@@ -265,6 +265,7 @@ export function SecurityPoolTakeover({
 	if (reason === undefined && source?.maximumTakeoverCommitment === 0n) reason = copy.additionalBacking
 	if (removalReason === undefined && !removalRestoresHealth) removalReason = copy.takeOverInstead
 	const canSuggestAmount = reason === undefined
+	if (reason === undefined && fresh !== undefined && commitment !== undefined && commitment > fresh.position.commitment) reason = copy.commitmentTooHigh
 	if (reason === undefined && (commitment === undefined || commitment === 0n || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined)) reason = copy.enterBounds
 	if (reason === undefined && snapshot !== undefined && source !== undefined && commitment !== undefined && maximumOwnAttoRep !== undefined && maximumOwnerPrincipal !== undefined && maximumOwnerCommitment !== undefined) {
 		const selectedFill = securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral)
@@ -308,6 +309,7 @@ export function SecurityPoolTakeover({
 		const reviewed = { ...fresh, source }
 		const receiverBatch = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.batch ?? 0n
 		const legFor = (target: ReviewTarget) => {
+			if (commitment > target.position.commitment) throw new Error(changedSinceReview)
 			const freshFill = securityPoolTakeoverFill(target.source, commitment, minimum)
 			if (preserveRepair && !securityPoolFillRestoresSource(target.source, freshFill, minimum)) throw new Error(changedSinceReview)
 			const { batch: expectedSourceBatch, takeoverReward } = freshFill
