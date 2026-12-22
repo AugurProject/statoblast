@@ -5,7 +5,7 @@ import type { EntityHistory, QuestionRecord, StateCatalog, StateEntity, StateTab
 import { exactUnit, utcDateTime } from './format.ts'
 import { short } from './identifier-format.ts'
 import { nativeSymbolFor } from './network-freshness.ts'
-import { questionAnswerType, questionDateLabel, questionStartLabel, questionStatus } from './question-time.ts'
+import { questionAnswerLabels, questionAnswerType, questionDateLabel, questionStartLabel, questionStatus } from './question-time.ts'
 import type { createStateComponents } from './state-components.ts'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 
@@ -86,8 +86,7 @@ export const renderQuestionDetailPage = async (deps: StateEntityDeps, question: 
 	const definition = element('section', 'static-card')
 	definition.append(element('h4', '', 'Question definition'), element('p', 'question-description', question.description))
 	const outcomes = element('div', 'outcomes')
-	const labels = question.outcome_options.length > 0 ? ['Invalid', ...question.outcome_options] : [`${exactUnit(question.display_value_min, 18, question.answer_unit)} → ${exactUnit(question.display_value_max, 18, question.answer_unit)}`, `${number(question.num_ticks)} ticks`]
-	for (const label of labels) outcomes.append(element('span', 'outcome', label))
+	for (const label of questionAnswerLabels(question)) outcomes.append(element('span', 'outcome', label))
 	definition.append(outcomes)
 	const timeline = element('div', 'timeline')
 	for (const [label, value] of [
