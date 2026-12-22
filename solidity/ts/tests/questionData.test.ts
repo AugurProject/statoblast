@@ -743,7 +743,12 @@ describe('Question Data', () => {
 		expect(await batch([scalarId, scalarId])).toEqual([missing, missing])
 		await createQuestion(client, scalar, ['Lower', 'Upper'])
 		const scalarResult = { exists: true, createdAt: await createdAt(scalarId), outcomeCount: 2n, question: scalar }
-		expect(await batch([scalarId, binaryId, scalarId])).toEqual([scalarResult, binaryResult, scalarResult])
+		const labels = sortStringArrayByKeccak(['Alpha', 'Beta', 'Gamma'])
+		const distribution = await futureQuestion({ title: 'Three teams', numTicks: 10n })
+		await createQuestion(client, distribution, labels)
+		const distributionId = getQuestionId(distribution, labels)
+		const distributionResult = { exists: true, createdAt: await createdAt(distributionId), outcomeCount: 3n, question: distribution }
+		expect(await batch([scalarId, binaryId, distributionId, scalarId])).toEqual([scalarResult, binaryResult, distributionResult, scalarResult])
 	})
 
 	test('question pagination returns exact-length pages without zero padding', async () => {

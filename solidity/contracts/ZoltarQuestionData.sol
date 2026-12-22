@@ -112,8 +112,10 @@ contract ZoltarQuestionData {
 		results = new QuestionResult[](ids.length);
 		for (uint256 i; i < ids.length; i++) {
 			uint256 id = ids[i];
-			if (maxAnswer[id] == 0) continue;
-			results[i] = QuestionResult(true, questionCreatedTimestamp[id], outcomeLabels[id].length, questions[id]);
+			// Registration requires at least two ordinary outcomes.
+			uint256 count = outcomeLabels[id].length;
+			if (count == 0) continue;
+			results[i] = QuestionResult(true, questionCreatedTimestamp[id], count, questions[id]);
 		}
 	}
 

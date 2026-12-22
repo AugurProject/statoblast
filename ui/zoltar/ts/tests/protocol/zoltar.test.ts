@@ -6,9 +6,7 @@ import { getAddress, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { loadAllZoltarQuestions, loadMarketDetails, loadZoltarQuestionPage, loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 
-const QUESTION_TUPLE_BINARY = ['Binary question', 'desc', 1n, 2n, 1n, 0n, 100n, '']
 const QUESTION_TUPLE_SCALAR = ['Scalar question', 'desc', 1n, 2n, 100n, -10n, 10n, 'units']
-const EMPTY_QUESTION = ['', '', 0n, 0n, 0n, 0n, 0n, '']
 const REP_TOKEN = getAddress('0x00000000000000000000000000000000000000f1')
 
 type MockReadClient = Parameters<typeof loadMarketDetails>[0]
@@ -93,12 +91,22 @@ describe('zoltar contract helpers', () => {
 		expect(reads).toEqual(['supply', 'shape', 'outcome name'])
 	})
 
+	const binaryResult = {
+		exists: true,
+		createdAt: 9n,
+		outcomeCount: 2n,
+		question: { title: 'Binary', description: '', startTime: 0n, endTime: 0n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' },
+	}
+
+	const missingResult = { exists: false, createdAt: 0n, outcomeCount: 0n, question: { ...binaryResult.question, title: '', numTicks: 0n } }
+	const scalarResult = { ...binaryResult, question: { ...binaryResult.question, title: 'Scalar question', numTicks: 100n, displayValueMin: -10n, displayValueMax: 10n, answerUnit: 'units' } }
+
 	test('loadMarketDetails marks missing question data as non-existent without loading labels', async () => {
 		const readContractCalls: string[] = []
 		const client = createReadClient({
-			multicallResponses: [[EMPTY_QUESTION, 0n]],
+			multicallResponses: [],
 			readContractHandlers: {
-				getQuestionShape: async () => ({ outcomeCount: 2n }),
+				getQuestionsByIds: async () => [missingResult],
 				labels: async () => {
 					readContractCalls.push('labels')
 					return ['Yes']
@@ -119,9 +127,13 @@ describe('zoltar contract helpers', () => {
 		const outcomeLabels = ['Yes', 'No']
 		const readContractCalls: string[] = []
 		const client = createReadClient({
-			multicallResponses: [[QUESTION_TUPLE_BINARY, 1n]],
+			multicallResponses: [],
 			readContractHandlers: {
-				getQuestionShape: async () => ({ outcomeCount: 2n }),
+				getQuestionsByIds: async request => {
+					expect(request.args).toEqual([[456n]])
+					expect(request.blockNumber).toBe(77n)
+					return [binaryResult]
+				},
 				labels: async () => {
 					readContractCalls.push('labels')
 					return outcomeLabels
@@ -129,20 +141,14 @@ describe('zoltar contract helpers', () => {
 			},
 		})
 
-		const market = await loadMarketDetails(client, 456n)
+		const market = await loadMarketDetails(client, 456n, 77n)
 
 		expect(market.exists).toBe(true)
+		expect(market.createdAt).toBe(9n)
 		expect(market.marketType).toBe('binary')
 		expect(market.outcomeLabels).toEqual(outcomeLabels)
 		expect(readContractCalls).toEqual(['labels'])
 	})
-
-	const binaryResult = {
-		exists: true,
-		createdAt: 9n,
-		outcomeCount: 2n,
-		question: { title: 'Binary', description: '', startTime: 0n, endTime: 0n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' },
-	}
 
 	test('loadZoltarQuestionPage batches the requested IDs and skips missing entries without shifting later labels', async () => {
 		const labelIds: unknown[] = []
@@ -156,7 +162,7 @@ describe('zoltar contract helpers', () => {
 				},
 				getQuestionsByIds: async request => {
 					expect(request.args).toEqual([[101n, 102n, 103n]])
-					return [binaryResult, { exists: false, createdAt: 0n, outcomeCount: 0n }, { ...binaryResult, createdAt: 12n, question: { ...binaryResult.question, title: 'Scalar', numTicks: 10n, displayValueMin: -5n, displayValueMax: 5n } }]
+					return [binaryResult, missingResult, { ...binaryResult, createdAt: 12n, question: { ...binaryResult.question, title: 'Scalar', numTicks: 10n, displayValueMin: -5n, displayValueMax: 5n } }]
 				},
 				labels: async request => {
 					const id = request.args?.[0]
@@ -240,7 +246,6 @@ describe('zoltar contract helpers', () => {
 			multicallResponses: [
 				[[0n, 9n, 0n, REP_TOKEN, 123n], 5n],
 				['Augur Reputation 5', 'REP5', 5n],
-				[QUESTION_TUPLE_BINARY, 0n],
 			],
 			readContractHandlers: {
 				getForkThresholdAttoRep: async () => 999n,
@@ -273,11 +278,11 @@ describe('zoltar contract helpers', () => {
 			multicallResponses: [
 				[[15n, 55n, 2n, REP_TOKEN, 77n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
-				[QUESTION_TUPLE_SCALAR, 1n],
 			],
 			readContractHandlers: {
 				getForkThresholdAttoRep: async () => 5n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
+				getQuestionsByIds: async () => [scalarResult],
 				getQuestionShape: async () => ({ outcomeCount: 2n }),
 				labels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
@@ -308,7 +313,7 @@ describe('zoltar contract helpers', () => {
 			multicallResponses: [
 				[[15n, 55n, 2n, REP_TOKEN, 77n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
-				[['Scalar question', '', 0n, 1n, numTicks, 0n, 100n, 'units'], 1n],
+
 				[99n, 100n],
 				[
 					[0n, 55n, 0n, getAddress('0x0000000000000000000000000000000000000000'), 8n],
@@ -318,6 +323,7 @@ describe('zoltar contract helpers', () => {
 			readContractHandlers: {
 				getForkThresholdAttoRep: async () => 5n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 222n,
+				getQuestionsByIds: async () => [{ ...scalarResult, question: { ...scalarResult.question, numTicks, displayValueMin: 0n, displayValueMax: 100n } }],
 				getQuestionShape: async () => ({ outcomeCount: 2n }),
 				labels: async () => ['Lower', 'Upper'],
 				getDeployedChildUniverses: async () => {
@@ -341,7 +347,7 @@ describe('zoltar contract helpers', () => {
 			multicallResponses: [
 				[[12n, 44n, 1n, REP_TOKEN, 123n], 5n],
 				['Augur Reputation 8', 'REP8', 8n],
-				[QUESTION_TUPLE_BINARY, 1n],
+
 				childUniverseIds,
 				[childUniverseTuple1, childUniverseTuple2, childUniverseTuple3],
 				['Augur Reputation 1', 'REP1', 1n],
@@ -351,6 +357,7 @@ describe('zoltar contract helpers', () => {
 			readContractHandlers: {
 				getForkThresholdAttoRep: async () => 9n,
 				getUniverseTheoreticalSupplyAttoRep: async () => 999n,
+				getQuestionsByIds: async () => [binaryResult],
 				getQuestionShape: async () => ({ outcomeCount: 2n }),
 				labels: async () => ['Yes', 'No'],
 				getChildUniverseId: async () => {

@@ -12,7 +12,6 @@ import { getDeploymentSteps } from './deployment.js'
 import type { UniverseLineageStep } from '@zoltar/ui-core-shared/lib/universeLineage.js'
 
 const CONTRACT_PAGE_SIZE = 30n
-type QuestionTuple = readonly [string, string, bigint, bigint, bigint, bigint, bigint, string]
 
 async function loadReputationTokenMetadata(client: ReadClient, reputationToken: Address, isGenesis: boolean) {
 	const calls = [
@@ -51,53 +50,30 @@ async function loadQuestionRange(client: ReadClient, start: bigint, count: bigin
 		const size = count - offset < CONTRACT_PAGE_SIZE ? count - offset : CONTRACT_PAGE_SIZE
 		const ids = requireBigintArray(await client.readContract({ ...registry, functionName: 'getQuestions', args: [start + offset, size] }), 'question id page')
 		if (ids.length === 0) break
-		const results = await client.readContract({ ...registry, functionName: 'getQuestionsByIds', args: [ids] })
-		if (results.length !== ids.length) throw new Error('Unexpected question batch length')
-		const page = await Promise.all(
-			results.map(async ({ exists, question, createdAt, outcomeCount }, index) => {
-				if (!exists) return undefined
-				const id = ids[index]
-				if (id === undefined) throw new Error('Missing question ID')
-				const labels = await readLabelRange(client, address, id, 1n, outcomeCount)
-				return marketDetails(id, question, createdAt, labels, exists)
-			}),
-		)
-		for (const entry of page) if (entry !== undefined) questions.push(entry)
+		const page = await loadMarketDetailsByIds(client, address, ids)
+		for (const entry of page) if (entry.exists) questions.push(entry)
 		if (BigInt(ids.length) < size) break
 	}
 	return questions
 }
 
-function marketDetails(id: bigint, question: QuestionData, createdAt: bigint, outcomeLabels: string[], exists: boolean): MarketDetails {
-	return { ...question, createdAt, exists, marketType: getMarketType(question, outcomeLabels), outcomeLabels, questionId: formatQuestionIdHex(id) }
+async function loadMarketDetailsByIds(client: ReadClient, address: Address, ids: readonly bigint[], blockNumber?: bigint): Promise<MarketDetails[]> {
+	const results = await client.readContract({ abi: ZoltarQuestionData_ZoltarQuestionData.abi, address, functionName: 'getQuestionsByIds', args: [ids], blockNumber })
+	if (results.length !== ids.length) throw new Error('Unexpected question batch length')
+	return await Promise.all(
+		results.map(async ({ exists, question, createdAt, outcomeCount }, index) => {
+			const id = ids[index]
+			if (id === undefined) throw new Error('Missing question ID')
+			const outcomeLabels = exists ? await readLabelRange(client, address, id, 1n, outcomeCount, blockNumber) : []
+			return { ...question, createdAt, exists, marketType: getMarketType(question, outcomeLabels), outcomeLabels, questionId: formatQuestionIdHex(id) }
+		}),
+	)
 }
 
 export async function loadMarketDetails(client: ReadClient, questionId: bigint, blockNumber?: bigint): Promise<MarketDetails> {
-	const [question, createdAt] = await readRequiredMulticall(
-		client,
-		[
-			{
-				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-				functionName: 'questions',
-				address: getDeploymentStepAddress('zoltarQuestionData'),
-				args: [questionId],
-			},
-			{
-				abi: ZoltarQuestionData_ZoltarQuestionData.abi,
-				functionName: 'questionCreatedTimestamp',
-				address: getDeploymentStepAddress('zoltarQuestionData'),
-				args: [questionId],
-			},
-		],
-		blockNumber,
-	)
-	const questionData: QuestionTuple = question
-	const [title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit] = questionData
-
-	const exists = createdAt > 0n || title !== '' || description !== '' || startTime !== 0n || endTime !== 0n || numTicks !== 0n
-	const outcomeLabels = exists ? await loadOutcomeLabels(client, getDeploymentStepAddress('zoltarQuestionData'), questionId, blockNumber) : []
-
-	return marketDetails(questionId, { title, description, startTime, endTime, numTicks, displayValueMin, displayValueMax, answerUnit }, createdAt, outcomeLabels, exists)
+	const [question] = await loadMarketDetailsByIds(client, getDeploymentStepAddress('zoltarQuestionData'), [questionId], blockNumber)
+	if (question === undefined) throw new Error('Missing question result')
+	return question
 }
 
 export async function loadAllZoltarQuestions(client: ReadClient): Promise<MarketDetails[]> {
