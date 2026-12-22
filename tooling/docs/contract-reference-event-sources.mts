@@ -1,6 +1,4 @@
 export const eventSourceByName: Record<string, string> = {
-	BranchPriceAccepted: 'solidity/contracts/statoblast/oracle/ForkBranchOracle.sol',
-	BranchReportOpened: 'solidity/contracts/statoblast/oracle/ForkBranchOracle.sol',
 	PriceCandidateAccepted: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReported: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReportRejected: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',

@@ -349,11 +349,6 @@ describe('state projections', () => {
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
 
-	test('a branch report belongs to the forked universe and its accepted price to the branch', () => {
-		expect(projectionsFrom(log('BranchReportOpened', { reportId: '4', parent: '2', branch: '9' }))).toEqual([expect.objectContaining({ domain: 'fork', entityType: 'fork', entityIdentity: '2' })])
-		expect(projectionsFrom(log('BranchPriceAccepted', { reportId: '4', branch: '9', branchAttoRep: atomic(10n), parentAttoRep: atomic(8n), confirming: true }))).toEqual([expect.objectContaining({ domain: 'fork', entityType: 'fork', entityIdentity: '9' })])
-	})
-
 	test('a materialized auction bid belongs to the bidder whose account received its lots', () => {
 		expect(projectionsFrom(log('RepairAuctionBidClaimed', { bidId: '4', bidder: vault, positionId: '3', principal: '70', commitment: '10' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		// The auction position is the auction adapter's aggregate position, identified by its position id.

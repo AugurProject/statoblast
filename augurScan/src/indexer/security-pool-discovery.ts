@@ -10,7 +10,7 @@ type Discovery = Omit<ContractMetadata, 'provenance'>
 const component = (name: keyof typeof securityPoolComponentKinds, address: Address): Discovery => ({ address, ...securityPoolComponentKinds[name] })
 
 /**
- * Follow immutable custody edges from canonical factory events, universe preparations and branch starts. Every edge is read at the event's block and, except for the shared fork branch oracle, checked in the reverse direction, so an
+ * Follow immutable custody edges from canonical factory events, universe preparations and branch starts. Every edge is read at the event's block and checked in the reverse direction, so an
  * address is registered only when the component names the contract that named it.
  */
 export async function discoverSecurityPoolEventDependencies(emitter: ContractMetadata, decoded: DecodedRecord, read: StateRead): Promise<readonly Discovery[]> {
@@ -57,12 +57,6 @@ export async function discoverSecurityPoolEventDependencies(emitter: ContractMet
 		if (controller === zeroAddress || address(await call(controller, 'securityPoolForkCoordinator', 'securityPool')) !== securityPool) throw new Error('Security pool fork controller binding mismatch')
 		return component('forkCoordinator', controller)
 	}
-	// The factory creates one oracle for the branches of every fork. The oracle knows no pool or factory, so only the factory's immutable names it.
-	const discoverForkBranchOracle = async () => {
-		const oracle = address(await call(emitterAddress, 'securityPoolFactory', 'forkBranchOracle'))
-		if (oracle === zeroAddress) throw new Error('Factory is missing its fork branch oracle')
-		return component('forkBranchOracle', oracle)
-	}
 	if (emitter.kind === 'securityPoolFactory' && (decoded.name === 'SecurityPoolDeployed' || decoded.name === 'DeployQuestionLedger')) {
 		const deployment = decoded.name === 'SecurityPoolDeployed'
 		const securityPool = deployment ? address(decoded.arguments?.['securityPool']) : address(await call(emitterAddress, 'securityPoolFactory', 'securityPoolOf', [address(decoded.arguments?.['questionLedger'])]))
@@ -71,7 +65,7 @@ export async function discoverSecurityPoolEventDependencies(emitter: ContractMet
 		// The factory creates and initializes the pool in one transaction, so every module and the origin capital
 		// ledger exist at the deployment block. The same reads recover the binding when scanning starts later.
 		const capitalUniverse = universeArgument(deployment ? await call(securityPool, 'securityPool', 'originUniverseId') : decoded.arguments?.['universeId'])
-		return [component('securityPool', securityPool), await discoverController(securityPool), await discoverForkBranchOracle(), ...(await discoverSettlement(securityPool)), await discoverReporters(securityPool), ...(await discoverCapital(securityPool, capitalUniverse))]
+		return [component('securityPool', securityPool), await discoverController(securityPool), ...(await discoverSettlement(securityPool)), await discoverReporters(securityPool), ...(await discoverCapital(securityPool, capitalUniverse))]
 	}
 	if (emitter.kind === 'securityPool' && decoded.name === 'UniversePrepared') return await discoverCapital(emitterAddress, universeArgument(decoded.arguments?.['universeId']))
 	if (emitter.kind === 'securityPoolForkCoordinator' && decoded.name === 'BranchStarted') {

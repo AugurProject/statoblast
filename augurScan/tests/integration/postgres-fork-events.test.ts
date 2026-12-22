@@ -31,7 +31,7 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 		].entries())
 			await connection`INSERT INTO universe_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_id, event_name, parent_universe_id, canonical) VALUES (${chainId}, ${hash}, ${hash}, ${index}, 1, ${universe}, 'UniverseInitialized', ${parent}, true)`
 		const branch = (universe: string) => `${coordinator}:${universe}`
-		// ForkFrozen and BranchChosen name the forked universe; BranchStarted, BranchActivated and BranchPriceAccepted name a child.
+		// ForkFrozen and BranchChosen name the forked universe; BranchStarted and BranchActivated name a child.
 		const events: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
 			['1', 'UniverseForked', { universeId: '1', forker: ownerA }],
 			[branch('1'), 'ForkFrozen', { universeId: '1' }],
@@ -43,8 +43,6 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 			[branch('2'), 'ForkFrozen', { universeId: '2' }],
 			[branch('2'), 'BranchChosen', { universeId: '2', owner: ownerA, outcome: '1' }],
 			[branch('4'), 'BranchStarted', { universeId: '4' }],
-			['1', 'BranchReportOpened', { reportId: '9', parent: '1', branch: '2' }],
-			['2', 'BranchPriceAccepted', { reportId: '9', branch: '2', branchAttoRep: String(10n), parentAttoRep: String(8n), confirming: true }],
 		]
 		for (const [index, [identity, name, data]] of events.entries())
 			await connection`INSERT INTO fork_migration_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_identity, event_name, event_data, canonical) VALUES (${chainId}, ${hash}, ${identity === '2' && name === 'UniverseForked' ? childForkTx : hash}, ${index + 10}, 1, ${identity}, ${name}, ${JSON.stringify(data)}::text::jsonb, true)`
@@ -72,12 +70,10 @@ test.skipIf(url === undefined)('fork summaries attribute security pool fork even
 		const page = { block: '1', log: 2_147_483_647, tx: `0x${'f'.repeat(64)}`, limit: 100 }
 		const parentFork = await forkDetailData(connection, { chainId, snapshotBlock: '1', identity: '1', page })
 		expect(parentFork.summary).toMatchObject({ portfolio_fork_events: 5, branch_chooser_count: 2, burned_atto_rep: '33' })
-		// The fork's own page lists the reports and prices of its branches.
-		expect(parentFork.rows.map((row: Record<string, unknown>) => row['event_name'])).toEqual(expect.arrayContaining(['BranchReportOpened', 'BranchPriceAccepted']))
 		const childFork = await forkDetailData(connection, { chainId, snapshotBlock: '1', identity: '2', page })
 		expect(childFork.summary).toMatchObject({ portfolio_fork_events: 3, branch_chooser_count: 1, burned_atto_rep: '20' })
-		// The detail event list still shows every event that names the universe, including its own branch start and price.
-		expect(childFork.rows.map((row: Record<string, unknown>) => row['event_name']).sort()).toEqual(['BranchActivated', 'BranchChosen', 'BranchPriceAccepted', 'BranchStarted', 'BranchStarted', 'ForkFrozen', 'RepBurned', 'RepBurned', 'RepBurned', 'UniverseForked'])
+		// The detail event list still shows every event that names the universe, including its own branch start.
+		expect(childFork.rows.map((row: Record<string, unknown>) => row['event_name']).sort()).toEqual(['BranchActivated', 'BranchChosen', 'BranchStarted', 'BranchStarted', 'ForkFrozen', 'RepBurned', 'RepBurned', 'RepBurned', 'UniverseForked'])
 
 		const participation = await addressSecurityPoolRows(connection, { chainId, snapshotBlock: '1', address: ownerA, limit: 100, lpOffset: 0, forkOffset: 0, reportOffset: 0 })
 		expect(participation.forkRows.map((row: Record<string, unknown>) => [row['universe_identity'], row['event_name']]).sort()).toEqual([

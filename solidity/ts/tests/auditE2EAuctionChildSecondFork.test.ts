@@ -15,7 +15,6 @@ import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, WEEK, YES } from './auditE2EHarness'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
-import { uncarriedForkCash } from '../testSupport/uncarriedForkCash'
 import { settlementOf } from '../testSupport/securityPoolModules'
 
 // Scenario 4: a branch that not every provider chose is repaired by the collateral repair
@@ -221,15 +220,16 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			cashTable.push({ branch: name, ...got, settlementRepLeft: await e2e.rep(universe, settlement) })
 		}
 		// The idle winner's lots leave nothing behind: the chosen commitment carries their cash within its limit.
-		const locked = await uncarriedForkCash(owner, coordinator.address, C)
-		expect(locked).toBeLessThanOrEqual(2n)
-		expect(g1.parentCash + g2.parentCash + locked).toBe(cash)
+		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [C] })
+		expect(locked).toBeLessThanOrEqual(1n)
+		expect(g1.parentCash + g2.parentCash + locked).toBeLessThanOrEqual(cash)
+		expect(cash - (g1.parentCash + g2.parentCash + locked)).toBeLessThanOrEqual(2n)
 		expect(await e2e.shareBalance(trader.account.address, G1, YES, q2)).toBe(0n)
 		expect(q2Cash).toBe(g1.parentCash + g2.parentCash)
 
 		// ---- origin: both providers chose, so each child has its half and nothing is locked ----
 		const capital0 = await e2e.capital(U0)
-		expect(await uncarriedForkCash(owner, coordinator.address, U0)).toBe(0n)
+		expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [U0] })).toBe(0n)
 		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).parentCash
 		expect(reservedForNo).toBe(10n * unit)
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })

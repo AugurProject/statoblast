@@ -21,7 +21,6 @@ import { getInfraContractAddresses } from '../testSupport/simulator/utils/contra
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
-import { uncarriedForkCash } from '../testSupport/uncarriedForkCash'
 import { forkCoordinatorOf, settlementOf } from '../testSupport/securityPoolModules'
 
 // Two questions carried through two generations of forks with lazily created pools.
@@ -123,7 +122,7 @@ describe('audit: multi-question security pool across two universe forks', () => 
 		expect(q2FromA1).toBeLessThanOrEqual(quoteA1)
 		expect(quoteA1 - q2FromA1).toBeLessThan(quoteA1 / 1_000_000n)
 		// The passive provider's collateral followed the chosen commitment through both generations.
-		for (const universe of [U0, A]) expect(await uncarriedForkCash(owner, coordinator.address, universe)).toBe(0n)
+		for (const universe of [U0, A]) expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [universe] })).toBe(0n)
 
 		// ---- Q1 (final in the forked, never materialized A) ----
 		await writeContractAndWait(trader, () => trader.writeContract({ ...shares1, functionName: 'migrate', args: [U0, 1, [1n]] }))

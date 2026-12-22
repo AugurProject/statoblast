@@ -43,13 +43,13 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const ready = await context.owner.readContract({ ...coordinator(context), functionName: 'isReady', args: [universe] })
 		return { chosenPledgedAttoRep, chosenCommitment, parentCash, ready, repairAuction }
 	}
-	/** The child is active and frozen in its own fork, whose choice window runs seven weeks from activation. */
+	/** The child is active and frozen in its own fork, whose choice window runs eight weeks from activation. */
 	const expectChildForkScheduled = async (context: Auction) => {
 		const target = coordinator(context)
 		expect(await context.owner.readContract({ ...target, functionName: 'isReady', args: [context.child] })).toBe(true)
 		const activation = await e2e.activationTime(context.child)
 		expect((await getUniverseData(context.owner, context.child)).forkTime).toBeLessThan(activation)
-		expect(await context.owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [context.child] })).toBe(activation + 7n * WEEK)
+		expect(await context.owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [context.child] })).toBe(activation + 8n * WEEK)
 		return activation
 	}
 	/** `choosers` follow the Yes grandchild, which then activates with exactly their backing. */
@@ -194,7 +194,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		// ---- the child's fork: only the first auction's winner chooses, so its small commitment leaves a shortfall and the owner's backing to sell ----
 		await claim(context, [first.id])
 		await e2e.choose(other, child, YES)
-		await expect(owner.simulateContract({ ...target, functionName: 'startBranch', args: [child, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('Fork branch pricing still open')
+		await expect(owner.simulateContract({ ...target, functionName: 'startBranch', args: [child, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('Fork choices still open')
 		expect((await branch(context, grandchild)).repairAuction).toBe(zeroAddress)
 		const [frozenBacking] = await owner.readContract({ ...target, functionName: 'forks', args: [child] })
 		// ---- second auction: the grandchild's, deployed when the child's choice window closes ----

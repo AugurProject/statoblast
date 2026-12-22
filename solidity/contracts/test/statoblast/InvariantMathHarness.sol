@@ -4,7 +4,6 @@ pragma solidity 0.8.39;
 import { ScaledNetCash } from '../../statoblast/securityPool/settlement/SecurityPoolSettlementState.sol';
 import { SecurityPoolSettlementMath } from '../../statoblast/securityPool/settlement/SecurityPoolSettlementMath.sol';
 import { OraclePriceMath } from '../../statoblast/oracle/OraclePriceMath.sol';
-import { SecurityPoolForkSplitMath } from '../../statoblast/securityPool/fork/SecurityPoolForkSplitMath.sol';
 import { TwoWayConstantProductMath } from '../../trading/TwoWayConstantProductMath.sol';
 
 contract InvariantMathHarness {
@@ -38,17 +37,5 @@ contract InvariantMathHarness {
 
 	function conservativePrice(uint256 price, uint256 uncertainty) external pure returns (uint256) {
 		return OraclePriceMath.conservativePrice(price, uncertainty);
-	}
-
-	/// @notice Collateral each branch carries. `confirmed` is an index into `chosen`, or its length for no confirmation.
-	function forkSplit(uint256 cash, uint256 commitment, uint256 securityMultiplierBps, uint256[] calldata chosen, uint256 confirmed) external pure returns (uint256[] memory carried) {
-		SecurityPoolForkSplitMath.Fork memory fork = SecurityPoolForkSplitMath.Fork({ cash: cash, commitment: commitment, chosen: 0, securityMultiplierBps: securityMultiplierBps });
-		for (uint256 i; i < chosen.length; i++) fork.chosen += chosen[i];
-		carried = new uint256[](chosen.length);
-		for (uint256 i; i < chosen.length; i++) {
-			if (confirmed == chosen.length) carried[i] = SecurityPoolForkSplitMath.unconfirmedCash(fork, chosen[i]);
-			else if (i == confirmed) carried[i] = SecurityPoolForkSplitMath.confirmedCash(fork, chosen[i]);
-			else carried[i] = SecurityPoolForkSplitMath.opposingCash(fork, chosen[i], chosen[confirmed]);
-		}
 	}
 }

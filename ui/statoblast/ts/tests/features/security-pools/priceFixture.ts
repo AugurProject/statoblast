@@ -89,12 +89,11 @@ export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 			expectForkCoordinatorDeadlineRead(request)
 			if (request.functionName === 'getForkSchedule') {
 				const { timestamp } = await source.client.getBlock()
-				if (account.forkTime === 0n) return [1n, 0n, 0n, 0n, 0n]
+				if (account.forkTime === 0n) return [1n, 0n, 0n, 0n]
 				let phase = 2n
 				if (timestamp >= 500n) phase = 3n
-				if (timestamp >= 600n) phase = 4n
-				if (timestamp >= 3000n) phase = 5n
-				return [phase, account.forkTime, 500n, 600n, 3000n]
+				if (timestamp >= 3000n) phase = 4n
+				return [phase, account.forkTime, 500n, 3000n]
 			}
 			const override = `${request.address}:${request.functionName}`
 			if (scoped.has(override)) return scoped.get(override)

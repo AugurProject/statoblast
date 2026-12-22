@@ -164,7 +164,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				nextBatch: snapshot.nextBatch,
 				getForkTime: snapshot.forkTime,
 				getForkChoiceDeadline: snapshot.forkChoiceDeadline,
-				getForkPricingDeadline: snapshot.forkPricingDeadline,
 				feesEarnedUntil: snapshot.feesEarnedUntil,
 				getForkRecapitalizationDeadline: snapshot.forkRecapitalizationDeadline,
 				questionAdmissionPolicy: token,

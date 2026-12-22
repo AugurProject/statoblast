@@ -10,7 +10,6 @@ import { addressString } from '../testSupport/simulator/utils/bigint'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, YES } from './auditE2EHarness'
 import { accountingModel } from './protocolAccountingModel'
 import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
-import { uncarriedForkCash } from '../testSupport/uncarriedForkCash'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 test('the model rejects duplicate commitments and locks the cash no child receives', () => {
@@ -225,7 +224,9 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				}
 			}
 			for (const source of [root, child]) {
-				expect(await uncarriedForkCash(owner, coordinator.address, source)).toBe(model.locked(source))
+				// The model also counts the raw unit each of the two branches can lose to rounding.
+				const dust = model.locked(source) - (await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] }))
+				expect(dust >= 0n && dust <= 2n).toBe(true)
 			}
 			expect(model.custody().settlement).toBe(model.cash(unstarted) + model.locked(root) + model.locked(child))
 			let distributed = 0n

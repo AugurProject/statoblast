@@ -111,7 +111,6 @@ export type SecurityPoolCapitalSnapshot = {
 	forkTime: bigint
 	/** The fork coordinator reports its deadlines as zero until this universe has forked and the pool's own branch is ready. */
 	forkChoiceDeadline: bigint
-	forkPricingDeadline: bigint
 	forkRecapitalizationDeadline: bigint
 	frozen: boolean
 	importing: boolean
@@ -296,7 +295,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		availableCapacity,
 		forkTimeValue,
 		choiceDeadlineValue,
-		pricingDeadlineValue,
 		recapitalizationDeadlineValue,
 		frozen,
 		importing,
@@ -326,7 +324,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			'availableMintCapacityRawCollateral',
 			'forkTime',
 			'forkChoiceDeadline',
-			'forkPricingDeadline',
 			'forkRecapitalizationDeadline',
 			'frozen',
 			'importing',
@@ -384,7 +381,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	if (withdrawableAttoRep > ownerPrincipalAttoRep) throw new Error('Withdrawal allowance exceeds pledged REP.')
 	const forkTime = decodeUint(forkTimeValue, 'Fork time')
 	const forkChoiceDeadline = decodeUint(choiceDeadlineValue, 'Fork choice deadline')
-	const forkPricingDeadline = decodeUint(pricingDeadlineValue, 'Fork pricing deadline')
 	const forkRecapitalizationDeadline = decodeUint(recapitalizationDeadlineValue, 'Fork recapitalization deadline')
 	const isExported = decodeBool(exported, 'Invalid position migration status.')
 	const isImporting = decodeBool(importing, 'Invalid incoming migration status.')
@@ -421,7 +417,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		nextBatch: decodeUint(next, 'Next reduction batch ID', 96),
 		forkTime,
 		forkChoiceDeadline,
-		forkPricingDeadline,
 		forkRecapitalizationDeadline,
 		frozen: decodeBool(frozen, 'Invalid capital freeze status.'),
 		importing: isImporting,

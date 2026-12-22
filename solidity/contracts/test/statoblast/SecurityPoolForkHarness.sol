@@ -104,9 +104,6 @@ contract SecurityPoolForkHarness {
 	address public forkController;
 	address public immutable repairAuctionImplementation;
 	uint256 public constant minimumCommitmentRawCollateral = 1e15;
-	uint256 public constant statoblastSecurityMultiplierBps = 10_500;
-	/// @dev Plays the factory's fork branch oracle. Zero means that the market confirmed no branch.
-	mapping(uint256 => uint256) public confirmedBranch;
 	uint256 public constant initialReportPriorityFeeAttoEthPerGas = 2e9;
 	mapping(uint256 => bool) private knownUniverses;
 	mapping(uint256 => SecurityPoolUnderwriterLedger) public underwriterLedger;
@@ -120,15 +117,6 @@ contract SecurityPoolForkHarness {
 		knownUniverses[0] = true;
 	}
 	receive() external payable {}
-	function factory() external view returns (address) {
-		return address(this);
-	}
-	function forkBranchOracle() external view returns (address) {
-		return address(this);
-	}
-	function setConfirmedBranch(uint256 parent, uint256 branch) external {
-		confirmedBranch[parent] = branch;
-	}
 	/// @dev Settlement keeps the collected fees, owed to the universe's underwriter ledger.
 	function _creditFees(uint256 u, uint256 amount) private {
 		underwriterLedger[u].applySettlement(amount, underwriterLedger[u].demandRawCollateral());
@@ -152,7 +140,7 @@ contract SecurityPoolForkHarness {
 		return ITestForkInitializer(forkController).forkSecurityPoolTime(u);
 	}
 	function _createCapital(uint256 u) private returns (SecurityPoolUnderwriterLedger capital) {
-		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, statoblastSecurityMultiplierBps, minimumCommitmentRawCollateral, forkController);
+		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentRawCollateral, forkController);
 		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
 		underwriterLedger[u] = capital;
 	}

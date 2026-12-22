@@ -54,8 +54,6 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 						expect([controller, secondController]).toContain(call.address)
 						expect(call.args).toEqual([0n])
 						return result(call.address === controller ? 20n : 0n)
-					case 'getForkPricingDeadline':
-						return result(call.address === controller ? 25n : 0n)
 					case 'forkController':
 						return result(call.address === pool ? controller : secondController)
 					case 'choices':
@@ -91,7 +89,7 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 	})
 	const rows = await loadWatchlistRows(client, entries, 0n, owner, MAINNET_NETWORK_PROFILE)
 	expect(rows).toMatchObject([
-		{ forkedAt: 8n, forkChoiceDeadline: 20n, forkPricingDeadline: 25n, forkChoiceRecorded: true, forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false, forkBranchReady: false },
+		{ forkedAt: 8n, forkChoiceDeadline: 20n, forkChoiceRecorded: true, forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false, forkBranchReady: false },
 		{ forkedAt: 8n, forkChoiceRecorded: false },
 		{ status: 'invalid-pool' },
 		{ forkedAt: 8n, forkQuestionId: 1n, question: { universeHasForked: true, questionOutcome: 'none' } },
@@ -99,7 +97,6 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 	])
 	expect(batches.flat().filter(call => call === 'universes')).toHaveLength(1)
 	expect(rows[1]?.forkChoiceDeadline).toBeUndefined()
-	expect(rows[1]?.forkPricingDeadline).toBeUndefined()
 	expect(batches.flat().filter(call => call === 'getForkChoiceDeadline')).toHaveLength(2)
 	expect(batches.findIndex(batch => batch.includes('getForkChoiceDeadline'))).toBe(batches.findIndex(batch => batch.includes('choices')))
 	expect(batches.findIndex(batch => batch.includes('forkController'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('isSecurityPool')))

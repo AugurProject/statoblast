@@ -19,7 +19,6 @@ import { deploySecurityPoolForkHarness } from './securityPoolForkHarnessFixture'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
-import { uncarriedForkCash } from '../../testSupport/uncarriedForkCash'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 
 const E = 10n ** 18n
@@ -52,7 +51,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		if (timestamp > now) await getAnvilWindowEthereum().advanceTime(timestamp - now)
 	}
 	const childId = (outcome: bigint) => owner.readContract({ ...zoltarTarget(), functionName: 'getChildUniverseId', args: [0n, outcome] })
-	const lockedForkCash = () => uncarriedForkCash(owner, forkTarget().address, 0n)
+	const lockedForkCash = () => owner.readContract({ ...forkTarget(), functionName: 'lockedForkCash', args: [0n] })
 	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
 	const start = (outcome: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [0n, outcome] }))
 	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'activateBranch', args: [child] }))
@@ -140,7 +139,9 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 				}
 				const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
 				expect(fork.chosenCommitment).toBe(fork.commitment)
-				expect(await lockedForkCash()).toBe(sameBranch ? 0n : 1n)
+				expect(await lockedForkCash()).toBe(0n)
+				const carried = await Promise.all([1n, 2n].map(async outcome => (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })).parentCash))
+				expect(fork.cash - carried.reduce((total, cash) => total + cash, 0n)).toBe(sameBranch ? 0n : 1n)
 				await getAnvilWindowEthereum().anvilRevert(snapshot)
 			}
 		}
@@ -356,7 +357,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const second = await branch(2n)
 		expect([first, second]).toEqual([fork.cash / 2n, fork.cash / 2n])
 		expect(fork.cash - first - second).toBe(1n)
-		expect(await lockedForkCash()).toBe(1n)
+		expect(await lockedForkCash()).toBe(0n)
 	})
 
 	test('a fork nobody chooses locks all of its collateral', async () => {

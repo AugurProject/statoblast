@@ -41,10 +41,7 @@
 					<li>The settlement module and claim ledger track question demand, collateral, fee streams, minimum backing floors and collateral locked by forks.</li>
 					<li>A <code>QuestionLedger</code> is a question adapter. Its <code>ShareToken</code> records outcome balances across that question's universe lineage; its <code>EscalationGame</code> resolves reports. Reporter REP has separate custody.</li>
 					<li>The shared OpenOracle feed accepts independently funded price candidates. Question ledgers read that shared evidence directly.</li>
-					<li>
-						<a href="../reference/contracts/forkbranchoracle.html"><code>ForkBranchOracle</code></a> prices branch REP in parent REP after a fork and reports whether one branch is confirmed. The factory deploys one for all its pools.
-					</li>
-					<li>The security pool fork coordinator records branch choices, reads the <code>ForkBranchOracle</code> result and prepares shared branch accounting. The uniform auction sells unchosen provider REP for security pool collateral when a branch needs repair.</li>
+					<li>The security pool fork coordinator records branch choices and prepares shared branch accounting. The uniform auction sells unchosen provider REP for security pool collateral when a branch needs repair.</li>
 				</ul>
 			</section>
 			<section id="overview">

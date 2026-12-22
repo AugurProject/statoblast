@@ -116,7 +116,6 @@ const reader =
 				'forkChoiceExported',
 				'frozen',
 				'getForkChoiceDeadline',
-				'getForkPricingDeadline',
 				'getForkRecapitalizationDeadline',
 				'getForkTime',
 				'importing',

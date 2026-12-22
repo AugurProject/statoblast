@@ -719,7 +719,6 @@ export const securityPoolFactoryAbi = [
 		],
 		outputs: [{ name: '', type: 'address', internalType: 'address' }],
 	},
-	{ type: 'function', name: 'forkBranchOracle', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract ForkBranchOracle' }] },
 	{
 		type: 'function',
 		name: 'getQuestionLedger',
@@ -2804,6 +2803,7 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'units', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
+	{ type: 'function', name: 'CARRIED_COLLATERAL_LIMIT_BPS', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'activateBranch', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{ type: 'function', name: 'activateOrigin', stateMutability: 'nonpayable', inputs: [], outputs: [] },
 	{
@@ -2917,7 +2917,6 @@ export const securityPoolForkCoordinatorAbi = [
 		],
 	},
 	{ type: 'function', name: 'getForkChoiceDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'getForkPricingDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'getForkRecapitalizationDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
@@ -2933,7 +2932,6 @@ export const securityPoolForkCoordinatorAbi = [
 					{ name: 'phase', type: 'uint8', internalType: 'enum ISecurityPoolForkCoordinator.ForkPhase' },
 					{ name: 'forkTime', type: 'uint256', internalType: 'uint256' },
 					{ name: 'choiceDeadline', type: 'uint256', internalType: 'uint256' },
-					{ name: 'pricingDeadline', type: 'uint256', internalType: 'uint256' },
 					{ name: 'activationDeadline', type: 'uint256', internalType: 'uint256' },
 				],
 			},
@@ -2955,6 +2953,7 @@ export const securityPoolForkCoordinatorAbi = [
 	},
 	{ type: 'function', name: 'isPriceReportingOpen', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
 	{ type: 'function', name: 'isReady', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
+	{ type: 'function', name: 'lockedForkCash', stateMutability: 'view', inputs: [{ name: 'source', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'nativeTimeForSecurityPoolTime',

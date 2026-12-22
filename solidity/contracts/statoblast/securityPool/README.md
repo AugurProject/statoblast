@@ -77,7 +77,7 @@ At a transaction boundary, read the settlement clone's collateral balance. For a
 
 A sealed collateral state retains a historical cash value. Counting that value alongside the cash assigned to children would double count collateral. For example, after sealing with 100 available, a child funded with 60 from the parent and 15 from auction proceeds leaves 40 available and holds 75 active. Custody grew by just 15. A second child can draw at most 40 from this parent.
 
-[ForkSplitMath](fork/SecurityPoolForkSplitMath.sol) sets what each chosen branch may carry, final once branch pricing closes. After every chosen branch activates, `availableForkCash` holds the collateral no branch carries, including rounding, and never changes again.
+The coordinator caps what chosen commitment may carry. After every chosen branch activates, `availableForkCash` equals its `lockedForkCash` plus less than one raw unit per chosen branch from rounding, and never changes again.
 
 Follow `sealUniverse` and `createChildUniverse` in settlement. Then compare the [custody model](../../../ts/tests/auditSettlementCustodyFuzz.test.ts) with the [three-generation fork test](../../../ts/tests/statoblast/securityPoolForkGas.test.ts). The latter checks real token balances before and after each exit with up to 128 funded questions.
 

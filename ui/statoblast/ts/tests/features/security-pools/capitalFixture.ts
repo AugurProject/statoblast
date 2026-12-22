@@ -45,7 +45,6 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		nextBatch: 2n,
 		forkTime: 0n,
 		forkChoiceDeadline: 0n,
-		forkPricingDeadline: 0n,
 		forkRecapitalizationDeadline: 0n,
 		frozen: false,
 		importing: false,

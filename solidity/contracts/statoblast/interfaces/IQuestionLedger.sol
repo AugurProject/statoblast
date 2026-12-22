@@ -4,7 +4,6 @@ pragma solidity 0.8.39;
 import { Zoltar } from '../../Zoltar.sol';
 import { IShareToken } from './IShareToken.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
-import { ForkBranchOracle } from '../oracle/ForkBranchOracle.sol';
 import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
 import { EscalationGame } from '../escalation/EscalationGame.sol';
 import { ZoltarQuestionData } from '../../ZoltarQuestionData.sol';
@@ -72,7 +71,6 @@ interface ISecurityPoolFactory {
 	function maximumReportCollateral() external view returns (uint256);
 	function maximumReportPriorityFeeAttoEthPerGas() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
-	function forkBranchOracle() external view returns (ForkBranchOracle);
 	function ensurePriceFeed(address securityPool, uint256 universeId) external returns (address);
 
 	struct QuestionLedgerDeployment {

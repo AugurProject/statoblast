@@ -23,27 +23,10 @@
 (check-sat)
 (pop)
 
-; SecurityPoolCommitmentIndex caps each fill by the unpaid vested takeover reward.
-; principal is source REP plus takeover rewards paid for this observation.
-; If the prior payments cover the current allowance the next reward is zero.
-(declare-const principal Int)
-(declare-const elapsed Int)
-(declare-const paid Int)
-(declare-const fill Int)
-(declare-const full Int)
-(define-fun unlocked () Int (div (* principal (ite (< elapsed 3600) elapsed 3600)) 3600))
-(define-fun available () Int (ite (> unlocked paid) (- unlocked paid) 0))
-(define-fun reward () Int (div (* available fill) full))
-(push)
-(assert (and (>= principal 0) (>= elapsed 0) (<= 0 paid) (<= paid principal) (> fill 0) (<= fill full)))
-(assert (not (and (>= reward 0) (<= (+ paid reward) principal)
-                  (ite (>= paid unlocked) (= reward 0) (<= (+ paid reward) unlocked)))))
-(check-sat)
-(pop)
-
 ; Reserve the resolution fee before scheduling the holding fee. A normalized
 ; stream can spend only its remaining budget. If the reserve already exceeds
 ; the budget, no additional charge can be scheduled.
+(declare-const principal Int)
 (declare-const annualBps Int)
 (declare-const period Int)
 (declare-const budget Int)

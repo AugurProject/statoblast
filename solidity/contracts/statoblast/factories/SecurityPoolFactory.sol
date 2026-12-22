@@ -8,7 +8,6 @@ import { Zoltar } from '../../Zoltar.sol';
 import { ShareTokenFactory } from './ShareTokenFactory.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
 import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
-import { ForkBranchOracle } from '../oracle/ForkBranchOracle.sol';
 import { EscalationGameFactory } from './EscalationGameFactory.sol';
 import { IQuestionForker } from '../interfaces/IQuestionForker.sol';
 import { QuestionLedger } from '../questions/QuestionLedger.sol';
@@ -25,8 +24,6 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 	/// @dev Every shared price feed is a clone of this implementation, which holds the oracle configuration.
 	SharedPoolPriceFeed public immutable sharedPriceFeedImplementation;
 	Zoltar public immutable override zoltar;
-	/// @notice Decides for every pool of this factory whether the market confirmed one branch of a fork.
-	ForkBranchOracle public immutable override forkBranchOracle;
 	ZoltarQuestionData immutable questionData;
 	IQuestionForker immutable questionForker;
 	/// @notice Every question ledger is a CREATE2 clone of this implementation, which this constructor deploys.
@@ -64,7 +61,6 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		// The module implementations are deterministic addresses that may be deployed after this
 		// factory. Every security pool's `initialize` requires each of them to hold code.
 		securityPoolImplementation = new SecurityPool(_zoltar, SecurityPool.Modules({ capital: _securityPoolModules[0], underwriterOperationsDelegate: _securityPoolModules[1], commitments: _securityPoolModules[2], fees: _securityPoolModules[3], claimLedger: _securityPoolModules[4], settlement: _securityPoolModules[5], reporters: _securityPoolModules[6], forks: _securityPoolModules[7], repairAuction: _securityPoolModules[8] }));
-		forkBranchOracle = new ForkBranchOracle(_zoltar, _openOracle);
 	}
 
 	function questionLedgerDeploymentCount() external view returns (uint256) {

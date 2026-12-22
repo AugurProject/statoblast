@@ -77,14 +77,14 @@ export function WatchlistQuestionStage({ row, reason }: { row: WatchlistRow | un
 
 export function WatchlistPoolForkStage({ row }: { row: WatchlistRow | undefined }) {
 	if (row === undefined || row.forkedAt === undefined || row.forkedAt === 0n) return <Badge>{copy.checking}</Badge>
-	const { forkChoiceRecorded, forkChoiceOutcome, forkChoiceDeadline, forkPricingDeadline, forkBranchReady, forkBranchStarted, observedAt } = row
+	const { forkChoiceRecorded, forkChoiceOutcome, forkChoiceDeadline, forkBranchReady, forkBranchStarted, observedAt } = row
 	if (forkChoiceRecorded) {
 		if (forkBranchReady) return <Badge tone='ok'>{forkChoiceOutcome === undefined ? copy.branchActive : copy.formatBranchActive(forkChoiceOutcome)}</Badge>
 		if (forkBranchStarted) return <Badge tone='warning'>{forkChoiceOutcome === undefined ? copy.branchRecapitalizing : copy.formatBranchRecapitalizing(forkChoiceOutcome)}</Badge>
 		return (
 			<>
 				<Badge tone='ok'>{forkChoiceOutcome === undefined ? copy.branchChosen : copy.formatMovingTo(forkChoiceOutcome)}</Badge>
-				{forkPricingDeadline !== undefined && observedAt !== undefined && observedAt < forkPricingDeadline && stageDate(copy.migrationOpensLead, forkPricingDeadline)}
+				{forkChoiceDeadline !== undefined && observedAt !== undefined && observedAt < forkChoiceDeadline && stageDate(copy.migrationOpensLead, forkChoiceDeadline)}
 			</>
 		)
 	}

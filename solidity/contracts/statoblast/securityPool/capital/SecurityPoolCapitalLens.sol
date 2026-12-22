@@ -49,7 +49,6 @@ contract SecurityPoolCapitalLens {
 		uint256 availableMintCapacityRawCollateral;
 		uint256 forkTime;
 		uint256 forkChoiceDeadline;
-		uint256 forkPricingDeadline;
 		uint256 forkRecapitalizationDeadline;
 		bool frozen;
 		bool importing;
@@ -94,7 +93,6 @@ contract SecurityPoolCapitalLens {
 		ISecurityPoolForkCoordinator.ForkSchedule memory schedule = coordinator.getForkSchedule(result.universeId);
 		result.forkTime = schedule.forkTime;
 		result.forkChoiceDeadline = schedule.choiceDeadline;
-		result.forkPricingDeadline = schedule.pricingDeadline;
 		result.forkRecapitalizationDeadline = schedule.activationDeadline;
 		result.frozen = host.frozen();
 		result.importing = host.importing();

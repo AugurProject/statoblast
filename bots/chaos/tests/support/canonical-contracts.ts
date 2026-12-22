@@ -21,7 +21,6 @@ export const CANONICAL_MUTATING_CONTRACT_MANIFEST: readonly CanonicalMutatingCon
 	{ artifactSource: 'contracts/statoblast/factories/SecurityPoolFactory.sol', contract: 'SecurityPoolFactory', exposure: 'static-endpoint' },
 	{ artifactSource: 'contracts/statoblast/questions/QuestionLedger.sol', contract: 'QuestionLedger', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/oracle/SharedPoolPriceFeed.sol', contract: 'SharedPoolPriceFeed', exposure: 'dynamic-endpoint' },
-	{ artifactSource: 'contracts/statoblast/oracle/ForkBranchOracle.sol', contract: 'ForkBranchOracle', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/oracle/SharedPoolReportCallback.sol', contract: 'SharedPoolReportCallback', exposure: 'dynamic-endpoint' },
 	{ artifactSource: 'contracts/statoblast/questions/QuestionForker.sol', contract: 'QuestionForker', exposure: 'static-endpoint' },
 	{ artifactSource: 'contracts/statoblast/factories/EscalationGameFactory.sol', contract: 'EscalationGameFactory', exposure: 'static-endpoint' },

@@ -121,7 +121,7 @@ export const auctionDetailData = async (sql: SQL, chainId: number, address: stri
 }
 
 // Security pool fork events name the forked universe (ForkFrozen, BranchChosen, ReporterForkFrozen,
-// and ReporterChildCreated as sourceUniverseId) or one of its child universes (BranchStarted, BranchActivated, and BranchPriceAccepted as branch). The event list shows every event naming the universe; the
+// and ReporterChildCreated as sourceUniverseId) or one of its child universes (BranchStarted, BranchActivated). The event list shows every event naming the universe; the
 // summary counts a child's start and activation only for its parent's fork, through the child's universe record.
 export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: string; readonly chainId: number; readonly identity: string; readonly page: PageBoundary }) => {
 	const { chainId, identity, page, snapshotBlock } = query
@@ -131,10 +131,10 @@ export const forkDetailData = async (sql: SQL, query: { readonly snapshotBlock: 
 		WHERE event.chain_id = ${chainId} AND event.canonical AND event.block_number <= ${snapshotBlock}
 			AND (event.universe_identity = ${identity} OR event.event_data->>'universeId' = ${identity}
 				OR event.event_data->>'childUniverseId' = ${identity} OR event.event_data->>'sourceUniverseId' = ${identity}
-				OR (event.event_name IN ('BranchStarted', 'BranchActivated', 'BranchPriceAccepted') AND EXISTS (
+				OR (event.event_name IN ('BranchStarted', 'BranchActivated') AND EXISTS (
 					SELECT 1 FROM universe_events child WHERE child.chain_id = event.chain_id AND child.canonical
 						AND child.block_number <= ${snapshotBlock} AND child.parent_universe_id::text = ${identity}
-						AND child.universe_id <> child.parent_universe_id AND child.universe_id::text = COALESCE(event.event_data->>'universeId', event.event_data->>'branch'))))
+						AND child.universe_id <> child.parent_universe_id AND child.universe_id::text = event.event_data->>'universeId')))
 			AND (event.block_number, event.log_index, event.tx_hash) < (${page.block}::bigint, ${page.log}::integer, ${page.tx})
 		ORDER BY event.block_number DESC, event.log_index DESC, event.tx_hash DESC LIMIT ${page.limit}
 	`

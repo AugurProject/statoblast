@@ -22,7 +22,6 @@ const poolRow: WatchlistRow = {
 	pledged: 5n * 10n ** 18n,
 	forkedAt: 15n,
 	forkChoiceDeadline: 40n,
-	forkPricingDeadline: 50n,
 	forkChoiceRecorded: false,
 }
 

@@ -6,12 +6,13 @@ const abi = parseAbi([
 	'function forkController() view returns (address)',
 	'function securityPool() view returns (address)',
 	'function zoltar() view returns (address)',
-	'function getForkSchedule(uint256 universeId) view returns ((uint8 phase,uint256 forkTime,uint256 choiceDeadline,uint256 pricingDeadline,uint256 activationDeadline))',
+	'function getForkSchedule(uint256 universeId) view returns ((uint8 phase,uint256 forkTime,uint256 choiceDeadline,uint256 activationDeadline))',
 	'function getBranchStatus(uint256 universeId) view returns ((uint8 stage,uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,address repairAuction,uint48 inheritedTime,uint48 activatedAt,bool reportingOpen))',
 	'function getChildUniverseId(uint256 universeId,uint256 outcome) pure returns (uint256)',
 	'function getRepToken(uint256 universeId) view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenCommitment,bool frozen,bool migrationPrepared)',
+	'function lockedForkCash(uint256 source) view returns (uint256)',
 	'function choices(uint256 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint256 source)',
 	'function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
@@ -44,14 +45,9 @@ export function buildSecurityPoolForkFinalizeRequest(parameters: ForkRequest) {
 }
 // The coordinator owns both enum orders. Unknown values fail closed.
 export function decodeForkPhase(value: unknown) {
-	const phase = (['inactive', 'operational', 'choosing', 'pricing', 'recapitalizing', 'finalizable'] as const)[Number(decodeUint(value, 'Fork phase', 8))]
+	const phase = (['inactive', 'operational', 'choosing', 'recapitalizing', 'finalizable'] as const)[Number(decodeUint(value, 'Fork phase', 8))]
 	if (phase === undefined) throw new Error('Unknown fork phase.')
 	return phase
-}
-function scheduledPhase(timestamp: bigint, choiceDeadline: bigint, pricingDeadline: bigint, activationDeadline: bigint) {
-	if (timestamp < choiceDeadline) return 'choosing'
-	if (timestamp < pricingDeadline) return 'pricing'
-	return timestamp < activationDeadline ? 'recapitalizing' : 'finalizable'
 }
 export type SecurityPoolForkSnapshot = Awaited<ReturnType<typeof loadSecurityPoolForkSnapshot>>
 /** Bounded reads at one block; no owner, question, bid or ancestor enumeration. */
@@ -68,7 +64,14 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const [controllerValue, zoltarValue] = await Promise.all([read(securityPool, 'forkController'), read(securityPool, 'zoltar')])
 	const controller = address(controllerValue)
 	const zoltar = address(zoltarValue)
-	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
+	const [authority, protocol, scheduleValue, forkValue, lockedValue, choiceValue] = await Promise.all([
+		read(controller, 'securityPool'),
+		read(controller, 'zoltar'),
+		read(controller, 'getForkSchedule', [universeId]),
+		read(controller, 'forks', [universeId]),
+		read(controller, 'lockedForkCash', [universeId]),
+		read(controller, 'choices', [universeId, owner]),
+	])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
 	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenCommitment', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
@@ -80,8 +83,10 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		chosenCommitment: decodeUint(f[4], 'Chosen fork commitment'),
 		frozen: decodeBool(f[5], 'Invalid security pool fork state.'),
 		migrationPrepared: decodeBool(f[6], 'Invalid security pool fork state.'),
+		/** Cash no branch receives. It is a projection until the choice window closes. */
+		lockedCash: decodeUint(lockedValue, 'Locked fork cash'),
 	}
-	if (fork.chosenCommitment > fork.commitment) throw new Error('Invalid fork accounting.')
+	if (fork.chosenCommitment > fork.commitment || fork.lockedCash > fork.cash) throw new Error('Invalid fork accounting.')
 	const choice = { outcomeIndex: decodeUint(c[0], 'Chosen outcome'), recorded: decodeBool(c[1], 'Invalid security pool fork state.') }
 	const chosenOutcome = choice.recorded ? choice.outcomeIndex : undefined
 	const outcomeIndex = parameters.outcomeIndex === undefined ? chosenOutcome : decodeUint(parameters.outcomeIndex, 'Fork outcome')
@@ -135,20 +140,19 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 			underwriterLedger: address(capital, !prepared),
 		}
 	}
-	const [phaseValue, forkTimeValue, choiceDeadlineValue, pricingDeadlineValue, activationDeadlineValue] = decodeFields(scheduleValue, ['phase', 'forkTime', 'choiceDeadline', 'pricingDeadline', 'activationDeadline'], 'Invalid fork schedule.')
+	const [phaseValue, forkTimeValue, choiceDeadlineValue, activationDeadlineValue] = decodeFields(scheduleValue, ['phase', 'forkTime', 'choiceDeadline', 'activationDeadline'], 'Invalid fork schedule.')
 	const phase = decodeForkPhase(phaseValue)
 	const forkTime = decodeUint(forkTimeValue, 'Fork time')
 	const choiceDeadline = decodeUint(choiceDeadlineValue, 'Choice deadline')
-	const pricingDeadline = decodeUint(pricingDeadlineValue, 'Pricing deadline')
 	const activationDeadline = decodeUint(activationDeadlineValue, 'Activation deadline')
 	// The fork contract reports zero deadlines until this universe has forked and its own branch is ready.
 	if (phase === 'inactive' || phase === 'operational') {
-		if (choiceDeadline !== 0n || pricingDeadline !== 0n || activationDeadline !== 0n || (phase === 'operational' && forkTime !== 0n)) throw new Error('Invalid native fork deadlines.')
+		if (choiceDeadline !== 0n || activationDeadline !== 0n || (phase === 'operational' && forkTime !== 0n)) throw new Error('Invalid native fork deadlines.')
 	} else {
-		if (forkTime === 0n || choiceDeadline <= forkTime || pricingDeadline <= choiceDeadline || activationDeadline <= pricingDeadline) throw new Error('Invalid native fork deadlines.')
-		if (phase !== scheduledPhase(block.timestamp, choiceDeadline, pricingDeadline, activationDeadline)) throw new Error('Inconsistent fork phase.')
+		if (forkTime === 0n || choiceDeadline <= forkTime || activationDeadline <= choiceDeadline) throw new Error('Invalid native fork deadlines.')
+		if ((phase === 'choosing') !== block.timestamp < choiceDeadline || (phase === 'finalizable') !== block.timestamp >= activationDeadline) throw new Error('Inconsistent fork phase.')
 	}
 	const [finalBlock, finalChain] = await Promise.all([client.getBlock({ blockNumber }), client.getChainId()])
 	if (finalChain !== chainId || finalBlock.hash !== blockHash) throw new Error('Fork snapshot changed. Refresh and retry.')
-	return { chainId, blockNumber, blockHash, timestamp: block.timestamp, securityPool, owner, controller, zoltar, universeId, phase, forkTime, choiceDeadline, pricingDeadline, activationDeadline, fork, choice, branch }
+	return { chainId, blockNumber, blockHash, timestamp: block.timestamp, securityPool, owner, controller, zoltar, universeId, phase, forkTime, choiceDeadline, activationDeadline, fork, choice, branch }
 }

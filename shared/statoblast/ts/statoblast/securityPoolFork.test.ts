@@ -19,8 +19,9 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		forkController: controller,
 		securityPool,
 		zoltar: protocol,
-		getForkSchedule: [2n, 1000n, 2000n, 2500n, 3000n],
+		getForkSchedule: [2n, 1000n, 2000n, 3000n],
 		forks: [50n, 40n, 30n, 30n, 16n, true, true],
+		lockedForkCash: 11n,
 		choices: [7n, true],
 		getChildUniverseId: 42n,
 		getBranchStatus: [1n, 8n, 7n, 20n, 16n, 10n, zeroAddress, 900n, 0n, false],
@@ -56,11 +57,11 @@ describe('bounded security pool fork SDK', () => {
 		expect(snapshot.branch?.stage).toBe('prepared')
 		expect(snapshot.choice).toEqual({ outcomeIndex: 7n, recorded: true })
 		expect(snapshot.branch).toMatchObject({ universeId: 42n, underwriterLedger: capital, parentCash: 10n, prepared: true, ready: false })
-		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 2_000n, pricingDeadline: 2_500n, activationDeadline: 3_000n })
+		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 2_000n, activationDeadline: 3_000n })
 		expect(new Set(calls.map(c => c.blockNumber))).toEqual(new Set([10n]))
 		expect(calls.filter(c => c.functionName === 'getForkSchedule' || c.functionName === 'getBranchStatus').map(c => c.address)).toEqual([controller, controller])
 		expect(calls.length).toBeLessThan(20)
-		expect(snapshot.fork).toMatchObject({ chosenCommitment: 16n, frozen: true, migrationPrepared: true })
+		expect(snapshot.fork).toMatchObject({ chosenCommitment: 16n, lockedCash: 11n, frozen: true, migrationPrepared: true })
 	})
 	test('unprepared arbitrary outcomes do not require child deployment and foreign branches are rejected', async () => {
 		const unborn = fixture({ choices: [0n, false], getBranchStatus: [0n, 0n, 0n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] })
@@ -71,18 +72,13 @@ describe('bounded security pool fork SDK', () => {
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ securityPool: owner }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('different security pool')
 	})
 	test('a forked universe whose own branch is not ready yet reports no deadlines', async () => {
-		const snapshot = await loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [0n, 1000n, 0n, 0n, 0n] }).client, securityPool, owner, universeId: 8n })
-		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 0n, pricingDeadline: 0n, activationDeadline: 0n })
+		const snapshot = await loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [0n, 1000n, 0n, 0n] }).client, securityPool, owner, universeId: 8n })
+		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 0n, activationDeadline: 0n })
 	})
 	test('malformed deadlines, inconsistent accounting and reorgs fail closed', async () => {
-		for (const deadlines of [
-			[1000n, 2500n, 3000n],
-			[2000n, 2000n, 3000n],
-			[2000n, 2500n, 2500n],
-		])
-			await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [2n, 1000n, ...deadlines] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('deadlines')
-		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ forks: [50n, 40n, 30n, 30n, 41n, true, true] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
-		for (const phase of [3n, 4n, 5n, 6n]) await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [phase, 1000n, 2000n, 2500n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('phase')
+		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [2n, 1000n, 1000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('deadlines')
+		for (const override of [{ forks: [50n, 40n, 30n, 30n, 41n, true, true] }, { lockedForkCash: 31n }]) await expect(loadSecurityPoolForkSnapshot({ client: fixture(override).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
+		for (const phase of [3n, 4n, 5n]) await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [phase, 1000n, 2000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('phase')
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getBranchStatus: [4n, 8n, 7n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('stage')
 		const reorg = fixture()
 		reorg.client.getBlock = async p => ({ number: 10n, hash: p?.blockNumber === undefined ? hash : `0x${'22'.repeat(32)}`, timestamp: 1_500n })

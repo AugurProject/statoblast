@@ -104,7 +104,6 @@ export const fork = {
 	noPledgedRep: 'No pledged REP to move.',
 	capitalPrepared: 'Capital is already prepared for this branch.',
 	waitForChoiceDeadline: 'Wait until the choice deadline.',
-	waitForBranchPricing: 'Wait until branch confirmation ends.',
 	migrationStarted: 'Migration has already started for this branch.',
 	contextChanged: 'Fork context changed. Review again.',
 	prepareCapitalFirst: 'Prepare branch capital first.',

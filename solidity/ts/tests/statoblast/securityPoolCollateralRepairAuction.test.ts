@@ -494,15 +494,15 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		// The child fork's choice window starts at activation, so a winner joins it after claiming the lots.
 		const [, activation] = await context.owner.readContract({ ...forks, functionName: 'clocks', args: [context.child] })
 		const choiceDeadline = await context.owner.readContract({ ...forks, functionName: 'getForkChoiceDeadline', args: [context.child] })
-		expect(choiceDeadline).toBe(BigInt(activation) + 7n * 7n * DAY)
+		expect(choiceDeadline).toBe(BigInt(activation) + 8n * 7n * DAY)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id, second.id]], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => context.other.writeContract({ ...forks, functionName: 'freeze', args: [context.child], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => writeForkChoice(context.other, forks.address, context.child, 1n, 16_777_216n))
-		// The grandchild branch starts after that window and the pricing week, activates one week later and holds the winner's chosen backing.
-		await context.mock.setTime(choiceDeadline + 7n * DAY)
+		// The grandchild branch starts after that window, activates one week later and holds the winner's chosen backing.
+		await context.mock.setTime(choiceDeadline)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'startBranch', args: [context.child, 1n], gas: 16_777_216n }))
 		const grandchild = getChildUniverseId(context.child, 1n)
-		await context.mock.setTime(choiceDeadline + 14n * DAY)
+		await context.mock.setTime(choiceDeadline + 7n * DAY)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'activateBranch', args: [grandchild], gas: 16_777_216n }))
 		expect(await context.owner.readContract({ ...forks, functionName: 'isReady', args: [grandchild] })).toBe(true)
 		const [, , chosenPledgedAttoRep] = await context.owner.readContract({ ...forks, functionName: 'branches', args: [grandchild] })

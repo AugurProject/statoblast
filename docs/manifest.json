@@ -124,14 +124,6 @@
 			"keywords": ["OpenOracle", "price", "shared feed"]
 		},
 		{
-			"path": "reference/contracts/forkbranchoracle.html",
-			"title": "ForkBranchOracle",
-			"summary": "Branch REP price reports after a fork and the rule that confirms one branch.",
-			"section": "reference",
-			"topic": "Contracts",
-			"keywords": ["fork", "branch price", "confirmed branch", "OpenOracle"]
-		},
-		{
 			"path": "reference/contracts/sharetoken.html",
 			"title": "ShareToken",
 			"summary": "ERC-1155 transfers, approvals, migration and complete sets.",
@@ -217,7 +209,7 @@
 			"summary": "How deposited REP covers commitments, what happens when REP falls, and the remaining risk at a fork.",
 			"section": "explanation",
 			"topic": "Economics",
-			"keywords": ["coverage", "covered commitment", "undercollateralized", "REP price", "exit", "withdraw", "fork pricing", "confirmed branch", "risk"]
+			"keywords": ["coverage", "covered commitment", "undercollateralized", "REP price", "exit", "withdraw", "fork", "risk"]
 		},
 		{
 			"path": "explanation/fees.html",

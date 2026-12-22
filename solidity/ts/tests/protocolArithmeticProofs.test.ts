@@ -11,5 +11,5 @@ test.skipIf(!solver)('Z3 finds no counterexamples in economics arithmetic', () =
 	const output = result.stdout.toString().trim()
 	expect(result.exitCode, result.stderr.toString()).toBe(0)
 	// Z3 exits successfully even for sat and unknown. Check each obligation.
-	expect(output.split(/\r?\n/)).toEqual(['unsat', 'unsat', 'unsat', 'unsat'])
+	expect(output.split(/\r?\n/)).toEqual(['unsat', 'unsat', 'unsat'])
 })

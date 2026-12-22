@@ -382,7 +382,7 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: 'a35d9956bcf82826a43da1f57281df2a8cf26f37fef612eea3b02a688dd892a8',
+		compiledAbiFingerprint: '6d0305d7ef2bbc660bff0871c4af48ac71d0436c88501971b761252a20a5876d',
 		name: 'SecurityPoolFactory',
 		moduleSections: [
 			{
@@ -429,9 +429,9 @@ export const coreContractReferences: ContractReference[] = [
 			},
 		],
 		purpose: 'Deploys every security pool as a clone of one implementation with pinned shared module implementations, and deploys and registers their question ledgers and shared price feeds. No standalone deployment entry point exists.',
-		readAbiFingerprint: '0d7a6f5b10d19045733ecfdebc6f7a83074765b277bb629f2cc45240b1412e88',
+		readAbiFingerprint: '4b96257313fcf8fed06bfd24930a1c6ae7364925a3d60710245faccef7a96ff2',
 		readSurface:
-			'Each question ledger derives its configured start bond as max(1 REP, universe theoretical REP supply / 10,000,000). The Escalation Game uses that amount [capped below the non-decision threshold](./contracts/escalationgame.html#required-support-threshold). `questionLedgerDeploymentCount` and strict `questionLedgerDeploymentsRange` enumerate canonical question ledgers. `isSecurityPool` is true only for a security pool this factory deployed, and every such pool is an EIP-1167 clone of `securityPoolImplementation`, which this factory\u2019s constructor deploys with the nine pinned module implementations. `forkBranchOracle` is the [ForkBranchOracle](./contracts/forkbranchoracle.html) that same constructor deploys for every pool of this factory. `securityPoolCount` and strict `securityPoolsRange` enumerate, in deployment order, the security pools this factory deployed; `deploySecurityPool` records each one. The factory holds the only registry of question ledgers: `getQuestionLedger(securityPool, questionId, universeId)` returns a security pool\u2019s canonical ledger of a question in a universe, or zero, and `securityPoolOf` returns the security pool of a canonical ledger and zero for any other address. `sharedPriceFeeds` is indexed by security pool and universe; each feed is a clone of `sharedPriceFeedImplementation`. Every question ledger is a CREATE2 clone of `questionLedgerImplementation`, which this factory\u2019s constructor deploys, salted with `keccak256(abi.encode(securityPool, questionId, universeId))`; a question\u2019s share token is salted with `keccak256(abi.encode(securityPool, questionId))`. `maximumReportCollateral` exposes the largest collateral report floor whose escalation halt fits the oracle amount domain. `maximumReportPriorityFeeAttoEthPerGas` returns the shared price feed implementation\u2019s `maximumReportPriorityFeeAttoEthPerGas`, the ceiling a security pool\u2019s `initialize` uses to reject an over-cap priority fee before setup. `zoltar` identifies the protocol root.',
+			'Each question ledger derives its configured start bond as max(1 REP, universe theoretical REP supply / 10,000,000). The Escalation Game uses that amount [capped below the non-decision threshold](./contracts/escalationgame.html#required-support-threshold). `questionLedgerDeploymentCount` and strict `questionLedgerDeploymentsRange` enumerate canonical question ledgers. `isSecurityPool` is true only for a security pool this factory deployed, and every such pool is an EIP-1167 clone of `securityPoolImplementation`, which this factory\u2019s constructor deploys with the nine pinned module implementations. `securityPoolCount` and strict `securityPoolsRange` enumerate, in deployment order, the security pools this factory deployed; `deploySecurityPool` records each one. The factory holds the only registry of question ledgers: `getQuestionLedger(securityPool, questionId, universeId)` returns a security pool\u2019s canonical ledger of a question in a universe, or zero, and `securityPoolOf` returns the security pool of a canonical ledger and zero for any other address. `sharedPriceFeeds` is indexed by security pool and universe; each feed is a clone of `sharedPriceFeedImplementation`. Every question ledger is a CREATE2 clone of `questionLedgerImplementation`, which this factory\u2019s constructor deploys, salted with `keccak256(abi.encode(securityPool, questionId, universeId))`; a question\u2019s share token is salted with `keccak256(abi.encode(securityPool, questionId))`. `maximumReportCollateral` exposes the largest collateral report floor whose escalation halt fits the oracle amount domain. `maximumReportPriorityFeeAttoEthPerGas` returns the shared price feed implementation\u2019s `maximumReportPriorityFeeAttoEthPerGas`, the ceiling a security pool\u2019s `initialize` uses to reject an over-cap priority fee before setup. `zoltar` identifies the protocol root.',
 		readDeclarations: [
 			{ name: 'maximumReportCollateral' },
 			{ name: 'maximumReportPriorityFeeAttoEthPerGas' },
@@ -469,9 +469,6 @@ export const coreContractReferences: ContractReference[] = [
 			},
 			{
 				name: 'questionLedgerImplementation',
-			},
-			{
-				name: 'forkBranchOracle',
 			},
 			{
 				name: 'zoltar',

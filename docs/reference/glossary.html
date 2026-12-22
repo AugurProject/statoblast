@@ -118,9 +118,7 @@
 					<dt id="question-forker">Question forker</dt>
 					<dd>The shared <code>QuestionForker</code> contract that prepares question children and their inherited reporting state after security pool branch migration.</dd>
 					<dt id="branch-choice-cutoff">Branch-choice cutoff</dt>
-					<dd>The deadline for security pool owners to record their branch choice, seven weeks after the parent universe forks or, if later, after the parent universe’s own security pool branch activates. The origin universe has no branch to activate, so its cutoff is seven weeks after its fork. Native REP migration can continue after this deadline.</dd>
-					<dt id="confirmed-branch">Confirmed branch</dt>
-					<dd>The one child universe, if any, whose REP held at least 80% of the parent REP price for most of the priced time in the eighth week after a fork. It receives priority for settlement collateral. Confirmation does not prove the branch’s answer true. See <a href="../explanation/coverage.html#branch-confirmation">branch confirmation</a>.</dd>
+					<dd>The deadline for security pool owners to record their branch choice, eight weeks after the parent universe forks or, if later, after the parent universe’s own security pool branch activates. The origin universe has no branch to activate, so its cutoff is eight weeks after its fork. Native REP migration can continue after this deadline.</dd>
 					<dt id="carried-game">Carried game</dt>
 					<dd>A child question’s continuation of an unresolved parent Escalation Game. Inherited claims read each deposit from the ancestor game that accepted it; new wallet REP deposits use the continuation’s current rules.</dd>
 					<dt id="fork-continuation">Fork continuation</dt>
@@ -133,7 +131,7 @@
 				<h2>Prices</h2>
 				<dl>
 					<dt id="open-oracle">OpenOracle</dt>
-					<dd>An economically contestable price-reporting contract. Statoblast uses it for REP-per-collateral-token prices and, after a fork, for the price of branch REP in parent REP. It does not report market outcomes.</dd>
+					<dd>An economically contestable price-reporting contract. Statoblast uses it for REP-per-collateral-token prices. It does not report market outcomes.</dd>
 					<dt id="shared-price-feed">Shared price feed</dt>
 					<dd>The canonical REP/collateral price source for every question in one security pool and universe. Sponsors fund OpenOracle reports directly through it; accepted reports may execute their sponsor’s bounded capital operations.</dd>
 				</dl>
