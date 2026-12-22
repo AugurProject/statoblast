@@ -703,6 +703,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			return undefined
 		case 'deposit':
 		case 'depositTarget': {
+			if (op.c === 'depositTarget') requireOpen(m)
 			requireModel(m.forkTime === 0n && !m.frozen, 'Capital universe inactive')
 			requireModel(op.amount > 0n, 'Invalid capital deposit')
 			const owner = ownerOf(m, op.o)

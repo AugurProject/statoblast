@@ -64,6 +64,11 @@ describe('transaction presentations', () => {
 		expect(presentation.detail).not.toContain('Report a new price')
 	})
 
+	test('explains that a report requested before its branch opened was not accepted', () => {
+		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason: 'Security pool reporting window closed' } })
+		expect(presentation.detail).toContain('created before its branch opened')
+	})
+
 	test('shows a stale coordinator rejection as a warning after successful report settlement', () => {
 		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason: 'Report stale' } })
 		expect(presentation.tone).toBe('warning')

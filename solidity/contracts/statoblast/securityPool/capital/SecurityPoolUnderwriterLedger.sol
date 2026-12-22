@@ -133,6 +133,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _depositAndSetHealthTarget(address owner, uint256 amount, uint256 targetHealthFactorBps) private {
+		_requireOpen();
 		_deposit(owner, amount);
 		_setHealthTarget(owner, targetHealthFactorBps);
 	}

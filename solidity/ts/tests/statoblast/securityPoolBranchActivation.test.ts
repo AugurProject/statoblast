@@ -81,6 +81,8 @@ describe('Statoblast: imported owners can answer prices around branch activation
 		const branch = await startYesBranch()
 		await fixture.base.mockWindow.setTime(branch.deadline - 600n)
 		await manipulatePriceOracle(branch.keeper, fixture.base.mockWindow, branch.feed, adversePrice, 100n * unit)
+		// Health targets still wait for activation, also when set together with a deposit.
+		await expect(branch.target.writeContract({ ...branch.capital, functionName: 'depositAndSetHealthTarget', args: [1_000n * unit, 10_000n] })).rejects.toThrow('Capital universe inactive')
 		await branch.deposit(branch.target, 1_000n * unit)
 		const [principal, commitment] = await branch.position(branch.target)
 		expect([principal, commitment]).toEqual([2_000n * unit, 200n * unit])
