@@ -120,26 +120,26 @@ contract ZoltarQuestionData {
 	}
 
 	/// @dev Every registered question has at least two ordinary answers.
-	function _requireQuestion(uint256 questionId) private view returns (uint256 maximum) {
+	function _requireMaxAnswer(uint256 questionId) private view returns (uint256 maximum) {
 		maximum = maxAnswer[questionId];
 		require(maximum != 0, 'Question does not exist');
 	}
 
 	function getQuestionEndDate(uint256 questionId) external view returns (uint256) {
-		_requireQuestion(questionId);
+		_requireMaxAnswer(questionId);
 		return questions[questionId].endTime;
 	}
 
 	/// @notice Ordinary outcome count excludes Invalid. maxAnswer is inclusive.
 	function getQuestionShape(uint256 questionId) external view returns (QuestionShape memory) {
-		uint256 maximum = _requireQuestion(questionId);
+		uint256 maximum = _requireMaxAnswer(questionId);
 		QuestionData storage question = questions[questionId];
 		return QuestionShape(outcomeLabels[questionId].length, question.numTicks, maximum, question.displayValueMax > question.displayValueMin);
 	}
 
 	/// @notice Zero is Invalid. All other answers are dense one-based ranks.
 	function isMalformedAnswerOption(uint256 questionId, uint256 answer) external view returns (bool) {
-		return answer > _requireQuestion(questionId);
+		return answer > _requireMaxAnswer(questionId);
 	}
 
 	function _requireAnswer(uint256 maximum, uint256 answer) private pure {
@@ -168,7 +168,7 @@ contract ZoltarQuestionData {
 
 	/// @notice Returns one outcome weight in ticks. Index zero is Invalid.
 	function getOutcomeWeight(uint256 questionId, uint256 answer, uint256 outcomeIndex) external view returns (uint256) {
-		uint256 maximum = _requireQuestion(questionId);
+		uint256 maximum = _requireMaxAnswer(questionId);
 		uint256 count = outcomeLabels[questionId].length;
 		require(outcomeIndex <= count, 'Unknown outcome');
 		_requireAnswer(maximum, answer);
@@ -177,7 +177,7 @@ contract ZoltarQuestionData {
 
 	/// @notice Signed 18-decimal display value, rounded down. Invalid has no numeric value.
 	function getScalarValue(uint256 questionId, uint256 answer) external view returns (int256) {
-		_requireAnswer(_requireQuestion(questionId), answer);
+		_requireAnswer(_requireMaxAnswer(questionId), answer);
 		require(answer != 0, 'Invalid has no scalar value');
 		QuestionData storage question = questions[questionId];
 		int256 minimum = question.displayValueMin;

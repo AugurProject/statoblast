@@ -144,7 +144,6 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		address securityPool = msg.sender;
 		require(isSecurityPool[securityPool], 'Security pool is not canonical');
 
-		require(questionData.questionCreatedTimestamp(questionId) > 0, 'Question does not exist');
 		require(block.timestamp < questionData.getQuestionEndDate(questionId), 'Question has already ended');
 
 		ZoltarQuestionData.QuestionShape memory shape = questionData.getQuestionShape(questionId);
