@@ -62,10 +62,12 @@ export function completeSecurityPoolInstruction(state: RuntimeState, intent: Pen
 export async function resolveFinalizedReceipt(path: string, state: RuntimeState, intent: PendingTransactionIntent, receipt: TransactionReceipt, explainTakeoverExpiry?: () => Promise<string | undefined>) {
 	if (!state.pendingTransactions.some(pending => pending.hash.toLowerCase() === intent.hash.toLowerCase())) return
 	const outcome = validateReceiptExpectation(receipt, intent.receiptExpectation, intent)
-	const mayRescreen = state.lastExpiredTakeoverBlock === undefined || receipt.blockNumber >= state.lastExpiredTakeoverBlock + TAKEOVER_REVERT_BUDGET_BLOCKS
-	const expiredReason = mayRescreen && outcome.type === 'terminal-failure' && intent.kind === 'liquidation' && intent.securityPoolInstruction === undefined && intent.reportOperations === undefined ? await explainTakeoverExpiry?.().catch(() => undefined) : undefined
+	// A lost settlement race is proven by the report itself, so it does not count toward the takeover revert budget.
+	const settlement = intent.reportOperations !== undefined
+	const mayRescreen = settlement || state.lastExpiredTakeoverBlock === undefined || receipt.blockNumber >= state.lastExpiredTakeoverBlock + TAKEOVER_REVERT_BUDGET_BLOCKS
+	const expiredReason = mayRescreen && outcome.type === 'terminal-failure' && intent.kind === 'liquidation' && intent.securityPoolInstruction === undefined ? await explainTakeoverExpiry?.().catch(() => undefined) : undefined
 	const next = { ...state, activities: [...state.activities], pendingTransactions: [...state.pendingTransactions] }
-	if (expiredReason !== undefined) next.lastExpiredTakeoverBlock = receipt.blockNumber
+	if (expiredReason !== undefined && !settlement) next.lastExpiredTakeoverBlock = receipt.blockNumber
 	resolveRecoveredIntentJournal(next, intent.hash, receipt.status)
 	// Funding deposited for a takeover stays journaled, and so returnable, until a takeover acquires the target.
 	if (outcome.type === 'terminal-success') applySuccessfulSecurityPoolFunding(next, intent, receipt)

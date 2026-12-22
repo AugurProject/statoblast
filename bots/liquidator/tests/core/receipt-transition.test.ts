@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test'
 import { securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeEventTopics } from '@zoltar/core-shared/evm/ethereum'
-import { encodeAbiParameters, getAddress, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, encodeFunctionData, getAddress, privateKeyToAccount, zeroAddress, type Address, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initialRuntimeState, loadDurableState, saveDurableState } from '#state/operator-state'
 import { resolveFinalizedReceipt } from '#execution/receipt-transition'
+import { FinalizedTakeoverExpired } from '#execution/execution-safety'
 import { validateReceiptExpectation } from '#execution/receipt-validation'
 import { securityPoolReceiptIntent } from './security-pool-receipt-fixture.ts'
 import { explainTakeoverReceiptExpiry } from '#execution/takeover-receipt-expiry'
@@ -25,6 +26,56 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	await expect(explainTakeoverReceiptExpiry(intent, receipt, [...updatedReaders, { client: unchanged.client, endpoint: 'https://other.example' }], 2)).rejects.toThrow('RPC disagreement')
 	await expect(explainTakeoverReceiptExpiry(intent, { ...receipt, blockHash: `0x${'fe'.repeat(32)}` }, updatedReaders, 1)).rejects.toThrow('receipt block changed')
 	expect(await explainTakeoverReceiptExpiry(intent, { ...receipt, gasUsed: 1_000_000n }, updatedReaders, 1)).toBeUndefined()
+})
+
+test('a reverted price report expires only when its deadline, size or reporting window explains it', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
+	if (account.signTransaction === undefined) throw new Error('Test signer unavailable')
+	const explain = async (overrides: Record<string, unknown> = {}, inclusionDeadline = 7_300n) => {
+		const batch = { gasLimit: 3_600_000, minimumPrice: 3n, maximumPrice: 5n, deadline: 9_000, operations: [{ gasLimit: 3_500_000, data: '0x12345678' as const }] }
+		const data = encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'requestSecurityPoolPriceWithOperations', args: [4n, 100n, 1n, inclusionDeadline, batch] })
+		const serializedTransaction = await account.signTransaction?.({ chainId: 1, data, gas: 1_000_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n, nonce: 0n, to: getAddress('0x0000000000000000000000000000000000000011'), value: 1n })
+		if (serializedTransaction === undefined) throw new Error('Report signature missing')
+		const { client, observation } = securityPoolClient({ isPriceReportingOpen: true, minimumToken1ReportRawCollateralForPrice: 100n, ...overrides })
+		receipt.blockHash = observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry({ ...intent, serializedTransaction }, receipt, [{ client, endpoint: 'https://read.example' }], 1)
+	}
+	expect(await explain()).toBeUndefined()
+	expect(await explain({}, 7_299n)).toBe('Price report was included after its deadline')
+	expect(await explain({ isPriceReportingOpen: false })).toBe('Price reporting closed')
+	expect(await explain({ minimumToken1ReportRawCollateralForPrice: 101n })).toBe('Minimum price report size rose')
+})
+
+test('a settlement that lost its race expires without using the takeover revert budget; any other revert fails', async () => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	intent.reportOperations = { feed: getAddress('0x0000000000000000000000000000000000000011'), reportId: 7n }
+	const resolve = async (outcome: bigint, reportedAt: bigint) => {
+		const { client, observation } = securityPoolClient({ reportOutcome: outcome, openOracle: getAddress('0x0000000000000000000000000000000000000022'), storedGame: (_args: readonly unknown[], blockNumber: bigint) => [1n, 2n, zeroAddress, blockNumber === intent.submissionBlock ? 100n : reportedAt, 0n] })
+		receipt.blockHash = observation.snapshot.blockHash
+		const directory = await mkdtemp(join(tmpdir(), 'settlement-race-'))
+		const state = initialRuntimeState(false, intent.sender, 1)
+		state.lastExpiredTakeoverBlock = 122n
+		state.pendingTransactions = [intent]
+		try {
+			await resolveFinalizedReceipt(join(directory, 'state.json'), state, intent, receipt, () => explainTakeoverReceiptExpiry(intent, receipt, [{ client, endpoint: 'https://read.example' }], 1))
+		} finally {
+			expect(state.pendingTransactions).toHaveLength(0)
+			expect(state.lastExpiredTakeoverBlock).toBe(122n)
+			await rm(directory, { recursive: true, force: true })
+		}
+	}
+	for (const [outcome, reportedAt] of [
+		[1n, 100n],
+		[0n, 160n],
+	] as const)
+		await expect(resolve(outcome, reportedAt)).rejects.toBeInstanceOf(FinalizedTakeoverExpired)
+	await expect(resolve(0n, 100n)).rejects.toThrow('failed')
+	await expect(resolve(0n, 100n)).rejects.not.toBeInstanceOf(FinalizedTakeoverExpired)
 })
 
 test.each(['takeOverWithBounds', 'takeOverBatch'] as const)('%s requires a real queue change before treating a revert as expired', async action => {

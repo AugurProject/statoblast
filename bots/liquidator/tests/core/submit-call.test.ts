@@ -87,6 +87,25 @@ test.each([false, true])('submission uses a common block when honest RPC endpoin
 			),
 		).rejects.toThrow('Stop before submission')
 		expect(simulations).toEqual(['0x64', '0x64'])
+		// A window that already passed is a missed opportunity, not a failure that pauses the bot.
+		const late = submitCall(
+			f.wallet,
+			f.settings,
+			f.state,
+			createRpcEndpointPool(endpoints),
+			{
+				to: poolAddress,
+				data: '0x',
+				gas: 21_000n,
+				label: 'Late report',
+				lastValidBlockNumber: 100n,
+				gasBudgetExceeded: () => {
+					throw new Error('Retry later')
+				},
+			},
+			'liquidation',
+		)
+		await expect(late).rejects.toThrow('Retry later')
 		expect(f.signed).toHaveLength(1)
 		if (capFeeToGasBudget) {
 			const request = f.signed[0]

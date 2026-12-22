@@ -44,6 +44,15 @@ export async function refreshSecurityPoolTargets(wallet: Wallet, settings: Opera
 	return { observation: result.observation, totalPrincipal: result.totalPrincipal, allowance: result.details }
 }
 
+/** The approval or deposit a takeover plan still needs, or undefined once the ledger holds enough principal. */
+export function takeoverFundingStep({ snapshot }: SecurityPoolObservation, plan: SecurityPoolTakeover, allowance: bigint) {
+	if (plan.ownFunding === 0n) return undefined
+	if (allowance < plan.ownFunding) {
+		return { action: 'approval' as const, label: 'Approve bounded REP funding for the security pool', request: { to: snapshot.repToken, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [snapshot.underwriterLedger, plan.approvalRep] }), value: 0n } }
+	}
+	return { action: 'principal' as const, label: 'Fund security pool owner principal; rescreen next cycle', request: buildSecurityPoolCapitalDepositRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, amountAttoRep: plan.ownFunding }) }
+}
+
 /** One durable action per cycle. Each prerequisite settles before a fresh, independent cycle can take over. */
 export async function executeSecurityPoolTakeover(
 	wallet: Wallet,
@@ -71,17 +80,12 @@ export async function executeSecurityPoolTakeover(
 	const expectedAcceptedPriceEpoch = observation.acceptedPriceEpoch
 	const base = { owner: wallet.account.address, underwriterLedger: observation.snapshot.underwriterLedger }
 	const kind = plan.ownFunding > 0n ? 'deposit' : 'liquidation'
+	const funding = takeoverFundingStep(observation, plan, current.allowance)
 	let request: { to: typeof base.underwriterLedger; data: `0x${string}`; value: bigint }
 	let label: string
 	let action: 'approval' | 'principal' | 'takeover'
-	if (plan.ownFunding > 0n && current.allowance < plan.ownFunding) {
-		action = 'approval'
-		request = { to: observation.snapshot.repToken, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [base.underwriterLedger, plan.approvalRep] }), value: 0n }
-		label = 'Approve bounded REP funding for the security pool'
-	} else if (plan.ownFunding > 0n) {
-		action = 'principal'
-		request = buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: plan.ownFunding })
-		label = 'Fund security pool owner principal; rescreen next cycle'
+	if (funding !== undefined) {
+		;({ action, request, label } = funding)
 	} else {
 		action = 'takeover'
 		const bounds = { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps, expectedAcceptedPriceEpoch, expectedSourceBatch: plan.expectedSourceBatch }

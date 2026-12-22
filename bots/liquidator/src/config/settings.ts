@@ -60,7 +60,20 @@ export type OperatorSettings = {
 const ROOT_KEYS = ['approvedUniverses', 'centralizedMarkets', 'childMarketConfigurations', 'connectivity', 'network', 'networkConfigured', 'paused', 'securityPoolInstructions', 'securityPoolPolicy', 'privateKey', 'runtime', 'selectedSecurityPools', 'strategy', 'submission', 'version']
 const RUNTIME_KEYS = ['execute', 'once', 'pollMilliseconds', 'stateFile', 'ui', 'uiHost', 'uiPort']
 const STRATEGY_KEYS = ['maximumGasCostEth', 'walletReserveRep']
-const SECURITY_POOL_POLICY_KEYS = ['takeoverIncomeHorizonSeconds', 'allowFundedTakeovers', 'maximumCommitmentCollateral', 'maximumOwnFundingRep', 'maximumPositionsPerScan', 'maximumPrincipalRep', 'maximumTotalPrincipalRep', 'minimumNetRewardEth', 'stalledReductionSeconds', 'targetHealthFactorBps', 'walletReserveEth']
+const SECURITY_POOL_POLICY_KEYS = [
+	'takeoverIncomeHorizonSeconds',
+	'allowFundedTakeovers',
+	'maximumCommitmentCollateral',
+	'maximumOwnFundingRep',
+	'maximumPositionsPerScan',
+	'maximumPrincipalRep',
+	'maximumReportCollateral',
+	'maximumTotalPrincipalRep',
+	'minimumNetRewardEth',
+	'stalledReductionSeconds',
+	'targetHealthFactorBps',
+	'walletReserveEth',
+]
 
 /** Settings removed with standalone pools. An operator file may still carry them; they are ignored and dropped on the next save. */
 const REMOVED_ROOT_KEYS = ['deployment', 'desiredPools', 'selectedPools']

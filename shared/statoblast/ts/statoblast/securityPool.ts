@@ -163,7 +163,7 @@ export {
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
-	/** @public Price-report sponsorship with attached owner operations, for external clients. */
+	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	buildSecurityPoolPriceOperationsRequest,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,

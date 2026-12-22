@@ -117,7 +117,7 @@ All three operator files use these two sections. A key without a default is requ
 
 ## Independent market consensus
 
-The liquidator and the arbitrager use the same market observer as an off-chain manipulation guard for the REP/ETH price. The guarded estimate never replaces an on-chain price in protocol arithmetic and never authorizes a transaction by itself.
+The liquidator and the arbitrager use the same market observer as an off-chain manipulation guard for the REP/ETH price. The guarded estimate never replaces an on-chain price in protocol arithmetic and never authorizes a transaction by itself. If the operator allows [price reports](./liquidator/README.md#price-reports), the liquidator also proposes it on-chain, where anyone can dispute it.
 
 ### Centralized exchange sources
 

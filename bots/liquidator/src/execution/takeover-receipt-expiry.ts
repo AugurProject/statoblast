@@ -1,18 +1,67 @@
-import { securityPoolCapitalLensAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
-import { decodeFunctionData, parseTransaction, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
+import { openOracleAbi, securityPoolCapitalLensAbi, securityPoolUnderwriterLedgerAbi, securityPoolCommitmentIndexAbi, sharedPoolPriceFeedAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
+import { toFunctionSelector } from '@zoltar/core-shared/evm/ethereum'
+import { decodeFunctionData, getAddress, parseAbiItem, parseTransaction, type Address, type Hex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { settledQuorumValue } from '@zoltar/bot-shared/monitoring/read-quorum'
 import type { RpcQuorumRequirement } from '@zoltar/bot-shared/monitoring/rpc-quorum-policy'
 import type { ReadClient } from '#monitoring/read-client'
 import type { PendingTransactionIntent } from '#state/operator-state'
 
+const REPORT_SELECTOR = toFunctionSelector(
+	parseAbiItem('function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns (uint256)'),
+)
+const reportingAbi = [parseAbiItem('function forkController() view returns (address)'), parseAbiItem('function isPriceReportingOpen(uint256 universeId) view returns (bool)')] as const
+
+/** Anyone can settle or dispute a report first. The signed settlement then names an outdated game and reverts. */
+async function explainSettlement({ feed, reportId }: { feed: Address; reportId: bigint }, submissionBlock: bigint, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement) {
+	return settledQuorumValue(
+		'finalized report settlement evidence',
+		readers.map(async ({ client, endpoint }) => {
+			const { blockNumber } = receipt
+			if ((await client.getBlock({ blockNumber })).hash !== receipt.blockHash) throw new Error('Report settlement receipt block changed during reconciliation')
+			const atReceipt = { address: feed, abi: sharedPoolPriceFeedAbi, blockNumber } as const
+			const [outcome, oracle] = await Promise.all([client.readContract({ ...atReceipt, functionName: 'reportOutcome', args: [reportId] }), client.readContract({ ...atReceipt, functionName: 'openOracle' })])
+			const gameAt = (block: bigint) => client.readContract({ address: oracle, abi: openOracleAbi, functionName: 'storedGame', args: [reportId], blockNumber: block })
+			const [signed, current] = await Promise.all([gameAt(submissionBlock), gameAt(blockNumber)])
+			return { endpoint, value: outcome !== 0n || signed.some((value, index) => value !== current[index]) ? 'Another account settled or disputed the report first' : undefined }
+		}),
+		quorum,
+	)
+}
+
+/** A reverted report spends only gas. Its funding and bounty stay in the wallet. */
+async function explainReport(feed: Address, data: Hex, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement) {
+	const call = decodeFunctionData({ abi: sharedPoolPriceFeedAbi, data })
+	if (call.functionName !== 'requestSecurityPoolPriceWithOperations') return undefined
+	const [price, amountRawCollateral, , inclusionDeadline] = call.args
+	return settledQuorumValue(
+		'finalized price report evidence',
+		readers.map(async ({ client, endpoint }) => {
+			const { blockNumber } = receipt
+			const block = await client.getBlock({ blockNumber })
+			if (block.hash !== receipt.blockHash) throw new Error('Price report receipt block changed during reconciliation')
+			if (block.timestamp > inclusionDeadline) return { endpoint, value: 'Price report was included after its deadline' }
+			const atReceipt = { address: feed, abi: sharedPoolPriceFeedAbi, blockNumber } as const
+			const [securityPool, universeId] = await Promise.all([client.readContract({ ...atReceipt, functionName: 'securityPool' }), client.readContract({ ...atReceipt, functionName: 'universeId' })])
+			const controller = await client.readContract({ address: securityPool, abi: reportingAbi, functionName: 'forkController', blockNumber })
+			if (typeof controller !== 'string') throw new Error('Price report fork controller is unavailable')
+			if (!(await client.readContract({ address: getAddress(controller), abi: reportingAbi, functionName: 'isPriceReportingOpen', args: [universeId], blockNumber }))) return { endpoint, value: 'Price reporting closed' }
+			const minimum = await client.readContract({ ...atReceipt, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })
+			return { endpoint, value: minimum > amountRawCollateral ? 'Minimum price report size rose' : undefined }
+		}),
+		quorum,
+	)
+}
+
 /**
- * Explains a reverted takeover by a change after signing that the ledger rejects, so the revert is an
+ * Explains a reverted takeover, price report or report settlement by a change after signing that the ledger rejects, so the revert is an
  * expected expiry rather than a safety failure. `undefined` means no such change is evident.
  */
 export async function explainTakeoverReceiptExpiry(intent: PendingTransactionIntent, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement) {
 	if (!intent.requiresMarketEvidence || intent.submissionBlock >= receipt.blockNumber) return undefined
 	const signed = parseTransaction(intent.serializedTransaction)
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
+	if (intent.reportOperations !== undefined) return explainSettlement(intent.reportOperations, intent.submissionBlock, receipt, readers, quorum)
+	if (signed.data.slice(0, 10).toLowerCase() === REPORT_SELECTOR) return explainReport(signed.to, signed.data, receipt, readers, quorum)
 	const ledger = signed.to
 	const call = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: signed.data })
 	if (call.functionName === 'takeOverBatch') {

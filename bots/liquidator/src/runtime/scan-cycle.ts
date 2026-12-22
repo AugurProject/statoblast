@@ -1,3 +1,4 @@
+import { clampSecurityPoolFunding } from '#execution/security-pool-unused-funding'
 import { SecurityPoolOpportunityExpired } from '#execution/security-pool-executor'
 import { sharedQuorumReadTargets } from '@zoltar/bot-shared/monitoring/read-quorum'
 import { loadManagedSecurityPoolObservations, managedSecurityPoolScopes } from '#monitoring/security-pool-monitor'
@@ -111,6 +112,7 @@ async function scanAndAct(runtime: LiquidatorRuntime, deps: LiquidatorDeps, scan
 	}
 	state.securityPools = primary.securityPools
 	state.securityPoolScopes = primary.securityPools.map(securityPool => securityPool.nextScope)
+	clampSecurityPoolFunding(state)
 	state.universes = primary.universes
 	state.walletRepByToken = primary.walletRepByToken
 	const rootUniverse = state.universes.find(universe => universe.parentId === undefined)
@@ -131,7 +133,7 @@ async function scanAndAct(runtime: LiquidatorRuntime, deps: LiquidatorDeps, scan
 		const stop = await runLiveExecutionStep(runtime, deps)
 		if (stop !== undefined) return stop
 	} else if (!state.paused) {
-		runDryRunStep(runtime, deps)
+		await runDryRunStep(runtime, deps)
 	}
 	await saveDurableState(runtime.settings.runtime.stateFile, state)
 	return shouldStopAfterSuccessfulCycle(runtime.settings.runtime.once)

@@ -1,6 +1,6 @@
 import { sharedPoolPriceFeedAbi, openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
 import type { SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { parseAbiItem, type Hex } from '@zoltar/bot-shared/ethereum'
+import { parseAbiItem, zeroAddress, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { fetchLogsWithAdaptiveRanges } from '@zoltar/bot-shared/monitoring/block-sync'
 import type { ReadClient } from './read-client.ts'
 
@@ -57,4 +57,20 @@ async function loadReport(client: ReadClient, snapshot: SecurityPoolCapitalSnaps
 	// While the sponsor is still the unsettled report's current reporter, its stake is locked in the game.
 	const ownReport = game[4] === 0n && game[2].toLowerCase() === sponsor.toLowerCase()
 	return { id, oracle, game, helper, maxSettlementBaseFee, stake: { weth: ownReport ? game[0] : 0n, rep: ownReport ? game[1] : 0n } }
+}
+
+/** The signer's OpenOracle balances and the time of its last report. */
+export async function loadReportAccount(client: ReadClient, { priceFeed, blockNumber, owner, repToken }: SecurityPoolCapitalSnapshot, weth: Address) {
+	const oracle = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, functionName: 'openOracle', blockNumber })
+	// OpenOracle keeps a one-unit marker in every opened balance, so only the amount above it can be withdrawn.
+	const withdrawable = async (token: Address) => {
+		const balance = await client.readContract({ abi: openOracleAbi, address: oracle, functionName: 'tokenHolder', args: [owner, token], blockNumber })
+		return balance > 1n ? balance - 1n : 0n
+	}
+	// OpenOracle holds ETH under the zero address. A signer that settles its own report collects the bounty there.
+	const [attoEth, rawWeth, attoRep] = await Promise.all([zeroAddress, weth, repToken].map(withdrawable))
+	if (attoEth === undefined || rawWeth === undefined || attoRep === undefined) throw new Error('Missing OpenOracle balance')
+	const lastReportId = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, functionName: 'sponsorOperationReport', args: [owner], blockNumber })
+	const lastReportedAt = lastReportId === 0n ? 0n : BigInt((await client.readContract({ abi: openOracleAbi, address: oracle, functionName: 'storedGame', args: [lastReportId], blockNumber }))[3])
+	return { oracle, attoEth, rawWeth, attoRep, lastReportedAt }
 }

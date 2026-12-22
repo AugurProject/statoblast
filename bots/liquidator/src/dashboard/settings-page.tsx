@@ -82,6 +82,7 @@ function StrategyPanel() {
 							<DecimalField label='Total managed principal (REP)' name='maximumTotalPrincipalRep' />
 							<DecimalField label='Commitment per security pool (WETH)' name='maximumCommitmentCollateral' />
 							<DecimalField label='Own funding per takeover (REP)' name='maximumOwnFundingRep' />
+							<DecimalField label='Price report limit (WETH; 0 disables reports)' name='maximumReportCollateral' />
 							<IntegerField label='Target health (bps)' name='targetHealthFactorBps' />
 						</div>
 						<p id='health-policy-preview' class='policy-preview'>
