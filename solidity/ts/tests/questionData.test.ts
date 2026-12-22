@@ -393,6 +393,8 @@ describe('Question Data', () => {
 		const label = (id: bigint, index: bigint) => client.readContract({ ...contract, functionName: 'getOutcomeLabel', args: [id, index] })
 		const value = (id: bigint, answer: bigint) => client.readContract({ ...contract, functionName: 'getScalarValue', args: [id, answer] })
 		await expect(label(0n, 0n)).rejects.toThrow('Question does not exist')
+		await expect(label(0n, 1n)).rejects.toThrow('Question does not exist')
+		await expect(client.readContract({ ...contract, functionName: 'encodeAnswer', args: [0n, []] })).rejects.toThrow('Question does not exist')
 		await expect(value(0n, 1n)).rejects.toThrow('Question does not exist')
 		const labels = sortStringArrayByKeccak(Array.from({ length: 260 }, (_, i) => 'Team ' + i))
 		const question = await futureQuestion({ title: 'Wide distribution', numTicks: 9n })

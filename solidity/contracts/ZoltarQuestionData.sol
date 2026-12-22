@@ -146,17 +146,23 @@ contract ZoltarQuestionData {
 		require(answer <= maximum, 'Malformed answer');
 	}
 
+	/// @dev Registration requires at least two ordinary outcomes, so a zero count means the ID is unknown.
+	function _requireOutcomeCount(uint256 questionId) private view returns (uint256 count) {
+		count = outcomeLabels[questionId].length;
+		require(count != 0, 'Question does not exist');
+	}
+
 	/// @notice Outcome weights are measured in ticks. Invalid comes first, followed by labels in stored order.
 	function encodeAnswer(uint256 questionId, uint256[] calldata weights) external view returns (uint256) {
-		_requireQuestion(questionId);
-		return ConstantSumOutcomes.encode(questions[questionId].numTicks, outcomeLabels[questionId].length, weights);
+		uint256 count = _requireOutcomeCount(questionId);
+		return ConstantSumOutcomes.encode(questions[questionId].numTicks, count, weights);
 	}
 
 	/// @notice Uses the same indices as getOutcomeWeight. Zero is Invalid and ordinary labels start at one.
 	function getOutcomeLabel(uint256 questionId, uint256 outcomeIndex) external view returns (string memory) {
-		_requireQuestion(questionId);
+		uint256 count = _requireOutcomeCount(questionId);
 		if (outcomeIndex == 0) return 'Invalid';
-		require(outcomeIndex <= outcomeLabels[questionId].length, 'Unknown outcome');
+		require(outcomeIndex <= count, 'Unknown outcome');
 		return outcomeLabels[questionId][outcomeIndex - 1];
 	}
 
