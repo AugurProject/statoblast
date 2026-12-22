@@ -56,25 +56,27 @@ async function readApprovedQuestions(pool: Address, universeId: bigint, ids: rea
 		[
 			...ids.flatMap(id => [
 				{ address, abi, functionName: 'questions', args: [id] },
-				{ address, abi, functionName: 'getOutcomeLabels', args: [id, 0n, 3n] },
+				{ address, abi, functionName: 'getQuestionShape', args: [id] },
+				{ address, abi, functionName: 'getOutcomeLabel', args: [id, 1n] },
+				{ address, abi, functionName: 'getOutcomeLabel', args: [id, 2n] },
 			]),
 		],
 		block.number,
 	)
 	return ids.map((id, index) => {
 		const status = entries[index]?.status
-		const question = details[2 * index]
-		const labels = details[2 * index + 1]
+		const [question, shape, first, second] = details.slice(4 * index, 4 * index + 4)
 		const registered = status === 'question' || status === 'unprepared-question'
 		let reason: string | undefined
 		if (status !== 'unregistered-question' && !registered) reason = copy.couldNotVerifyQuestion
-		if (question?.status !== 'success' || !Array.isArray(question.result) || labels?.status !== 'success' || !Array.isArray(labels.result)) return { id, registered, prepared: status === 'question', reason: copy.couldNotVerifyQuestion }
+		if (question?.status !== 'success' || !Array.isArray(question.result) || shape?.status !== 'success' || typeof shape.result !== 'object' || shape.result === null || !('outcomeCount' in shape.result) || first?.status !== 'success' || second?.status !== 'success')
+			return { id, registered, prepared: status === 'question', reason: copy.couldNotVerifyQuestion }
 		const [questionTitle, , , endTime] = question.result
 		const title = typeof questionTitle === 'string' && questionTitle !== '' ? questionTitle : undefined
 		if (reason === undefined && !registered) {
 			if (typeof endTime !== 'bigint' || endTime === 0n) reason = copy.notAQuestion
 			else if (endTime <= block.timestamp) reason = copy.questionEnded
-			else if (labels.result.length !== 2 || labels.result[0] !== 'Yes' || labels.result[1] !== 'No') reason = poolCopy.questionOutcomeRegistrationRequired
+			else if (question.result[4] !== 1n || shape.result['outcomeCount'] !== 2n || first.result !== 'Yes' || second.result !== 'No') reason = poolCopy.questionOutcomeRegistrationRequired
 		}
 		return { id, title, registered, prepared: status === 'question', reason }
 	})

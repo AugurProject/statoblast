@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { liveMarketFixture } from '../support/liveMarketFixture.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import { describe, expect, test } from 'bun:test'
@@ -377,9 +378,9 @@ describe('standalone trading UI model', () => {
 		expect(first).toEqual({
 			pool: `0x${'11'.repeat(20)}`,
 			shareToken: `0x${'22'.repeat(20)}`,
-			invalidTokenId: 1_792n,
-			yesTokenId: 1_793n,
-			noTokenId: 1_794n,
+			invalidTokenId: getShareId(7n, 0),
+			yesTokenId: getShareId(7n, 1),
+			noTokenId: getShareId(7n, 2),
 		})
 		expect(second.invalidTokenId).not.toBe(first.invalidTokenId)
 		expect(second.shareToken).not.toBe(first.shareToken)
@@ -387,10 +388,10 @@ describe('standalone trading UI model', () => {
 	})
 
 	test('keeps maximum universe outcome token IDs within uint256', () => {
-		const scope = shareBalanceScope({ pool: `0x${'11'.repeat(20)}`, shareToken: `0x${'22'.repeat(20)}`, universeId: (1n << 248n) - 1n })
-		expect(scope.invalidTokenId).toBe((1n << 256n) - 256n)
-		expect(scope.yesTokenId).toBe((1n << 256n) - 255n)
-		expect(scope.noTokenId).toBe((1n << 256n) - 254n)
+		const scope = shareBalanceScope({ pool: `0x${'11'.repeat(20)}`, shareToken: `0x${'22'.repeat(20)}`, universeId: (1n << 256n) - 1n })
+		expect(scope.invalidTokenId).toBe(getShareId((1n << 256n) - 1n, 0))
+		expect(scope.yesTokenId).toBe(getShareId((1n << 256n) - 1n, 1))
+		expect(scope.noTokenId).toBe(getShareId((1n << 256n) - 1n, 2))
 	})
 
 	test('never exposes balances under another QuestionLedger identity', () => {

@@ -143,9 +143,9 @@ export const zoltarAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'deployer', type: 'address', internalType: 'address', indexed: false },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256', indexed: true },
-			{ name: 'childUniverseId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'childReputationToken', type: 'address', internalType: 'contract ReputationToken', indexed: false },
 			{ name: 'childUniverseTheoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -156,7 +156,7 @@ export const zoltarAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'migrator', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'migrationRepBalanceAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'universeTheoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -168,9 +168,9 @@ export const zoltarAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'migrator', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256', indexed: false },
-			{ name: 'childUniverseId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'childMigrationRepAmountAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -181,7 +181,7 @@ export const zoltarAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'burner', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'universeTheoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -192,7 +192,7 @@ export const zoltarAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'forker', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'forkTime', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'forkThresholdAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -205,12 +205,12 @@ export const zoltarAbi = [
 		name: 'UniverseInitialized',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'forkTime', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'forkQuestionId', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'forkingOutcomeIndex', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken', indexed: false },
-			{ name: 'parentUniverseId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'parentUniverseId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'universeTheoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
@@ -219,7 +219,7 @@ export const zoltarAbi = [
 		name: 'addRepToMigrationBalance',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
@@ -229,7 +229,7 @@ export const zoltarAbi = [
 		name: 'burnRep',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
@@ -240,10 +240,10 @@ export const zoltarAbi = [
 		name: 'ensureChild',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: 'childUniverseId', type: 'uint248', internalType: 'uint248' }],
+		outputs: [{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' }],
 	},
 	{ type: 'function', name: 'forkBurnDivisor', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'forkThresholdDivisor', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
@@ -252,7 +252,7 @@ export const zoltarAbi = [
 		name: 'forkUniverse',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'maximumThresholdAttoRep', type: 'uint256', internalType: 'uint256' },
 		],
@@ -265,8 +265,8 @@ export const zoltarAbi = [
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'migrator', type: 'address', internalType: 'address' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
-			{ name: 'childUniverseIds', type: 'uint248[]', internalType: 'uint248[]' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'childUniverseIds', type: 'uint256[]', internalType: 'uint256[]' },
 		],
 		outputs: [{ name: 'amountsAttoRep', type: 'uint256[]', internalType: 'uint256[]' }],
 	},
@@ -275,23 +275,22 @@ export const zoltarAbi = [
 		name: 'getChildUniverseId',
 		stateMutability: 'pure',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
+		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 	},
 	{
 		type: 'function',
 		name: 'getDeployedChildUniverses',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'startIndex', type: 'uint256', internalType: 'uint256' },
 			{ name: 'count', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [
-			{ name: 'outcomeIndexes', type: 'uint256[]', internalType: 'uint256[]' },
-			{ name: 'childUniverseIds', type: 'uint248[]', internalType: 'uint248[]' },
+			{ name: 'childUniverseIds', type: 'uint256[]', internalType: 'uint256[]' },
 			{
 				name: 'childUniverses',
 				type: 'tuple[]',
@@ -301,31 +300,113 @@ export const zoltarAbi = [
 					{ name: 'forkQuestionId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'forkingOutcomeIndex', type: 'uint256', internalType: 'uint256' },
 					{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken' },
-					{ name: 'parentUniverseId', type: 'uint248', internalType: 'uint248' },
+					{ name: 'parentUniverseId', type: 'uint256', internalType: 'uint256' },
 				],
 			},
 		],
 	},
-	{ type: 'function', name: 'getForkThresholdAttoRep', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'getForkTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'getForkThresholdAttoRep', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'getForkTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'getMigrationRepBalanceAttoRep',
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'migrator', type: 'address', internalType: 'address' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'migrationRepBalanceAttoRep', type: 'uint256', internalType: 'uint256' }],
 	},
-	{ type: 'function', name: 'getRepToken', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'address', internalType: 'contract ReputationToken' }] },
-	{ type: 'function', name: 'getUniverseTheoreticalSupplyAttoRep', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'getRepToken', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'contract ReputationToken' }] },
+	{
+		type: 'function',
+		name: 'getSupplyAccounting',
+		stateMutability: 'view',
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: 'accounting',
+				type: 'tuple',
+				internalType: 'struct Zoltar.SupplyAccounting',
+				components: [
+					{ name: 'tokenTotalSupplyAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'theoreticalSupplyAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'migrationCreditAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'permanentBurnAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'forkHaircutAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'childSupplyCapAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
+	{ type: 'function', name: 'getUniverseTheoreticalSupplyAttoRep', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{
+		type: 'function',
+		name: 'migrateRep',
+		stateMutability: 'nonpayable',
+		inputs: [
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'preparationAttoRep', type: 'uint256', internalType: 'uint256' },
+			{
+				name: 'targets',
+				type: 'tuple[]',
+				internalType: 'struct Zoltar.MigrationTarget[]',
+				components: [
+					{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+					{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+		outputs: [],
+	},
+	{
+		type: 'function',
+		name: 'previewFork',
+		stateMutability: 'view',
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: '',
+				type: 'tuple',
+				internalType: 'struct Zoltar.ForkPreview',
+				components: [
+					{ name: 'thresholdAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'haircutAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'migrationCreditAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'childSupplyCapAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
+	{
+		type: 'function',
+		name: 'previewMigration',
+		stateMutability: 'view',
+		inputs: [
+			{ name: 'migrator', type: 'address', internalType: 'address' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+		],
+		outputs: [
+			{
+				name: 'quote',
+				type: 'tuple',
+				internalType: 'struct Zoltar.MigrationPreview',
+				components: [
+					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
+					{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken' },
+					{ name: 'mintedAttoRep', type: 'uint256', internalType: 'uint256' },
+					{ name: 'remainingAttoRep', type: 'uint256', internalType: 'uint256' },
+				],
+			},
+		],
+	},
 	{
 		type: 'function',
 		name: 'splitMigrationRep',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'amountAttoRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcomeIndexes', type: 'uint256[]', internalType: 'uint256[]' },
 			{ name: 'preparationAttoRep', type: 'uint256', internalType: 'uint256' },
@@ -336,13 +417,13 @@ export const zoltarAbi = [
 		type: 'function',
 		name: 'universes',
 		stateMutability: 'view',
-		inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'forkTime', type: 'uint256', internalType: 'uint256' },
 			{ name: 'forkQuestionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'forkingOutcomeIndex', type: 'uint256', internalType: 'uint256' },
 			{ name: 'reputationToken', type: 'address', internalType: 'contract ReputationToken' },
-			{ name: 'parentUniverseId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'parentUniverseId', type: 'uint256', internalType: 'uint256' },
 		],
 	},
 	{ type: 'function', name: 'zoltarQuestionData', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract ZoltarQuestionData' }] },
@@ -366,7 +447,7 @@ export const zoltarQuestionDataAbi = [
 					{ name: 'description', type: 'string', internalType: 'string' },
 					{ name: 'startTime', type: 'uint48', internalType: 'uint48' },
 					{ name: 'endTime', type: 'uint48', internalType: 'uint48' },
-					{ name: 'numTicks', type: 'uint120', internalType: 'uint120' },
+					{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
 					{ name: 'displayValueMin', type: 'int256', internalType: 'int256' },
 					{ name: 'displayValueMax', type: 'int256', internalType: 'int256' },
 					{ name: 'answerUnit', type: 'string', internalType: 'string' },
@@ -389,7 +470,7 @@ export const zoltarQuestionDataAbi = [
 					{ name: 'description', type: 'string', internalType: 'string' },
 					{ name: 'startTime', type: 'uint48', internalType: 'uint48' },
 					{ name: 'endTime', type: 'uint48', internalType: 'uint48' },
-					{ name: 'numTicks', type: 'uint120', internalType: 'uint120' },
+					{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
 					{ name: 'displayValueMin', type: 'int256', internalType: 'int256' },
 					{ name: 'displayValueMax', type: 'int256', internalType: 'int256' },
 					{ name: 'answerUnit', type: 'string', internalType: 'string' },
@@ -401,24 +482,34 @@ export const zoltarQuestionDataAbi = [
 	},
 	{
 		type: 'function',
-		name: 'getAnswerOptionName',
+		name: 'encodeAnswer',
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
-			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+			{ name: 'weights', type: 'uint256[]', internalType: 'uint256[]' },
+		],
+		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
+	},
+	{
+		type: 'function',
+		name: 'getOutcomeLabel',
+		stateMutability: 'view',
+		inputs: [
+			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'string', internalType: 'string' }],
 	},
 	{
 		type: 'function',
-		name: 'getOutcomeLabels',
+		name: 'getOutcomeWeight',
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
-			{ name: 'startIndex', type: 'uint256', internalType: 'uint256' },
-			{ name: 'numberOfEntries', type: 'uint256', internalType: 'uint256' },
+			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: 'returnOutcomeLabels', type: 'string[]', internalType: 'string[]' }],
+		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 	},
 	{ type: 'function', name: 'getQuestionCount', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'getQuestionEndDate', stateMutability: 'view', inputs: [{ name: 'questionId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
@@ -436,7 +527,7 @@ export const zoltarQuestionDataAbi = [
 					{ name: 'description', type: 'string', internalType: 'string' },
 					{ name: 'startTime', type: 'uint48', internalType: 'uint48' },
 					{ name: 'endTime', type: 'uint48', internalType: 'uint48' },
-					{ name: 'numTicks', type: 'uint120', internalType: 'uint120' },
+					{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
 					{ name: 'displayValueMin', type: 'int256', internalType: 'int256' },
 					{ name: 'displayValueMax', type: 'int256', internalType: 'int256' },
 					{ name: 'answerUnit', type: 'string', internalType: 'string' },
@@ -445,6 +536,25 @@ export const zoltarQuestionDataAbi = [
 			{ name: 'outcomeOptions', type: 'string[]', internalType: 'string[]' },
 		],
 		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
+	},
+	{
+		type: 'function',
+		name: 'getQuestionShape',
+		stateMutability: 'view',
+		inputs: [{ name: 'questionId', type: 'uint256', internalType: 'uint256' }],
+		outputs: [
+			{
+				name: '',
+				type: 'tuple',
+				internalType: 'struct ZoltarQuestionData.QuestionShape',
+				components: [
+					{ name: 'outcomeCount', type: 'uint256', internalType: 'uint256' },
+					{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
+					{ name: 'maxAnswer', type: 'uint256', internalType: 'uint256' },
+					{ name: 'hasDisplayRange', type: 'bool', internalType: 'bool' },
+				],
+			},
+		],
 	},
 	{
 		type: 'function',
@@ -458,14 +568,58 @@ export const zoltarQuestionDataAbi = [
 	},
 	{
 		type: 'function',
+		name: 'getQuestionsByIds',
+		stateMutability: 'view',
+		inputs: [{ name: 'ids', type: 'uint256[]', internalType: 'uint256[]' }],
+		outputs: [
+			{
+				name: 'results',
+				type: 'tuple[]',
+				internalType: 'struct ZoltarQuestionData.QuestionResult[]',
+				components: [
+					{ name: 'exists', type: 'bool', internalType: 'bool' },
+					{ name: 'createdAt', type: 'uint256', internalType: 'uint256' },
+					{ name: 'outcomeCount', type: 'uint256', internalType: 'uint256' },
+					{
+						name: 'question',
+						type: 'tuple',
+						internalType: 'struct ZoltarQuestionData.QuestionData',
+						components: [
+							{ name: 'title', type: 'string', internalType: 'string' },
+							{ name: 'description', type: 'string', internalType: 'string' },
+							{ name: 'startTime', type: 'uint48', internalType: 'uint48' },
+							{ name: 'endTime', type: 'uint48', internalType: 'uint48' },
+							{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
+							{ name: 'displayValueMin', type: 'int256', internalType: 'int256' },
+							{ name: 'displayValueMax', type: 'int256', internalType: 'int256' },
+							{ name: 'answerUnit', type: 'string', internalType: 'string' },
+						],
+					},
+				],
+			},
+		],
+	},
+	{
+		type: 'function',
+		name: 'getScalarValue',
+		stateMutability: 'view',
+		inputs: [
+			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
+		],
+		outputs: [{ name: '', type: 'int256', internalType: 'int256' }],
+	},
+	{
+		type: 'function',
 		name: 'isMalformedAnswerOption',
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'answer', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: 'malformed', type: 'bool', internalType: 'bool' }],
+		outputs: [{ name: '', type: 'bool', internalType: 'bool' }],
 	},
+	{ type: 'function', name: 'maxAnswer', stateMutability: 'view', inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'questionCreatedTimestamp', stateMutability: 'view', inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
@@ -477,7 +631,7 @@ export const zoltarQuestionDataAbi = [
 			{ name: 'description', type: 'string', internalType: 'string' },
 			{ name: 'startTime', type: 'uint48', internalType: 'uint48' },
 			{ name: 'endTime', type: 'uint48', internalType: 'uint48' },
-			{ name: 'numTicks', type: 'uint120', internalType: 'uint120' },
+			{ name: 'numTicks', type: 'uint256', internalType: 'uint256' },
 			{ name: 'displayValueMin', type: 'int256', internalType: 'int256' },
 			{ name: 'displayValueMax', type: 'int256', internalType: 'int256' },
 			{ name: 'answerUnit', type: 'string', internalType: 'string' },
@@ -509,7 +663,7 @@ export const securityPoolFactoryAbi = [
 			{ name: 'priceFeed', type: 'address', internalType: 'contract SharedPoolPriceFeed', indexed: false },
 			{ name: 'shareToken', type: 'address', internalType: 'contract IShareToken', indexed: false },
 			{ name: 'parent', type: 'address', internalType: 'contract IQuestionLedger', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'statoblastSecurityMultiplierBps', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'initialReportPriorityFeeAttoEthPerGas', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -530,7 +684,7 @@ export const securityPoolFactoryAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'securityPool', type: 'address', internalType: 'address', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'priceFeed', type: 'address', internalType: 'address', indexed: true },
 		],
 	},
@@ -540,7 +694,7 @@ export const securityPoolFactoryAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'parent', type: 'address', internalType: 'contract IQuestionLedger' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'address', internalType: 'contract IQuestionLedger' }],
 	},
@@ -550,7 +704,7 @@ export const securityPoolFactoryAbi = [
 		name: 'deploySecurityPoolQuestionLedger',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' }],
@@ -561,7 +715,7 @@ export const securityPoolFactoryAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'securityPool', type: 'address', internalType: 'address' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'address', internalType: 'address' }],
 	},
@@ -572,7 +726,7 @@ export const securityPoolFactoryAbi = [
 		inputs: [
 			{ name: 'securityPool', type: 'address', internalType: 'address' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'address', internalType: 'contract IQuestionLedger' }],
 	},
@@ -598,7 +752,7 @@ export const securityPoolFactoryAbi = [
 					{ name: 'priceFeed', type: 'address', internalType: 'contract SharedPoolPriceFeed' },
 					{ name: 'shareToken', type: 'address', internalType: 'contract IShareToken' },
 					{ name: 'parent', type: 'address', internalType: 'contract IQuestionLedger' },
-					{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+					{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'statoblastSecurityMultiplierBps', type: 'uint256', internalType: 'uint256' },
 					{ name: 'initialReportPriorityFeeAttoEthPerGas', type: 'uint256', internalType: 'uint256' },
@@ -627,7 +781,7 @@ export const securityPoolFactoryAbi = [
 		stateMutability: 'view',
 		inputs: [
 			{ name: '', type: 'address', internalType: 'address' },
-			{ name: '', type: 'uint248', internalType: 'uint248' },
+			{ name: '', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'address', internalType: 'address' }],
 	},
@@ -799,7 +953,7 @@ export const questionLedgerAbi = [
 	{ type: 'function', name: 'shareTokenSupplyAttoShares', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'statoblastSecurityMultiplierBps', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'systemState', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint8', internalType: 'enum SystemState' }] },
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'updateSettlementCollateral', stateMutability: 'nonpayable', inputs: [], outputs: [] },
 	{
 		type: 'function',
@@ -1117,7 +1271,7 @@ export const sharedPoolPriceFeedAbi = [
 	{ type: 'function', name: 'targetPriceErrorForDispute', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'timeType', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
 	{ type: 'function', name: 'trackDisputes', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'validateExposure', stateMutability: 'view', inputs: [], outputs: [] },
 	{ type: 'function', name: 'weth', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract IWeth9' }] },
 ] as const
@@ -1143,7 +1297,7 @@ export const questionForkerAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' },
-			{ name: 'targetUniverse', type: 'uint248', internalType: 'uint248' },
+			{ name: 'targetUniverse', type: 'uint256', internalType: 'uint256' },
 			{ name: 'requireActivation', type: 'bool', internalType: 'bool' },
 		],
 		outputs: [{ name: 'child', type: 'address', internalType: 'contract IQuestionLedger' }],
@@ -1154,7 +1308,7 @@ export const questionForkerAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' },
-			{ name: 'targetUniverse', type: 'uint248', internalType: 'uint248' },
+			{ name: 'targetUniverse', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'child', type: 'address', internalType: 'contract IQuestionLedger' }],
 	},
@@ -1898,7 +2052,7 @@ export const securityPoolRepairAuctionAbi = [
 		outputs: [{ name: 'bidId', type: 'uint256', internalType: 'uint256' }],
 	},
 	{ type: 'function', name: 'targetLots', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 ] as const
 
 export const securityPoolCapitalLensAbi = [
@@ -1996,7 +2150,7 @@ export const securityPoolCapitalLensAbi = [
 				internalType: 'struct SecurityPoolCapitalLens.PoolState',
 				components: [
 					{ name: 'securityPool', type: 'address', internalType: 'address' },
-					{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+					{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'commitmentIndex', type: 'address', internalType: 'contract SecurityPoolCommitmentIndex' },
 					{ name: 'repToken', type: 'address', internalType: 'address' },
 					{ name: 'securityMultiplierBps', type: 'uint256', internalType: 'uint256' },
@@ -2521,7 +2675,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 	},
 	{ type: 'function', name: 'unclaimedRepairAuctionBids', stateMutability: 'view', inputs: [{ name: 'owner', type: 'address', internalType: 'address' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'underwriterOperationsDelegate', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolUnderwriterOperationsDelegate' }] },
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'withdrawPrincipal',
@@ -2564,7 +2718,7 @@ export const securityPoolAbi = [
 		name: 'CompleteSetsFunded',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'recipient', type: 'address', internalType: 'address', indexed: true },
 			{ name: 'cashRawCollateral', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -2586,11 +2740,11 @@ export const securityPoolAbi = [
 		name: 'UniversePrepared',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'underwriterLedger', type: 'address', internalType: 'address', indexed: false },
 		],
 	},
-	{ type: 'function', name: 'activateForkChild', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'activateForkChild', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{ type: 'function', name: 'addQuestion', stateMutability: 'nonpayable', inputs: [{ name: 'questionId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' }] },
 	{ type: 'function', name: 'annualFeeBps', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'collateralCustody', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolCollateralCustody' }] },
@@ -2600,7 +2754,7 @@ export const securityPoolAbi = [
 		name: 'createCompleteSet',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'mintRawCollateral', type: 'uint256', internalType: 'uint256' },
 			{ name: 'recipient', type: 'address', internalType: 'address' },
@@ -2628,7 +2782,7 @@ export const securityPoolAbi = [
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' }],
 	},
@@ -2649,20 +2803,20 @@ export const securityPoolAbi = [
 	{ type: 'function', name: 'minimumPurchaseFeeRawCollateral', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'minimumReportCollateral', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'onQuestionFinalityChanged', stateMutability: 'nonpayable', inputs: [{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' }], outputs: [] },
-	{ type: 'function', name: 'oracleExposure', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'oracleRepExposure', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: 'rep', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'originUniverseId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'oracleExposure', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'oracleRepExposure', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'rep', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'originUniverseId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'prepareForkChild',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'parent', type: 'uint248', internalType: 'uint248' },
+			{ name: 'parent', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
 	},
-	{ type: 'function', name: 'priceFeed', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'address', internalType: 'address' }] },
+	{ type: 'function', name: 'priceFeed', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'address' }] },
 	{ type: 'function', name: 'purchaseActive', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
 	{ type: 'function', name: 'purchaseFeePeriod', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{ type: 'function', name: 'questionAdmissionPolicy', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract ISecurityPoolQuestionAdmissionPolicy' }] },
@@ -2673,7 +2827,7 @@ export const securityPoolAbi = [
 	{ type: 'function', name: 'reporters', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolReporterLedger' }] },
 	{ type: 'function', name: 'resolutionFeePeriod', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{ type: 'function', name: 'statoblastSecurityMultiplierBps', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolUnderwriterLedger' }] },
+	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolUnderwriterLedger' }] },
 	{ type: 'function', name: 'zoltar', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract Zoltar' }] },
 ] as const
 
@@ -3023,7 +3177,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'BranchActivated',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'fundedCash', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
@@ -3032,7 +3186,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'BranchChosen',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'owner', type: 'address', internalType: 'address', indexed: true },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'pledgedAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -3044,7 +3198,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'BranchStarted',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'parentCash', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
@@ -3053,22 +3207,22 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'ForkFrozen',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'pledgedAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'cash', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'units', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
 	{ type: 'function', name: 'CARRIED_COLLATERAL_LIMIT_BPS', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'activateBranch', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'activateBranch', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{ type: 'function', name: 'activateOrigin', stateMutability: 'nonpayable', inputs: [], outputs: [] },
 	{
 		type: 'function',
 		name: 'branches',
 		stateMutability: 'view',
-		inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
-			{ name: 'parent', type: 'uint248', internalType: 'uint248' },
+			{ name: 'parent', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 			{ name: 'chosenPledgedAttoRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'chosenCommitment', type: 'uint256', internalType: 'uint256' },
@@ -3084,7 +3238,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'choices',
 		stateMutability: 'view',
 		inputs: [
-			{ name: '', type: 'uint248', internalType: 'uint248' },
+			{ name: '', type: 'uint256', internalType: 'uint256' },
 			{ name: '', type: 'address', internalType: 'address' },
 		],
 		outputs: [
@@ -3097,7 +3251,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'choose',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'source', type: 'uint248', internalType: 'uint248' },
+			{ name: 'source', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 			{ name: 'expectedRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'expectedCommitment', type: 'uint256', internalType: 'uint256' },
@@ -3112,30 +3266,30 @@ export const securityPoolForkCoordinatorAbi = [
 		type: 'function',
 		name: 'clocks',
 		stateMutability: 'view',
-		inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'inheritedTime', type: 'uint48', internalType: 'uint48' },
 			{ name: 'activatedAt', type: 'uint48', internalType: 'uint48' },
 			{ name: 'ready', type: 'bool', internalType: 'bool' },
 		],
 	},
-	{ type: 'function', name: 'ensureReady', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'ensureReady', stateMutability: 'nonpayable', inputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'fixedQuestionFinalAfter',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' }],
 	},
-	{ type: 'function', name: 'forkSecurityPoolTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
+	{ type: 'function', name: 'forkSecurityPoolTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{
 		type: 'function',
 		name: 'forks',
 		stateMutability: 'view',
-		inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'pledgedAttoRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
@@ -3146,12 +3300,12 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'migrationPrepared', type: 'bool', internalType: 'bool' },
 		],
 	},
-	{ type: 'function', name: 'freeze', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'freeze', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'getBranchStatus',
 		stateMutability: 'view',
-		inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{
 				name: 'status',
@@ -3159,7 +3313,7 @@ export const securityPoolForkCoordinatorAbi = [
 				internalType: 'struct ISecurityPoolForkCoordinator.BranchStatus',
 				components: [
 					{ name: 'stage', type: 'uint8', internalType: 'enum ISecurityPoolForkCoordinator.BranchStage' },
-					{ name: 'parent', type: 'uint248', internalType: 'uint248' },
+					{ name: 'parent', type: 'uint256', internalType: 'uint256' },
 					{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 					{ name: 'chosenPledgedAttoRep', type: 'uint256', internalType: 'uint256' },
 					{ name: 'chosenCommitment', type: 'uint256', internalType: 'uint256' },
@@ -3172,13 +3326,13 @@ export const securityPoolForkCoordinatorAbi = [
 			},
 		],
 	},
-	{ type: 'function', name: 'getForkChoiceDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'getForkRecapitalizationDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'getForkChoiceDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'getForkRecapitalizationDeadline', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'getForkSchedule',
 		stateMutability: 'view',
-		inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{
 				name: 'schedule',
@@ -3198,7 +3352,7 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'inheritedFixedOutcome',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [
@@ -3207,50 +3361,50 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' },
 		],
 	},
-	{ type: 'function', name: 'isPriceReportingOpen', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
-	{ type: 'function', name: 'isReady', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
-	{ type: 'function', name: 'lockedForkCash', stateMutability: 'view', inputs: [{ name: 'source', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'isPriceReportingOpen', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
+	{ type: 'function', name: 'isReady', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
+	{ type: 'function', name: 'lockedForkCash', stateMutability: 'view', inputs: [{ name: 'source', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'nativeTimeForSecurityPoolTime',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'timestamp', type: 'uint48', internalType: 'uint48' },
 		],
 		outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }],
 	},
-	{ type: 'function', name: 'originUniverseId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'originUniverseId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'prepareBranch',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'parent', type: 'uint248', internalType: 'uint248' },
+			{ name: 'parent', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: 'child', type: 'uint248', internalType: 'uint248' }],
+		outputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }],
 	},
-	{ type: 'function', name: 'prepareSourceMigration', stateMutability: 'nonpayable', inputs: [{ name: 'source', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'prepareSourceMigration', stateMutability: 'nonpayable', inputs: [{ name: 'source', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'repairAuctionExposure',
 		stateMutability: 'view',
-		inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
 			{ name: 'rep', type: 'uint256', internalType: 'uint256' },
 		],
 	},
-	{ type: 'function', name: 'repairAuctions', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolRepairAuction' }] },
+	{ type: 'function', name: 'repairAuctions', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolRepairAuction' }] },
 	{ type: 'function', name: 'securityPool', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract ISecurityPool' }] },
-	{ type: 'function', name: 'securityPoolTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
+	{ type: 'function', name: 'securityPoolTime', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{
 		type: 'function',
 		name: 'securityPoolTimeForNative',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'timestamp', type: 'uint48', internalType: 'uint48' },
 		],
 		outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }],
@@ -3260,10 +3414,10 @@ export const securityPoolForkCoordinatorAbi = [
 		name: 'startBranch',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'parent', type: 'uint248', internalType: 'uint248' },
+			{ name: 'parent', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 		],
-		outputs: [{ name: 'child', type: 'uint248', internalType: 'uint248' }],
+		outputs: [{ name: 'child', type: 'uint256', internalType: 'uint256' }],
 	},
 	{ type: 'function', name: 'zoltar', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract Zoltar' }] },
 ] as const
@@ -3274,19 +3428,19 @@ export const securityPoolCollateralCustodyAbi = [
 		name: 'ResolutionFeeCharged',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'rawCash', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
-	{ type: 'function', name: 'activateFees', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
-	{ type: 'function', name: 'availableMintCapacity', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'activateFees', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
+	{ type: 'function', name: 'availableMintCapacity', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'checkpointCapitalFees',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'maturedClaims', type: 'uint8', internalType: 'enum MaturedClaims' },
 		],
 		outputs: [
@@ -3321,7 +3475,7 @@ export const securityPoolCollateralCustodyAbi = [
 		],
 	},
 	{ type: 'function', name: 'claimLedger', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract SecurityPoolClaimLedger' }] },
-	{ type: 'function', name: 'collateralStateIds', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint64', internalType: 'uint64' }] },
+	{ type: 'function', name: 'collateralStateIds', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint64', internalType: 'uint64' }] },
 	{ type: 'function', name: 'collateralToken', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract IERC20' }] },
 	{
 		type: 'function',
@@ -3333,8 +3487,8 @@ export const securityPoolCollateralCustodyAbi = [
 				type: 'tuple',
 				internalType: 'struct SecurityPoolCollateralCustody.ChildSettlement',
 				components: [
-					{ name: 'sourceUniverseId', type: 'uint248', internalType: 'uint248' },
-					{ name: 'childUniverseId', type: 'uint248', internalType: 'uint248' },
+					{ name: 'sourceUniverseId', type: 'uint256', internalType: 'uint256' },
+					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'parentCash', type: 'uint256', internalType: 'uint256' },
 					{ name: 'auctionCash', type: 'uint256', internalType: 'uint256' },
 					{ name: 'nativeFeeStart', type: 'uint48', internalType: 'uint48' },
@@ -3355,13 +3509,13 @@ export const securityPoolCollateralCustodyAbi = [
 			{ name: 'stop', type: 'uint48', internalType: 'uint48' },
 		],
 	},
-	{ type: 'function', name: 'feeTimestamp', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
+	{ type: 'function', name: 'feeTimestamp', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{
 		type: 'function',
 		name: 'finalizeQuestion',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
@@ -3372,7 +3526,7 @@ export const securityPoolCollateralCustodyAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'initialLedger', type: 'address', internalType: 'contract SecurityPoolClaimLedger' },
-			{ name: 'originUniverseId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'originUniverseId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'timestamp', type: 'uint48', internalType: 'uint48' },
 		],
 		outputs: [],
@@ -3421,7 +3575,7 @@ export const securityPoolCollateralCustodyAbi = [
 		name: 'purchasePreview',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'cash', type: 'uint256', internalType: 'uint256' },
 		],
@@ -3436,7 +3590,7 @@ export const securityPoolCollateralCustodyAbi = [
 		name: 'purchaseQuote',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'cash', type: 'uint256', internalType: 'uint256' },
 		],
@@ -3448,7 +3602,7 @@ export const securityPoolCollateralCustodyAbi = [
 		stateMutability: 'view',
 		inputs: [{ name: '', type: 'address', internalType: 'address' }],
 		outputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'registered', type: 'bool', internalType: 'bool' },
 		],
@@ -3491,7 +3645,7 @@ export const securityPoolCollateralCustodyAbi = [
 		stateMutability: 'nonpayable',
 		inputs: [
 			{ name: 'questionLedger', type: 'address', internalType: 'address' },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
@@ -3501,7 +3655,7 @@ export const securityPoolCollateralCustodyAbi = [
 		name: 'sealUniverse',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'timestamp', type: 'uint48', internalType: 'uint48' },
 		],
 		outputs: [
@@ -3532,14 +3686,14 @@ export const securityPoolCollateralCustodyAbi = [
 		type: 'function',
 		name: 'universes',
 		stateMutability: 'view',
-		inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'collateralStateId', type: 'uint64', internalType: 'uint64' },
 			{ name: 'availableForkCash', type: 'uint256', internalType: 'uint256' },
 			{ name: 'owedCapitalFees', type: 'uint256', internalType: 'uint256' },
 		],
 	},
-	{ type: 'function', name: 'withdrawCapitalFees', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'withdrawCapitalFees', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 ] as const
 
 export const securityPoolReporterLedgerAbi = [
@@ -3548,7 +3702,7 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'GameRegistered',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'game', type: 'address', internalType: 'address', indexed: true },
 		],
@@ -3558,7 +3712,7 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'ReporterBalanceChanged',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'balanceAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -3568,8 +3722,8 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'ReporterChildCreated',
 		anonymous: false,
 		inputs: [
-			{ name: 'sourceUniverseId', type: 'uint248', internalType: 'uint248', indexed: true },
-			{ name: 'childUniverseId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'sourceUniverseId', type: 'uint256', internalType: 'uint256', indexed: true },
+			{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'escrowAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
@@ -3587,7 +3741,7 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'ReporterForkFrozen',
 		anonymous: false,
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'migrationAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'protectedParentAttoRep', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -3597,7 +3751,7 @@ export const securityPoolReporterLedgerAbi = [
 		type: 'function',
 		name: 'books',
 		stateMutability: 'view',
-		inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }],
+		inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 		outputs: [
 			{ name: 'liveAttoRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'finalAttoRep', type: 'uint256', internalType: 'uint256' },
@@ -3611,13 +3765,13 @@ export const securityPoolReporterLedgerAbi = [
 			{ name: 'finalizedRepPrefix', type: 'uint256', internalType: 'uint256' },
 		],
 	},
-	{ type: 'function', name: 'checkpoint', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'checkpoint', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'createChild',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'sourceUniverseId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'sourceUniverseId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'outcomeIndex', type: 'uint256', internalType: 'uint256' },
 			{ name: 'forkQuestionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'preserveFixedDeadline', type: 'bool', internalType: 'bool' },
@@ -3640,19 +3794,19 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'forkAdmissionShortfallAttoRep',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
 	},
-	{ type: 'function', name: 'freezeFork', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
-	{ type: 'function', name: 'initialize', stateMutability: 'nonpayable', inputs: [{ name: 'originUniverseId', type: 'uint248', internalType: 'uint248' }], outputs: [] },
+	{ type: 'function', name: 'freezeFork', stateMutability: 'nonpayable', inputs: [{ name: 'universeId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
+	{ type: 'function', name: 'initialize', stateMutability: 'nonpayable', inputs: [{ name: 'originUniverseId', type: 'uint256', internalType: 'uint256' }], outputs: [] },
 	{
 		type: 'function',
 		name: 'question',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [
@@ -3675,7 +3829,7 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'registerGame',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'game', type: 'address', internalType: 'address' },
 		],
@@ -3708,7 +3862,7 @@ export const securityPoolReporterLedgerAbi = [
 		name: 'triggerFork',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'payer', type: 'address', internalType: 'address' },
 		],
@@ -4411,7 +4565,7 @@ export const shareTokenAbi = [
 		name: 'balanceOfShares',
 		stateMutability: 'view',
 		inputs: [
-			{ name: '_universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: '_universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: '_account', type: 'address', internalType: 'address' },
 		],
 		outputs: [{ name: 'balancesAttoShares', type: 'uint256[3]', internalType: 'uint256[3]' }],
@@ -4421,7 +4575,7 @@ export const shareTokenAbi = [
 		name: 'burnCompleteSets',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: '_universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: '_universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: '_owner', type: 'address', internalType: 'address' },
 			{ name: 'amountAttoShares', type: 'uint256', internalType: 'uint256' },
 		],
@@ -4432,19 +4586,20 @@ export const shareTokenAbi = [
 		name: 'burnTokenId',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: '_tokenId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'outcome', type: 'uint8', internalType: 'enum BinaryOutcomes.BinaryOutcome' },
 			{ name: '_owner', type: 'address', internalType: 'address' },
 		],
 		outputs: [{ name: 'balanceAttoShares', type: 'uint256', internalType: 'uint256' }],
 	},
-	{ type: 'function', name: 'canonicalQuestionLedgerByUniverse', stateMutability: 'view', inputs: [{ name: '', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'address', internalType: 'contract IQuestionLedger' }] },
+	{ type: 'function', name: 'canonicalQuestionLedgerByUniverse', stateMutability: 'view', inputs: [{ name: '', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'address', internalType: 'contract IQuestionLedger' }] },
 	{
 		type: 'function',
 		name: 'getMigratedShareAmountAttoShares',
 		stateMutability: 'view',
 		inputs: [
 			{ name: 'fromId', type: 'uint256', internalType: 'uint256' },
-			{ name: 'targetUniverseId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'targetUniverseId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'account', type: 'address', internalType: 'address' },
 		],
 		outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
@@ -4454,7 +4609,7 @@ export const shareTokenAbi = [
 		name: 'getTokenId',
 		stateMutability: 'pure',
 		inputs: [
-			{ name: '_universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: '_universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: '_outcome', type: 'uint8', internalType: 'enum BinaryOutcomes.BinaryOutcome' },
 		],
 		outputs: [{ name: '_tokenId', type: 'uint256', internalType: 'uint256' }],
@@ -4469,7 +4624,7 @@ export const shareTokenAbi = [
 		],
 		outputs: [{ name: '', type: 'bool', internalType: 'bool' }],
 	},
-	{ type: 'function', name: 'isForkMigrationEligible', stateMutability: 'view', inputs: [{ name: 'sourceUniverse', type: 'uint248', internalType: 'uint248' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
+	{ type: 'function', name: 'isForkMigrationEligible', stateMutability: 'view', inputs: [{ name: 'sourceUniverse', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
 	{
 		type: 'function',
 		name: 'isSourceBalanceLocked',
@@ -4485,7 +4640,8 @@ export const shareTokenAbi = [
 		name: 'migrate',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'fromId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
+			{ name: 'outcome', type: 'uint8', internalType: 'enum BinaryOutcomes.BinaryOutcome' },
 			{ name: 'targetOutcomeIndexes', type: 'uint256[]', internalType: 'uint256[]' },
 		],
 		outputs: [],
@@ -4495,7 +4651,7 @@ export const shareTokenAbi = [
 		name: 'mintCompleteSets',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: '_universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: '_universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: '_account', type: 'address', internalType: 'address' },
 			{ name: 'amountAttoShares', type: 'uint256', internalType: 'uint256' },
 		],
@@ -4507,7 +4663,7 @@ export const shareTokenAbi = [
 		name: 'registerQuestionLedger',
 		stateMutability: 'nonpayable',
 		inputs: [
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248' },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256' },
 			{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger' },
 		],
 		outputs: [],
@@ -4570,7 +4726,7 @@ export const twoWayConstantProductFactoryAbi = [
 		inputs: [
 			{ name: 'questionLedger', type: 'address', internalType: 'contract IQuestionLedger', indexed: true },
 			{ name: 'shareToken', type: 'address', internalType: 'contract IShareToken', indexed: true },
-			{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 			{ name: 'pair', type: 'address', internalType: 'contract ITwoWayConstantProductPair', indexed: false },
 			{ name: 'feeBps', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
@@ -4887,7 +5043,7 @@ export const twoWayConstantProductPairAbi = [
 		],
 		outputs: [{ name: '', type: 'bool', internalType: 'bool' }],
 	},
-	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint248', internalType: 'uint248' }] },
+	{ type: 'function', name: 'universeId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'yesTokenId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 ] as const
 
@@ -5074,7 +5230,7 @@ export const deployQuestionLedgerEvent = {
 		{ name: 'priceFeed', type: 'address', internalType: 'contract SharedPoolPriceFeed', indexed: false },
 		{ name: 'shareToken', type: 'address', internalType: 'contract IShareToken', indexed: false },
 		{ name: 'parent', type: 'address', internalType: 'contract IQuestionLedger', indexed: true },
-		{ name: 'universeId', type: 'uint248', internalType: 'uint248', indexed: true },
+		{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
 		{ name: 'questionId', type: 'uint256', internalType: 'uint256', indexed: false },
 		{ name: 'statoblastSecurityMultiplierBps', type: 'uint256', internalType: 'uint256', indexed: false },
 		{ name: 'initialReportPriorityFeeAttoEthPerGas', type: 'uint256', internalType: 'uint256', indexed: false },
@@ -5083,112 +5239,112 @@ export const deployQuestionLedgerEvent = {
 
 export const securityPoolRuntimeIdentities = {
 	SecurityPool: {
-		runtimeCodeHash: '0x23f7a8e10117f1461531745b2eff10d5fc308766669a6673a0c2082b064591f6',
-		runtimeCodeLength: 16126,
+		runtimeCodeHash: '0x1d34b450878b8f681bdcb571e3055b2f7fe6c033d927eb7b50b388eb1042ff05',
+		runtimeCodeLength: 15608,
 		immutableReferences: {
-			'29854': [
-				{ length: 32, start: 2185 },
-				{ length: 32, start: 2316 },
-				{ length: 32, start: 4149 },
-				{ length: 32, start: 9438 },
-				{ length: 32, start: 11637 },
-				{ length: 32, start: 12431 },
+			'31007': [
+				{ length: 32, start: 2203 },
+				{ length: 32, start: 2355 },
+				{ length: 32, start: 3692 },
+				{ length: 32, start: 8554 },
+				{ length: 32, start: 11474 },
+				{ length: 32, start: 11997 },
 			],
-			'29857': [
-				{ length: 32, start: 2410 },
-				{ length: 32, start: 5083 },
-				{ length: 32, start: 8912 },
-				{ length: 32, start: 9280 },
-				{ length: 32, start: 12554 },
-				{ length: 32, start: 13032 },
+			'31010': [
+				{ length: 32, start: 4602 },
+				{ length: 32, start: 8636 },
+				{ length: 32, start: 9740 },
+				{ length: 32, start: 10091 },
+				{ length: 32, start: 12120 },
+				{ length: 32, start: 12586 },
 			],
-			'29881': [
-				{ length: 32, start: 8028 },
-				{ length: 32, start: 9211 },
+			'31034': [
+				{ length: 32, start: 7457 },
+				{ length: 32, start: 10022 },
 			],
-			'29883': [
-				{ length: 32, start: 4740 },
-				{ length: 32, start: 13411 },
+			'31036': [
+				{ length: 32, start: 4275 },
+				{ length: 32, start: 12956 },
 			],
-			'29885': [
-				{ length: 32, start: 8322 },
-				{ length: 32, start: 13239 },
+			'31038': [
+				{ length: 32, start: 7751 },
+				{ length: 32, start: 12793 },
 			],
-			'29887': [
-				{ length: 32, start: 8280 },
-				{ length: 32, start: 13488 },
+			'31040': [
+				{ length: 32, start: 7709 },
+				{ length: 32, start: 13033 },
 			],
-			'29889': [
-				{ length: 32, start: 8238 },
-				{ length: 32, start: 13612 },
+			'31042': [
+				{ length: 32, start: 7667 },
+				{ length: 32, start: 13157 },
 			],
-			'29891': [
-				{ length: 32, start: 5904 },
-				{ length: 32, start: 8196 },
-				{ length: 32, start: 15427 },
+			'31044': [
+				{ length: 32, start: 5420 },
+				{ length: 32, start: 7625 },
+				{ length: 32, start: 14909 },
 			],
-			'29893': [
-				{ length: 32, start: 5584 },
-				{ length: 32, start: 8154 },
+			'31046': [
+				{ length: 32, start: 5101 },
+				{ length: 32, start: 7583 },
 			],
-			'29895': [
-				{ length: 32, start: 5682 },
-				{ length: 32, start: 8112 },
+			'31048': [
+				{ length: 32, start: 5199 },
+				{ length: 32, start: 7541 },
 			],
-			'29897': [
-				{ length: 32, start: 5795 },
-				{ length: 32, start: 8070 },
+			'31050': [
+				{ length: 32, start: 5304 },
+				{ length: 32, start: 7499 },
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x2618479bd7c13b2c9374cb15138c5434126044442469ee13b590a48ae62eecab', runtimeCodeLength: 22390, immutableReferences: { '35034': [{ length: 32, start: 12359 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x0d0926c2e76371e05bdcff0fd5490f595800fc67f5b278726b27417eb20bba8b', runtimeCodeLength: 22266, immutableReferences: { '36170': [{ length: 32, start: 12294 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xba3a0795cfa3bbc8795cacb671ded95f336e720b0722c9f68e209df36d1dcb87', runtimeCodeLength: 21922, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
-		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
-		runtimeCodeLength: 18075,
+		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
+		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'58358': [
-				{ length: 32, start: 11983 },
-				{ length: 32, start: 13551 },
-				{ length: 32, start: 14260 },
+			'59498': [
+				{ length: 32, start: 10200 },
+				{ length: 32, start: 10514 },
+				{ length: 32, start: 13995 },
 			],
 		},
 	},
 	SecurityPoolClaimLedger: {
-		runtimeCodeHash: '0xecf64e520882ae322fd4d1bb1339de4d40f42ba806cd8196f4717a032e117e8d',
-		runtimeCodeLength: 22716,
+		runtimeCodeHash: '0x66b8183beeb43dc88c0d3eed45a8f33633c6a5f87fdd8cc44227c121327e801a',
+		runtimeCodeLength: 22727,
 		immutableReferences: {
-			'8608': [
+			'8637': [
 				{ length: 32, start: 1700 },
 				{ length: 32, start: 2218 },
 				{ length: 32, start: 4900 },
 				{ length: 32, start: 6536 },
-				{ length: 32, start: 18601 },
-				{ length: 32, start: 18833 },
-				{ length: 32, start: 18920 },
-				{ length: 32, start: 19774 },
+				{ length: 32, start: 18614 },
+				{ length: 32, start: 18846 },
+				{ length: 32, start: 18933 },
+				{ length: 32, start: 19402 },
 			],
 		},
 	},
-	SecurityPoolReporterLedger: { runtimeCodeHash: '0x369f808660e023313689b42b2b30e1c091f11888f7e1d0665a190fc1da76a2c2', runtimeCodeLength: 15627, immutableReferences: {} },
-	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x97c56809189ebcc9aff4d6381d63972cc61dba40868a3d2d1423b8a229c0fea0', runtimeCodeLength: 19735, immutableReferences: {} },
+	SecurityPoolReporterLedger: { runtimeCodeHash: '0x84940a02dacccb0c04030a0ad784156569699fa9603b84907a32d87a91ce7758', runtimeCodeLength: 15197, immutableReferences: {} },
+	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x9eafb4150ac592bcff46cafee0225e5fa67f27c042d131e49dd09bb90bf16bdb', runtimeCodeLength: 18773, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0xebb21623c6caf2b9c3da59eac282c7e062405f09bee9ddc15b25d313b08eb623',
-		runtimeCodeLength: 17431,
+		runtimeCodeHash: '0xdbd5f62008a20fbc437c51bc04e94fe1db6f9c49039832edbd67dd8d783a9183',
+		runtimeCodeLength: 17371,
 		immutableReferences: {
-			'37808': [
+			'38944': [
 				{ length: 32, start: 550 },
 				{ length: 32, start: 4467 },
 				{ length: 32, start: 5249 },
-				{ length: 32, start: 6566 },
-				{ length: 32, start: 6850 },
-				{ length: 32, start: 7482 },
-				{ length: 32, start: 7865 },
-				{ length: 32, start: 8000 },
+				{ length: 32, start: 6557 },
+				{ length: 32, start: 6841 },
+				{ length: 32, start: 7473 },
+				{ length: 32, start: 7839 },
+				{ length: 32, start: 7974 },
 			],
 		},
 	},
-	SecurityPoolRepairAuction: { runtimeCodeHash: '0x20765da2326298838152f8fbbf258ee39ef3cf0aef4972b8ed08f3b35af95e9b', runtimeCodeLength: 15731, immutableReferences: {} },
+	SecurityPoolRepairAuction: { runtimeCodeHash: '0x1d079f12fff528557e4af6a7fb3005bb99b9b4a3ce7a2c9d2013e54ad9fa3aa5', runtimeCodeLength: 15696, immutableReferences: {} },
 	Multicall3: { runtimeCodeHash: '0xad55caea7364f94219be562b8d5eb0484d8262cd419014bec8f8c943fd7ed0db', runtimeCodeLength: 2575, immutableReferences: {} },
 } as const

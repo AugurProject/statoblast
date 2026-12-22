@@ -9,13 +9,13 @@ const registry = [
 		type: 'function',
 		name: 'universes',
 		stateMutability: 'view',
-		inputs: [{ name: 'id', type: 'uint248' }],
+		inputs: [{ name: 'id', type: 'uint256' }],
 		outputs: [
 			{ name: 'forkTime', type: 'uint256' },
 			{ name: 'forkQuestionId', type: 'uint256' },
 			{ name: 'forkingOutcomeIndex', type: 'uint256' },
 			{ name: 'reputationToken', type: 'address' },
-			{ name: 'parentUniverseId', type: 'uint248' },
+			{ name: 'parentUniverseId', type: 'uint256' },
 		],
 	},
 ] as const

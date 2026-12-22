@@ -101,8 +101,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function securityPool() public view returns (ISecurityPool) {
 		return ISecurityPool(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.SECURITY_POOL, RepairAuctionBindings.WORDS));
 	}
-	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(RepairAuctionBindings.UNIVERSE_ID, RepairAuctionBindings.WORDS));
+	function universeId() public view returns (uint256) {
+		return SecurityPoolBoundClones.word(RepairAuctionBindings.UNIVERSE_ID, RepairAuctionBindings.WORDS);
 	}
 	function closesAt() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.CLOSES_AT, RepairAuctionBindings.WORDS);

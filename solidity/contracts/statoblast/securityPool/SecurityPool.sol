@@ -108,13 +108,13 @@ contract SecurityPool is ISecurityPool {
 	SecurityPoolCollateralCustody public collateralCustody;
 	SecurityPoolReporterLedger public reporters;
 	ISecurityPoolForkCoordinator public forkController;
-	mapping(uint248 => SecurityPoolUnderwriterLedger) public underwriterLedger;
+	mapping(uint256 => SecurityPoolUnderwriterLedger) public underwriterLedger;
 	uint256[] private questions;
 	bool public purchaseActive;
 
 	event QuestionRegistered(uint256 indexed questionId, IQuestionLedger indexed questionLedger);
-	event CompleteSetsFunded(uint248 indexed universeId, uint256 indexed questionId, address indexed recipient, uint256 cashRawCollateral, uint256 shares, uint256 purchaseFeeRawCollateral);
-	event UniversePrepared(uint248 indexed universeId, address underwriterLedger);
+	event CompleteSetsFunded(uint256 indexed universeId, uint256 indexed questionId, address indexed recipient, uint256 cashRawCollateral, uint256 shares, uint256 purchaseFeeRawCollateral);
+	event UniversePrepared(uint256 indexed universeId, address underwriterLedger);
 
 	/// @dev The factory deploys this implementation once with its pinned module implementations,
 	/// which every clone shares through these immutables. The modules may be deployed after the
@@ -141,8 +141,8 @@ contract SecurityPool is ISecurityPool {
 		return SecurityPoolBindings.Field.MinimumReportCollateral.word();
 	}
 
-	function originUniverseId() public view returns (uint248) {
-		return uint248(SecurityPoolBindings.Field.UniverseId.word());
+	function originUniverseId() public view returns (uint256) {
+		return SecurityPoolBindings.Field.UniverseId.word();
 	}
 
 	function statoblastSecurityMultiplierBps() public view returns (uint256) {
@@ -253,7 +253,7 @@ contract SecurityPool is ISecurityPool {
 		(bool hasUniverse, bytes memory encodedUniverse) = token.staticcall{ gas: 30_000 }(abi.encodeWithSignature('universeId()'));
 		if (hasUniverse && encodedUniverse.length == 32) {
 			uint256 tokenUniverse = abi.decode(encodedUniverse, (uint256));
-			require(tokenUniverse > type(uint248).max || token != address(zoltar.getRepToken(uint248(tokenUniverse))), 'REP cannot be security pool collateral');
+			require(token != address(zoltar.getRepToken(tokenUniverse)), 'REP cannot be security pool collateral');
 		}
 	}
 
@@ -279,43 +279,43 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	/// @notice This pool's canonical ledger of `questionId` in `universeId`, from the factory's registry.
-	function getQuestionLedger(uint256 questionId, uint248 universeId) public view returns (IQuestionLedger questionLedger) {
+	function getQuestionLedger(uint256 questionId, uint256 universeId) public view returns (IQuestionLedger questionLedger) {
 		questionLedger = factory.getQuestionLedger(address(this), questionId, universeId);
 		if (address(questionLedger) != address(0)) return questionLedger;
 		require(address(factory.getQuestionLedger(address(this), questionId, originUniverseId())) != address(0), 'Question not registered');
 		revert('Question pool unavailable');
 	}
 
-	function priceFeed(uint248 universeId) external view returns (address) {
+	function priceFeed(uint256 universeId) external view returns (address) {
 		return factory.sharedPriceFeeds(address(this), universeId);
 	}
 
-	function oracleExposure(uint248 universeId) external view returns (uint256) {
+	function oracleExposure(uint256 universeId) external view returns (uint256) {
 		(, uint256 commitment, ) = underwriterLedger[universeId].totals();
 		(uint256 repairAuctionCommitment, ) = forkController.repairAuctionExposure(universeId);
 		return Math.max(Math.max(commitment, repairAuctionCommitment), underwriterLedger[universeId].demandRawCollateral());
 	}
 
-	function oracleRepExposure(uint248 universeId) external view returns (uint256 rep) {
+	function oracleRepExposure(uint256 universeId) external view returns (uint256 rep) {
 		(, rep) = forkController.repairAuctionExposure(universeId);
 		(uint256 pledged, , ) = underwriterLedger[universeId].totals();
 		rep += pledged;
 	}
 
-	function prepareForkChild(uint248 parent, uint256 outcome) external onlyForkController {
-		uint248 child = zoltar.ensureChild(parent, outcome);
+	function prepareForkChild(uint256 parent, uint256 outcome) external onlyForkController {
+		uint256 child = zoltar.ensureChild(parent, outcome);
 		require(address(underwriterLedger[child]) == address(0), 'Child already prepared');
 		_createCapital(child).beginForkImport();
 	}
 
-	function activateForkChild(uint248 child) external onlyForkController {
+	function activateForkChild(uint256 child) external onlyForkController {
 		factory.ensurePriceFeed(address(this), child);
 		if (zoltar.getForkTime(child) == 0) collateralCustody.activateFees(child);
 	}
 
 	function addQuestion(uint256 questionId) public returns (IQuestionLedger questionLedger) {
 		_requireAdmitted(questionId);
-		uint248 origin = originUniverseId();
+		uint256 origin = originUniverseId();
 		questionLedger = factory.getQuestionLedger(address(this), questionId, origin);
 		if (address(questionLedger) != address(0)) return questionLedger;
 		require(zoltar.getForkTime(origin) == 0, 'Origin universe forked');
@@ -331,13 +331,13 @@ contract SecurityPool is ISecurityPool {
 
 	/// @dev `questionLedger` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
 	/// transaction. Settlement registers it before its first synchronization.
-	function _registerQuestionLedger(IQuestionLedger questionLedger, uint248 universeId, uint256 questionId) private {
+	function _registerQuestionLedger(IQuestionLedger questionLedger, uint256 universeId, uint256 questionId) private {
 		collateralCustody.registerQuestion(address(questionLedger), universeId, questionId);
 		questionLedger.initializeSettlement();
 	}
 
 	function registerChildQuestionLedger(IQuestionLedger questionLedger) external {
-		uint248 universeId = questionLedger.universeId();
+		uint256 universeId = questionLedger.universeId();
 		forkController.ensureReady(universeId);
 		uint256 questionId = questionLedger.questionId();
 		require(address(getQuestionLedger(questionId, universeId)) == address(questionLedger), 'Pool is not canonical');
@@ -357,7 +357,7 @@ contract SecurityPool is ISecurityPool {
 	/// @notice Spend `mintRawCollateral` raw collateral units plus at most `maximumFee`.
 	/// @dev Hold the purchase lock across admission, registration and delivery.
 	/// A redemption cannot enter during preparation, or vice versa.
-	function createCompleteSet(uint248 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
+	function createCompleteSet(uint256 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
 		require(!collateralCustody.operationEntered(), 'Settlement operation active');
 		require(mintRawCollateral != 0, 'Purchase amount zero');
 		IQuestionLedger ledger = _prepareCompleteSetMint(universeId, questionId);
@@ -366,7 +366,7 @@ contract SecurityPool is ISecurityPool {
 		return minted;
 	}
 
-	function _prepareCompleteSetMint(uint248 universeId, uint256 questionId) private returns (IQuestionLedger questionLedger) {
+	function _prepareCompleteSetMint(uint256 universeId, uint256 questionId) private returns (IQuestionLedger questionLedger) {
 		forkController.ensureReady(universeId);
 		bool origin = universeId == originUniverseId();
 		if (!origin) _requireAdmitted(questionId);
@@ -399,11 +399,11 @@ contract SecurityPool is ISecurityPool {
 		_registeredQuestionLedger(address(questionLedger));
 		require(msg.sender == questionLedger.questionForker(), 'Only canonical native forker');
 		require(questionLedger.escalationGame().canTriggerOwnFork(), 'Reporter game cannot fork');
-		uint248 universeId = questionLedger.universeId();
+		uint256 universeId = questionLedger.universeId();
 		reporters.triggerFork(universeId, questionLedger.questionId(), payer);
 	}
 
-	function _createCapital(uint248 universeId) private returns (SecurityPoolUnderwriterLedger capital) {
+	function _createCapital(uint256 universeId) private returns (SecurityPoolUnderwriterLedger capital) {
 		address rep = address(zoltar.getRepToken(universeId));
 		require(rep != address(0), 'Capital REP unavailable');
 		// Static struct encoding preserves the capital clone's nine ABI words.

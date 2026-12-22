@@ -1,3 +1,4 @@
+import { isDistribution } from '../../../protocol/helpers.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as marketCopy from '../../../copy/market.js'
 import * as zoltarCopy from '../../../copy/zoltar.js'
@@ -121,7 +122,7 @@ export function ZoltarMigrationSection({
 	const isPreview = rootUniverse !== undefined && !hasForked
 	const requiresApproval = rootUniverse?.reputationTokenKind !== 'child'
 	const tokenSymbol = rootUniverse?.reputationTokenSymbol ?? commonCopy.rep
-	const scalarQuestion = rootUniverse?.forkQuestionDetails?.marketType === 'scalar' ? rootUniverse.forkQuestionDetails : undefined
+	const scalarQuestion = rootUniverse?.forkQuestionDetails?.marketType === 'scalar' || isDistribution(rootUniverse?.forkQuestionDetails) ? rootUniverse?.forkQuestionDetails : undefined
 	const wizard = useMemo(
 		() =>
 			deriveMigrationWizard({

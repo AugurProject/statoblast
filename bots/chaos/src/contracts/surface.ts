@@ -34,6 +34,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('Zoltar', 'burnRep', 'selectable', 'zoltar.rep.burn'),
 	entry('Zoltar', 'ensureChild', 'selectable', 'zoltar.child.deploy'),
 	entry('Zoltar', 'addRepToMigrationBalance', 'selectable', 'zoltar.migration.add'),
+	entry('Zoltar', 'migrateRep', 'excluded-dangerous', undefined, 'Chaos budgets one child at a time through splitMigrationRep and cannot authorize a variable batch with a parent burn.'),
 	entry('Zoltar', 'splitMigrationRep', 'selectable', 'zoltar.migration.split'),
 	entry('GenesisReputationToken', 'approve', 'prerequisite', 'token.rep.approve'),
 	entry('GenesisReputationToken', 'transfer', 'excluded-dangerous', undefined, 'Raw transfers have no ecosystem postcondition and can strand funded genesis REP.'),

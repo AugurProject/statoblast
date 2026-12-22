@@ -1,10 +1,10 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '7ebc5b97c338c2e45ee4bb0c78303acd532164086c176d6a91fa347f4068f29c',
+		compiledAbiFingerprint: '807779dc3a6e3ff8b39c263eaab034a1128e4e02879463b2909d5967e3e0b806',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: '7dd2e8b6577b27a513f803125b27e163856c4c5dc8e52c449f1d42de63786f76',
+		readAbiFingerprint: '17a3f3465cec07f9809d3cda1474a2f93e68a480b323c333dd7c3f15de55a457',
 		readSurface:
 			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
@@ -107,7 +107,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '5f3b484cc65b30a5732332045afa53f6a551b6377e50006bd36aeb29cbc8ae7a',
+		compiledAbiFingerprint: 'b8fc79766c5d684e156f7abf4fed2112315a27c888c0926ec89112d4913cfba2',
 		name: 'ShareToken',
 		moduleSections: [
 			{
@@ -116,9 +116,9 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			},
 		],
 		purpose: "Stores universe-aware ERC-1155 [outcome shares](./glossary.html#outcome-share) and materializes a holder's persistent source entitlement in selected fork branches.",
-		readAbiFingerprint: '095a6d1f165b001683a4495bc7d392698f7c8ad39605281fff2c55bdba45f7b1',
+		readAbiFingerprint: '597d874732f653b4bc69a1ba53abde9a78f4318de8445987ed9b6bc5bd5f5ef1',
 		readSurface:
-			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, and `canonicalQuestionLedgerByUniverse`. `securityPoolFactory` is the factory that created the token, the only account that registers its question ledgers; `canonicalQuestionLedgerByUniverse(universeId)` is the only account that mints or burns that universe\u2019s shares. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the claim ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, and `isForkMigrationEligible`. `isSourceBalanceLocked(id, holder)` is true once migration locked transfers of the holder\u2019s source balance. See [migration eligibility](#migration-eligibility).',
+			'Base and relationship getters are `name`, `symbol`, `zoltar`, `securityPoolFactory`, and `canonicalQuestionLedgerByUniverse`. `securityPoolFactory` is the factory that created the token and the only account that registers its question ledgers. Only `canonicalQuestionLedgerByUniverse(universeId)` can mint complete sets or burn shares in that universe. Holders can also call [migrate](#interactions) to mint their eligible shares in child universes. Standard ERC-1155 reads are `supportsInterface`, `balanceOf`, `balanceOfBatch`, and `isApprovedForAll`; the token keeps no per-id supply, and each question\u2019s outcome supply is the claim ledger\u2019s. Protocol-specific reads are `balanceOfShares`, `getMigratedShareAmountAttoShares`, `getTokenId`, `isSourceBalanceLocked`, and `isForkMigrationEligible`. `isSourceBalanceLocked(id, holder)` is true once migration locked transfers of the holder\u2019s source balance. See [migration eligibility](#migration-eligibility).',
 		readDeclarations: [
 			{
 				name: 'supportsInterface',
@@ -212,8 +212,8 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				signals: '`TransferBatch`, including empty batches',
 			},
 			{
-				call: '`migrate(fromId, targetOutcomeIndexes)`',
-				caller: 'Holder of the source token ID',
+				call: '`migrate(universeId, outcome, targetOutcomeIndexes)`',
+				caller: 'Holder of the source shares',
 				effect:
 					"If needed, first puts the source question ledger into fork mode and records its fork snapshot; this applies to an operational source and to a ledger that was prepared in its universe but never activated before that universe forked. A single-target call may lazily materialize that child's question ledger once the security pool's fork branch into that universe is active; it never prepares, starts, or activates the branch itself, so the call stays within the transaction gas limit. It keeps and locks the holder's source entitlement, then mints each selected child-universe token ID up to the current source balance. Later source additions materialize only the unminted delta. A contract holder receives the ERC-1155 single-receiver callback for each mint; rejection rolls back the mint and preceding fork or child setup.",
 				declarations: [
@@ -222,13 +222,14 @@ export const oracleMarketContractReferences: ContractReference[] = [
 					},
 				],
 				preconditions:
-					'Source universe forked; for a security pool question, `isForkMigrationEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and activateBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
+					'The source share outcome is Invalid (0), Yes (1) or No (2). The target indexes are answers to the fork question. Source universe forked; for a security pool question, `isForkMigrationEligible(sourceUniverse)` is true (`ShareToken question finalized before fork`): shares of a question whose claims were final before the fork redeem in the source universe; a canonical source question ledger that is not yet `PoolForked` has no final outcome, because `QuestionForker.initiateQuestionLedgerFork` rejects one (`Question finalized before fork`); an inherited fixed outcome is final from its branch activation, so its shares redeem in that universe and cannot migrate; positive source balance; nonempty, strictly increasing, well-formed outcomes; every target in a multi-target call already has a canonical child question ledger; a single target without one requires the security pool\u2019s fork branch into that universe to be active (`Fork branch not active: run prepareBranch, startBranch and activateBranch first`); each target is an immediate native child, including when its bound question contract skips intermediate reporter ancestors; at least one selected child has an unmaterialized balance; a contract holder accepts `onERC1155Received` for every target mint.',
 				signals: 'Canonical child preparation may emit `DeployQuestionLedger`. Successful materialization emits ERC-1155 `TransferSingle` and `Migrate` for each target.',
 			},
 			{
 				call: '`registerQuestionLedger(universeId, questionLedger)`',
 				caller: '`securityPoolFactory` only (`ShareToken caller is not its security pool factory`)',
-				effect: 'Makes `questionLedger` the universe\u2019s `canonicalQuestionLedgerByUniverse`, the only account that mints or burns its shares. The factory calls this in the call that deploys and registers the ledger, for an origin ledger and for each fork child the `QuestionForker` has it deploy.',
+				effect:
+					'Makes `questionLedger` the universe\u2019s `canonicalQuestionLedgerByUniverse`, the only account authorized to mint complete sets or burn shares in that universe. The factory calls this in the call that deploys and registers the ledger, for an origin ledger and for each fork child the `QuestionForker` has it deploy.',
 				declarations: [
 					{
 						name: 'registerQuestionLedger',
@@ -262,9 +263,9 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				signals: '`TransferBatch`',
 			},
 			{
-				call: '`burnTokenId(tokenId, owner)`',
+				call: '`burnTokenId(universeId, outcome, owner)`',
 				caller: 'The universe\u2019s canonical `QuestionLedger`',
-				effect: "Burns `owner`'s full balance of `tokenId` and returns the burned amount.",
+				effect: "Burns `owner`'s full balance for the given universe and share outcome and returns the burned amount.",
 				declarations: [
 					{
 						name: 'burnTokenId',

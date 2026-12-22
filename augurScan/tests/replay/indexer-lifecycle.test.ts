@@ -1488,7 +1488,7 @@ describe('network indexer lifecycle', () => {
 			[11n, hash('b')],
 			[12n, hash('c')],
 		])
-		const deployAbi = parseAbi(['event DeployChild(address deployer,uint248 indexed universeId,uint256 indexed outcomeIndex,uint248 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
+		const deployAbi = parseAbi(['event DeployChild(address deployer,uint256 indexed universeId,uint256 indexed outcomeIndex,uint256 indexed childUniverseId,address childReputationToken,uint256 childUniverseTheoreticalSupplyAttoRep)'])
 		const transferAbi = parseAbi(['event Transfer(address indexed from,address indexed to,uint256 value)'])
 		const topicsFrom = (topics: readonly (string | readonly string[] | null)[]): readonly string[] =>
 			topics.map(topic => {

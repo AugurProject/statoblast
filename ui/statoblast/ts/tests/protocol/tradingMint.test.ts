@@ -73,7 +73,7 @@ void describe('complete-set mint submission', () => {
 })
 
 const securityPool = getAddress('0x00000000000000000000000000000000000000b1')
-const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint248 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
+const securityPoolMintAbi = parseAbi(['function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintEth,address recipient,uint256 minimumShares,uint256 maximumFee)'])
 
 test.each(['winning shares', 'complete sets'] as const)('%s redemption limits fee drift and expires after 20 minutes', async operation => {
 	const unit = 10n ** 18n

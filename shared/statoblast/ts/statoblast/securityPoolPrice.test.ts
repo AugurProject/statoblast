@@ -16,7 +16,7 @@ const settlementBounty = 15_804_573n * 10_000_000_000n + 101n
 const supportedOperation = encodeFunctionData({ abi: parseAbi(['function setHealthTarget(uint256 target)']), functionName: 'setHealthTarget', args: [15000n] })
 const hash: Hex = `0x${'11'.repeat(32)}`
 const abi = parseAbi([
-	'function ensurePriceFeed(address securityPool,uint248 universeId) returns (address)',
+	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
 	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',

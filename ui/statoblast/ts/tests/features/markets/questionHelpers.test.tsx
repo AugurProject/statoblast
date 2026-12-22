@@ -62,12 +62,12 @@ void describe('question helpers', () => {
 			displayValueMin: 1n * 10n ** 18n,
 			marketType: 'scalar',
 			numTicks: 100n,
-			outcomeLabels: [],
+			outcomeLabels: ['Lower', 'Upper'],
 		})
 
 		expect(fields.map(field => field.label)).toEqual(['Question type', 'Question ID', 'Created', 'End time', 'Outcomes', 'Ticks', 'Display range', 'Answer unit'])
 		expect(fields.find(field => field.label === 'Question type')?.value).toBe('Scalar')
-		expect(fields.find(field => field.label === 'Outcomes')?.value).toBe('ScalarInvalid')
+		expect(fields.find(field => field.label === 'Outcomes')?.value).toBe('LowerUpperInvalid')
 		expect(fields.find(field => field.label === 'Ticks')?.value).toBe('100')
 		expect(fields.find(field => field.label === 'Display range')?.value).toBe('1 to 10\u00a0USD')
 		expect(fields.find(field => field.label === 'Answer unit')?.value).toBe('USD')

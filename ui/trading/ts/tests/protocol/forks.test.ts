@@ -1,3 +1,5 @@
+import { createMulticallStub } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, getAddress, isHex, keccak256, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_tokens_ShareToken_ShareToken } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
@@ -18,7 +20,7 @@ const universeOutputs = [
 	{ name: 'forkQuestionId', type: 'uint256' },
 	{ name: 'forkingOutcomeIndex', type: 'uint256' },
 	{ name: 'reputationToken', type: 'address' },
-	{ name: 'parentUniverseId', type: 'uint248' },
+	{ name: 'parentUniverseId', type: 'uint256' },
 ] as const
 
 const questionOutputs = [
@@ -26,33 +28,31 @@ const questionOutputs = [
 	{ name: 'description', type: 'string' },
 	{ name: 'startTime', type: 'uint48' },
 	{ name: 'endTime', type: 'uint48' },
-	{ name: 'numTicks', type: 'uint120' },
+	{ name: 'numTicks', type: 'uint256' },
 	{ name: 'displayValueMin', type: 'int256' },
 	{ name: 'displayValueMax', type: 'int256' },
 	{ name: 'answerUnit', type: 'string' },
 ] as const
 
 const deployedChildOutputs = [
-	{ name: 'outcomeIndexes', type: 'uint256[]' },
-	{ name: 'childUniverseIds', type: 'uint248[]' },
+	{ name: 'childUniverseIds', type: 'uint256[]' },
 	{ name: 'childUniverses', type: 'tuple[]', components: universeOutputs },
 ] as const
 
 const selectors = {
 	zoltar: selector('zoltar()'),
 	questionData: selector('questionData()'),
-	universes: selector('universes(uint248)'),
-	deployedChildren: selector('getDeployedChildUniverses(uint248,uint256,uint256)'),
+	universes: selector('universes(uint256)'),
+	deployedChildren: selector('getDeployedChildUniverses(uint256,uint256,uint256)'),
 	questions: selector('questions(uint256)'),
 	questionCreatedTimestamp: selector('questionCreatedTimestamp(uint256)'),
-	outcomeLabels: selector('getOutcomeLabels(uint256,uint256,uint256)'),
-	answerOptionName: selector('getAnswerOptionName(uint256,uint256)'),
-	canonicalPool: selector('canonicalQuestionLedgerByUniverse(uint248)'),
-	migratedShares: selector('getMigratedShareAmountAttoShares(uint256,uint248,address)'),
+	shape: selector('getQuestionShape(uint256)'),
+	canonicalPool: selector('canonicalQuestionLedgerByUniverse(uint256)'),
+	migratedShares: selector('getMigratedShareAmountAttoShares(uint256,uint256,address)'),
 	securityPoolFactory: selector('securityPoolFactory()'),
 	portfolio: selector('securityPoolOf(address)'),
 	forkController: selector('forkController()'),
-	isReady: selector('isReady(uint248)'),
+	isReady: selector('isReady(uint256)'),
 }
 
 function selector(signature: string) {
@@ -68,16 +68,27 @@ function requestData(params: unknown): Hex {
 	return `0x${data.slice(2)}`
 }
 
-function publicClient(handler: (callSelector: string, data: Hex) => Promise<string> | string) {
+function publicClient(handler: (callSelector: string, data: Hex) => Promise<string> | string, labels: readonly string[] = ['Yes', 'No'], batches: number[] = []) {
+	const labelsByIndex = new Map(labels.map((label, index) => [BigInt(index + 1), label]))
 	return createPublicClient({
 		transport: custom({
 			request: async ({ method, params }) => {
 				if (method !== 'eth_call') throw new Error(`Unexpected RPC method: ${method}`)
 				const data = requestData(params)
+				if (data.slice(0, 10) === selectors.shape) return encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'bool' }], [BigInt(labels.length), 1n, BigInt(labels.length), false])
 				return await handler(data.slice(0, 10), data)
 			},
 		}),
-	})
+	}).extend(() => ({
+		multicall: createMulticallStub(({ contracts }) => {
+			batches.push(contracts.length)
+			return contracts.map(call => {
+				const index = call.args?.[1]
+				if (call.functionName !== 'getOutcomeLabel' || call.args?.[0] !== 99n || typeof index !== 'bigint') throw new Error('Unexpected outcome read')
+				return labelsByIndex.get(index)
+			})
+		}),
+	}))
 }
 
 function encodedAddress(address: Address) {
@@ -105,15 +116,14 @@ function commonResponse(callSelector: string, question: string) {
 	return undefined
 }
 
-// Mirrors Zoltar's child universe derivation for fixture IDs: keccak(uint248 parent, uint256 outcome) masked to uint248.
-const getChildUniverseId = (parentUniverseId: bigint, outcomeIndex: bigint) => BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [parentUniverseId, outcomeIndex]))) & ((1n << 248n) - 1n)
+// Mirrors Zoltar's child universe derivation for fixture IDs: keccak(uint256 parent, uint256 outcome) masked to uint256.
+const getChildUniverseId = (parentUniverseId: bigint, outcomeIndex: bigint) => BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [parentUniverseId, outcomeIndex])))
 
 describe('fork protocol helpers', () => {
 	test('preserves binary fork question metadata for the shared question presentation', async () => {
 		const client = publicClient(callSelector => {
-			const common = commonResponse(callSelector, encodedQuestion('Binary fork', 0n))
+			const common = commonResponse(callSelector, encodedQuestion('Binary fork', 1n))
 			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Yes', 'No']])
 			if (callSelector === selectors.canonicalPool) return encodedAddress(zeroAddress)
 			throw new Error(`Unexpected function selector: ${callSelector}`)
 		})
@@ -135,31 +145,31 @@ describe('fork protocol helpers', () => {
 	})
 
 	test('loads paginated categorical branches with Invalid, canonical-pool readiness, and fork-branch activation', async () => {
-		let labelsPage = 0
+		const labelBatches: number[] = []
 		let canonicalPoolRead = 0
 		let coordinatorLookups = 0
 		const readinessReads: bigint[] = []
 		const invalidUniverse = getChildUniverseId(market.universeId, 0n)
 		const firstLabels = Array.from({ length: 30 }, (_, index) => `Choice ${index + 1}`)
-		const client = publicClient((callSelector, data) => {
-			if (callSelector === selectors.forkController) coordinatorLookups++
-			if (callSelector === selectors.isReady) {
-				const universeId = BigInt(`0x${data.slice(10)}`)
-				readinessReads.push(universeId)
-				return encodeAbiParameters([{ type: 'bool' }], [universeId === invalidUniverse])
-			}
-			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 0n))
-			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) {
-				labelsPage++
-				return encodeAbiParameters([{ type: 'string[]' }], [labelsPage === 1 ? firstLabels : ['Choice 31', 'Choice 32']])
-			}
-			if (callSelector === selectors.canonicalPool) {
-				canonicalPoolRead++
-				return encodedAddress(canonicalPoolRead % 2 === 0 ? canonicalPool : zeroAddress)
-			}
-			throw new Error(`Unexpected function selector: ${callSelector}`)
-		})
+		const client = publicClient(
+			(callSelector, data) => {
+				if (callSelector === selectors.forkController) coordinatorLookups++
+				if (callSelector === selectors.isReady) {
+					const universeId = BigInt(`0x${data.slice(10)}`)
+					readinessReads.push(universeId)
+					return encodeAbiParameters([{ type: 'bool' }], [universeId === invalidUniverse])
+				}
+				const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 1n))
+				if (common !== undefined) return common
+				if (callSelector === selectors.canonicalPool) {
+					canonicalPoolRead++
+					return encodedAddress(canonicalPoolRead % 2 === 0 ? canonicalPool : zeroAddress)
+				}
+				throw new Error(`Unexpected function selector: ${callSelector}`)
+			},
+			[...firstLabels, 'Choice 31', 'Choice 32'],
+			labelBatches,
+		)
 
 		const context = await loadForkMigrationContext(client, market)
 
@@ -169,7 +179,7 @@ describe('fork protocol helpers', () => {
 		expect(context.availableTargets[0]).toMatchObject({ outcomeIndex: 0n, label: 'Invalid', canonicalPool: undefined, branchActive: true })
 		expect(context.availableTargets[1]).toMatchObject({ outcomeIndex: 1n, label: 'Choice 1', canonicalPool, branchActive: true })
 		expect(context.availableTargets.at(-1)).toMatchObject({ outcomeIndex: 32n, label: 'Choice 32', canonicalPool: undefined, branchActive: false })
-		expect(labelsPage).toBe(2)
+		expect(labelBatches).toEqual([30, 2])
 		// Only child universes without a pool read branch activation, through one coordinator lookup.
 		expect(coordinatorLookups).toBe(1)
 		expect(readinessReads).toHaveLength(context.availableTargets.filter(target => target.canonicalPool === undefined).length)
@@ -177,44 +187,41 @@ describe('fork protocol helpers', () => {
 
 	test('loads paginated deployed scalar children with labels and ready or missing pools', async () => {
 		let childPage = 0
-		let answerNameRead = 0
 		let canonicalPoolRead = 0
 		const firstOutcomes = Array.from({ length: 30 }, (_, index) => BigInt(index + 1))
 		const secondOutcomes = [75n]
-		const childPageResult = (outcomeIndexes: readonly bigint[]) => encodeAbiParameters(deployedChildOutputs, [outcomeIndexes, outcomeIndexes.map(outcomeIndex => getChildUniverseId(market.universeId, outcomeIndex)), outcomeIndexes.map(outcomeIndex => [1n, 99n, outcomeIndex, zeroAddress, market.universeId])])
-		const client = publicClient(callSelector => {
-			const common = commonResponse(callSelector, encodedQuestion('Temperature fork', 100n, -50n * 10n ** 18n, 50n * 10n ** 18n, '°C'))
-			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [[]])
-			if (callSelector === selectors.deployedChildren) {
-				childPage++
-				return childPageResult(childPage === 1 ? firstOutcomes : secondOutcomes)
-			}
-			if (callSelector === selectors.answerOptionName) {
-				answerNameRead++
-				return encodeAbiParameters([{ type: 'string' }], [`On-chain scalar ${answerNameRead}`])
-			}
-			if (callSelector === selectors.canonicalPool) {
-				canonicalPoolRead++
-				return encodedAddress(canonicalPoolRead % 2 === 0 ? canonicalPool : zeroAddress)
-			}
-			throw new Error(`Unexpected function selector: ${callSelector}`)
-		})
+		const childPageResult = (outcomeIndexes: readonly bigint[]) => encodeAbiParameters(deployedChildOutputs, [outcomeIndexes.map(outcomeIndex => getChildUniverseId(market.universeId, outcomeIndex)), outcomeIndexes.map(outcomeIndex => [1n, 99n, outcomeIndex, zeroAddress, market.universeId])])
+		const client = publicClient(
+			callSelector => {
+				const common = commonResponse(callSelector, encodedQuestion('Temperature fork', 100n, -50n * 10n ** 18n, 50n * 10n ** 18n, '°C'))
+				if (common !== undefined) return common
+				if (callSelector === selectors.deployedChildren) {
+					childPage++
+					return childPageResult(childPage === 1 ? firstOutcomes : secondOutcomes)
+				}
+				if (callSelector === selectors.canonicalPool) {
+					canonicalPoolRead++
+					return encodedAddress(canonicalPoolRead % 2 === 0 ? canonicalPool : zeroAddress)
+				}
+				throw new Error(`Unexpected function selector: ${callSelector}`)
+			},
+			['Lower', 'Upper'],
+		)
 
 		const context = await loadForkMigrationContext(client, market)
 
 		expect(context).toMatchObject({
 			kind: 'scalar',
-			question: { title: 'Temperature fork', description: 'Fork metadata', startTime: 1n, endTime: 2n, createdAt: 90n, marketType: 'scalar', outcomeLabels: [], outcomesComplete: true },
+			question: { title: 'Temperature fork', description: 'Fork metadata', startTime: 1n, endTime: 2n, createdAt: 90n, marketType: 'scalar', outcomeLabels: ['Lower', 'Upper'], outcomesComplete: true },
 			numTicks: 100n,
 			displayValueMin: -50n * 10n ** 18n,
 			displayValueMax: 50n * 10n ** 18n,
 			answerUnit: '°C',
 		})
 		expect(context.availableTargets).toHaveLength(31)
-		expect(context.availableTargets[0]).toMatchObject({ outcomeIndex: 1n, label: 'On-chain scalar 1', canonicalPool: undefined })
-		expect(context.availableTargets[1]).toMatchObject({ outcomeIndex: 2n, label: 'On-chain scalar 2', canonicalPool })
-		expect(context.availableTargets.at(-1)).toMatchObject({ outcomeIndex: 75n, label: 'On-chain scalar 31', canonicalPool: undefined })
+		expect(context.availableTargets[0]).toMatchObject({ outcomeIndex: 1n, label: '-50 °C', canonicalPool: undefined })
+		expect(context.availableTargets[1]).toMatchObject({ outcomeIndex: 2n, label: '-49 °C', canonicalPool })
+		expect(context.availableTargets.at(-1)).toMatchObject({ outcomeIndex: 75n, label: '24 °C', canonicalPool: undefined })
 		expect(childPage).toBe(2)
 	})
 
@@ -223,9 +230,8 @@ describe('fork protocol helpers', () => {
 		const yesUniverse = getChildUniverseId(market.universeId, 1n)
 		const migratedReads: { fromId: bigint; universeId: bigint; account: Address }[] = []
 		const client = publicClient((callSelector, data) => {
-			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 0n))
+			const common = commonResponse(callSelector, encodedQuestion('Categorical fork', 1n))
 			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [['Yes', 'No']])
 			if (callSelector === selectors.canonicalPool) {
 				const decoded = decodeFunctionData({ abi: statoblast_tokens_ShareToken_ShareToken.abi, data })
 				return encodedAddress(decoded.args[0] === yesUniverse ? canonicalPool : zeroAddress)
@@ -235,8 +241,8 @@ describe('fork protocol helpers', () => {
 				const [fromId, universeId, reader] = decoded.args
 				if (typeof fromId !== 'bigint' || typeof universeId !== 'bigint' || typeof reader !== 'string') throw new Error('Malformed migrated-share read')
 				migratedReads.push({ fromId, universeId, account: getAddress(reader) })
-				// The account migrated its Yes shares (source token universe << 8 | 1) into the Yes universe.
-				return encodeAbiParameters([{ type: 'uint256' }], [fromId === ((market.universeId << 8n) | 1n) ? 5n : 0n])
+				// The account migrated its Yes shares into the Yes universe.
+				return encodeAbiParameters([{ type: 'uint256' }], [fromId === getShareId(market.universeId, 1) ? 5n : 0n])
 			}
 			throw new Error(`Unexpected function selector: ${callSelector}`)
 		})
@@ -247,10 +253,10 @@ describe('fork protocol helpers', () => {
 
 		const context = await loadForkMigrationContext(client, market, account)
 		// Only the child universe with a pool can hold migrated shares, so only it is read: once per source outcome, for this account.
-		expect(migratedReads.map(read => [read.fromId & 0xffn, read.universeId, read.account])).toEqual([
-			[0n, yesUniverse, account],
-			[1n, yesUniverse, account],
-			[2n, yesUniverse, account],
+		expect(migratedReads.map(read => [read.fromId, read.universeId, read.account])).toEqual([
+			[getShareId(market.universeId, 0), yesUniverse, account],
+			[getShareId(market.universeId, 1), yesUniverse, account],
+			[getShareId(market.universeId, 2), yesUniverse, account],
 		])
 		const yesTarget = context.availableTargets.find(target => target.outcomeIndex === 1n)
 		if (yesTarget === undefined) throw new Error('Missing Yes child universe')
@@ -263,14 +269,15 @@ describe('fork protocol helpers', () => {
 	})
 
 	test('rejects malformed scalar child pages and surfaces RPC failures', async () => {
-		const malformedClient = publicClient(callSelector => {
-			const common = commonResponse(callSelector, encodedQuestion('Malformed fork', 10n, 0n, 10n))
-			if (common !== undefined) return common
-			if (callSelector === selectors.outcomeLabels) return encodeAbiParameters([{ type: 'string[]' }], [[]])
-			if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], [], []])
-			if (callSelector === selectors.answerOptionName) return encodeAbiParameters([{ type: 'string' }], ['One'])
-			throw new Error(`Unexpected function selector: ${callSelector}`)
-		})
+		const malformedClient = publicClient(
+			callSelector => {
+				const common = commonResponse(callSelector, encodedQuestion('Malformed fork', 10n, 0n, 10n))
+				if (common !== undefined) return common
+				if (callSelector === selectors.deployedChildren) return encodeAbiParameters(deployedChildOutputs, [[1n], []])
+				throw new Error(`Unexpected function selector: ${callSelector}`)
+			},
+			['Lower', 'Upper'],
+		)
 		await expect(loadForkMigrationContext(malformedClient, market)).rejects.toThrow('Malformed deployed child universe page')
 
 		const failingClient = publicClient(callSelector => {

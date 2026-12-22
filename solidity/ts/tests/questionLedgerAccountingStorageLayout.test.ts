@@ -39,5 +39,5 @@ test('the client encodes all eight question ledger words in deployment order', a
 		statoblastSecurityMultiplierBps: 8n,
 	} as const
 	const bindings = questionLedgerCloneBindings(ledger)
-	assert.strictEqual(bindings, encodeAbiParameters(parseAbiParameters('address, address, address, address, address, uint248, uint256, uint256'), Object.values(ledger)))
+	assert.strictEqual(bindings, encodeAbiParameters(parseAbiParameters('address, address, address, address, address, uint256, uint256, uint256'), Object.values(ledger)))
 })

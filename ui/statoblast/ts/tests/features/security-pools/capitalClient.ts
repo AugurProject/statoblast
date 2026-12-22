@@ -86,7 +86,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 			case modules.reporters:
 				return boundCloneRuntimeCode(infra.securityPoolReporterLedgerImplementation, words('address, address', [securityPool, infra.zoltar]))
 			case modules.fork:
-				return boundCloneRuntimeCode(infra.securityPoolForkCoordinatorImplementation, words('address, address, uint248', [securityPool, infra.zoltar, snapshot.originUniverseId]))
+				return boundCloneRuntimeCode(infra.securityPoolForkCoordinatorImplementation, words('address, address, uint256', [securityPool, infra.zoltar, snapshot.originUniverseId]))
 			default:
 				return undefined
 		}
@@ -178,7 +178,9 @@ export function capitalClient(initial = capitalSnapshot()) {
 				balanceOf: request.address === snapshot.collateralToken ? snapshot.walletCollateral : snapshot.walletAttoRep,
 				allowance: request.address === snapshot.collateralToken ? snapshot.collateralAllowance : snapshot.allowanceAttoRep,
 				securityPoolCount: 0n,
-				getOutcomeLabels: ['Yes', 'No'],
+				questions: ['', '', 0n, 1000n, 1n, 0n, 0n, ''],
+				getQuestionShape: { numTicks: 1n, outcomeCount: 2n },
+				getOutcomeLabel: request.args?.[1] === 1n ? 'Yes' : 'No',
 				getForkThresholdAttoRep: 4n * 10n ** 18n,
 				getUniverseTheoreticalSupplyAttoRep: 1_000_000n * 10n ** 18n,
 				unclaimedAuctionPosition: [owner, 0n, 0n, 0n, 0n, 0n, 0n, 0n],

@@ -4,13 +4,13 @@ import type { Address, PublicClient } from '@zoltar/bot-shared/ethereum'
 
 const settlementAbi = [
 	{ type: 'function', stateMutability: 'view', name: 'claimLedger', inputs: [], outputs: [{ type: 'address' }] },
-	{ type: 'function', stateMutability: 'view', name: 'collateralStateIds', inputs: [{ type: 'uint248' }], outputs: [{ type: 'uint64' }] },
+	{ type: 'function', stateMutability: 'view', name: 'collateralStateIds', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint64' }] },
 	{
 		type: 'function',
 		stateMutability: 'nonpayable',
 		name: 'finalizeQuestion',
 		inputs: [
-			{ name: 'universeId', type: 'uint248' },
+			{ name: 'universeId', type: 'uint256' },
 			{ name: 'questionId', type: 'uint256' },
 		],
 		outputs: [],
@@ -55,7 +55,7 @@ const preparedEvent = {
 	type: 'event',
 	name: 'UniversePrepared',
 	inputs: [
-		{ name: 'universeId', type: 'uint248', indexed: true },
+		{ name: 'universeId', type: 'uint256', indexed: true },
 		{ name: 'underwriterLedger', type: 'address', indexed: false },
 	],
 } as const

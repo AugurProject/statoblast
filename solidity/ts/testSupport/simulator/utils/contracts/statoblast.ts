@@ -1,3 +1,4 @@
+import { getShareId, shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { type Address, decodeEventLog, getAddress, type Hex, parseAbiItem, toEventSelector, type TransactionLog, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	decodeOpenOracleStatePreimage,
@@ -356,18 +357,13 @@ export const balanceOfShares = async (client: ReadClient, shareTokenAddress: Add
 		args: [universeId, account],
 	})
 
-const getTokenId = (universeId: bigint, outcome: QuestionOutcome) => {
-	const universeMask = (1n << 248n) - 1n
-	return ((universeId & universeMask) << 8n) | (BigInt(outcome) & 255n)
-}
-
 export const migrateShares = async (client: WriteClient, shareTokenAddress: Address, fromUniverseId: bigint, outcome: QuestionOutcome, targetOutcomeIndexes: (number | bigint)[]) =>
 	await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_tokens_ShareToken_ShareToken.abi,
 			functionName: 'migrate',
 			address: shareTokenAddress,
-			args: [getTokenId(fromUniverseId, outcome), targetOutcomeIndexes.map(value => BigInt(value))],
+			args: [fromUniverseId, shareOutcome(outcome), targetOutcomeIndexes.map(value => BigInt(value))],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
@@ -402,4 +398,4 @@ export const shareTokenSupply = async (client: Pick<WriteClient, 'getLogs'>, sha
 }
 
 /** Supply of one outcome's shares in `universeId`, rebuilt from mint and burn events. */
-export const outcomeShareSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, universeId: bigint, outcome: number | bigint) => await shareTokenSupply(client, shareTokenAddress, (universeId << 8n) | BigInt(outcome))
+export const outcomeShareSupply = async (client: Pick<WriteClient, 'getLogs'>, shareTokenAddress: Address, universeId: bigint, outcome: number | bigint) => await shareTokenSupply(client, shareTokenAddress, getShareId(universeId, outcome))

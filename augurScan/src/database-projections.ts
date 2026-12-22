@@ -1,3 +1,4 @@
+import { registerShareIds } from './share-token-ids.ts'
 import type { SQL } from 'bun'
 import { databaseJsonText, databaseText } from './database-json.ts'
 import { zeroAddress } from './ethereum.ts'
@@ -82,6 +83,7 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 		return
 	}
 	if (projection.type === 'pool') {
+		await registerShareIds(transaction, projection.universeId)
 		await transaction`
 			INSERT INTO pools (chain_id, block_hash, tx_hash, log_index, block_number, pool_address, parent_address, universe_id, question_id, coordinator_address, share_token_address, security_multiplier_bps, initial_priority_fee_atto_eth_per_gas, canonical)
 			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.poolAddress}, ${projection.parentAddress}, ${projection.universeId}, ${projection.questionId}, ${projection.coordinatorAddress}, ${projection.shareTokenAddress}, ${projection.securityMultiplierBps}, ${projection.initialPriorityFeeAttoEthPerGas}, true)
@@ -106,6 +108,7 @@ const storeProjection = async (transaction: SQL, chainId: number, item: StoredLo
 		return
 	}
 	if (projection.type === 'ammMarket') {
+		await registerShareIds(transaction, projection.universeId)
 		await transaction`
 			INSERT INTO amm_markets (chain_id, block_hash, tx_hash, log_index, block_number, pair_address, pool_address, share_token_address, universe_id, fee_bps, canonical)
 			VALUES (${position[0]}, ${position[1]}, ${position[2]}, ${position[3]}, ${position[4]}, ${projection.pairAddress}, ${projection.poolAddress}, ${projection.shareTokenAddress}, ${projection.universeId}, ${projection.feeBps}, true)

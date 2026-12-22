@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import type { TradingCollateral } from './collateral.js'
 import type { SecurityPoolMintFees } from '@zoltar/trading-shared/trading/securityPoolMint'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -111,13 +112,13 @@ export function forkMigrationSettled(balances: Pick<LiveBalances, 'invalid' | 'y
 }
 
 export function shareBalanceScope(market: Pick<LiveMarket, 'pool' | 'shareToken' | 'universeId'>) {
-	const invalidTokenId = market.universeId << 8n
+	const invalidTokenId = getShareId(market.universeId, 0)
 	return {
 		pool: market.pool,
 		shareToken: market.shareToken,
 		invalidTokenId,
-		yesTokenId: invalidTokenId | 1n,
-		noTokenId: invalidTokenId | 2n,
+		yesTokenId: getShareId(market.universeId, 1),
+		noTokenId: getShareId(market.universeId, 2),
 	} as const
 }
 

@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { simulateSettlement } from '../../protocol/settlementSimulation.js'
 import { describe, expect, test } from 'bun:test'
 import { createWalletClient, custom, decodeFunctionData, decodeFunctionResult, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -100,7 +101,7 @@ describe('live settlement contract encoding', () => {
 		test(`keeps ${side} directional exit encoding distinct from redemption`, () => {
 			const pair = `0x${'66'.repeat(20)}` as Address
 			const transfer = receiveBasedExitArguments({ ...market, pair }, side, 10n, 23n, 9n, account, 421n)
-			expect(transfer.ids).toEqual([1792n, 1792n | BigInt(outcome)])
+			expect(transfer.ids).toEqual([getShareId(7n, 0), getShareId(7n, outcome)])
 			expect(transfer.amounts).toEqual([10n, 23n])
 			const request = decodeReceiveRequest(transfer.data)
 			expect(request).toEqual([3n, 0n, pool, pair, BigInt(outcome), 10n, 23n, 9n, account, account, 421n])
@@ -124,7 +125,7 @@ describe('live settlement contract encoding', () => {
 		expect(counts.simulations).toBe(1)
 		expect(counts.sends).toBe(1)
 		for (const data of transactionData) {
-			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [(7n << 8n) | 1n, [12n, 42n, 99n]] })
+			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [7n, 1n, [12n, 42n, 99n]] })
 		}
 	})
 
@@ -139,7 +140,7 @@ describe('live settlement contract encoding', () => {
 		expect(await submitFreshSettlement(client, configuration, account, quote, async write => await write())).toBe(transactionHash)
 		expect(transactionData).toHaveLength(3)
 		for (const data of transactionData) {
-			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [(7n << 8n) | 1n, normalizedScalarTargets] })
+			expect(decodeFunctionData({ abi: shareTokenAbi, data })).toEqual({ functionName: 'migrate', args: [7n, 1n, normalizedScalarTargets] })
 		}
 	})
 
@@ -160,7 +161,7 @@ describe('live settlement contract encoding', () => {
 		const decodedTransfer = decodeFunctionData({ abi: shareTokenAbi, data: firstTransfer })
 		if (decodedTransfer.args === undefined) throw new Error('Missing share transfer arguments')
 		expect(decodedTransfer.functionName).toBe('safeBatchTransferFrom')
-		expect(decodedTransfer.args.slice(0, 4)).toEqual([account, configuration.router, [1792n, 1793n, 1794n], [10n, 10n, 10n]])
+		expect(decodedTransfer.args.slice(0, 4)).toEqual([account, configuration.router, [getShareId(7n, 0), getShareId(7n, 1), getShareId(7n, 2)], [10n, 10n, 10n]])
 		// Decode independently from the production encoder and assert the router ABI contract.
 		const request = decodeReceiveRequest(decodedTransfer.args[4])
 		expect(request).toEqual([3n, 1n, pool, pair, 3n, 10n, 0n, 9n, account, account, 421n])

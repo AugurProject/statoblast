@@ -183,7 +183,7 @@ describe('OpenOracle helpers', () => {
 			description: '',
 			startTime: 0n,
 			endTime: currentTimestamp + 365n * DAY,
-			numTicks: 0n,
+			numTicks: 1n,
 			displayValueMin: 0n,
 			displayValueMax: 0n,
 			answerUnit: '',

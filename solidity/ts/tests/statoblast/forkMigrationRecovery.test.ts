@@ -1,3 +1,4 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -57,7 +58,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker, functionName: 'materialize', args: [parent.questionLedger, child, true] }))
 		const childPool = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 		await base.mockWindow.setBalance(childPool, 13n * unit)
-		for (const outcome of outcomes) await writeContractAndWait(other(), () => other().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse * 256n + BigInt(outcome), [1n]] }))
+		for (const outcome of outcomes) await writeContractAndWait(other(), () => other().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse, shareOutcome(outcome), [1n]] }))
 		const materialized = () => Promise.all([0, 1, 2].map(outcome => outcomeShareSupply(owner(), parent.shareToken, child, outcome)))
 		expect(await materialized()).toEqual([0, 1, 2].map(outcome => (outcomes.includes(outcome) ? 10n * unit : 0n)))
 		expect(await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(20n * unit)
@@ -76,7 +77,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 			await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 			expect(await other().readContract({ abi: tokenArtifact.abi, address: rep, functionName: 'balanceOf', args: [other().account.address] })).toBe(balance)
 			expect(await collateralBalance(owner(), securityPool, other().account.address)).toBe(otherCash)
-			for (const outcome of [0, 1, 2]) await writeContractAndWait(owner(), () => owner().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse * 256n + BigInt(outcome), [1n]] }))
+			for (const outcome of [0, 1, 2]) await writeContractAndWait(owner(), () => owner().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse, shareOutcome(outcome), [1n]] }))
 			const ownerBefore = await owner().readContract({ abi: tokenArtifact.abi, address: rep, functionName: 'balanceOf', args: [owner().account.address] })
 			await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [10n * unit, 0n, MAX_UINT256] }))
 			expect(await owner().readContract({ abi: tokenArtifact.abi, address: rep, functionName: 'balanceOf', args: [owner().account.address] })).toBe(ownerBefore)
@@ -101,7 +102,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await writeContractAndWait(newcomer, () => newcomer.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [unit, 0n, MAX_UINT256] }))
 		expect(await collateralBalance(owner(), securityPool, settlement)).toBe(cashBefore - unit)
 		// Settle while one original holder still has no materialized child shares.
-		if (!outcomes.includes(1)) await writeContractAndWait(other(), () => other().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse * 256n + 1n, [1n]] }))
+		if (!outcomes.includes(1)) await writeContractAndWait(other(), () => other().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse, 1, [1n]] }))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		await approveToken(owner(), getRepTokenAddress(child), childPool)
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] }))
@@ -110,7 +111,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await base.mockWindow.setTime(end + 1n)
 		await writeContractAndWait(other(), () => other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		expect(await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(10n * unit)
-		for (const outcome of [0, 1, 2]) await writeContractAndWait(owner(), () => owner().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse * 256n + BigInt(outcome), [1n]] }))
+		for (const outcome of [0, 1, 2]) await writeContractAndWait(owner(), () => owner().writeContract({ abi: shareArtifact.abi, address: parent.shareToken, functionName: 'migrate', args: [base.genesisUniverse, shareOutcome(outcome), [1n]] }))
 		expect(await owner().readContract({ ...(await settlementOf(owner(), securityPool)), functionName: 'previewRedemptionNow', args: [childPool, 10n * unit] })).toBe(10n * unit)
 		await writeContractAndWait(owner(), () => owner().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemShares', args: [0n, MAX_UINT256] }))
 		expect(await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)

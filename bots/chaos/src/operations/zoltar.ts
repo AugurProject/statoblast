@@ -4,6 +4,7 @@ import { encodeAbiParameters, getAddress, keccak256 } from '@zoltar/bot-shared/e
 import { maxUint256 } from '@zoltar/core-shared/evm/ethereum'
 import { erc20Abi, zoltarQuestionDataAbi, zoltarAbi } from '@zoltar/bot-shared/contracts/abi'
 import { sortStringArrayByKeccak } from '@zoltar/core-shared/serialization/sortStringArrayByKeccak'
+import { MAX_TICKS, SCALAR_LABELS } from '@zoltar/zoltar-shared/questions/constantSum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { allowance, amount, cappedSpend, choose, disabled, eligible, encodeStep, erc20AllowanceEvidence, erc20WalletDebit, eventEvidence, eventTopic, mixSeed, ONE_TOKEN, optionAmount, planBase, tokenInventory } from './planning.ts'
 import type { EcosystemSnapshot, OperationContinuationContext, OperationDefinition, OperationEvidence, OperationPlan, PlanningOptions, QuestionSnapshot, UniverseSnapshot } from './types.ts'
@@ -124,7 +125,7 @@ const MIGRATION_REP_SPLIT_SIGNATURE = abiEventSignature(zoltarAbi, 'MigrationRep
 const MIGRATION_REP_SPLIT_ABI = abiEventDeclaration(zoltarAbi, 'MigrationRepSplit')
 
 function childUniverseId(universeId: string, outcomeIndex: string) {
-	return (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))) & ((1n << 248n) - 1n)).toString()
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))).toString()
 }
 
 function decodedMigrationSplitEvidence(snapshot: EcosystemSnapshot, route: { amountAttoRep: bigint; childUniverseId: string; outcomeIndex: string; resultingCumulativeAttoRep: bigint; universeId: string }): OperationEvidence[] {
@@ -187,7 +188,7 @@ function capacitySafeMigrationSplitCandidates(snapshot: EcosystemSnapshot, optio
 function questionCreationDraft(kind: 'binary' | 'categorical' | 'scalar', snapshot: EcosystemSnapshot, options: PlanningOptions) {
 	const createdAt = amount(snapshot.anchor.timestamp)
 	const nonce = `${snapshot.anchor.blockNumber}-${mixSeed(options.seed, kind)}`
-	let labels: string[] = []
+	let labels: string[] = [...SCALAR_LABELS]
 	if (kind === 'binary') labels = ['Yes', 'No']
 	else if (kind === 'categorical') {
 		labels = sortStringArrayByKeccak(['Alpha', 'Beta', 'Gamma'])
@@ -199,7 +200,7 @@ function questionCreationDraft(kind: 'binary' | 'categorical' | 'scalar', snapsh
 		displayValueMax: kind === 'scalar' ? inputInteger(options, 'displayValueMax', 100n, -(1n << 255n), (1n << 255n) - 1n) : 0n,
 		displayValueMin: kind === 'scalar' ? inputInteger(options, 'displayValueMin', 0n, -(1n << 255n), (1n << 255n) - 1n) : 0n,
 		endTime: inputInteger(options, 'endTime', createdAt + 86_400n, 0n, (1n << 48n) - 1n),
-		numTicks: kind === 'scalar' ? inputInteger(options, 'numTicks', 100n, 1n, (1n << 120n) - 1n) : 0n,
+		numTicks: kind === 'scalar' ? inputInteger(options, 'numTicks', 100n, 1n, MAX_TICKS) : 1n,
 		startTime: inputInteger(options, 'startTime', createdAt, 0n, (1n << 48n) - 1n),
 		title: inputText(options, 'title', `Chaos ${kind} ${nonce}`),
 	}
@@ -238,7 +239,7 @@ function questionDefinition(kind: 'binary' | 'categorical' | 'scalar'): Operatio
 					encodeStep({
 						abi: zoltarQuestionDataAbi,
 						args: [question, labels],
-						evidence: [eventEvidence(snapshot.deployments.questionData, 'QuestionCreated(uint256,uint256,(string,string,uint48,uint48,uint120,int256,int256,string),string[])')],
+						evidence: [eventEvidence(snapshot.deployments.questionData, 'QuestionCreated(uint256,uint256,(string,string,uint48,uint48,uint256,int256,int256,string),string[])')],
 						functionName: 'createQuestion',
 						id: 'create-question',
 						label: `Create ${kind} question`,
@@ -280,7 +281,7 @@ const forkUniverse: OperationDefinition = {
 			encodeStep({
 				abi: zoltarAbi,
 				args: [BigInt(universe.id), BigInt(question.id), threshold],
-				evidence: [eventEvidence(snapshot.deployments.zoltar, 'UniverseForked(address,uint248,uint256,uint256,uint256,uint256,uint256)')],
+				evidence: [eventEvidence(snapshot.deployments.zoltar, 'UniverseForked(address,uint256,uint256,uint256,uint256,uint256,uint256)')],
 				functionName: 'forkUniverse',
 				id: 'fork-universe',
 				label: 'Fork universe with ended question',
@@ -331,7 +332,7 @@ const forkUniverse: OperationDefinition = {
 			encodeStep({
 				abi: zoltarAbi,
 				args: [BigInt(universeId), BigInt(questionId), threshold],
-				evidence: [eventEvidence(zoltar, 'UniverseForked(address,uint248,uint256,uint256,uint256,uint256,uint256)')],
+				evidence: [eventEvidence(zoltar, 'UniverseForked(address,uint256,uint256,uint256,uint256,uint256,uint256)')],
 				functionName: 'forkUniverse',
 				id: 'fork-universe',
 				label: 'Fork universe with ended question',
@@ -395,7 +396,7 @@ const deployChild: OperationDefinition = {
 				encodeStep({
 					abi: zoltarAbi,
 					args: [BigInt(candidate.universe.id), BigInt(candidate.outcome)],
-					evidence: [eventEvidence(snapshot.deployments.zoltar, 'DeployChild(address,uint248,uint256,uint248,address,uint256)')],
+					evidence: [eventEvidence(snapshot.deployments.zoltar, 'DeployChild(address,uint256,uint256,uint256,address,uint256)')],
 					functionName: 'ensureChild',
 					id: 'deploy-child',
 					label: 'Deploy child universe',
@@ -490,7 +491,7 @@ function migrationDefinition(mode: 'add' | 'split' | 'burn'): OperationDefinitio
 			if (spend === 0n) return undefined
 			const args = [BigInt(universe.id), spend]
 			const steps = approveRepStep(snapshot, universe, spend)
-			const signature = mode === 'add' ? 'MigrationRepAdded(address,uint248,uint256,uint256,uint256)' : 'RepBurned(address,uint248,uint256,uint256)'
+			const signature = mode === 'add' ? 'MigrationRepAdded(address,uint256,uint256,uint256,uint256)' : 'RepBurned(address,uint256,uint256,uint256)'
 			steps.push(
 				encodeStep({
 					abi: zoltarAbi,
@@ -536,7 +537,7 @@ function migrationDefinition(mode: 'add' | 'split' | 'burn'): OperationDefinitio
 				amount(inventory.balance) >= spend + optionAmount(options, 'minimumRepReserveAttoRep', ONE_TOKEN) &&
 				zoltarApprovalPrepared(snapshot, context, repToken, zoltar, spend)
 			if (!safe) return cleanup()
-			const signature = mode === 'add' ? 'MigrationRepAdded(address,uint248,uint256,uint256,uint256)' : 'RepBurned(address,uint248,uint256,uint256)'
+			const signature = mode === 'add' ? 'MigrationRepAdded(address,uint256,uint256,uint256,uint256)' : 'RepBurned(address,uint256,uint256,uint256)'
 			const steps = zoltarRemainingApproval(snapshot, context, repToken, zoltar, spend)
 			steps.push(
 				encodeStep({

@@ -1371,17 +1371,18 @@ test('changing collateral requires deliberate token-denominated economic amounts
 	expect(hook.state().creationError).toBeDefined()
 })
 
-test('question registration uses policy approval and checks close time at the reviewed block', async () => {
+test('question registration accepts timestamp zero and checks policy and close time at the reviewed block', async () => {
 	const day = 86_400n
 	const { timestamp: now, blockNumber } = capitalSnapshot()
 	const { zoltarQuestionData } = getZoltarContractAddresses()
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
-	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'questionCreatedTimestamp' || read.name === 'getQuestionEndDate')
+	const horizonReads = () => source.reads.filter(read => read.name === 'maximumQuestionHorizonSeconds' || read.name === 'maxAnswer' || read.name === 'getQuestionEndDate')
 	const expectReason = async (questionId: string, endTime: bigint, reason: string | undefined) => {
 		// Scoped to the question data contract, so an end-date read anywhere else fails as an unexpected read.
-		source.setRead('questionCreatedTimestamp', questionId === '9' ? 0n : 1n, zoltarQuestionData)
+		source.setRead('questionCreatedTimestamp', 0n, zoltarQuestionData)
+		source.setRead('maxAnswer', questionId === '9' ? 0n : 2n, zoltarQuestionData)
 		source.setRead('getQuestionEndDate', endTime, zoltarQuestionData)
 		await act(() => hook.state().setQuestionInput(questionId))
 		if (reason === undefined) await waitFor(() => expect(hook.state().registerReason).toBeUndefined())
@@ -1413,17 +1414,17 @@ test('registration explains the question outcomes and fork threshold before sign
 	const now = capitalSnapshot().timestamp
 	const source = capitalClient()
 	source.setRead('isQuestionAllowed', true)
-	source.setRead('questionCreatedTimestamp', 1n)
+	source.setRead('maxAnswer', 2n)
 	source.setRead('getQuestionEndDate', now + 100n)
-	source.setRead('getOutcomeLabels', ['Yes', 'No', 'Other'])
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 3n })
 	source.setRead('getForkThresholdAttoRep', 4n * 10n ** 18n)
 	source.setRead('getUniverseTheoreticalSupplyAttoRep', 1_000_000n * 10n ** 18n)
 	const { hook, requests } = await renderWithDeploymentWallet(source)
 	await act(() => {
 		hook.state().setQuestionInput('7')
 	})
-	await waitFor(() => expect(hook.state().registerReason).toBe('Only questions with Yes and No outcomes can be registered'))
-	source.setRead('getOutcomeLabels', ['Yes', 'No'])
+	await waitFor(() => expect(hook.state().registerReason).toBe('Only one-tick Yes and No questions can be registered'))
+	source.setRead('getQuestionShape', { numTicks: 1n, outcomeCount: 2n })
 	source.setRead('getForkThresholdAttoRep', 2n * 10n ** 18n)
 	await act(() => {
 		hook.state().setQuestionInput('8')
@@ -1438,10 +1439,10 @@ test('registration explains the question outcomes and fork threshold before sign
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	source.setRead('getOutcomeLabels', ['No', 'Yes'])
+	source.setRead('getOutcomeLabel', 'No')
 	await act(async () => {
 		await hook.state().register()
 	})
 	expect(requests).toHaveLength(1)
-	expect(hook.state().error).toContain('Only questions with Yes and No outcomes can be registered.')
+	expect(hook.state().error).toContain('Only one-tick Yes and No questions can be registered.')
 })

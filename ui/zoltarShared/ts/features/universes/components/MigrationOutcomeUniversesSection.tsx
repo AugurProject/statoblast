@@ -1,7 +1,8 @@
+import { isDistribution } from '../../../protocol/helpers.js'
 import { buildRouteHref, parseRouteHash } from '@zoltar/ui-core-shared/navigation/routing.js'
 import { writeUniverseQueryParam } from '@zoltar/ui-core-shared/navigation/urlParams.js'
 import { useEffect, useId, useState } from 'preact/hooks'
-import type { ScalarQuestionDetails } from '@zoltar/zoltar-shared/questions/scalarOutcome'
+import type { RankedQuestion } from './UniverseScalarPicker.js'
 import { UniverseScalarPicker, resolveScalarUniverseSelection } from './UniverseScalarPicker.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { PaginationControls } from '@zoltar/ui-core-shared/components/PaginationControls.js'
@@ -24,7 +25,7 @@ import { OutcomeIdentity } from '@zoltar/ui-core-shared/components/OutcomeIdenti
 type MigrationOutcomeUniversesSectionProps = {
 	deploymentDisabledReason: (outcome: Pick<MigrationWizardOutcome, 'exists'>) => string | undefined
 	universeBrowserHref?: string | undefined
-	scalarQuestion?: ScalarQuestionDetails | undefined
+	scalarQuestion?: RankedQuestion | undefined
 	selectedOutcomeIndexes?: readonly bigint[]
 	onScalarOutcomesChange?: ((indexes: readonly bigint[]) => void) | undefined
 	disabled: boolean
@@ -144,6 +145,8 @@ export function MigrationOutcomeUniversesSection({
 					outcomes={visibleOutcomes.map(outcome => {
 						const deployReason = deploymentDisabledReason(outcome)
 						const deployingThisOutcome = pendingOutcomeIndex === outcome.outcomeIndex
+						const deployLabel = zoltarCopy.formatDeployChildUniverse(escapeOnChainText(outcome.label))
+						const split = isDistribution(scalarQuestion) && outcome.outcomeIndex !== 0n
 						return {
 							actions: outcome.exists ? (
 								<UniverseLink href={browser === undefined ? undefined : buildRouteHref(browser.routeHash, writeUniverseQueryParam(browser.search, outcome.universeId))} className='button-link secondary-link' universeId={outcome.universeId}>
@@ -154,7 +157,8 @@ export function MigrationOutcomeUniversesSection({
 									tone='secondary'
 									showDisabledReason={false}
 									disabledReasonElementId={showSharedDeploymentReason && !deployingThisOutcome ? sharedDeploymentReasonId : undefined}
-									idleLabel={zoltarCopy.formatDeployChildUniverse(escapeOnChainText(outcome.label))}
+									idleLabel={split ? marketCopy.deployUniverse : deployLabel}
+									{...(split && !deployingThisOutcome ? { ariaLabel: deployLabel } : {})}
 									pendingLabel={marketCopy.deployingUniverse}
 									pending={deployingThisOutcome}
 									onClick={() => onDeployChildUniverse(outcome.outcomeIndex)}

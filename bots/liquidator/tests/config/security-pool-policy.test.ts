@@ -20,7 +20,7 @@ test('explicit security pool selections are bounded, unique and independent of u
 	const selection = { address: securityPoolAddress, universeId: '0' }
 	expect(parseSecurityPoolSelections([selection])).toEqual([{ address: securityPoolAddress, universeId: 0n }])
 	expect(() => parseSecurityPoolSelections([selection, selection])).toThrow('Duplicate')
-	expect(() => parseSecurityPoolSelections([{ ...selection, universeId: (2n ** 248n).toString() }])).toThrow('uint248')
+	expect(() => parseSecurityPoolSelections([{ ...selection, universeId: (2n ** 256n).toString() }])).toThrow('uint256')
 	expect(() => parseSecurityPoolPolicy({ allowFundedTakeovers: true })).toThrow('positive')
 	expect(() => parseSecurityPoolPolicy({ maximumPositionsPerScan: 257 })).toThrow()
 	expect(() => parseSecurityPoolPolicy({ maximumPrincipalRep: '2', maximumTotalPrincipalRep: '1' })).toThrow('total')

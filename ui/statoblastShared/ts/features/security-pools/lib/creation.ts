@@ -132,7 +132,7 @@ export function parseDeploymentDraft(draft: DeploymentDraft, profile: NetworkPro
 	let economics: ReturnType<typeof parseSecurityPoolCreationEconomics> | undefined
 	let horizon: bigint | undefined
 	try {
-		const originUniverse = securityPoolUnsignedId(draft.originInput, 248)
+		const originUniverse = securityPoolUnsignedId(draft.originInput, 256)
 		if (originUniverse === undefined) throw new Error(enterOrigin)
 		const securityMultiplierBps = parseUnits(draft.multiplierInput, 2)
 		const reportPriorityFeeAttoEthPerGas = parseUnits(draft.priorityFeeInput, 9)

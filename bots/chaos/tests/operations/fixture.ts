@@ -109,7 +109,7 @@ export function snapshotFixture(): EcosystemSnapshot {
 				universeId: '0',
 			},
 		],
-		questions: [{ createdAt: '1', endTime: '1999999999', id: '77', kind: 'binary', numTicks: '0', outcomeLabels: ['Yes', 'No'], startTime: '1' }],
+		questions: [{ createdAt: '1', endTime: '1999999999', id: '77', kind: 'binary', numTicks: '1', outcomeLabels: ['Yes', 'No'], startTime: '1' }],
 		reports: [],
 		schemaVersion: 1,
 		universes: [

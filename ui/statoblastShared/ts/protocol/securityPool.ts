@@ -58,8 +58,8 @@ const linksAbi = parseAbi([
 	'function repairAuctionImplementation() view returns (address)',
 	'function collateralCustody() view returns (address)',
 	'function forkAuthority() view returns (address)',
-	'function getRepToken(uint248 universeId) view returns (address)',
-	'function getForkTime(uint248 universeId) view returns (uint256)',
+	'function getRepToken(uint256 universeId) view returns (address)',
+	'function getForkTime(uint256 universeId) view returns (uint256)',
 	'function isSecurityPool(address securityPool) view returns (bool)',
 ])
 
@@ -220,7 +220,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 		verifyModuleClone(client, collateralCustody, infrastructure.securityPoolCollateralCustodyImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, collateralToken]), 'payout contract', blockNumber),
 		verifyModuleClone(client, claimLedger, infrastructure.securityPoolClaimLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [collateralCustody, minimumOutcomeRate]), 'payout records', blockNumber),
 		verifyModuleClone(client, reporters, infrastructure.securityPoolReporterLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, zoltar]), 'reporting contract', blockNumber),
-		verifyModuleClone(client, forkController, infrastructure.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint248'), [securityPool, zoltar, originUniverseId]), 'fork contract', blockNumber),
+		verifyModuleClone(client, forkController, infrastructure.securityPoolForkCoordinatorImplementation, encodeAbiParameters(parseAbiParameters('address, address, uint256'), [securityPool, zoltar, originUniverseId]), 'fork contract', blockNumber),
 	])
 	if (requireAddressValue(await client.readContract({ address: zoltar, abi: linksAbi, functionName: 'getRepToken', args: [universeId], blockNumber }), 'universe REP token') !== snapshot.repToken) throw new Error(poolErrors.modulesMismatch)
 

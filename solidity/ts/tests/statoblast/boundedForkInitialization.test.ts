@@ -142,7 +142,7 @@ describe('Statoblast: bounded fork initialization', () => {
 			// The security pool creates the ledger, index and stream clones itself in `prepareForkChild`;
 			// this reports their creation and initialization within that call.
 			const trace = await base.mockWindow.request({ method: 'debug_traceTransaction', params: [branchHash, { tracer: 'callTracer' }] })
-			const preparation = findCallFrame(trace, fixture.securityPool, toFunctionSelector(parseAbiItem('function prepareForkChild(uint248,uint256)')))
+			const preparation = findCallFrame(trace, fixture.securityPool, toFunctionSelector(parseAbiItem('function prepareForkChild(uint256,uint256)')))
 			if (preparation === undefined) throw new Error('The branch trace did not contain the security pool fork child preparation')
 			gasMeasurements['ledger branch creation'] = subcallGasTo(preparation, [childLedger, index.address, streams.address]).toString()
 		}

@@ -69,10 +69,19 @@ describe('Statoblast: security pool canonical question registration', () => {
 		await expect(fixture.register(getQuestionId(question, outcomes))).rejects.toThrow(error)
 	})
 
+	test('rejects fractional Yes/No even though the labels match', async () => {
+		const question = { ...fixture.base.questionData, title: 'Fractional Yes/No', numTicks: 2n }
+		await createQuestion(fixture.owner(), question, fixture.base.outcomes)
+		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow('Binary question must have one tick')
+	})
+
 	test('rejects scalar questions and nonexistent question IDs', async () => {
 		const scalar = { ...fixture.base.questionData, title: 'Scalar registration', numTicks: 100n, displayValueMax: 100n, answerUnit: 'dollars' }
-		await createQuestion(fixture.owner(), scalar, [])
-		await expect(fixture.register(getQuestionId(scalar, []))).rejects.toThrow('Question must have two outcomes')
+		await createQuestion(fixture.owner(), scalar, ['Lower', 'Upper'])
+		await expect(fixture.register(getQuestionId(scalar, ['Lower', 'Upper']))).rejects.toThrow('Binary question must have one tick')
+		const oneTick = { ...scalar, numTicks: 1n }
+		await createQuestion(fixture.owner(), oneTick, ['Lower', 'Upper'])
+		await expect(fixture.register(getQuestionId(oneTick, ['Lower', 'Upper']))).rejects.toThrow('First outcome must be Yes')
 		await expect(fixture.register(999999999999n)).rejects.toThrow('Question rejected by admission policy')
 		const fixed = await deployContract(fixture.owner(), encodeDeployData({ abi: fixedArtifact.abi, bytecode: `0x${fixedArtifact.evm.bytecode.object}`, args: [fixture.base.genesisUniverse, [999999999999n]] }))
 		const pool = await fixture.deploySecurityPool(fixed)

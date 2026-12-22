@@ -26,7 +26,7 @@ export async function discoverSecurityPoolEventDependencies(emitter: ContractMet
 		return getAddress(value)
 	}
 	const universeArgument = (value: unknown) => {
-		if ((typeof value !== 'string' && typeof value !== 'bigint') || !/^\d+$/.test(String(value)) || BigInt(value) >= 2n ** 248n) throw new Error('Security pool capital discovery is missing its universe')
+		if ((typeof value !== 'string' && typeof value !== 'bigint') || !/^\d+$/.test(String(value)) || BigInt(value) >= 2n ** 256n) throw new Error('Security pool capital discovery is missing its universe')
 		return BigInt(value)
 	}
 	const discoverCapital = async (securityPool: Address, universe: bigint): Promise<readonly Discovery[]> => {

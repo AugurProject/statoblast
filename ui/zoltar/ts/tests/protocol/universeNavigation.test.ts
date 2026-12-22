@@ -10,8 +10,7 @@ const scalar = { numTicks: 10n ** 25n, displayValueMin: 0n, displayValueMax: 10n
 function fixture({ labelCount = 2n, scalarQuestion = false, forked = true, binaryPrefix = false } = {}, outcomeLabels?: readonly string[]) {
 	const batches: string[][] = []
 	const outcomeIndexes: bigint[] = []
-	const labelReads: (readonly unknown[])[] = []
-	const labelProbeCounts: bigint[] = []
+	const labelReads: bigint[] = []
 	const labels = (start: bigint, count: bigint) => {
 		const result: string[] = []
 		for (let index = start; index < labelCount && index < start + count; index++) {
@@ -31,13 +30,17 @@ function fixture({ labelCount = 2n, scalarQuestion = false, forked = true, binar
 					case 'zoltarQuestionData':
 						return address
 					case 'questions':
-						return ['Fork question', 'Resolve using the published measurement.', 120n, 240n, scalarQuestion ? scalar.numTicks : 0n, scalar.displayValueMin, scalar.displayValueMax, scalar.answerUnit]
+						return ['Fork question', 'Resolve using the published measurement.', 120n, 240n, scalarQuestion ? scalar.numTicks : 1n, scalar.displayValueMin, scalar.displayValueMax, scalar.answerUnit]
 					case 'questionCreatedTimestamp':
 						return 90n
-					case 'getOutcomeLabels': {
-						if (!('args' in contract) || !Array.isArray(contract.args) || typeof contract.args[2] !== 'bigint') throw new Error('Missing label probe count')
-						labelProbeCounts.push(contract.args[2])
-						return scalarQuestion ? [] : labels(0n, contract.args[2])
+					case 'getQuestionShape':
+						return { outcomeCount: labelCount, hasDisplayRange: scalarQuestion }
+					case 'getOutcomeLabel': {
+						const index = contract.args?.[1]
+						if (typeof index !== 'bigint' || index < 1n || index > labelCount) throw new Error('Bad label index')
+						labelReads.push(index)
+						if (scalarQuestion) return index === 1n ? 'Lower' : 'Upper'
+						return labels(index - 1n, 1n)[0]
 					}
 					case 'getChildUniverseId': {
 						if (!('args' in contract) || !Array.isArray(contract.args) || typeof contract.args[1] !== 'bigint') throw new Error('Missing outcome index')
@@ -51,15 +54,11 @@ function fixture({ labelCount = 2n, scalarQuestion = false, forked = true, binar
 				}
 			})
 		}),
-		readContract: createReadContractStub(async request => {
-			if (request.functionName !== 'getOutcomeLabels') throw new Error('Unexpected direct read')
-			const [, start, count] = request.args ?? []
-			if (typeof start !== 'bigint' || typeof count !== 'bigint') throw new Error('Missing label range')
-			labelReads.push([start, count])
-			return labels(start, count)
+		readContract: createReadContractStub(async () => {
+			throw new Error('Unexpected direct read')
 		}),
 	}
-	return { batches, client, labelProbeCounts, labelReads, outcomeIndexes }
+	return { batches, client, labelReads, outcomeIndexes }
 }
 
 describe('bounded child universe navigation', () => {
@@ -110,7 +109,6 @@ describe('bounded child universe navigation', () => {
 		expect(page.question?.marketType).toBe('categorical')
 		expect(page.question?.outcomeLabels).toEqual(['Invalid', 'Yes', 'No', 'Outcome 3'])
 		expect(page.question?.outcomesComplete).toBe(true)
-		expect(f.labelProbeCounts).toEqual([3n])
 	})
 
 	test.each([100n, 10n ** 25n])('categorical page reads remain bounded with %s outcomes', async labelCount => {
@@ -123,16 +121,15 @@ describe('bounded child universe navigation', () => {
 		expect(first.question?.marketType).toBe('categorical')
 		expect(first.question?.outcomesComplete).toBe(false)
 		expect(first.question?.outcomeLabels).toEqual(['Invalid', ...Array.from({ length: 9 }, (_, index) => `Outcome ${index + 1}`)])
-		expect(f.batches.map(batch => batch.length)).toEqual([2, 3, 10, 10])
-		expect(f.labelProbeCounts).toEqual([3n])
-		expect(f.labelReads).toEqual([[0n, 11n]])
+		expect(f.batches.map(batch => batch.length)).toEqual([2, 3, 9, 10, 10])
+		expect(f.labelReads).toEqual(Array.from({ length: 9 }, (_, i) => BigInt(i + 1)))
 		const next = await loadUniverseOutcomePage(f.client, address, 0n, 10n)
 		expect(next.choices[0]?.label).toBe('Outcome 10: Outcome 10')
 		expect(next.choices[9]?.label).toBe('Outcome 19: Outcome 19')
 		expect(next.question?.outcomeLabels).toEqual(Array.from({ length: 10 }, (_, index) => `Outcome ${index + 10}`))
 		expect(next.question?.outcomesComplete).toBe(false)
 		expect(next.question?.description).toBe(first.question?.description)
-		expect(f.labelReads[1]).toEqual([9n, 11n])
+		expect(f.labelReads.slice(9)).toEqual(Array.from({ length: 10 }, (_, i) => BigInt(i + 10)))
 	})
 
 	test('categorical final and empty pages never reinterpret a question as scalar', async () => {
@@ -153,12 +150,11 @@ describe('bounded child universe navigation', () => {
 		const f = fixture({ scalarQuestion: true })
 		const page = await loadUniverseOutcomePage(f.client, address, 0n, 0n)
 		expect(page.choices).toEqual([])
-		expect(page.question).toMatchObject({ ...scalar, marketType: 'scalar', description: 'Resolve using the published measurement.', startTime: 120n, endTime: 240n, createdAt: 90n, outcomeLabels: [], outcomesComplete: true })
+		expect(page.question).toMatchObject({ ...scalar, marketType: 'scalar', description: 'Resolve using the published measurement.', startTime: 120n, endTime: 240n, createdAt: 90n, outcomeLabels: ['Lower', 'Upper'], outcomesComplete: true })
 		expect(page.hasNextPage).toBe(false)
 		expect(f.outcomeIndexes).toEqual([])
-		expect(f.batches.map(batch => batch.length)).toEqual([2, 3])
-		expect(f.labelProbeCounts).toEqual([3n])
-		expect(f.labelReads).toEqual([])
+		expect(f.batches.map(batch => batch.length)).toEqual([2, 3, 2])
+		expect(f.labelReads).toEqual([1n, 2n])
 	})
 
 	test('resolves only the selected scalar child, including Invalid and both endpoints', async () => {

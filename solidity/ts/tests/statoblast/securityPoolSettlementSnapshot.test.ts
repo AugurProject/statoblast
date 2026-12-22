@@ -24,7 +24,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await fixture.mint()
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
-		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint248)').slice(0, 10))
+		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint256)').slice(0, 10))
 		const expected = [
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
 			[claimLedger, 'checkpointFees(uint64,uint48)'],
@@ -63,8 +63,8 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const hash = await redeemCompleteSet(client, question, 4n * unit)
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const calls = traceCalls(trace)
-		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint248)').slice(0, 10))
-		await expectCheckpointedBurn(client, calls, fixture.underwriterLedger, token, settlement, 'burnCompleteSets(uint248,address,uint256)')
+		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint256)').slice(0, 10))
+		await expectCheckpointedBurn(client, calls, fixture.underwriterLedger, token, settlement, 'burnCompleteSets(uint256,address,uint256)')
 		const capital = fixture.underwriterLedger
 		const expected = [
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
@@ -73,7 +73,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[claimLedger, 'finalizeQuestion(uint64,uint256,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
-			[token, 'burnCompleteSets(uint248,address,uint256)'],
+			[token, 'burnCompleteSets(uint256,address,uint256)'],
 			[settlement, 'redeemQuestionSettlement(address,uint256)'],
 			[claimLedger, 'redeem(uint64,uint256,uint256,uint48)'],
 			[collateral, 'transfer(address,uint256)'],

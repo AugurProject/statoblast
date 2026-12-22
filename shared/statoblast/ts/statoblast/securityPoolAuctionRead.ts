@@ -13,23 +13,23 @@ const abi = parseAbi([
 	'function lens() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function minimumCommitmentRawCollateral() view returns (uint256)',
-	'function branches(uint248 universeId) view returns (uint248 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,bool prepared,bool started,address repairAuction,uint64 fixedRoot)',
+	'function branches(uint256 universeId) view returns (uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,bool prepared,bool started,address repairAuction,uint64 fixedRoot)',
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function factory() view returns (address)',
 	'function forkController() view returns (address)',
 	'function securityPool() view returns (address)',
 	'function zoltar() view returns (address)',
-	'function repairAuctions(uint248 universeId) view returns (address)',
-	'function underwriterLedger(uint248 universeId) view returns (address)',
-	'function priceFeed(uint248 universeId) view returns (address)',
-	'function oracleExposure(uint248 universeId) view returns (uint256)',
-	'function getRepToken(uint248 universeId) view returns (address)',
-	'function getForkTime(uint248 universeId) view returns (uint256)',
+	'function repairAuctions(uint256 universeId) view returns (address)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
+	'function priceFeed(uint256 universeId) view returns (address)',
+	'function oracleExposure(uint256 universeId) view returns (uint256)',
+	'function getRepToken(uint256 universeId) view returns (address)',
+	'function getForkTime(uint256 universeId) view returns (uint256)',
 	'function forkAuthority() view returns (address)',
 	'function capital() view returns (address)',
 	'function repToken() view returns (address)',
-	'function universeId() view returns (uint248)',
+	'function universeId() view returns (uint256)',
 	'function closesAt() view returns (uint256)',
 	'function inventoryAttoRep() view returns (uint256)',
 	'function shortfallRawCollateral() view returns (uint256)',
@@ -84,7 +84,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	const { client } = parameters
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
 	const bidder = decodeAddress(parameters.bidder, 'Bidder')
-	const universeId = decodeUint(parameters.universeId, 'Universe', 248)
+	const universeId = decodeUint(parameters.universeId, 'Universe', 256)
 	const bidStart = decodeUint(parameters.bidStart ?? 0n, 'Bid page start')
 	const pageSize = parameters.bidCount ?? 16
 	if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 64) throw new Error('Choose between 1 and 64 bids per page.')
@@ -181,10 +181,10 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			decodeAddress(fork, 'Auction fork contract') !== controller ||
 			decodeAddress(root, 'Auction security pool') !== securityPool ||
 			decodeAddress(capital, 'Auction capital') !== underwriterLedger ||
-			decodeUint(child, 'Auction universe', 248) !== universeId ||
+			decodeUint(child, 'Auction universe', 256) !== universeId ||
 			decodeAddress(capitalRoot, 'Capital security pool') !== securityPool ||
 			decodeAddress(capitalProtocol, 'universe contract for pool capital') !== zoltar ||
-			decodeUint(capitalChild, 'Capital universe', 248) !== universeId ||
+			decodeUint(capitalChild, 'Capital universe', 256) !== universeId ||
 			decodeAddress(capitalToken, 'Capital REP') !== repToken ||
 			decodeAddress(capitalFork, 'Fork contract for pool capital') !== controller
 		)

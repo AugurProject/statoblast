@@ -26,16 +26,16 @@ contract EscalationGameSecurityPoolClockHarness is EscalationGameProofTestQuesti
 	function reporters() external view override returns (address) {
 		return address(reporterLedger);
 	}
-	function securityPoolTime(uint248) public view override returns (uint48) {
+	function securityPoolTime(uint256) public view override returns (uint48) {
 		return block.timestamp < activatedAt ? inheritedTime : uint48(inheritedTime + 1 + block.timestamp - activatedAt);
 	}
-	function nativeTimeForSecurityPoolTime(uint248, uint48 timestamp) external view override returns (uint48) {
+	function nativeTimeForSecurityPoolTime(uint256, uint48 timestamp) external view override returns (uint48) {
 		return timestamp <= inheritedTime ? activatedAt - 1 : activatedAt - 1 + timestamp - inheritedTime;
 	}
-	function forkSecurityPoolTime(uint248) external view returns (uint48) {
+	function forkSecurityPoolTime(uint256) external view returns (uint48) {
 		return securityPoolTime(0);
 	}
-	function fixedQuestionFinalAfter(uint248, uint256) external view override returns (uint48) {
+	function fixedQuestionFinalAfter(uint256, uint256) external view override returns (uint48) {
 		return inheritedTime;
 	}
 	function registerReporterGame(address game) external override {

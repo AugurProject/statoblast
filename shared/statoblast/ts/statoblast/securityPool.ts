@@ -59,7 +59,7 @@ export function validateSecurityPoolEconomics(config: SecurityPoolEconomicsConfi
 const securityPoolFactoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 // These static named groups retain the original twelve-word configuration encoding.
 const securityPoolConfigurationParameters = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address questionAdmissionPolicy,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 
 /** Every security pool is a clone that binds one word per configuration member. */
@@ -88,7 +88,7 @@ export function buildSecurityPoolDeploymentRequest(parameters: { owner: Address;
 	if (parameters.origin.minimumReportCollateral === 0n) throw new Error('Report collateral floor must be positive.')
 	address(parameters.owner, 'Owner')
 	address(parameters.factory, 'Security pool deployment contract')
-	uint(parameters.origin.universeId, 248, 'Origin universe')
+	uint(parameters.origin.universeId, 256, 'Origin universe')
 	uint(parameters.origin.securityMultiplierBps, 256, 'Security multiplier')
 	uint(parameters.origin.reportPriorityFeeAttoEthPerGas, 256, 'Report priority fee')
 	if (parameters.origin.securityMultiplierBps < minimumSecurityMultiplierBps) throw new Error(`Security multiplier must be at least ${formatUnits(minimumSecurityMultiplierBps, 2)}%.`)

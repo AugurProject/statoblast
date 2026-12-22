@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import type { Address, WalletClient } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import type { DeploymentConfiguration } from './config.js'
@@ -9,8 +10,8 @@ import { loadTransactionFeeMarket, loadRedemptionPayout, sellHoldingFeeBlocker }
 const questionLedgerAbi = statoblast_questions_QuestionLedger_QuestionLedger.abi
 
 export function outcomeValue(outcome: ShareOutcome) {
-	if (outcome === 'INVALID') return 0n
-	return outcome === 'YES' ? 1n : 2n
+	if (outcome === 'INVALID') return 0
+	return outcome === 'YES' ? 1 : 2
 }
 
 function normalizeForkOutcomeIndexes(targetOutcomeIndexes: readonly bigint[]) {
@@ -49,7 +50,7 @@ export async function simulateSettlement(
 			result: simulation,
 		} = await simulateWithDeadline(client, expiry, async (block, deadline) => {
 			const feeMarket = await loadTransactionFeeMarket(client, market, block.blockNumber, block.blockTimestamp)
-			const invalidTokenId = market.universeId << 8n
+			const invalidTokenId = getShareId(market.universeId, 0)
 			const estimatedRawCollateralOut = await loadRedemptionPayout(client, market, amount, block.blockNumber)
 			const minimumRawCollateral = minimumAfterSlippage(estimatedRawCollateralOut, slippageBps)
 			const feeBlocker = sellHoldingFeeBlocker(feeMarket, amount, minimumRawCollateral, deadline, estimatedRawCollateralOut)
@@ -60,7 +61,7 @@ export async function simulateSettlement(
 				address: market.shareToken,
 				functionName: 'safeBatchTransferFrom',
 				account,
-				args: [account, shareOperationRouter(configuration), [invalidTokenId, invalidTokenId | 1n, invalidTokenId | 2n], [amount, amount, amount], data],
+				args: [account, shareOperationRouter(configuration), [invalidTokenId, getShareId(market.universeId, 1), getShareId(market.universeId, 2)], [amount, amount, amount], data],
 				blockNumber: block.blockNumber,
 			})
 			void simulation
@@ -80,7 +81,6 @@ export async function simulateSettlement(
 	if (parameters.sourceOutcome === undefined || parameters.targetOutcomeIndexes === undefined) throw new Error('Select a share and at least one child universe')
 	const sourceOutcome = parameters.sourceOutcome
 	const targetOutcomeIndexes = normalizeForkOutcomeIndexes(parameters.targetOutcomeIndexes)
-	const sourceTokenId = (market.universeId << 8n) | outcomeValue(sourceOutcome)
-	const { blockNumber, blockHash } = await stableSimulation(client, async block => await client.simulateContract({ abi: shareTokenAbi, address: market.shareToken, functionName: 'migrate', account, args: [sourceTokenId, targetOutcomeIndexes], blockNumber: block.blockNumber }))
+	const { blockNumber, blockHash } = await stableSimulation(client, async block => await client.simulateContract({ abi: shareTokenAbi, address: market.shareToken, functionName: 'migrate', account, args: [market.universeId, outcomeValue(sourceOutcome), targetOutcomeIndexes], blockNumber: block.blockNumber }))
 	return { blockNumber, blockHash, operation, market, sourceOutcome, targetOutcomeIndexes }
 }

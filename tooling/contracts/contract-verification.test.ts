@@ -59,11 +59,11 @@ test('manifest parsing rejects a different genesis outcome', async () => {
 	expect(() => parseDeploymentManifest(manifest, 'sepolia', 'yes')).toThrow('Expected yes genesis outcome, received no')
 })
 
-test('verification does not require a deployment for the internal scalar library', async () => {
+test('verification uses the question registry for scalar questions', async () => {
 	const artifactLookup = await loadRealArtifactLookup()
 	for (const networkId of ['mainnet', 'sepolia'] as const) {
 		const manifest = await loadRealManifest(networkId)
-		const plan = buildVerificationPlan({ ...manifest, deploymentSteps: manifest.deploymentSteps.filter(step => step.id !== 'scalarOutcomes') }, artifactLookup)
+		const plan = buildVerificationPlan(manifest, artifactLookup)
 		expect(plan.jobs.some(job => job.id === 'scalarOutcomes')).toBe(false)
 		expect(plan.jobs.some(job => job.id === 'zoltarQuestionData')).toBe(true)
 	}

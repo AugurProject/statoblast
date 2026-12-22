@@ -11,7 +11,7 @@ test('exact token amounts reject negative, exponential and overprecision values'
 test('question and universe inputs enforce their actual unsigned widths', () => {
 	expect(securityPoolUnsignedId('0x10')).toBe(16n)
 	expect(securityPoolUnsignedId(String((1n << 256n) - 1n))).toBe((1n << 256n) - 1n)
-	expect(securityPoolUnsignedId(String(1n << 248n), 248)).toBeUndefined()
+	expect(securityPoolUnsignedId(String(1n << 256n), 256)).toBeUndefined()
 	for (const value of ['', '-1', '+1', '1e3', '1.2', '0x', String(1n << 256n)]) expect(securityPoolUnsignedId(value)).toBeUndefined()
 })
 

@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { getEscalationGameDeposits } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepToken } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
@@ -187,11 +188,11 @@ describe('Statoblast: privileged authorization matrix', () => {
 		assert.strictEqual(await canonicalLedger(fixture.genesisUniverse), questionLedger)
 		assert.strictEqual(await canonicalLedger(childUniverse), zeroAddress)
 		const attacker = createWriteClient(mockWindow, TEST_ADDRESSES[1])
-		const tokenId = (fixture.genesisUniverse << 8n) | 1n
+		const tokenId = getShareId(fixture.genesisUniverse, 1)
 		const supplyBefore = await shareTokenSupply(client, shareToken, tokenId)
 		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'mintCompleteSets', args: [fixture.genesisUniverse, attacker.account.address, 1n] }), /ShareToken caller is not authorized to mint complete sets/)
 		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnCompleteSets', args: [fixture.genesisUniverse, client.account.address, 1n] }), /ShareToken caller is not authorized to burn complete sets/)
-		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnTokenId', args: [tokenId, client.account.address] }), /ShareToken caller is not authorized to burn this token id/)
+		await assert.rejects(attacker.writeContract({ abi: tokenAbi, address: shareToken, functionName: 'burnTokenId', args: [fixture.genesisUniverse, 1, client.account.address] }), /ShareToken caller is not authorized to burn this token id/)
 		assert.strictEqual(await shareTokenSupply(client, shareToken, tokenId), supplyBefore)
 	})
 

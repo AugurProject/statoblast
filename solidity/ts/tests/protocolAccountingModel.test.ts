@@ -1,3 +1,4 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
@@ -103,7 +104,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 					for (const id of ids) await chain.materialize(await chain.poolOf(q, source), id)
 					for (const outcome of OUTCOMES) {
 						await chain.migrateShares(trader, source, outcome, targets, q)
-						await expect(trader.simulateContract({ ...chain.shares(q), functionName: 'migrate', args: [source * 256n + BigInt(outcome), targets.map(BigInt)] })).rejects.toThrow('ShareToken has no new shares to migrate')
+						await expect(trader.simulateContract({ ...chain.shares(q), functionName: 'migrate', args: [source, shareOutcome(outcome), targets.map(BigInt)] })).rejects.toThrow('ShareToken has no new shares to migrate')
 						for (const id of ids) expect(await chain.shareBalance(trader.account.address, id, outcome, q)).toBe(model.shares(id, q))
 					}
 				}

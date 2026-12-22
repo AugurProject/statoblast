@@ -17,7 +17,7 @@ function fixture({ forked = false, reporting = false, nonDecision = false, missi
 		},
 		readContract: async request => {
 			reads.push(request.functionName)
-			if (request.functionName !== 'getOutcomeLabels') expect(request.blockNumber).toBe(99n)
+			expect(request.blockNumber).toBe(99n)
 			switch (request.functionName) {
 				case 'shareToken':
 					return token
@@ -35,22 +35,21 @@ function fixture({ forked = false, reporting = false, nonDecision = false, missi
 					return 3n
 				case 'questions':
 					return ['Question', 'Description', 1n, 2n, 2n, 0n, 2000n, '']
-				case 'getOutcomeLabels':
-					return ['Invalid', 'Yes', 'No']
+				case 'getQuestionsByIds':
+					return [{ exists: true, createdAt: 1n, outcomeCount: 2n, question: { title: 'Question', description: 'Description', startTime: 1n, endTime: 2000n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' } }]
 				default:
 					throw new Error(`Unexpected read ${request.functionName}`)
 			}
 		},
 		multicall: async request => {
-			if (request.contracts[0]?.functionName !== 'questions') expect(request.blockNumber).toBe(99n)
+			expect(request.blockNumber).toBe(99n)
+			if (request.contracts[0]?.functionName === 'getOutcomeLabel') return ['Yes', 'No']
 			return request.contracts.map(call => {
 				reads.push(call.functionName)
 				if (call.functionName === 'isSecurityPool') return { status: 'success', result: true }
 				if (call.functionName === 'getQuestionLedger') return { status: 'success', result: owner }
 				if (call.functionName === 'questionId') return deployment.questionId
 				if (call.functionName === 'initialReportingResponseWindow') return 172_800n
-				if (call.functionName === 'questions') return ['Question', 'Description', 1n, 2000n, 2n, 0n, 2000n, '']
-				if (call.functionName === 'questionCreatedTimestamp') return 1n
 				if (call.functionName === 'securityPoolOf') return missingSecurityPool ? zeroAddress : securityPool
 				if (call.functionName === 'escalationGame') return reporting ? token : zeroAddress
 				if (call.functionName === 'systemState') return 0n

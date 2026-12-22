@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 library UniverseIds {
-	function child(uint248 universeId, uint256 outcomeIndex) internal pure returns (uint248) {
-		return uint248(uint256(keccak256(abi.encode(universeId, outcomeIndex))));
+	function child(uint256 universeId, uint256 outcomeIndex) internal pure returns (uint256) {
+		return uint256(keccak256(abi.encode(universeId, outcomeIndex)));
 	}
 }

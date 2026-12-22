@@ -21,17 +21,18 @@ const repTokenAddress = getAddress('0x00000000000000000000000000000000000000e8')
 const questionEndTime = 1n
 const missingForkContinuationGetterMessage = 'The contract function "forkContinuation" returned no data ("0x"). The contract does not have the function "forkContinuation".'
 
+const questionResult = { exists: true, createdAt: 10n, outcomeCount: 2n, question: { title: 'Question', description: 'Description', startTime: 1n, endTime: 2n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' } }
+
 // Mocks the reads behind loadReportingDetails for an active escalation game; deposit pages come from the supplied reader.
 function createActiveReportingClient(getDeposits: (outcomeIndex: number, startIndex: bigint) => unknown, continuation?: { resumedAt: bigint; fixedOutcome: number }) {
-	const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 	return testDouble<Parameters<typeof loadReportingDetails>[0]>({
 		getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 		getBlockNumber: async () => 88n,
 		getCode: async () => '0x1234' as Hex,
 		multicall: createMulticallStub(async request => {
+			if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 			const functionName = getContractFunctionName(request.contracts[0])
 			if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-			if (functionName === 'questions') return [questionTuple, 10n]
 			if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 150n, 3n, 0n, false]
 			throw new Error(`Unexpected multicall contract: ${functionName}`)
 		}),
@@ -52,7 +53,7 @@ function createActiveReportingClient(getDeposits: (outcomeIndex: number, startIn
 			if (request.functionName === 'getForkTime') return 0n
 			if (request.functionName === 'canTriggerOwnFork') return continuation === undefined || continuation.fixedOutcome === 3
 			if (request.functionName === 'hasReachedNonDecision') return true
-			if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+			if (request.functionName === 'getQuestionsByIds') return [questionResult]
 			if (request.functionName === 'getForkThresholdAttoRep') return 100n
 			if (request.functionName === 'escalationGame') return escalationGameAddress
 			if (request.functionName === 'forkContinuation') return continuation !== undefined
@@ -95,17 +96,17 @@ describe('reporting protocol client', () => {
 	})
 
 	test.each([0, 1, 2])('blocks the first report for an inherited fixed outcome before finalization in ledger state %i', async systemState => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				if (getContractFunctionName(request.contracts[0]) === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, systemState, 3n, alternateQuestionLedgerAddress]
-				return [questionTuple, 10n]
+				throw new Error('Unexpected reporting multicall')
 			}),
 			readContract: createReadContractStub(async request => {
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'hasInheritedForkOutcome') {
 					expect(request.address).toBe(questionLedgerAddress)
 					expect('blockNumber' in request && request.blockNumber).toBe(88n)
@@ -153,6 +154,7 @@ describe('reporting protocol client', () => {
 			...base,
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: ++head }),
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				if (getContractFunctionName(request.contracts[0]) === 'questionId') {
 					const game = (request.blockNumber ?? head) >= blockNumber ? escalationGameAddress : zeroAddress
 					return [1n, game, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
@@ -479,7 +481,6 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps proof deposits visible after optional unresolved parent escalation-deposit accounting cleanup', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ed')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const poolHeldVaultRepBackingAttoRep = 70n
 		const escrowedRep = 30n
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
@@ -487,10 +488,10 @@ describe('reporting protocol client', () => {
 			getBlockNumber: async () => 1n,
 			getCode: async () => '0x1234' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') {
 					const outcome = request.contracts[0]?.args?.[1]
 					return [outcome === 1 ? 30n : 0n]
@@ -529,7 +530,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'securityVaults') return [100n, 0n, 0n, 0n, 0n]
 				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [true, escrowedRep, [false, true, false]]
 				if (request.functionName === 'backingUnitsToAttoRep') return poolHeldVaultRepBackingAttoRep
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'getDeposits') {
 					const args = request.args
 					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
@@ -554,16 +555,15 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails marks unrelated external-fork unresolved parent deposits as migration-required, not withdrawable', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ef')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 1n }),
 			getBlockNumber: async () => 1n,
 			getCode: async () => '0x1234' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') {
 					const outcome = request.contracts[0]?.args?.[1]
 					return [outcome === 1 ? 30n : 0n]
@@ -601,7 +601,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'disputeStakedRepByVaultAttoRep') return 9n
 				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
 				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [false, 0n, [false, false, false]]
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'getDeposits') {
 					const args = request.args
 					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
@@ -634,16 +634,15 @@ describe('reporting protocol client', () => {
 		{ blockTimestamp: 500n + 4_838_400n + 1n, forkActivationTime: 500n, expected: 'migration-required' },
 		{ blockTimestamp: 123n + 4_838_400n + 1n, forkActivationTime: 0n, expected: 'migration-required' },
 	] as const)('loadReportingDetails keeps inherited settlement available independently of old per-vault migration deadlines ($forkActivationTime, $blockTimestamp)', async ({ blockTimestamp, forkActivationTime, expected }) => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const forkDataReads: unknown[] = []
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(blockTimestamp), number: 88n }),
 			getBlockNumber: async () => 1n,
 			getCode: async () => '0x1234' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const functionName = getContractFunctionName(request.contracts[0])
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
 			}),
 			readContract: createReadContractStub(async request => {
@@ -660,7 +659,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'hasReachedNonDecision') return false
 				if (request.functionName === 'forkContinuation') return false
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'getDeposits') return []
 				if (request.functionName === 'forkData') {
 					forkDataReads.push(request.args)
@@ -679,16 +678,15 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps parent settlement locked when the unrelated external fork happened after escalation ended', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ee')
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			getCode: async () => '0x1234' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') return [0n]
 				if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 99n, 3n, 120n, false]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
@@ -722,7 +720,7 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'disputeStakedRepByVaultAttoRep') return 9n
 				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
 				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [false, 0n, [false, false, false]]
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'getDeposits') {
 					const args = request.args
 					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
@@ -743,16 +741,15 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails keeps pool-level finality and previews the live reduced bond when no game exists', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			getCode: async () => '0x' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, 0n, 1n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
 			}),
 			readContract: createReadContractStub(async request => {
@@ -766,7 +763,7 @@ describe('reporting protocol client', () => {
 					expect(request.args).toEqual([vaultAddress, questionLedgerAddress])
 					return 0n
 				}
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				throw new Error(`Unexpected readContract function: ${request.functionName}`)
 			}),
 		})
@@ -785,22 +782,21 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails skips forkContinuation when escalation game code is missing', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		let forkContinuationRead = false
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			getCode: async () => '0x' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
 			}),
 			readContract: createReadContractStub(async request => {
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'forkContinuation') {
 					forkContinuationRead = true
 					throw new Error(missingForkContinuationGetterMessage)
@@ -816,21 +812,20 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails requires the forkContinuation getter for deployed escalation games', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			getCode: async () => '0x1234' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
 			}),
 			readContract: createReadContractStub(async request => {
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				if (request.functionName === 'forkContinuation') throw new Error(missingForkContinuationGetterMessage)
 				throw new Error(`Unexpected readContract function: ${request.functionName}`)
 			}),
@@ -840,22 +835,21 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails keeps a known child outcome locked until the pool becomes operational', async () => {
-		const questionTuple = ['Question', 'Description', 1n, 2n, 2n, 0n, 100n, ''] as const
 		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
 			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
 			getBlockNumber: async () => 88n,
 			getCode: async () => '0x' as Hex,
 			multicall: createMulticallStub(async request => {
+				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				const firstContract = request.contracts[0]
 				const functionName = getContractFunctionName(firstContract)
 				if (functionName === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, 2n, 1n, zeroAddress]
-				if (functionName === 'questions') return [questionTuple, 10n]
 				throw new Error(`Unexpected multicall contract: ${functionName}`)
 			}),
 			readContract: createReadContractStub(async request => {
 				if (request.functionName === 'getForkThresholdAttoRep') return 100n
 				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'getOutcomeLabels') return ['Yes', 'No']
+				if (request.functionName === 'getQuestionsByIds') return [questionResult]
 				throw new Error(`Unexpected readContract function: ${request.functionName}`)
 			}),
 		})

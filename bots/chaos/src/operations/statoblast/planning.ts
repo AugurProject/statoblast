@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { ONE_TOKEN, allowance, amount, encodeStep, erc20AllowanceEvidence, eventTopic, optionAmount, planBase, tokenInventory } from '../planning.ts'
 
 import type { EcosystemSnapshot, OperationContinuationContext, OperationEvidence, OperationPlan, PlanningOptions, PoolSnapshot } from '../types.ts'
@@ -30,7 +31,7 @@ export const ERC20_TRANSFER_SIGNATURE = 'Transfer(address,address,uint256)'
 
 export const ERC20_TRANSFER_ABI = 'event Transfer(address indexed from, address indexed to, uint256 value)'
 
-export const shareTokenId = (universeId: string, outcome: number) => (amount(universeId) << 8n) | BigInt(outcome)
+export const shareTokenId = (universeId: string, outcome: number) => getShareId(amount(universeId), outcome)
 
 export const compareDecimalStrings = (left: string, right: string) => compareBigint(BigInt(left), BigInt(right))
 

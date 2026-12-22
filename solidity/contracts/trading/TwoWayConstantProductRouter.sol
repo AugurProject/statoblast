@@ -269,7 +269,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 			// Derive metadata only after the configured factory's registry authenticates this ledger.
 			require(factory.securityPoolFactory().securityPoolOf(request.questionLedger) != address(0), 'Noncanonical question ledger');
 		}
-		uint248 universe = request.questionLedger.universeId();
+		uint256 universe = request.questionLedger.universeId();
 		context.shareToken = address(request.questionLedger.shareToken());
 		(context.invalidTokenId, context.yesTokenId, context.noTokenId) = _tokenIds(universe);
 		context.request = request;
@@ -345,7 +345,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		// Quote after the same-block capital/fee checkpoint used by purchase.
 		questionLedger.refreshSecurityPoolFees();
 		ISecurityPool securityPool = ISecurityPool(root);
-		uint248 universe = questionLedger.universeId();
+		uint256 universe = questionLedger.universeId();
 		uint256 questionId = questionLedger.questionId();
 		uint256 fee = securityPool.collateralCustody().purchaseQuote(universe, questionId, cash);
 		spent = cash + fee;
@@ -406,7 +406,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		balances.noShares = callbackShareToken.balanceOf(address(this), noId);
 	}
 
-	function _tokenIds(uint248 universe) private pure returns (uint256 invalidId, uint256 yesId, uint256 noId) {
+	function _tokenIds(uint256 universe) private pure returns (uint256 invalidId, uint256 yesId, uint256 noId) {
 		invalidId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.Invalid);
 		yesId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.Yes);
 		noId = TokenId.getTokenId(universe, BinaryOutcomes.BinaryOutcome.No);

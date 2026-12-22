@@ -9,7 +9,7 @@ import { ISecurityPoolRepairAuctionCapital } from '../../statoblast/interfaces/I
 /// @dev Acts as pool, capital, feed and coordinator for real auction clones with controlled inventory and quotes.
 /// Multiplier `grid * 10000` makes a lot of size L require ceil(L * price / 1e18) REP grid units.
 contract RepairAuctionTestHarness {
-	uint248 public constant UNIVERSE = 1;
+	uint256 public constant UNIVERSE = 1;
 	IERC20 public immutable collateralToken;
 	address private immutable implementation;
 	uint256 public minimumCommitmentRawCollateral;
@@ -60,13 +60,13 @@ contract RepairAuctionTestHarness {
 	}
 
 	// Security pool, underwriter ledger and price feed views the auction reads.
-	function underwriterLedger(uint248) external view returns (address) {
+	function underwriterLedger(uint256) external view returns (address) {
 		return address(this);
 	}
-	function priceFeed(uint248) external view returns (address) {
+	function priceFeed(uint256) external view returns (address) {
 		return address(this);
 	}
-	function oracleExposure(uint248) external view returns (uint256) {
+	function oracleExposure(uint256) external view returns (uint256) {
 		return exposure;
 	}
 	function setClosingQuote(uint256 timestamp, uint256 validUntil, uint256 collateralLimit, uint256 repLimit) external {

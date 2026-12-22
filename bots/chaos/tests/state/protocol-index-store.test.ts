@@ -33,7 +33,7 @@ function address(value: number) {
 }
 
 function childUniverseId(universeId: string, outcomeIndex: string) {
-	return (BigInt(keccak256(encodeAbiParameters([{ type: 'uint248' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))) & ((1n << 248n) - 1n)).toString()
+	return BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [BigInt(universeId), BigInt(outcomeIndex)]))).toString()
 }
 
 function report(openOracle: `0x${string}`) {

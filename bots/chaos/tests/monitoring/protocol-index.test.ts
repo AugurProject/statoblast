@@ -91,7 +91,7 @@ function packedReport(
 	return bytesToHex(bytes)
 }
 
-const migrationRepSplitTopic = keccak256(toHex('MigrationRepSplit(address,uint248,uint256,uint248,uint256,uint256)'))
+const migrationRepSplitTopic = keccak256(toHex('MigrationRepSplit(address,uint256,uint256,uint256,uint256,uint256)'))
 const reportSubmittedTopic = keccak256(toHex('ReportSubmitted(uint256,bytes)'))
 const reportSettledTopic = keccak256(toHex('ReportSettled(uint256)'))
 const ethRefundDeferredTopic = keccak256(toHex('BidSettled(uint256,address,uint256,uint256)'))

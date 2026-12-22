@@ -16,7 +16,7 @@ const economics: SecurityPoolEconomicsConfig = {
 }
 // The creator-chosen configuration every security pool clone binds.
 const configurationInputs = parseAbiParameters(
-	'(address collateralToken,uint256 minimumReportCollateral,uint248 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
+	'(address collateralToken,uint256 minimumReportCollateral,uint256 universeId,uint256 securityMultiplierBps,uint256 reportPriorityFeeAttoEthPerGas) origin,address admission,(uint256 annualFeeBps,uint256 minimumPurchaseFeeRawCollateral,uint256 minimumCommitmentRawCollateral,uint256 minimumOutcomeRate,uint48 purchaseFeePeriod,uint48 resolutionFeePeriod) economics',
 )
 const factoryAbi = parseAbi(['function deploySecurityPool(bytes configuration) returns (address securityPool)'])
 const topic = (value: Address) => encodeAbiParameters(parseAbiParameters('address'), [value])
@@ -37,10 +37,10 @@ describe('shared capital security pool deployment', () => {
 		expect(decodeFunctionData({ abi: factoryAbi, data: request.data })).toEqual({ functionName: 'deploySecurityPool', args: [configuration] })
 	})
 
-	for (const universeId of [0n, (1n << 248n) - 1n]) {
+	for (const universeId of [0n, (1n << 256n) - 1n]) {
 		test(`named configuration groups retain the flat wire encoding at universe ${universeId}`, () => {
 			const request = buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, universeId } })
-			const flat = encodeAbiParameters(parseAbiParameters('address,uint256,uint248,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48'), [
+			const flat = encodeAbiParameters(parseAbiParameters('address,uint256,uint256,uint256,uint256,address,uint256,uint256,uint256,uint256,uint48,uint48'), [
 				origin.collateralToken,
 				origin.minimumReportCollateral,
 				universeId,
@@ -99,7 +99,7 @@ describe('shared capital security pool deployment', () => {
 	})
 
 	test('validates explicit universe, security multiplier and oracle priority fee without a seed pool', () => {
-		for (const universeId of [-1n, 1n << 248n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, universeId } })).toThrow('Origin universe')
+		for (const universeId of [-1n, 1n << 256n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, universeId } })).toThrow('Origin universe')
 		for (const securityMultiplierBps of [0n, 10_000n, 10_001n, 10_499n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps } })).toThrow('Security multiplier must be at least 105%.')
 		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps: 10_500n } })).not.toThrow()
 		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, reportPriorityFeeAttoEthPerGas: 0n } })).toThrow('positive')

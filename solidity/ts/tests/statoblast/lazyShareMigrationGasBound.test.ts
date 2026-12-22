@@ -1,3 +1,4 @@
+import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
@@ -45,7 +46,7 @@ describe('Statoblast: lazy share migration into an unprepared fork branch', () =
 		const forkTime = await e2e.forkOn(fixture.owner(), universe, await e2e.unrelatedQuestion('Outsider fork for migration gas'))
 		await fixture.base.mockWindow.setTime(forkTime + 9n * WEEK + 5n)
 		const shares = e2e.shares(questionId)
-		const migrate = encodeFunctionData({ abi: shares.abi, functionName: 'migrate', args: [universe * 256n + BigInt(INVALID), [BigInt(YES)]] })
+		const migrate = encodeFunctionData({ abi: shares.abi, functionName: 'migrate', args: [universe, shareOutcome(INVALID), [BigInt(YES)]] })
 
 		// Nothing prepared: migration refuses with the missing step instead of running the fork bootstrap.
 		expect(await callFailure(holder, shares.address, migrate, TRANSACTION_GAS_CAP)).toContain(BRANCH_NOT_ACTIVE)

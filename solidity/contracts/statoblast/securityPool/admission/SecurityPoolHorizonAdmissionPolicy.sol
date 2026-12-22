@@ -18,11 +18,11 @@ contract SecurityPoolHorizonAdmissionPolicy is ISecurityPoolQuestionAdmissionPol
 		maximumQuestionHorizonSeconds = horizon;
 	}
 
-	function isQuestionAllowed(address securityPool, uint248 universeId, uint256 questionId) external view returns (bool) {
+	function isQuestionAllowed(address securityPool, uint256 universeId, uint256 questionId) external view returns (bool) {
 		ISecurityPool pool = ISecurityPool(securityPool);
 		if (universeId != pool.originUniverseId()) return false;
 		if (address(pool.factory().getQuestionLedger(securityPool, questionId, universeId)) != address(0)) return true;
-		if (questionData.questionCreatedTimestamp(questionId) == 0) return false;
+		if (questionData.maxAnswer(questionId) == 0) return false;
 		uint256 end = questionData.getQuestionEndDate(questionId);
 		return end > block.timestamp && end - block.timestamp <= maximumQuestionHorizonSeconds;
 	}

@@ -53,7 +53,7 @@ contract QuestionForker {
 
 	/// @notice Returns the reporter ledger a caller of `forkZoltarWithOwnEscalationGame` must approve and the REP it pulls from that caller.
 	function getOwnForkAdmissionShortfall(IQuestionLedger questionLedger) external view returns (address reporterLedger, uint256 shortfallAttoRep) {
-		uint248 universeId = questionLedger.universeId();
+		uint256 universeId = questionLedger.universeId();
 		SecurityPoolReporterLedger reporters = ISecurityPool(questionLedger.securityPoolFactory().securityPoolOf(questionLedger)).reporters();
 		reporterLedger = address(reporters);
 		shortfallAttoRep = reporters.forkAdmissionShortfallAttoRep(universeId, questionLedger.questionId());
@@ -65,7 +65,7 @@ contract QuestionForker {
 	/// otherwise the ledger in the nearest ancestor universe. A target that forked before this question was
 	/// materialized there cannot activate a live question: it reverts when `requireActivation`, otherwise it leaves
 	/// the prepared, forked ledger for share migration.
-	function materialize(IQuestionLedger questionLedger, uint248 targetUniverse, bool requireActivation) external returns (IQuestionLedger child) {
+	function materialize(IQuestionLedger questionLedger, uint256 targetUniverse, bool requireActivation) external returns (IQuestionLedger child) {
 		PreparedQuestion memory prepared = _deploy(questionLedger, targetUniverse);
 		child = prepared.child;
 		if (prepared.operational) return child;
@@ -79,14 +79,14 @@ contract QuestionForker {
 	/// @notice Deploys `questionLedger`'s question in an already forked `targetUniverse` without activating it, so its
 	/// shares can migrate; callable by anyone.
 	/// @dev A live universe has no prepare-only state: `materialize` activates the child there in the same call.
-	function prepare(IQuestionLedger questionLedger, uint248 targetUniverse) external returns (IQuestionLedger child) {
+	function prepare(IQuestionLedger questionLedger, uint256 targetUniverse) external returns (IQuestionLedger child) {
 		require(zoltar.getForkTime(targetUniverse) != 0, 'Only a forked universe prepares without activation');
 		child = _deploy(questionLedger, targetUniverse).child;
 	}
 
 	/// @dev Returns the target's ledger, deploying it from its derived parent when missing; `operational` reports an
 	/// existing ledger already in operation, which callers return unchanged.
-	function _deploy(IQuestionLedger questionLedger, uint248 targetUniverse) private returns (PreparedQuestion memory prepared) {
+	function _deploy(IQuestionLedger questionLedger, uint256 targetUniverse) private returns (PreparedQuestion memory prepared) {
 		ISecurityPoolFactory factory = questionLedger.securityPoolFactory();
 		ISecurityPool securityPool = ISecurityPool(factory.securityPoolOf(questionLedger));
 		require(address(securityPool) != address(0), 'Question ledger is not canonical');
@@ -129,7 +129,7 @@ contract QuestionForker {
 		child.updateSettlementCollateral();
 	}
 
-	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint248 universe, uint256 questionId) private view returns (bool) {
+	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint256 universe, uint256 questionId) private view returns (bool) {
 		SecurityPoolCollateralCustody settlement = securityPool.collateralCustody();
 		SecurityPoolClaimLedger claimLedger = settlement.claimLedger();
 		uint64 collateralStateId = settlement.collateralStateIds(universe);
@@ -139,7 +139,7 @@ contract QuestionForker {
 		return sourceStateId == collateralStateId;
 	}
 
-	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint248 targetUniverse, uint256 questionId) private view returns (bool) {
+	function _canActivateInForkedUniverse(ISecurityPool securityPool, uint256 targetUniverse, uint256 questionId) private view returns (bool) {
 		(SecurityPoolReporterLedger.Question memory state, bool finalClaim) = securityPool.reporters().question(targetUniverse, questionId);
 		return (finalClaim && state.balanceAttoRep != 0) || _hasProtectedQuestionCash(securityPool, targetUniverse, questionId);
 	}
@@ -151,8 +151,8 @@ contract QuestionForker {
 	}
 
 	/// @dev The question's ledger in the closest proper ancestor, up to the pool's origin; work is linear in traversed ancestry.
-	function _nearestAncestorLedger(ISecurityPoolFactory factory, ISecurityPool securityPool, uint256 questionId, uint248 universe) private view returns (IQuestionLedger ledger) {
-		uint248 origin = securityPool.originUniverseId();
+	function _nearestAncestorLedger(ISecurityPoolFactory factory, ISecurityPool securityPool, uint256 questionId, uint256 universe) private view returns (IQuestionLedger ledger) {
+		uint256 origin = securityPool.originUniverseId();
 		while (universe != origin && universe != 0) {
 			(, , , , universe) = zoltar.universes(universe);
 			ledger = factory.getQuestionLedger(address(securityPool), questionId, universe);
@@ -167,13 +167,13 @@ contract QuestionForker {
 		if (address(game) != address(0)) return game.getFinalQuestionResolution();
 		ISecurityPool securityPool = ISecurityPool(questionLedger.securityPoolFactory().securityPoolOf(questionLedger));
 		ISecurityPoolForkCoordinator clock = securityPool.forkController();
-		uint248 universe = questionLedger.universeId();
+		uint256 universe = questionLedger.universeId();
 		(BinaryOutcomes.BinaryOutcome outcome, uint48 finalAfter) = _inheritedFixedOutcome(clock, universe, questionLedger.questionId());
 		if (outcome == BinaryOutcomes.BinaryOutcome.None || clock.securityPoolTime(universe) <= finalAfter) return BinaryOutcomes.BinaryOutcome.None;
 		return outcome;
 	}
 
-	function _inheritedFixedOutcome(ISecurityPoolForkCoordinator clock, uint248 universe, uint256 questionId) private view returns (BinaryOutcomes.BinaryOutcome, uint48) {
+	function _inheritedFixedOutcome(ISecurityPoolForkCoordinator clock, uint256 universe, uint256 questionId) private view returns (BinaryOutcomes.BinaryOutcome, uint48) {
 		(bool isFixed, uint256 value, uint48 finalAfter) = clock.inheritedFixedOutcome(universe, questionId);
 		if (!isFixed) return (BinaryOutcomes.BinaryOutcome.None, 0);
 		require(value < uint256(BinaryOutcomes.BinaryOutcome.None), 'Unsupported inherited reporter outcome');

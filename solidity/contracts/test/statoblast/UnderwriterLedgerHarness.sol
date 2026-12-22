@@ -19,16 +19,16 @@ contract UnderwriterLedgerZoltarMock {
 		token = new ReputationToken(address(this));
 		token.initialize(1, 11_000_000e18, 1);
 	}
-	function getRepToken(uint248) external view returns (ReputationToken) {
+	function getRepToken(uint256) external view returns (ReputationToken) {
 		return token;
 	}
-	function getForkTime(uint248) external view returns (uint256) {
+	function getForkTime(uint256) external view returns (uint256) {
 		return forkTime;
 	}
 	function mint(address owner, uint256 amount) external {
 		token.mint(owner, amount);
 	}
-	function burnRep(uint248, uint256 amount) external {
+	function burnRep(uint256, uint256 amount) external {
 		token.burn(msg.sender, amount);
 	}
 	function setFork(uint256 timestamp) external {
@@ -49,7 +49,7 @@ contract UnderwriterLedgerTestComponents {
 		feeStreamsImplementation = fees;
 	}
 	/// @dev `pool` initializes the ledger atomically and also stands in for settlement; `forkAuthority` supplies the fork coordinator.
-	function createCapital(address pool, Zoltar zoltar, uint248 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolUnderwriterLedger) {
+	function createCapital(address pool, Zoltar zoltar, uint256 universeId, uint256 multiplier, uint256 minimumCommitment, address forkAuthority) external returns (SecurityPoolUnderwriterLedger) {
 		address rep = address(zoltar.getRepToken(universeId));
 		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, underwriterOperationsDelegate, pool, forkAuthority)));
 	}
@@ -88,7 +88,7 @@ contract UnderwriterLedgerHarness {
 	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
-	function withdrawCapitalFees(uint248) external {
+	function withdrawCapitalFees(uint256) external {
 		uint256 amount = owedCapitalFees;
 		if (amount == 0) return;
 		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
@@ -109,12 +109,12 @@ contract UnderwriterLedgerHarness {
 		require(!pendingCheckpoint.active, 'Checkpoint not consumed');
 	}
 
-	function checkpointCapitalFees(uint248, MaturedClaims) external returns (HoldingFeeCheckpoint memory result) {
+	function checkpointCapitalFees(uint256, MaturedClaims) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
 		result = pendingCheckpoint;
 		delete pendingCheckpoint;
 	}
-	function priceFeed(uint248) external view returns (address) {
+	function priceFeed(uint256) external view returns (address) {
 		return address(this);
 	}
 	function validateExposure() external pure {}

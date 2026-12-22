@@ -71,7 +71,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		outcomeInput.value = ''
 		questionInput.value = ''
 	}, [backend, presentationSnapshot?.securityPool, presentationSnapshot?.owner, presentationSnapshot?.universeId])
-	const universeId = securityPoolUnsignedId(sourceInput.value, 248)
+	const universeId = securityPoolUnsignedId(sourceInput.value, 256)
 	const outcomeIndex = securityPoolUnsignedId(outcomeInput.value)
 	const questionId = securityPoolUnsignedId(questionInput.value)
 	const branchCache = useMemo(() => {

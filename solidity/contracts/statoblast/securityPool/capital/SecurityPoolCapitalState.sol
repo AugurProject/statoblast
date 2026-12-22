@@ -99,8 +99,8 @@ abstract contract SecurityPoolCapitalState {
 		return owners[owner].forkChoiceExported;
 	}
 
-	function universeId() public view returns (uint248) {
-		return uint248(SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS));
+	function universeId() public view returns (uint256) {
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.UNIVERSE_ID, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function repToken() public view returns (IERC20) {

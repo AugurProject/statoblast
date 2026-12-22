@@ -37,10 +37,19 @@ test('accepts equal start/end times and a scalar interval with one tick', () => 
 	expect(validateMarketForm(form).isValid).toBe(true)
 })
 
-test('accepts one categorical label plus the implicit Invalid outcome', () => {
+test('rejects one categorical label plus the implicit Invalid outcome', () => {
 	const form = createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['One'] })
-	expect(createQuestionParameters(form)).toMatchObject({ outcomeLabels: ['One'] })
-	expect(validateMarketForm(form).isValid).toBe(true)
+	expect(() => createQuestionParameters(form)).toThrow()
+	expect(validateMarketForm(form).isValid).toBe(false)
+})
+
+test('permits split Yes/No, rejects more ranks than uint256 and defaults to one tick', () => {
+	const form = createQuestionForm({ marketType: 'categorical', categoricalTicks: '100' })
+	expect(createQuestionParameters(form).questionData.numTicks).toBe(100n)
+	expect(createQuestionParameters(createQuestionForm()).questionData.numTicks).toBe(1n)
+	const overflow = { ...form, categoricalOutcomes: ['A', 'B', 'C', 'D'], categoricalTicks: '88567974649812873577190201' }
+	expect(validateMarketForm(overflow).isValid).toBe(false)
+	expect(() => createQuestionParameters(overflow)).toThrow('Too many possible answers')
 })
 
 test.each(['Invalid\u2061', 'Іnvalid', 'Yes\u034f', 'A  B', 'A'.repeat(65)])('#1352 rejects unsupported categorical label %s before encoding', label => {
@@ -74,8 +83,9 @@ test('question creation validates scalar bounds, categorical identities and time
 		expect(() => createQuestionParameters(form)).toThrow()
 	}
 	const scalar = createQuestionForm({ marketType: 'scalar', scalarMin: '-1', scalarMax: '1', scalarIncrement: '0.5', answerUnit: ' USD ', startTime: '' })
+	expect(getDraftOutcomeLabels(scalar)).toEqual(['Lower', 'Upper', 'Invalid'])
 	expect(validateMarketForm(scalar)).toMatchObject({ isValid: true, notice: undefined })
-	expect(createQuestionParameters(scalar)).toMatchObject({ outcomeLabels: [], questionData: { numTicks: 4n, displayValueMin: -(10n ** 18n), displayValueMax: 10n ** 18n, answerUnit: 'USD', startTime: 0n } })
+	expect(createQuestionParameters(scalar)).toMatchObject({ outcomeLabels: ['Lower', 'Upper'], questionData: { numTicks: 4n, displayValueMin: -(10n ** 18n), displayValueMax: 10n ** 18n, answerUnit: 'USD', startTime: 0n } })
 	const categorical = createQuestionForm({ marketType: 'categorical', categoricalOutcomes: [' B ', 'A', ''] })
 	expect(new Set(createQuestionParameters(categorical).outcomeLabels)).toEqual(new Set(['A', 'B']))
 	expect(hasMarketEndTimePassed(scalar, undefined)).toBe(false)
@@ -337,17 +347,18 @@ describe('QuestionCreateSection', () => {
 		expect(slider.hasAttribute('disabled')).toBe(false)
 	})
 
-	test('explains the disabled remove buttons at the one-outcome minimum without asking for more outcomes', async () => {
-		await renderSection({ questionForm: createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['Only'] }) })
+	test('explains the disabled remove buttons at the two-outcome minimum without asking for more outcomes', async () => {
+		await renderSection({ questionForm: createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['First', 'Second'] }) })
 
+		expect(within(document.body).getByLabelText('Total ticks')).toBeDefined()
 		const reason = document.getElementById('minimum-outcomes-reason')
-		expect(reason?.textContent).toBe('Remove is unavailable: keep at least 1 outcome.')
+		expect(reason?.textContent).toBe('Remove is unavailable: keep at least 2 outcomes.')
 		expect(reason?.classList.contains('field-hint')).toBe(true)
 		expect(within(document.body).getByRole('button', { name: 'Remove outcome 1' }).getAttribute('aria-describedby')).toBe('minimum-outcomes-reason')
 	})
 
 	test('keeps the remove reason after a real outcome error so it never reads as the error', async () => {
-		await renderSection({ questionForm: createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['Invalid'] }) })
+		await renderSection({ questionForm: createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['Invalid', 'Other'] }) })
 
 		await act(() => {
 			within(document.body).getByPlaceholderText('Outcome 1').dispatchEvent(new Event('blur'))

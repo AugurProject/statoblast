@@ -1,3 +1,4 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { expect, test } from 'bun:test'
 import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { lockedSourceBalance } from '../../protocol/liveMarket.js'
@@ -50,7 +51,7 @@ for (const failLockRead of [false, true]) {
 						if (failLockRead) return '0x'
 						calls.push(params[1])
 						const decoded = decodeFunctionData({ abi, data: `0x${call.data.slice(2)}` })
-						return encodeAbiParameters([{ type: 'bool' }], [decoded.args?.[0] === ((market.universeId << 8n) | 1n)])
+						return encodeAbiParameters([{ type: 'bool' }], [decoded.args?.[0] === getShareId(market.universeId, 1)])
 					}
 					if (call.data.startsWith('0x00fdd58e') || call.data.startsWith('0x70a08231')) {
 						calls.push(params[1])

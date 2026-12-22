@@ -21,7 +21,7 @@ import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollat
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
-const removedDonationAbi = parseAbi(['function topUp(uint248 universeId,uint256 maximumCash) returns (uint256)'])
+const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
 // removable without a reward, so a question that is already final must not shrink it or enable a takeover.
