@@ -16,7 +16,7 @@ export const questionForkerContractReference: ContractReference = {
 			paragraphs: [
 				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
 				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or no shortfall, branch start burns that inventory instead. `activateBranch` can also trigger the start.',
-				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral.',
+				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. Missing or stale prices do not prevent activation. A shortfall above [2% of the required collateral](../explanation/collateral-repair-auctions.html#accepted-shortfall) blocks new minting and ordinary holding fees. The branch accepts a smaller one and opens fully funded at the collateral it holds. Protected final claims retain their source collateral.',
 			],
 		},
 		{
