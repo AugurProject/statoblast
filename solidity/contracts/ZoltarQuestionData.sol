@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import { ConstantSumOutcomes } from './ConstantSumOutcomes.sol';
 import { Pagination } from './Pagination.sol';
-import { ScalarOutcomes } from './ScalarOutcomes.sol';
+import { Math } from './statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @notice Content-addressed questions. Every question stores its ordinary outcome labels explicitly.
 /// @dev The ID commits to the original labels and their order. Normalization
@@ -159,7 +159,16 @@ contract ZoltarQuestionData {
 		_requireAnswer(questionId, answer);
 		require(answer != 0, 'Invalid has no scalar value');
 		QuestionData storage question = questions[questionId];
-		require(question.displayValueMax > question.displayValueMin, 'Not a scalar question');
-		return ScalarOutcomes.valueAt(answer - 1, question.numTicks, question.displayValueMin, question.displayValueMax);
+		int256 minimum = question.displayValueMin;
+		int256 maximum = question.displayValueMax;
+		require(maximum > minimum, 'Not a scalar question');
+
+		// The range can span all of uint256. The validated Upper weight (answer - 1)
+		// is at most numTicks, so the signed result stays between the endpoints.
+		unchecked {
+			uint256 range = uint256(maximum) - uint256(minimum);
+			uint256 offset = Math.mulDiv(answer - 1, range, question.numTicks);
+			return int256(uint256(minimum) + offset);
+		}
 	}
 }

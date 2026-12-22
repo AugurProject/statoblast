@@ -38,7 +38,6 @@ import {
 } from '../types/contractArtifact'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
 
-const SCALAR_DECIMALS = 18n
 const ATTO_REP = 10n ** 18n
 const DEFAULT_ANVIL_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
 
@@ -1088,22 +1087,6 @@ describe('Solidity bytecode coverage helpers', () => {
 			}
 		}
 		assert.notStrictEqual(getShareId(7n, 1), getShareId(7n + (1n << 248n), 1))
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'getScalarValue',
-				args: [1000n, 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
-			}),
-		)
-		await transact(
-			helperAddress,
-			encodeFunctionData({
-				abi: helperAbi,
-				functionName: 'getScalarValue',
-				args: [500n, 1000n, -500n * 10n ** SCALAR_DECIMALS, 500n * 10n ** SCALAR_DECIMALS],
-			}),
-		)
 		await transact(
 			helperAddress,
 			encodeFunctionData({

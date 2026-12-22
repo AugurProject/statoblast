@@ -7,7 +7,6 @@ import { DeploymentStatusReader } from '../../DeploymentStatusReader.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
-import { ScalarOutcomes } from '../../ScalarOutcomes.sol';
 import { BinaryOutcomes } from '../../statoblast/libraries/BinaryOutcomes.sol';
 import { EscalationGame } from '../../statoblast/escalation/EscalationGame.sol';
 import { EscalationGameFactory } from '../../statoblast/factories/EscalationGameFactory.sol';
@@ -102,10 +101,6 @@ contract CoverageHelpersHarness {
 
 	function getTokenId(uint256 universeId, BinaryOutcomes.BinaryOutcome outcome) external pure returns (uint256) {
 		return TokenId.getTokenId(universeId, outcome);
-	}
-
-	function getScalarValue(uint256 tickIndex, uint256 numTicks, int256 minValue, int256 maxValue) external pure returns (int256) {
-		return ScalarOutcomes.valueAt(tickIndex, numTicks, minValue, maxValue);
 	}
 
 	function intToDecimalString(int256 value, uint256 decimals) external pure returns (string memory) {

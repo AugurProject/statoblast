@@ -579,18 +579,17 @@ describe('Question Data', () => {
 		await assert.rejects(createQuestion(client, testScalarQuestion, ['Lower', 'Upper']), /Answer count exceeds uint256/)
 	})
 
-	// Regression for integer overflow in getTradeInterval (maxValue - minValue exceeds int256max) and in
-	// getScalarValue (scalarValue calculation): both are triggered by the same extreme range.
-	test('getTradeInterval and getScalarValue handle an extreme range without overflow', async () => {
+	test('getScalarValue interpolates across the full int256 range without overflow', async () => {
 		const int256Max = (1n << 255n) - 1n
 		const int256Min = -(1n << 255n)
 		const question = await futureQuestion({ title: 'extreme range overflow', numTicks: 1000n, displayValueMin: int256Min, displayValueMax: int256Max })
 		await createQuestion(client, question, ['Lower', 'Upper'])
 		const questionId = getQuestionId(question, ['Lower', 'Upper'])
-		// Use a valid tick with secondPart = 1 to avoid int256min issue
-		const answer = 2n
-		// After fix, this should not revert but return a valid scalar outcome name
-		const name = await readAnswerLabel(client, questionId, answer)
+		for (const tick of [0n, 1n, 500n, 999n, 1000n]) {
+			const expected = int256Min + (tick * (int256Max - int256Min)) / question.numTicks
+			expect(await getScalarValue(client, questionId, tick + 1n)).toBe(expected)
+		}
+		const name = await readAnswerLabel(client, questionId, 2n)
 		assert.ok(name !== 'Malformed' && name !== 'Invalid', 'should return valid outcome name')
 	})
 
