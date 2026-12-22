@@ -2949,16 +2949,7 @@ export const securityPoolCommitmentIndexAbi = [
 		],
 		outputs: [],
 	},
-	{
-		type: 'function',
-		name: 'settleFreeCut',
-		stateMutability: 'nonpayable',
-		inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }],
-		outputs: [
-			{ name: 'removed', type: 'uint256', internalType: 'uint256' },
-			{ name: 'newLotSize', type: 'uint256', internalType: 'uint256' },
-		],
-	},
+	{ type: 'function', name: 'settleFreeCut', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [{ name: 'removed', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'totals',
@@ -5150,14 +5141,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x9a3b1ba7ac6db591b89bedf3964f793c82085f9afcaebf50558f97dd4393d1b9', runtimeCodeLength: 22133, immutableReferences: { '35034': [{ length: 32, start: 11920 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x5fad7d06c4e5f83a3a67998545a4d31dafc9e3952f681cc4b09a7eb03bc65013', runtimeCodeLength: 22339, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x2618479bd7c13b2c9374cb15138c5434126044442469ee13b590a48ae62eecab', runtimeCodeLength: 22390, immutableReferences: { '35034': [{ length: 32, start: 12359 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xba3a0795cfa3bbc8795cacb671ded95f336e720b0722c9f68e209df36d1dcb87', runtimeCodeLength: 21922, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
 		runtimeCodeLength: 18075,
 		immutableReferences: {
-			'58416': [
+			'58358': [
 				{ length: 32, start: 11983 },
 				{ length: 32, start: 13551 },
 				{ length: 32, start: 14260 },
@@ -5183,18 +5174,18 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x369f808660e023313689b42b2b30e1c091f11888f7e1d0665a190fc1da76a2c2', runtimeCodeLength: 15627, immutableReferences: {} },
 	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x97c56809189ebcc9aff4d6381d63972cc61dba40868a3d2d1423b8a229c0fea0', runtimeCodeLength: 19735, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0xfab918d608e3255ae77a2d939d562dcf0f241006930e972101ca276c4219aa3e',
-		runtimeCodeLength: 17433,
+		runtimeCodeHash: '0xebb21623c6caf2b9c3da59eac282c7e062405f09bee9ddc15b25d313b08eb623',
+		runtimeCodeLength: 17431,
 		immutableReferences: {
-			'37793': [
-				{ length: 32, start: 557 },
-				{ length: 32, start: 667 },
-				{ length: 32, start: 1482 },
-				{ length: 32, start: 2822 },
-				{ length: 32, start: 3110 },
-				{ length: 32, start: 3742 },
-				{ length: 32, start: 4125 },
-				{ length: 32, start: 4242 },
+			'37808': [
+				{ length: 32, start: 550 },
+				{ length: 32, start: 4467 },
+				{ length: 32, start: 5249 },
+				{ length: 32, start: 6566 },
+				{ length: 32, start: 6850 },
+				{ length: 32, start: 7482 },
+				{ length: 32, start: 7865 },
+				{ length: 32, start: 8000 },
 			],
 		},
 	},

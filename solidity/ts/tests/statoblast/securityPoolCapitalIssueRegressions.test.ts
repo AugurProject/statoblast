@@ -38,27 +38,23 @@ describe('capital issue regressions', () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [small ? 100n * E : demand] }))
 		return id
 	}
-	for (const { offset, amount } of [
-		{ offset: 0, amount: 100n },
-		{ offset: 1, amount: 100n },
-		{ offset: 0, amount: 50n },
-	])
-		test(`#1245 takeover preserves a successful removal of unbacked commitment for owner ${offset} amount ${amount}`, async () => {
+	for (const offset of [0, 1])
+		test(`#1245 owner ${offset} removes its unbacked commitment without a takeover`, async () => {
 			await setup(false, 99n * E)
 			const id = (await f.owner(offset)).positionId
 			await f.price(2n * E)
 			await f.getAnvilWindowEthereum().advanceTime(3601n)
-			await writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, amount * E, 0n, 0n)))
+			await writeContractAndWait(f.client(offset), () => f.client(offset).writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [id] }))
 			expect((await f.position(id)).commitment).toBe(50n * E)
 			expect((await f.position(id)).rep).toBe(105n * E)
 			expect((await f.owner(2)).positionId).toBe(0n)
 		})
-	test('a positive minimum reward rejects an unpaid removal atomically', async () => {
+	test('a takeover never removes commitment without a transfer, whatever its minimum reward', async () => {
 		const id = await setup(false, 99n * E)
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(3601n)
 		const before = await f.position(id)
-		await expect(writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, 100n * E, 1n, 0n)))).rejects.toThrow('Takeover reward below minimum')
+		for (const amount of [100n, 50n]) for (const minimum of [0n, 1n]) await expect(writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, amount * E, minimum, 0n)))).rejects.toThrow('Backing already covers demand')
 		expect(await f.position(id)).toEqual(before)
 		expect((await f.owner(2)).positionId).toBe(0n)
 	})

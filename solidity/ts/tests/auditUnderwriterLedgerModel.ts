@@ -455,20 +455,22 @@ const observe = (m: Model, wasCovered = false) => {
 			p.distress = m.now
 			p.triggerPrice = m.liq
 		} else if (p.distress !== undefined && newShortage) {
-			// A covered interval cannot vest rewards for a subsequent pool shortfall.
+			// A covered interval cannot vest rewards for a subsequent pool shortfall, and the
+			// restarted clock owes nothing for payments made on the old one.
 			p.distress = m.now
+			delete p.takeoverRewardPaidAttoRep
 		}
 	}
 }
-const settleFreeCut = (m: Model, id: bigint) => {
+/** Owners decide on their own cut. Anyone may cut a queued position at a fresh price, because it holds back later exits. */
+export const mayCut = (m: Model, o: number, p: ModelPosition | undefined) => p !== undefined && (p.owner === o || (p.batch !== 0n && priceValid(m)))
+const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const candidate = findPosition(m, id)
+	requireModel(mayCut(m, o, candidate), 'Only the owner can cut commitment')
 	if (candidate === undefined || !inTree(candidate) || candidate.distress === undefined) return
-	const lots = lotsOf(m, candidate)
 	const remaining = support(m, candidate)
-	if (remaining / lots < MINC || allowance(m, candidate) < candidate.k - remaining) return
-	const price = maxHealthyPrice(candidate.rep / lots, remaining / lots)
-	if (candidate.id === m.auctionPositionId) m.commitmentPerLot = remaining / lots
-	indexReplace(m, candidate.id, candidate.rep, remaining, price)
+	if (remaining < MINC || allowance(m, candidate) < candidate.k - remaining) return
+	indexReplace(m, candidate.id, candidate.rep, remaining, maxHealthyPrice(candidate.rep, remaining))
 	clear(candidate)
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
@@ -525,23 +527,19 @@ export type Operation =
 	| { c: 'export'; o: number }
 	| { c: 'releaseBacking' }
 
-export type TakeoverResult = { removalOnly: boolean; cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
+export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	if (started(m, id) === 0n) fail('Adverse observation missing')
 	const source = positionOf(m, id)
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	requireModel(id !== m.auctionPositionId, 'Claim an individual repair auction bid')
-	if (support(m, source) < MINC && allowance(m, source) >= source.k - support(m, source)) fail('Backing already covers demand')
+	// A covered pool cuts through settleFreeCut and never pays a new underwriter.
+	if (allowance(m, source) >= source.k - support(m, source)) fail('Backing already covers demand')
 	const start = started(m, id)
 	const takeoverRewardPaidAttoRep = source.takeoverRewardPaidAttoRep ?? 0n
 	// A removal limited by nominal spare continues into a receiver-funded repair.
 	const removed = quoteRemoval(m, source, 0n, false)
 	const quoted = source.k - removed
-	if (removed !== 0n && quoted <= support(m, source)) {
-		applyRemoval(m, source, removed)
-		requireModel(minimumTakeoverReward === 0n, 'Takeover reward below minimum')
-		return { removalOnly: true, cut: removed, merged: false, takeoverReward: 0n, debit: 0n, sourceOwner: source.owner, sourceBatch: source.batch, receiverPrincipal: 0n, receiverCommitment: 0n }
-	}
 	requireModel(source.owner !== o, 'Cannot take over own position')
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
@@ -622,7 +620,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
 	m.totalFree += debit - takeoverReward
-	return { removalOnly: false, cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
+	return { cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
 /** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
 const materialize = (m: Model, bidId: bigint, caller: number) => {
@@ -780,8 +778,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			checkpoint(m)
 			if (op.value > m.demand) {
 				tryExecuteReduction(m, 0n)
-				requireFresh(m)
-				requireModel(op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
+				requireModel(m.accepted > 0n && op.value <= eligibleActive(m, m.cons), 'Healthy commitment insufficient')
 			}
 			m.demand = op.value
 			return undefined
@@ -905,7 +902,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 		case 'settleFreeCut':
 			requireOpen(m)
 			checkpoint(m)
-			settleFreeCut(m, op.id)
+			settleFreeCut(m, op.o, op.id)
 			return undefined
 		case 'claim':
 			checkpoint(m)
@@ -1155,7 +1152,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a new pool shortage restarts vesting while preserving the original trigger and paid reward',
+		name: 'a new pool shortage restarts vesting without counting the reward paid on the old clock',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1163,6 +1160,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
 				{ c: 'commit', o: 0, value: 10n * MINC },
 				{ c: 'deposit', o: 1, amount: 10n * MINC },
+				{ c: 'deposit', o: 2, amount: 50n * MINC },
 				{ c: 'demand', value: 10n * MINC },
 				{ c: 'price', price: 2n * WAD, until },
 				{ c: 'time', dt: HOUR / 2n },
@@ -1172,6 +1170,8 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'price', price: 2n * WAD, until },
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'time', dt: HOUR / 4n },
+				{ c: 'takeover', o: 2, id: 1n, k: MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
 			]
 		},
 	},
@@ -1238,6 +1238,34 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
+		name: 'a stranger can cut a queued position at a fresh price but never an unqueued or stale one',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			return [
+				{ c: 'price', price: WAD, until },
+				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
+				{ c: 'commit', o: 0, value: 20n * MINC },
+				{ c: 'deposit', o: 1, amount: requiredRep(20n * MINC, WAD, BPS) },
+				{ c: 'commit', o: 1, value: 20n * MINC },
+				{ c: 'demand', value: 38n * MINC },
+				{ c: 'commit', o: 0, value: 5n * MINC },
+				{ c: 'price', price: 2n * WAD, until: genesis + HOUR },
+				{ c: 'syncDemand', value: 10n * MINC },
+				{ c: 'settleFreeCut', o: 2, id: 2n },
+				{ c: 'takeover', o: 2, id: 2n, k: 20n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: undefined },
+				{ c: 'time', dt: 2n * HOUR },
+				{ c: 'settleFreeCut', o: 2, id: 1n },
+				// Purchases still use the last accepted price after it expires.
+				{ c: 'demand', value: 12n * MINC },
+				{ c: 'demand', value: 20n * MINC },
+				{ c: 'price', price: 2n * WAD, until },
+				{ c: 'settleFreeCut', o: 2, id: 2n },
+				{ c: 'settleFreeCut', o: 2, id: 1n },
+				{ c: 'creditTimed', amount: WAD },
+			]
+		},
+	},
+	{
 		name: 'owner reductions queue without consuming peer allowances during a shortage',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
@@ -1276,17 +1304,18 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'demand', value: 6n * MINC },
 				{ c: 'checkpoint', o: 0 },
 				{ c: 'settleFreeCut', o: 0, id: 2n },
+				{ c: 'settleFreeCut', o: 1, id: 2n },
 				{ c: 'price2', first: 2n * WAD, second: 3n * WAD, until },
 				// An improving report counts more of the remaining commitment without a settlement.
 				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'settleFreeCut', o: 1, id: 1n },
+				{ c: 'settleFreeCut', o: 0, id: 1n },
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'settleFreeCut', o: 1, id: 2n },
 			]
 		},
 	},
 	{
-		name: 'auction lots earn on current backing before and after explicit settlement',
+		name: 'auction lots earn on current backing before a claim and after each bidder cuts its own lots',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1302,16 +1331,20 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'tryExecuteReduction', o: 0, id: 0n },
 				{ c: 'demand', value: 0n },
 				{ c: 'settleFreeCut', o: 0, id: 1n },
-				{ c: 'settleFreeCut', o: 1, id: 1n },
 				{ c: 'creditTimed', amount: WAD },
 				{ c: 'materialize', o: 0, bid: 1n },
 				{ c: 'materialize', o: 0, bid: 3n },
 				{ c: 'materialize', o: 1, bid: 2n },
+				{ c: 'settleFreeCut', o: 0, id: 2n },
+				{ c: 'settleFreeCut', o: 0, id: 3n },
+				{ c: 'settleFreeCut', o: 0, id: 4n },
+				{ c: 'settleFreeCut', o: 1, id: 4n },
+				{ c: 'creditTimed', amount: WAD },
 			]
 		},
 	},
 	{
-		name: 'a two-lot bid can be restored after individual auction lots failed the minimum',
+		name: 'a two-lot bid can be cut although a single lot supports less than the minimum',
 		trace: genesis => {
 			return [
 				{ c: 'beginImport' },
@@ -1321,11 +1354,11 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'finishImport', demand: 0n },
 				{ c: 'price', price: (3n * WAD) / 2n, until: genesis + 30n * DAY },
 				// Each lot supports less than the minimum. Grouping two lots also recovers one rounding unit.
-				{ c: 'settleFreeCut', o: 0, id: 1n },
 				{ c: 'materialize', o: 1, bid: 2n },
-				{ c: 'settleFreeCut', o: 0, id: 2n },
+				{ c: 'settleFreeCut', o: 1, id: 2n },
 				{ c: 'creditTimed', amount: WAD },
 				{ c: 'materialize', o: 0, bid: 1n },
+				{ c: 'settleFreeCut', o: 0, id: 3n },
 			]
 		},
 	},

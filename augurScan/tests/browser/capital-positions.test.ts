@@ -49,7 +49,7 @@ for (const viewport of qaViewports) {
 				expect(cards).toMatchObject({ 'Protocol state': 'Take-over preconditions met', Principal: '12,350 REP', Commitment: '50 USDC', 'Health factor': '86.66%', Withdrawable: '0 REP', 'Credited fees awaiting claim': '1.5 USDC' })
 				const risk = await evaluate(`${panel('Current risk state')}.textContent`)
 				expect(risk).toContain('Critical · The take-over clock is active. Liquidation ends when pledged REP covers the commitment at the latest accepted conservative price.')
-				expect(risk).toContain('A paid transfer requires a pool shortfall')
+				expect(risk).toContain('A take-over requires a pool shortfall')
 				expect(risk).toContain('190 REP/USDC')
 				// Fields shown as cards are not repeated, so no two rows share a label.
 				const labels = (await evaluate(`[...${panel('Current risk state')}.querySelectorAll('.operations-row strong')].map(node => node.textContent)`)) as string[]

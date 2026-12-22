@@ -112,12 +112,14 @@ describe('Statoblast: natural underwriting capacity', () => {
 		expect(await available()).toBe(10n * E)
 	})
 
-	test('a stale observation stops demand growth, but releasing demand still works', async () => {
-		await setup()
+	test('demand can grow to the last observed capacity after the price expires', async () => {
+		const limit = await setup()
 		await demand(100n * E)
 		await f.getAnvilWindowEthereum().advanceTime(10_000_001n)
-		expect(await available()).toBe(0n)
-		await expect(demand(101n * E)).rejects.toThrow('Capital price stale')
+		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
+		expect(await available()).toBe(limit - 100n * E)
+		await expect(demand(limit + 1n)).rejects.toThrow('Healthy commitment insufficient')
+		await demand(limit)
 		await demand(0n)
 	})
 

@@ -146,7 +146,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolUnderwriterLedger', 'acceptPrice', 'role-restricted', undefined, 'Only the canonical shared price feed may deliver an accepted price.'),
 	entry('SecurityPoolUnderwriterLedger', 'beginForkImport', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolUnderwriterLedger', 'checkpoint', 'excluded-dangerous', undefined, 'Capital mutations already checkpoint accounting; no independent randomized funding action is needed.'),
-	entry('SecurityPoolUnderwriterLedger', 'settleFreeCut', 'excluded-dangerous', undefined, 'Targeted settlement changes another owner’s commitment without a receiver. Random capital operations do not select liquidation targets.'),
+	entry('SecurityPoolUnderwriterLedger', 'settleFreeCut', 'excluded-dangerous', undefined, 'A cut permanently lowers a liquidating position’s commitment without a receiver. Random capital operations do not select liquidation targets.'),
 	entry('SecurityPoolUnderwriterLedger', 'claimEarnings', 'selectable', 'statoblast.capital.claim'),
 	entry('SecurityPoolUnderwriterLedger', 'checkpointFromSettlement', 'role-restricted', undefined, 'Only settlement supplies a reserved collateral state checkpoint for the universe.'),
 	entry('SecurityPoolUnderwriterLedger', 'applySettlement', 'role-restricted', undefined, 'Only settlement can credit earned fees and reconcile active cash.'),

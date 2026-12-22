@@ -292,7 +292,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		// The latest accepted report restores capacity immediately.
 		expect(await capacity()).toBe(100n * unit - (await demand()))
 		await fixture.base.mockWindow.advanceTime(4n * 3_600n)
-		expect(await capacity()).toBe(0n)
+		// Expiry leaves capacity at the last accepted price.
+		expect(await capacity()).toBe(100n * unit - (await demand()))
 		await fixture.refreshPrice()
 		expect(await capacity()).toBe(100n * unit - (await demand()))
 	})
@@ -577,7 +578,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// Purchases continue at the last accepted price, but a new commitment needs a fresh one.
+		await fixture.mint(unit)
 		await expect(fixture.authorize(300n * unit)).rejects.toThrow('Capital price stale')
 	})
 

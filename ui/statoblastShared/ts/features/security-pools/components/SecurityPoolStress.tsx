@@ -117,15 +117,16 @@ export function SecurityPoolStressPanel({ snapshot, own, current }: StressProps 
 	const amount = (value: bigint) => <CurrencyValue value={value} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
 	return (
 		<>
-			{current ? (
+			{snapshot.conservativePrice > 0n ? (
 				<MetricGrid>
 					<MetricField label={copy.currentBacking}>{amount(snapshot.healthyCommitmentRawCollateral)}</MetricField>
 					<MetricField label={copy.stressDemand}>{amount(snapshot.demandRawCollateral)}</MetricField>
 					<MetricField label={copy.availableForSales}>{amount(snapshot.availableMintCapacityRawCollateral)}</MetricField>
 				</MetricGrid>
 			) : (
-				<UserMessage detail={copy.salesPaused} />
+				<UserMessage detail={copy.salesNeedPrice} />
 			)}
+			{!current && snapshot.conservativePrice > 0n && <UserMessage detail={copy.capacityUsesLastPrice} />}
 			<details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
 				<summary>{copy.stressTitle}</summary>
 				{!current && <UserMessage detail={copy.stressPriceRequired} />}

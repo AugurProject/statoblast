@@ -118,15 +118,14 @@ describe('a position between the liquidation and conservative price stays repair
 		expect(await healthy()).toBeGreaterThanOrEqual(200n * E)
 	})
 
-	test('#1571 a takeover that removes unbacked commitment with nominal spare repairs to the conservative price', async () => {
+	test('#1571 an owner cut of unbacked commitment with nominal spare repairs to the conservative price', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
 		await commit(bob, 400n * E, 100n * E)
 		await demand(150n * E)
 		await price((12n * E) / 10n)
-		await deposit(carol, 1_000n * E)
-		await take(carol, malloryId, 100n * E)
+		await writeContractAndWait(mallory, () => mallory.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [malloryId] }))
 		await expectEligibleOrTakeable(malloryId)
 		expect((await position(malloryId)).maxHealthyPrice >= (await read('conservativePrice'))).toBe(true)
 		expect(await healthy()).toBeGreaterThanOrEqual(await read('demandRawCollateral'))

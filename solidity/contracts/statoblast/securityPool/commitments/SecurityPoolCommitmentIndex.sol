@@ -41,7 +41,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	// The range tree owns the price pair. Only timestamps need a separate lookup.
 	SecurityPoolPriceHistory.History internal liquidationPrices;
 	mapping(uint64 epoch => uint48 timestamp) private observedAt;
-	mapping(uint96 positionId => uint256 amountAttoRep) private rewardsPaid;
+	// Keyed by the observation that started the reward clock. A later breach or a restarted
+	// clock uses a later observation, so neither inherits past payments.
+	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private rewardsPaid;
 
 	struct Reduction {
 		uint256 rep;
@@ -237,7 +239,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	function _pin(uint96 id, uint64 epoch) private {
 		Position storage position = positions[id];
-		if (position.pinnedEpoch != epoch) delete rewardsPaid[id];
 		position.pinnedEpoch = epoch;
 		position.lastRestoredHealthyEpoch = latestObservationEpoch;
 	}
@@ -249,26 +250,18 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, price);
 	}
 
-	/// @notice Review one candidate without funding a takeover. A virtual
-	/// auction must remain divisible into identical, independently valid lots.
-	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed, uint256 newLotSize) {
-		uint64 epoch = _distressObservation(id);
-		if (epoch == 0) return (0, 0);
-		uint256 minimum = minimumPosition;
+	/// @notice Cut one liquidating position to its supported commitment while the pool covers demand.
+	/// @dev The ledger decides who may ask. It never passes the unclaimed auction position, whose lots are claimed first.
+	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed) {
+		if (_distressObservation(id) == 0) return 0;
 		Node storage leaf = nodes[positions[id].node];
 		uint256 price = liquidationPrices.repairPrice(latestObservationEpoch);
-		(uint256 lots, uint256 supported) = _lotBacking(id, leaf, price);
-		if (supported < minimum || supported >= leaf.commitment / lots) return (0, 0);
-		uint256 remaining = supported * lots;
-		if (healthyCommitment(price) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return (0, 0);
-		uint256 threshold = CapitalMath.maximumHealthyPriceOf(leaf.rep / lots, supported, backingMultiplierBps);
-		removed = leaf.commitment - remaining;
-		if (id == auctionId) {
-			lotSize = supported;
-			newLotSize = lotSize;
-		}
+		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, backingMultiplierBps, price);
+		if (supported < minimumPosition || supported >= leaf.commitment) return 0;
+		if (healthyCommitment(price) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
+		removed = leaf.commitment - supported;
 		_resolveAt(id);
-		_updatePosition(id, leaf.rep, remaining, threshold);
+		_applyCut(id, supported, backingMultiplierBps);
 	}
 
 	/// @dev A changed position has a pinned trigger or starts looking after
@@ -323,7 +316,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.supported = supported * lots;
 		source.spare = _allowance(Math.saturatingSub(leaf.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		source.elapsed = block.timestamp - _started(source.epoch);
-		if (position.pinnedEpoch == source.epoch) source.paidAttoRep = rewardsPaid[id];
+		source.paidAttoRep = rewardsPaid[id][_clockEpoch(source.epoch)];
 	}
 
 	/// Once backing covers demand every unsupported unit can be removed.
@@ -343,7 +336,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	function _started(uint64 trigger) private view returns (uint48) {
-		return observedAt[trigger > shortageStart ? trigger : shortageStart];
+		return observedAt[_clockEpoch(trigger)];
+	}
+
+	/// @dev A new pool shortage restarts the reward clock of every liquidation already open.
+	function _clockEpoch(uint64 trigger) private view returns (uint64) {
+		return trigger > shortageStart ? trigger : shortageStart;
 	}
 
 	function liquidationElapsed(uint96 id) public view returns (uint256) {
@@ -351,12 +349,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return started == 0 ? 0 : block.timestamp - started;
 	}
 
-	/// @notice Start time and REP paid for the same open liquidation. A later breach cannot inherit payments from a recovered one.
+	/// @notice Start of the reward clock and the REP paid since. A later breach or a restarted clock cannot inherit payments.
 	function liquidationStatus(uint96 id) external view returns (uint48 started, uint256 paidAttoRep) {
 		uint64 trigger = _distressObservation(id);
 		if (trigger == 0) return (0, 0);
 		started = _started(trigger);
-		if (trigger == positions[id].pinnedEpoch) paidAttoRep = rewardsPaid[id];
+		paidAttoRep = rewardsPaid[id][_clockEpoch(trigger)];
 	}
 
 	/// @dev Check the old threshold before applying the new one. Only a covered
@@ -411,7 +409,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	function _resolveAt(uint96 id) internal {
-		delete rewardsPaid[id];
 		positions[id].pinnedEpoch = 0;
 		positions[id].lastRestoredHealthyEpoch = latestObservationEpoch;
 	}
@@ -428,7 +425,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage position = positions[id];
 		if (threshold < liquidationPrices.repairPrice(latestObservationEpoch)) {
 			_pin(id, epoch);
-			rewardsPaid[id] += reward;
+			rewardsPaid[id][_clockEpoch(epoch)] += reward;
 		} else {
 			_resolveAt(id);
 		}

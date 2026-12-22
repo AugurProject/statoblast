@@ -386,7 +386,7 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',
-			scannerReason: `The take-over clock is active. Liquidation ends when pledged REP covers the commitment at the latest accepted conservative price. The ledger removes eligible unbacked commitment first. A paid transfer requires a pool shortfall.${stalePrice}`,
+			scannerReason: `The take-over clock is active. Liquidation ends when pledged REP covers the commitment at the latest accepted conservative price. A take-over requires a pool shortfall. When backing covers demand, the owner can remove unbacked commitment instead.${stalePrice}`,
 		}
 	if ((unsigned('repairAuctionPendingLiquidationStartedAt') ?? 0n) > 0n || (state['unclaimedAuctionPosition'] === true && (unsigned('liquidationStartedAt') ?? 0n) > 0n))
 		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `An auction bid has an active liquidation clock. Take-overs apply per bid. Liquidation ends when the bid’s REP covers its commitment at the latest accepted conservative price.${stalePrice}` }

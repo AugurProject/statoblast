@@ -255,13 +255,16 @@ export function SecurityPoolTakeover({
 	const removalRestoresHealth = distressed && source?.healthy === true && source.removed !== 0n && source.commitment > 0n
 	if (reason === undefined && fresh?.aggregateAuction) reason = copy.aggregateAuction
 	if (reason === undefined && source?.minimumBlocked) reason = copy.minimumBlocked
+	const ownPosition = preview !== undefined && preview.position.owner === displayedSnapshot?.owner
+	// The ledger lets only the owner cut, except for a queued position at a current price.
+	const canRemove = ownPosition || (preview !== undefined && preview.position.batch !== 0n && snapshot?.priceValid === true)
 	let removalReason = reason
 	if (reason === undefined && (!distressed || (source?.healthy === true && !removalRestoresHealth))) reason = removalReason = copy.notEligible
-	if (reason === undefined && removalRestoresHealth) reason = copy.removeUnbackedInstead
-	if (reason === undefined && preview?.position.owner === displayedSnapshot?.owner) {
-		reason = copy.notEligible
-		removalReason = copy.notEligible
+	if (reason === undefined && removalRestoresHealth) {
+		reason = canRemove ? copy.removeUnbackedInstead : copy.ownerCutOnly
+		if (!canRemove) removalReason = copy.ownerCutOnly
 	}
+	if (reason === undefined && ownPosition) reason = removalReason = copy.notEligible
 	if (reason === undefined && source?.maximumTakeoverCommitment === 0n) reason = copy.additionalBacking
 	if (removalReason === undefined && !removalRestoresHealth) removalReason = copy.takeOverInstead
 	const canSuggestAmount = reason === undefined

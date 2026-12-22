@@ -447,7 +447,7 @@ test('capital risk follows the ledger facts and adds only the scanner warning ba
 	expect(capitalPositionRisk({ ...base, priceValid: false }).scannerReason).toContain('accepted price has expired')
 	const active = capitalPositionRisk({ ...base, takeoverPreconditionsMet: true })
 	expect(active.scannerReason).toContain('latest accepted conservative price')
-	expect(active.scannerReason).toContain('A paid transfer requires a pool shortfall')
+	expect(active.scannerReason).toContain('A take-over requires a pool shortfall')
 	expect(capitalPositionRisk({ ...base, repairAuctionPendingLiquidationStartedAt: '1700000000' }).scannerReason).toContain('latest accepted conservative price')
 	expect(capitalPositionRisk({ ...base, repairAuctionPendingLiquidationStartedAt: '0' })).toMatchObject({ protocolState: 'healthy', scannerSeverity: 'healthy' })
 	expect(capitalPositionRisk({ ...base, repairAuctionPendingLiquidationStartedAt: '1700000000' })).toMatchObject({ protocolState: 'under-collateralized', scannerSeverity: 'critical' })

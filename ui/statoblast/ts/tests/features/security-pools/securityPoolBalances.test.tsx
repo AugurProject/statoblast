@@ -392,7 +392,7 @@ test('public scenarios omit personal guidance and available REP can cover the su
 	expect(personal.textContent).not.toContain(copy.stressIncrease(true))
 })
 
-test('current capacity uses the ledger limit and disappears on price expiry', async () => {
+test('capacity uses the ledger limit and stays visible at the last accepted price', async () => {
 	const snapshot = capitalSnapshot({ availableMintCapacityRawCollateral: 4n * unit })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
 	const text = () => view.container.textContent?.replaceAll('\u00a0', ' ')
@@ -400,7 +400,11 @@ test('current capacity uses the ledger limit and disappears on price expiry', as
 	expect(text()).toContain(copy.availableForSales)
 	expect(text()).toContain('4.00 WETH')
 	await act(() => render(<Harness snapshot={{ ...snapshot, priceValid: false }} />, view.container))
-	expect(text()).toContain(copy.salesPaused)
-	expect(text()).not.toContain(copy.availableForSales)
+	expect(text()).toContain(copy.capacityUsesLastPrice)
+	expect(text()).toContain(copy.availableForSales)
+	expect(text()).toContain('4.00 WETH')
 	expect(text()).not.toContain(copy.useSuggestedTotal)
+	await act(() => render(<Harness snapshot={{ ...snapshot, priceValid: false, acceptedPrice: 0n, conservativePrice: 0n, liquidationPrice: 0n }} />, view.container))
+	expect(text()).toContain(copy.salesNeedPrice)
+	expect(text()).not.toContain(copy.availableForSales)
 })

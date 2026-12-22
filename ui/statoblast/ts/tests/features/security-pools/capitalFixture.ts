@@ -114,7 +114,7 @@ export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolM
 			return token
 		case 'additionalMintCapacityRawCollateral':
 		case 'availableMintCapacity':
-			return mode === 'stale' ? 0n : 20n
+			return 20n
 		case 'snapshotQuestion':
 			return { outcomeSupplyAttoShares: 100n, questionCash: 60n, poolTime: 123n }
 		default:

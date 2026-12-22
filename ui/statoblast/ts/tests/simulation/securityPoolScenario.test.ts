@@ -57,7 +57,7 @@ test(
 			await backend.advanceTime(fresh.priceValidUntil - fresh.timestamp + 1n)
 			const stale = await snapshot()
 			expect(stale.priceValid).toBeFalse()
-			expect(stale.availableMintCapacityRawCollateral).toBe(0n)
+			expect(stale.availableMintCapacityRawCollateral).toBe(stale.healthyCommitmentRawCollateral - stale.demandRawCollateral)
 		} finally {
 			await backend.dispose()
 			resetActiveEnvironmentForTesting()

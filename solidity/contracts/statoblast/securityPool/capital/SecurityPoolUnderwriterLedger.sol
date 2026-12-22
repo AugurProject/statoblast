@@ -95,11 +95,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
 	}
 
-	/// @notice Unused active commitment at the conservative price while the accepted price is fresh.
+	/// @notice Unused active commitment at the last accepted conservative price, including after that price expires.
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
-		if (importing || !isPriceValid() || zoltar().getForkTime(universeId()) != 0) return 0;
+		if (importing || !_hasAcceptedPrice() || zoltar().getForkTime(universeId()) != 0) return 0;
 		return _remainingActiveCapacity();
 	}
 
@@ -270,13 +270,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
-	/// increase consumes active capacity at the fresh conservative price.
+	/// increase consumes active capacity, measured at the last accepted conservative price even after it expires.
 	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();
 		if (newDemandRawCollateral > demandRawCollateral) {
-			_requireFreshPrice();
-			require(newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
+			require(_hasAcceptedPrice() && newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
 		}
 		demandRawCollateral = newDemandRawCollateral;
 	}
@@ -305,14 +304,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.KeepPending);
 	}
 
-	/// @notice Anyone can apply one complete repair within the available
-	/// allowance. Ordinary purchases and withdrawals never pay for this work.
+	/// @notice End a liquidation by removing the position's uncovered commitment while the pool covers demand.
+	/// @dev The cut is permanent and the pool does not need it, so it is the owner's choice. A queued
+	/// position already asked to shrink, and its reservation holds back later exits, so anyone may cut
+	/// it at the fresh price that executing its reduction needs. Unclaimed auction lots are claimed first.
 	function settleFreeCut(uint96 id) external nonReentrant {
 		_prepareOpenOperation();
-		(uint256 removed, uint256 lotSize) = commitmentIndex.settleFreeCut(id);
-		if (removed == 0) return;
-		if (lotSize != 0) unclaimedAuctionPosition.commitmentPerLot = lotSize;
-		emit UnbackedCommitmentRemoved(id, removed);
+		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
+		require(msg.sender == position.owner || (position.batch != 0 && isPriceValid()), 'Only the owner can cut commitment');
+		uint256 removed = commitmentIndex.settleFreeCut(id);
+		if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
 	}
 
 	/// @dev The bound settlement has already reserved the collateral state income. Apply
@@ -415,7 +416,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Acquire up to eight positions with one fee checkpoint. Every
 	/// leg uses the preceding fills' state and the caller's own signed bounds.
-	/// A failed leg reverts the entire bundle, including any free cuts.
+	/// A failed leg reverts the entire bundle.
 	function takeOverBatch(TakeoverLeg[] calldata legs) external nonReentrant {
 		require(legs.length != 0 && legs.length <= 8, 'Invalid takeover batch size');
 		_prepareOpenOperation();

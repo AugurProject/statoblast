@@ -6,7 +6,7 @@ import { addressString } from '../testSupport/simulator/utils/bigint'
 import { BURN_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
-// Audit regression for the bounds of the unbacked commitment a takeover call removes first. The removal
+// Audit regression for the bounds of the unbacked commitment a takeover or an owner's cut removes. The removal
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
 // applied no rule to what it left: a position slightly under water kept a commitment below the
 // minimum, which its owner could not restate. Whatever a removal leaves is now at least the minimum,
@@ -22,6 +22,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
+	const cut = (offset: number, id: bigint) => writeContractAndWait(fixture.client(offset), () => fixture.client(offset).writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
 	const setCommitment = (offset: number, commitment: bigint) => writeContractAndWait(fixture.client(offset), () => fixture.client(offset).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [commitment] }))
 
 	/** Bob commits `commitment` with exactly the required REP, then REP falls to `price` REP per ETH. */
@@ -80,14 +81,16 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(await started(id)).toBe((await admin().getBlock()).timestamp)
 	})
 
-	// One and a half minimums with a quarter-minimum deficit: the call removes exactly the deficit,
+	// One and a half minimums with a quarter-minimum deficit: the owner's cut removes exactly the deficit,
 	// so the pledged principal still backs all of the remaining commitment (#2053).
-	test('a takeover removes a deficit below the minimum without releasing backed principal', async () => {
+	test('an owner cut removes a deficit below the minimum without releasing backed principal', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, required, supported } = await underwater(commitment, 0n, (12n * E) / 10n)
 		expect(commitment - supported).toBe(MINIMUM / 4n)
 
-		await takeOver(id, commitment)
+		await expect(takeOver(id, commitment)).rejects.toThrow('Backing already covers demand')
+		await expect(cut(keeper, id)).rejects.toThrow('Only the owner can cut commitment')
+		await cut(bob, id)
 		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment: supported })
 		expect(await started(id)).toBe(0n)
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
@@ -102,8 +105,9 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(supported).toBeLessThan(MINIMUM)
 		expect(commitment - supported).toBeLessThan(MINIMUM)
 
-		// A caller with no principal cannot turn a minimum-sized removal into a free exit.
+		// Nobody can turn a minimum-sized removal into a free exit.
 		await expect(takeOver(id, commitment)).rejects.toThrow('Backing already covers demand')
+		await cut(bob, id)
 		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment })
 		expect(await started(id)).toBeGreaterThan(0n)
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)

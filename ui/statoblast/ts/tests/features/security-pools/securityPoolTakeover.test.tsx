@@ -17,9 +17,9 @@ const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentFor
 const idleActions = { ownerReason: undefined, scope: [], busy: undefined, runSecurityPoolAction: async () => undefined }
 
 /** Installs a capital reader whose position 2 is a liquidating 15 REP / 10 ETH account at accepted price epoch 4. */
-function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot) {
+function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot, batch = 0n) {
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
 	reader.install()
@@ -85,7 +85,8 @@ test('the liquidation timeline and position comparison reflect the selected take
 
 test('keeps a saved target readable while the pool is loading and makes no reads from saved addresses', async () => {
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit })
-	const reader = installTakeoverReader(snapshot)
+	// A queued reduction lets anyone remove this position's unbacked commitment.
+	const reader = installTakeoverReader(snapshot, 3n)
 	const live = await renderIntoDocument(<SecurityPoolTakeover model={{ snapshot }} wallet={snapshot.owner} actions={idleActions} />)
 	lifecycle.trackRendered(live)
 	const positions = () => live.container.querySelector('table')
@@ -330,15 +331,32 @@ test.each([
 })
 
 test.each([
-	[true, false],
-	[false, false],
-	[true, true],
-	[false, true],
-])('available capacity enables an unpaid removal, never a paid takeover (fresh=%s, own=%s)', async (priceValid, own) => {
+	[true, 0n],
+	[false, 3n],
+])('a covered pool leaves another owner’s cut to them (fresh=%s, queue batch %s)', async (priceValid, batch) => {
+	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
+	const reader = capitalClient(snapshot)
+	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), batch, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	reader.setRead('liquidationStarted', 1n, capital)
+	reader.setRead('acceptedPriceEpoch', 4n, capital)
+	reader.install()
+	const view = await renderTakeover(snapshot, idleActions)
+	await fill(view.container.querySelector('input') ?? undefined, '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(view.container.textContent).toContain('Only the owner can remove this unbacked commitment.'))
+	expect(action(view, 'Remove unbacked commitment')?.disabled).toBe(true)
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
+})
+
+test.each([
+	[true, false, 3n],
+	[true, true, 0n],
+	[false, true, 0n],
+])('an owner, or anyone for a queued position at a current price, can remove unbacked commitment (fresh=%s, own=%s, queue batch %s)', async (priceValid, own, batch) => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
 	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
 	const reader = capitalClient(snapshot)
-	reader.setRead('accountOf', { owner: own ? snapshot.owner : getAddress('0x0000000000000000000000000000000000000099'), batch: 0n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
+	reader.setRead('accountOf', { owner: own ? snapshot.owner : getAddress('0x0000000000000000000000000000000000000099'), batch, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
 	reader.setRead('acceptedPriceEpoch', 4n, capital)
 	reader.install()

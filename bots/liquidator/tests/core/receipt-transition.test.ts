@@ -52,6 +52,20 @@ test.each(['takeOverWithBounds', 'takeOverBatch'] as const)('%s requires a real 
 	expect(await explain(3n, 0n)).toBeUndefined()
 })
 
+test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as const)('%s expires when another provider restores pool backing after signing', async action => {
+	const { intent, receipt } = await securityPoolReceiptIntent(action)
+	receipt.status = 'reverted'
+	receipt.blockNumber = 123n
+	const explain = async (before: bigint, after: bigint) => {
+		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, demandRawCollateral: 100n, liquidationStarted: 5n, repairAuctionPositions: [], totals: (_args: readonly unknown[], blockNumber: bigint) => [500n, 200n, blockNumber === intent.submissionBlock ? before : after] })
+		receipt.blockHash = fixture.observation.snapshot.blockHash
+		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)
+	}
+	expect(await explain(99n, 100n)).toBe('Security pool backing covers demand')
+	expect(await explain(98n, 99n)).toBeUndefined()
+	expect(await explain(100n, 100n)).toBeUndefined()
+})
+
 test('a queued auction position at receipt alone cannot establish a batch change', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
@@ -342,12 +356,9 @@ async function resolveConsumedTakeover(logs: (receipt: TransactionReceipt, ledge
 	}
 }
 
-test('#1473 a successful takeover whose target was restored by removing unbacked commitment keeps its funding journal and is not booked as completed', async () => {
+test('#1473 a successful receipt without the signed takeover transfer is rejected as incomplete evidence', async () => {
 	for (const logs of [() => [], (receipt: TransactionReceipt, ledger: Address) => [takenOverLog(receipt, ledger, 2n)], (receipt: TransactionReceipt) => [takenOverLog(receipt, getAddress('0x0000000000000000000000000000000000000041'), 1n)]]) {
-		const { saved, fundingKey } = await resolveConsumedTakeover(logs)
-		expect(saved.securityPoolFunding).toEqual({ [fundingKey]: { amount: 500n, target: 1n } })
-		expect(saved.pendingTransactions).toHaveLength(0)
-		expect(saved.activities[0]).toMatchObject({ status: 'info', message: 'Take over security pool position 1: removing unbacked commitment restored the target; no position acquired' })
+		await expect(resolveConsumedTakeover(logs)).rejects.toThrow('Missing security pool takeover transfer evidence')
 	}
 })
 

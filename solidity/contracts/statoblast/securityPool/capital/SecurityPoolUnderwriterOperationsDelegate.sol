@@ -163,7 +163,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
 		TakeoverPlan memory plan = _prepareTakeover(id, receiverOwner, request, minimumCommitment, multiplier);
-		if (plan.commitment == 0) return 0;
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, plan.batch, request.bounds, allowUnspecifiedEpoch);
@@ -190,19 +189,17 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// removes the same fraction of the current cut as of the quoted commitment.
 	/// Each later fill recomputes spare from the remaining deficit.
 	function _planTakeover(SecurityPoolCommitmentIndex.RepairSource memory source, address receiver, uint256 requested, uint256 minimum, uint256 multiplier) private pure returns (TakeoverPlan memory plan) {
+		// A covered pool needs no new underwriter. Its uncovered commitment is cut through settleFreeCut.
+		require(source.spare < source.commitment - source.supported, 'Backing already covers demand');
+		require(source.owner != receiver, 'Cannot take over own position');
 		plan.cut = CapitalMath.takeoverCut(source.commitment, source.rep, source.supported, minimum, source.spare);
-		uint256 outstanding = source.commitment - plan.cut;
-		if (outstanding > source.supported) {
-			require(source.supported >= minimum || source.spare < source.commitment - source.supported, 'Backing already covers demand');
-			require(source.owner != receiver, 'Cannot take over own position');
-			// A size floor may reduce the cut, but must never increase the reward.
-			uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
-			uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall);
-			CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
-			uint256 fullCommitment;
-			(plan.commitment, plan.reward, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, outstanding, requested, unpaid, terms);
-			plan.cut = Math.mulDiv(plan.cut, plan.commitment, fullCommitment);
-		}
+		// A size floor may reduce the cut, but must never increase the reward.
+		uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
+		uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall);
+		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
+		uint256 fullCommitment;
+		(plan.commitment, plan.reward, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, source.commitment - plan.cut, requested, unpaid, terms);
+		plan.cut = Math.mulDiv(plan.cut, plan.commitment, fullCommitment);
 		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.cut - plan.commitment, multiplier);
 	}
 

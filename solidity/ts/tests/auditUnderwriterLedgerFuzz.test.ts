@@ -177,7 +177,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	if (random.chance(0.5) && backable >= MINC && backable < k && available - backable >= MINC) k = backable
 	const probe = probeTakeover(m, o, source.id, k)
 	const takeoverReward = probe === undefined ? 0n : probe.takeoverReward
-	const minimumTakeoverReward = probe?.removalOnly && random.chance(0.8) ? 0n : random.pick([0n, 0n, 0n, takeoverReward, takeoverReward, takeoverReward + 1n, 1n])
+	const minimumTakeoverReward = random.pick([0n, 0n, 0n, takeoverReward, takeoverReward, takeoverReward + 1n, 1n])
 	const free = ownerOf(m, o).free
 	const maxOwn = random.pick([MAX_UINT, MAX_UINT, free, free === 0n ? 0n : free - 1n])
 	if (random.chance(0.6)) return { c: 'takeover', o, id: source.id, k, minimumTakeoverReward, maxOwn, bounds: undefined }
@@ -320,7 +320,10 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	}
 	if (!priceValid(m) && random.chance(0.5)) return generatePrice(m, random)
 	const candidates = live(m).filter(p => p.distress !== undefined)
-	if (candidates.length > 0 && random.chance(0.15)) return { c: 'settleFreeCut', o, id: random.pick(candidates).id }
+	if (candidates.length > 0 && random.chance(0.15)) {
+		const candidate = random.pick(candidates)
+		return { c: 'settleFreeCut', o: candidate.id !== m.auctionPositionId && random.chance(0.75) ? candidate.owner : o, id: candidate.id }
+	}
 	// A funded takeover of a distressed auction position requires materializing a bid.
 	if (m.auctionPositionId !== 0n && started(m, m.auctionPositionId) !== 0n && random.chance(0.3)) {
 		const open = Object.entries(m.bids).filter(([, bid]) => bid.positionId === 0n && ownerOf(m, bid.owner).positionId === 0n && ownerOf(m, bid.owner).free === 0n && !ownerOf(m, bid.owner).forkChoiceExported)
@@ -471,6 +474,7 @@ const KNOWN_REVERTS = [
 	'Security pool backing insufficient',
 	'Capital universe inactive',
 	'Capital price stale',
+	'Only the owner can cut commitment',
 	'Invalid capital deposit',
 	'Invalid capital withdrawal',
 	'Insufficient owner principal',
@@ -1104,7 +1108,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
-	if (op.c === 'demand' && after.demand > before.demand && (after.timestamp >= after.validUntil || after.demand > after.healthyCommitmentForNewDemand)) issues.push(`SOLVENCY.sale: demand ${after.demand} exceeds fresh capacity`)
+	if (op.c === 'demand' && after.demand > before.demand && after.demand > after.healthyCommitmentForNewDemand) issues.push(`SOLVENCY.sale: demand ${after.demand} exceeds capacity at the last accepted price`)
 	if (op.c === 'withdraw' || op.c === 'commit' || op.c === 'tryExecuteReduction') {
 		const floor = min(before.healthyCommitment, before.demand)
 		if (after.healthyCommitment < floor) issues.push(`SOLVENCY.exit: ${op.c} left backing ${after.healthyCommitment} below ${floor}`)
@@ -1147,7 +1151,7 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (after.healthyCommitment < after.demand) issues.push(`ORDER.demand: targeted execution of ${op.id} left healthy ${after.healthyCommitment} below demand ${after.demand}`)
 		}
 	}
-	const paid = result !== undefined && !result.removalOnly ? result : undefined
+	const paid = result
 	let sum = 0n
 	for (let o = 0; o < owners; o++) {
 		const delta = principalOf(after, o) - principalOf(before, o)
@@ -1211,15 +1215,15 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			}
 		}
 	}
-	// One quote applies the current repair price to the whole position.
-	// An unpaid cut must fully restore the position.
-	if (result?.removalOnly && op.c === 'takeover') {
+	// An unpaid cut restores the position in full.
+	if (op.c === 'settleFreeCut') {
 		const slot = Number(op.id) - 1
+		const original = before.accounts[slot]
 		const restored = after.accounts[slot]
 		const price = before.repairPrices[slot]
-		if (restored !== undefined && restored.commitment > MINC) {
-			if (!price || restored.maxHealthyPrice < price) issues.push(`TAKEOVER.removal: position ${op.id} is below its current repair price`)
-			if (after.startedAt[slot] !== 0n) issues.push(`TAKEOVER.removal: original auction for ${op.id} is still open`)
+		if (original !== undefined && restored !== undefined && restored.commitment !== original.commitment) {
+			if (!price || restored.maxHealthyPrice < price) issues.push(`CUT.restored: position ${op.id} is below its current repair price`)
+			if (after.startedAt[slot] !== 0n) issues.push(`CUT.restored: original auction for ${op.id} is still open`)
 		}
 	}
 	// (a)(b) the withdrawable view is exact: more than it reports never leaves the ledger.

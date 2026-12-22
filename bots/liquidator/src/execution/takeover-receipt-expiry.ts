@@ -34,10 +34,12 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 				if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
 				if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
 				const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
-				const [epoch, oldDemand, demand, index, importing, frozen, zoltar, universeId] = await Promise.all([
+				const [epoch, oldDemand, demand, oldTotals, totals, index, importing, frozen, zoltar, universeId] = await Promise.all([
 					client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
 					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
 					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
+					client.readContract({ ...atReceipt, functionName: 'totals', blockNumber: intent.submissionBlock }),
+					client.readContract({ ...atReceipt, functionName: 'totals' }),
 					client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
 					client.readContract({ ...atReceipt, functionName: 'importing' }),
 					client.readContract({ ...atReceipt, functionName: 'frozen' }),
@@ -58,14 +60,17 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 				const priorPosition = !auction ? await client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'accountOf', args: [target], blockNumber: intent.submissionBlock }) : undefined
 				const [receiptCheck, submissionCheck] = await Promise.all([client.getBlock({ blockNumber }), client.getBlock({ blockNumber: intent.submissionBlock })])
 				if (receiptCheck.hash !== confirmed.hash || submissionCheck.hash !== submission.hash) throw new Error('Takeover evidence changed during reconciliation')
+				// Another provider can restore pool backing without changing demand or the target.
+				const covered = oldTotals[2] < oldDemand && totals[2] >= demand
 				const inactive = importing || frozen || forkTime !== 0n
-				return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, submissionHash: submission.hash } }
+				return { endpoint, value: { epoch, oldDemand, demand, position, priorPosition, liquidationStarted, priorLiquidationStarted, inactive, covered, submissionHash: submission.hash } }
 			}),
 			quorum,
 		)
 		if (state.inactive) return 'Capital universe inactive'
 		if (state.epoch !== bounds.expectedAcceptedPriceEpoch) return 'Accepted price epoch changed'
 		if (state.oldDemand !== state.demand) return 'Security pool demand changed'
+		if (state.covered) return 'Security pool backing covers demand'
 		if (state.position !== undefined && state.position.commitment === 0n) return 'Target position is no longer live'
 		// The signed batch is after the cut, which a revert rolls back. Compare stored
 		// batches only when we can identify the same position at both blocks.

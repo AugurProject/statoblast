@@ -11,6 +11,15 @@ async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, c
 	await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [demand] }))
 }
 
+async function cutAsOwner(fixture: ReturnType<typeof useCapitalTestFixture>, id: bigint) {
+	const { owner } = await fixture.position(id)
+	const ethereum = fixture.getAnvilWindowEthereum()
+	await ethereum.impersonateAccount(owner)
+	await ethereum.setBalance(owner, 10n * E)
+	const client = createWriteClient(ethereum, BigInt(owner))
+	return await writeContractAndWait(client, () => client.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
+}
+
 async function fundHistoricalFees(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean) {
 	const sender = fixture.client()
 	// Historical lazy fees and healthy observations cross both batches,
@@ -54,13 +63,13 @@ describe('Statoblast: production capital reduction gas', () => {
 		for (const entry of estimates) {
 			await check(entry.price)
 			if (entry.id % 2n === 0n) continue
-			await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [entry.id] }))
+			await cutAsOwner(fixture, entry.id)
 			entry.commitment = (await fixture.position(entry.id)).commitment
 		}
 		await fixture.price(2n * E)
 		await check(2n * E)
 		for (const entry of estimates) {
-			if (entry.id % 2n === 0n) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [entry.id] }))
+			if (entry.id % 2n === 0n) await cutAsOwner(fixture, entry.id)
 			expect((await fixture.position(entry.id)).commitment).toBe(entry.commitment)
 		}
 		await check(2n * E)
@@ -81,7 +90,7 @@ describe('Statoblast: production capital reduction gas', () => {
 		expect(purchase).toBeLessThan(1_000_000n)
 		expect(await capacity()).toBe(0n)
 		expect(await fixture.position(1000n)).toEqual(beforePosition)
-		const cut = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [1000n] }))
+		const cut = await cutAsOwner(fixture, 1000n)
 		const repair = (await sender.waitForTransactionReceipt({ hash: cut })).gasUsed
 		expect(repair).toBeLessThan(3_000_000n)
 		expect((await fixture.position(1000n)).commitment).toBeLessThan(20n * E)
@@ -121,7 +130,7 @@ describe('Statoblast: production capital reduction gas', () => {
 					return receipt.gasUsed
 				}
 				await prepareCut()
-				const repairHash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [1n] }))
+				const repairHash = await cutAsOwner(fixture, 1n)
 				const repair = await measuredCut(repairHash, 1)
 				await ethereum.anvilRevert(snapshot)
 				const beforePurchase = await ethereum.anvilSnapshot()

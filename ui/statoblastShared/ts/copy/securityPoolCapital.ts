@@ -134,7 +134,7 @@ export const queueFreeNow = (amount: string, total: string | undefined) => (tota
 export const releaseKeeping = (amount: string) => `Release reduction (keep ${amount})`
 export const walletBalanceHint = (amount: string) => `${amount} in your wallet`
 export const maximumWithdrawalHint = (amount: string) => `${amount} available to withdraw`
-export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, your commitment can be reduced. If the security pool lacks backing, someone else can take over. The takeover reward can grow for ${duration}. ${liquidationDefence}`
+export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, liquidation starts. If the security pool covers demand, you may be able to remove unbacked commitment. Otherwise, someone else can take over. The takeover reward can grow for ${duration}. ${liquidationDefence}`
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'
@@ -163,7 +163,8 @@ export const auctionInProgress = 'Liquidation is in progress. The reward clock k
 export const smallWithdrawal = '< 0.0001 REP'
 export const currentBacking = 'Current backing'
 export const availableForSales = 'Available for new sales'
-export const salesPaused = 'A current REP price is required for new sales.'
+export const salesNeedPrice = 'New sales open after the first accepted REP price.'
+export const capacityUsesLastPrice = 'Capacity uses the last accepted REP price until a new report settles.'
 export const stressTitle = 'What if REP falls?'
 export const stressPriceRequired = 'Refresh the pool with a current REP price to compare scenarios.'
 export const stressLoading = 'Checking pool backing…'
