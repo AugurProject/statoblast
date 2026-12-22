@@ -117,7 +117,15 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const { source, bounds } = await prepare()
 		const buyer = fixture.client(1)
 		const lens = await buyer.readContract({ ...fixture.capital, functionName: 'lens' })
-		const snapshot = () => buyer.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args: [fixture.capital.address, fixture.client().account.address] })
+		const snapshot = async () => {
+			const args = [fixture.capital.address, fixture.client().account.address] as const
+			const owner = await buyer.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerState', args })
+			const collateral = await buyer.readContract({ abi: lensArtifact.abi, address: lens, functionName: 'ownerCollateral', args })
+			expect([...collateral]).toEqual([owner.principal, owner.commitment, owner.withdrawable])
+			const status = await buyer.readContract({ ...fixture.commitments, functionName: 'liquidationStatus', args: [source] })
+			expect([...status]).toEqual([owner.liquidationStarted, owner.takeoverRewardPaidAttoRep])
+			return owner
+		}
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: boundedAbi, address: fixture.capital.address, functionName: 'takeOverWithBounds', args: [source, 50n * E, 0n, 500n * E, bounds] }))
 		const open = await snapshot()
 		expect(open.liquidationStarted).toBeGreaterThan(0)
@@ -125,6 +133,10 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		expect(open.takeoverRewardPaidAttoRep).toBe((525n * E) / 10n)
 		await fixture.price((3n * E) / 5n)
 		expect(await snapshot()).toMatchObject({ liquidationStarted: 0n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n })
+		await fixture.price(2n * E)
+		const reopened = await snapshot()
+		expect(reopened.liquidationStarted).toBeGreaterThan(open.liquidationStarted)
+		expect(reopened.takeoverRewardPaidAttoRep).toBe(0n)
 	})
 	test('an existing receiver must consent to its entire resulting position, including previous principal and commitment', async () => {
 		const { source, bounds } = await prepare(100n * E)

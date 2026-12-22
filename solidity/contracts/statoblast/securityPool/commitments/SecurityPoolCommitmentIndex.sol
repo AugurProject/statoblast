@@ -351,10 +351,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return started == 0 ? 0 : block.timestamp - started;
 	}
 
-	/// @notice REP already paid as takeover rewards in the position's open auction.
-	function takeoverRewardPaidAttoRep(uint96 id) external view returns (uint256) {
-		uint64 epoch = positions[id].pinnedEpoch;
-		return epoch != 0 && epoch == _distressObservation(id) ? rewardsPaid[id] : 0;
+	/// @notice Start time and REP paid for the same open liquidation. A later breach cannot inherit payments from a recovered one.
+	function liquidationStatus(uint96 id) external view returns (uint48 started, uint256 paidAttoRep) {
+		uint64 trigger = _distressObservation(id);
+		if (trigger == 0) return (0, 0);
+		started = _started(trigger);
+		if (trigger == positions[id].pinnedEpoch) paidAttoRep = rewardsPaid[id];
 	}
 
 	/// @dev Check the old threshold before applying the new one. Only a covered

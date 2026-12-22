@@ -2,12 +2,11 @@ import type { OperatorSettings } from '#config/settings'
 import { securityPoolTakeoverPlan, type SecurityPoolTakeover } from '#core/security-pool-strategy'
 import type { SecurityPoolObservation, SecurityPoolScope } from '#monitoring/security-pool-monitor'
 import type { RuntimeState } from '#state/operator-state'
-import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { securityPoolTarget, sameSecurityPoolTarget, type SecurityPoolTarget } from '#monitoring/security-pool-auction'
 import { encodeFunctionData, type Account, type Chain, type Transport, type WalletClient, type createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
-import { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { buildSecurityPoolCapitalDepositRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolCapitalDepositRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { submitCall } from './submit-call.ts'
 
 export class SecurityPoolOpportunityExpired extends Error {
@@ -86,17 +85,8 @@ export async function executeSecurityPoolTakeover(
 	} else {
 		action = 'takeover'
 		const bounds = { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps, expectedAcceptedPriceEpoch, expectedSourceBatch: plan.expectedSourceBatch }
-		request =
-			typeof positionId === 'bigint'
-				? buildSecurityPoolCapitalTakeOverWithBoundsRequest({
-						...base,
-						positionId: plan.positionId,
-						commitment: plan.requestedCommitment ?? plan.commitment,
-						minimumTakeoverReward: plan.minimumTakeoverReward,
-						maximumOwnAttoRep: plan.maximumOwnAttoRep,
-						bounds,
-					})
-				: { to: base.underwriterLedger, value: 0n, data: encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: 'takeOverRepairAuctionBid', args: [positionId.bidId, plan.requestedCommitment ?? plan.commitment, plan.minimumTakeoverReward, plan.maximumOwnAttoRep, bounds] }) }
+		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: plan.minimumTakeoverReward, maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }
+		request = typeof positionId === 'bigint' ? buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...terms, positionId: plan.positionId }) : buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...terms, bidId: positionId.bidId })
 		label = typeof positionId === 'bigint' ? `Take over security pool position ${positionId}` : `Take over auction bid ${positionId.bidId} bidder ${positionId.bidder} position`
 	}
 	const preSubmit = async () => {

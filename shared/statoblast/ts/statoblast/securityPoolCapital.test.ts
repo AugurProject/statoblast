@@ -8,6 +8,7 @@ import {
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
 	buildSecurityPoolCapitalSettleFreeCutRequest,
+	buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest,
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
@@ -35,6 +36,7 @@ const abi = parseAbi([
 	'function settleFreeCut(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
+	'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 ])
 
 function fixture(overrides: Record<string, unknown> = {}) {
@@ -164,6 +166,17 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedTargetHealthFactorBps: 9_999n } })).toThrow('100%')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID is out of range.')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, maximumOwnerPrincipal: -1n } })).toThrow('Maximum pledged REP is out of range.')
+	})
+	test('auction takeovers preserve full-width bid IDs and enforce the same receiver limits', () => {
+		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }
+		const bidId = (1n << 256n) - 1n
+		const parameters = { ...base, bidId, commitment: 20n, minimumTakeoverReward: 1n, maximumOwnAttoRep: 30n, bounds }
+		const request = buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest(parameters)
+		expect(request).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverRepairAuctionBid', args: [bidId, 20n, 1n, 30n, bounds] })
+		for (const invalid of [0n, 1n << 256n]) expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bidId: invalid })).toThrow('Bid ID')
+		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedTargetHealthFactorBps: 9999n } })).toThrow('100%')
+		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID')
 	})
 	test('settling a free cut targets one position without any takeover authorization', () => {
 		const request = buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId: 3n })

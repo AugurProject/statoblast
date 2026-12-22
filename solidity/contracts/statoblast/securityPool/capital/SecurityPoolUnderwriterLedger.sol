@@ -566,7 +566,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function takeoverRewardPaidAttoRep(uint96 id) external view returns (uint256) {
-		return commitmentIndex.takeoverRewardPaidAttoRep(id);
+		(, uint256 paid) = commitmentIndex.liquidationStatus(id);
+		return paid;
 	}
 
 	function liquidationStarted(uint96 id) public view returns (uint48 started) {

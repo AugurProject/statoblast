@@ -2780,6 +2780,16 @@ export const securityPoolCommitmentIndexAbi = [
 	{ type: 'function', name: 'liquidationStarted', stateMutability: 'view', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [{ name: '', type: 'uint48', internalType: 'uint48' }] },
 	{
 		type: 'function',
+		name: 'liquidationStatus',
+		stateMutability: 'view',
+		inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }],
+		outputs: [
+			{ name: 'started', type: 'uint48', internalType: 'uint48' },
+			{ name: 'paidAttoRep', type: 'uint256', internalType: 'uint256' },
+		],
+	},
+	{
+		type: 'function',
 		name: 'liquidationTerms',
 		stateMutability: 'view',
 		inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }],
@@ -2949,7 +2959,6 @@ export const securityPoolCommitmentIndexAbi = [
 			{ name: 'newLotSize', type: 'uint256', internalType: 'uint256' },
 		],
 	},
-	{ type: 'function', name: 'takeoverRewardPaidAttoRep', stateMutability: 'view', inputs: [{ name: 'id', type: 'uint96', internalType: 'uint96' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'totals',
@@ -5141,14 +5150,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xc454b6145b4797f3a8d918ace5b007342cddf4bdf0299ab4a01108c6c22575d8', runtimeCodeLength: 22057, immutableReferences: { '35077': [{ length: 32, start: 11853 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xe003625fc939df7abf1ede1bd68495685acdde5a53d0af0788217eba7c7a85ff', runtimeCodeLength: 22284, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x9a3b1ba7ac6db591b89bedf3964f793c82085f9afcaebf50558f97dd4393d1b9', runtimeCodeLength: 22133, immutableReferences: { '35034': [{ length: 32, start: 11920 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x5fad7d06c4e5f83a3a67998545a4d31dafc9e3952f681cc4b09a7eb03bc65013', runtimeCodeLength: 22339, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
 		runtimeCodeLength: 18075,
 		immutableReferences: {
-			'58400': [
+			'58416': [
 				{ length: 32, start: 11983 },
 				{ length: 32, start: 13551 },
 				{ length: 32, start: 14260 },
@@ -5177,7 +5186,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0xfab918d608e3255ae77a2d939d562dcf0f241006930e972101ca276c4219aa3e',
 		runtimeCodeLength: 17433,
 		immutableReferences: {
-			'37832': [
+			'37793': [
 				{ length: 32, start: 557 },
 				{ length: 32, start: 667 },
 				{ length: 32, start: 1482 },

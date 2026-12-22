@@ -42,6 +42,7 @@ const abi = [
 		'function claimEarnings(address recipient)',
 		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) request)[] legs)',
 		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
+		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 	]),
 ]
 
@@ -163,8 +164,8 @@ function positive(value: unknown, label: string, bits = 256) {
 	if (decoded === 0n) throw new Error(`${label} must be positive.`)
 	return decoded
 }
-function healthTarget(value: unknown) {
-	const target = decodeUint(value, 'Health target')
+function healthTarget(value: unknown, label = 'Health target') {
+	const target = decodeUint(value, label)
 	if (target < minimumSecurityPoolHealthFactorBps) throw new Error(minimumHealthMessage())
 	return target
 }
@@ -244,14 +245,14 @@ export function buildSecurityPoolCapitalTryExecuteReductionRequest(parameters: C
 export function buildSecurityPoolCapitalClaimEarningsRequest(parameters: CapitalRequest & { recipient?: Address }) {
 	return request(parameters, 'claimEarnings', [decodeAddress(parameters.recipient ?? parameters.owner, 'Recipient')])
 }
-type TakeoverLeg = { positionId: bigint; commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; bounds: SecurityPoolTakeoverBounds }
+type TakeoverTerms = { commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; bounds: SecurityPoolTakeoverBounds }
 
-function takeoverArguments(parameters: TakeoverLeg) {
+type TakeoverLeg = TakeoverTerms & { positionId: bigint }
+
+function takeoverTerms(parameters: TakeoverTerms) {
 	const bounds = parameters.bounds
-	const expectedTargetHealthFactorBps = decodeUint(bounds.expectedTargetHealthFactorBps, 'Expected health target')
-	if (expectedTargetHealthFactorBps < minimumSecurityPoolHealthFactorBps) throw new Error(minimumHealthMessage())
+	const expectedTargetHealthFactorBps = healthTarget(bounds.expectedTargetHealthFactorBps, 'Expected health target')
 	return [
-		positive(parameters.positionId, 'Position ID', 96),
 		positive(parameters.commitment, 'Takeover commitment'),
 		decodeUint(parameters.minimumTakeoverReward, 'Minimum takeover reward'),
 		decodeUint(parameters.maximumOwnAttoRep, 'Maximum own REP'),
@@ -267,16 +268,18 @@ function takeoverArguments(parameters: TakeoverLeg) {
 
 /** Bind an automated acquisition to its quoted price epoch, owner policy and final exposure. */
 export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: CapitalRequest & TakeoverLeg) {
-	return request(parameters, 'takeOverWithBounds', takeoverArguments(parameters))
+	return request(parameters, 'takeOverWithBounds', [positive(parameters.positionId, 'Position ID', 96), ...takeoverTerms(parameters)])
+}
+
+/** A winning bid uses its full-width auction ID until the ledger claims it. */
+export function buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest(parameters: CapitalRequest & TakeoverTerms & { bidId: bigint }) {
+	return request(parameters, 'takeOverRepairAuctionBid', [positive(parameters.bidId, 'Bid ID'), ...takeoverTerms(parameters)])
 }
 
 /** Simulate the full transaction before signing. Each leg runs against the prior leg's updated state. */
 export function buildSecurityPoolCapitalTakeOverBatchRequest(parameters: CapitalRequest & { legs: readonly TakeoverLeg[] }) {
 	if (parameters.legs.length === 0 || parameters.legs.length > 8) throw new Error('A takeover batch requires one to eight positions.')
-	const legs = parameters.legs.map(leg => {
-		const [id, ...terms] = takeoverArguments(leg)
-		return [id, terms]
-	})
+	const legs = parameters.legs.map(leg => [positive(leg.positionId, 'Position ID', 96), takeoverTerms(leg)])
 	return request(parameters, 'takeOverBatch', [legs])
 }
 
