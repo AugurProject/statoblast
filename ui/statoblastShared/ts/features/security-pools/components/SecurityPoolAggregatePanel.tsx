@@ -198,7 +198,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 					</MetricField>
 				</MetricGrid>
 			</SectionBlock>
-			<SectionBlock headingId={`${capitalId}-deposit`} title={copy.deposit} description={actionDescription(copy.idleDepositHint)}>
+			<SectionBlock headingId={`${capitalId}-deposit`} title={copy.deposit} description={snapshot?.ownerCommitmentRawCollateral === 0n ? actionDescription(copy.idleDepositHint) : undefined}>
 				<SecurityPoolInput label={copy.repAmount} value={model.depositAmount} onChange={model.setDepositAmount} disabled={disabled} hint={snapshot !== undefined ? copy.walletBalanceHint(formatCurrencyBalanceWithUnit(snapshot.walletAttoRep, common.rep)) : undefined} numeric />
 				<ol className='statoblast-capital-actions'>
 					<li>{depositApproval}</li>
