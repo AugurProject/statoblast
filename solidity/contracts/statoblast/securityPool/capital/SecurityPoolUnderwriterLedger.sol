@@ -401,15 +401,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		AllowUnspecified
 	}
 
-	// The three amounts and exposure bounds have the same static ABI layout
-	// after either a uint96 position ID or a full-width auction bid ID.
-	struct TakeoverRequest {
-		uint256 commitment;
-		uint256 minimumReward;
-		uint256 maximumOwnAttoRep;
-		TakeoverBounds bounds;
-	}
-
 	// Takeovers and report operations
 	/// @notice Keeper-owned acquisition with signed owner exposure and quote bounds.
 	function takeOverWithBounds(uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
@@ -496,7 +487,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// index requires an adverse observation before it removes unbacked commitment.
 	/// The source retains trigger prices through expiry. Receiver backing uses current terms.
 	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {
-		bytes memory operation = abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request.commitment, request.minimumReward, request.maximumOwnAttoRep, request.bounds));
+		bytes memory operation = abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request));
 		return abi.decode(_invokeOperations(operation), (uint96));
 	}
 

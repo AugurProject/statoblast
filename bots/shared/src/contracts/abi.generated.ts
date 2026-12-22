@@ -2417,7 +2417,7 @@ export const securityPoolUnderwriterLedgerAbi = [
 					{
 						name: 'request',
 						type: 'tuple',
-						internalType: 'struct SecurityPoolUnderwriterLedger.TakeoverRequest',
+						internalType: 'struct SecurityPoolCapitalState.TakeoverRequest',
 						components: [
 							{ name: 'commitment', type: 'uint256', internalType: 'uint256' },
 							{ name: 'minimumReward', type: 'uint256', internalType: 'uint256' },
@@ -5141,14 +5141,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x5daef1b04f41573c017d91aa30de8e0d6b1da2a1bc717c3bb10a77e013e3bc31', runtimeCodeLength: 22065, immutableReferences: { '35067': [{ length: 32, start: 11853 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x871da350cc2f0893bc4620f36be6247eaaf20f81a7031ef58e32d70d8609e99a', runtimeCodeLength: 22385, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xc454b6145b4797f3a8d918ace5b007342cddf4bdf0299ab4a01108c6c22575d8', runtimeCodeLength: 22057, immutableReferences: { '35077': [{ length: 32, start: 11853 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xe003625fc939df7abf1ede1bd68495685acdde5a53d0af0788217eba7c7a85ff', runtimeCodeLength: 22284, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x167cea26fc07d2aebdc518a12d119adbb531363fd889193066ee44a8be0a4e8d',
 		runtimeCodeLength: 18075,
 		immutableReferences: {
-			'58419': [
+			'58400': [
 				{ length: 32, start: 11983 },
 				{ length: 32, start: 13551 },
 				{ length: 32, start: 14260 },
@@ -5174,18 +5174,18 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x369f808660e023313689b42b2b30e1c091f11888f7e1d0665a190fc1da76a2c2', runtimeCodeLength: 15627, immutableReferences: {} },
 	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x97c56809189ebcc9aff4d6381d63972cc61dba40868a3d2d1423b8a229c0fea0', runtimeCodeLength: 19735, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0x89c3b30c20006990c996271f2e96957faf1e6d72698f95d1c7a20cf37ae5cbff',
-		runtimeCodeLength: 17455,
+		runtimeCodeHash: '0xfab918d608e3255ae77a2d939d562dcf0f241006930e972101ca276c4219aa3e',
+		runtimeCodeLength: 17433,
 		immutableReferences: {
-			'37839': [
-				{ length: 32, start: 506 },
-				{ length: 32, start: 1321 },
-				{ length: 32, start: 2661 },
-				{ length: 32, start: 2949 },
-				{ length: 32, start: 3581 },
-				{ length: 32, start: 3964 },
-				{ length: 32, start: 4099 },
-				{ length: 32, start: 5347 },
+			'37832': [
+				{ length: 32, start: 557 },
+				{ length: 32, start: 667 },
+				{ length: 32, start: 1482 },
+				{ length: 32, start: 2822 },
+				{ length: 32, start: 3110 },
+				{ length: 32, start: 3742 },
+				{ length: 32, start: 4125 },
+				{ length: 32, start: 4242 },
 			],
 		},
 	},

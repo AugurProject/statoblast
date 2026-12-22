@@ -25,6 +25,15 @@ abstract contract SecurityPoolCapitalState {
 		uint96 expectedSourceBatch;
 	}
 
+	// The three amounts and exposure bounds have the same static ABI layout
+	// after either a uint96 position ID or a full-width auction bid ID.
+	struct TakeoverRequest {
+		uint256 commitment;
+		uint256 minimumReward;
+		uint256 maximumOwnAttoRep;
+		TakeoverBounds bounds;
+	}
+
 	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);

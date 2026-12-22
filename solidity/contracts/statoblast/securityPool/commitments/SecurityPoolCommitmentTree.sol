@@ -502,19 +502,25 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
+	function _checkTransfer(Node storage source, uint256 rep, uint256 commitment) internal view {
+		require(!source.released && commitment != 0 && commitment <= source.commitment && rep <= source.rep, 'Invalid commitment transfer');
+		require(commitment != source.commitment || rep == source.rep, 'Residual REP has no commitment');
+	}
+
 	/// @dev Split and merge both debit a detached source at its post-transfer price.
 	/// Proportional auction claims keep their price and liquidation history separately.
-	function _debitSource(Node storage source, uint256 rep, uint256 commitment, uint256 remainingMaxPrice) internal {
+	function _debitSource(Node storage source, uint256 rep, uint256 commitment, uint256 remainingMaxPrice) internal returns (uint256) {
 		source.rep -= rep;
 		source.commitment -= commitment;
 		source.lowestMaxHealthyPrice = remainingMaxPrice;
+		return _takeExcessTarget(source);
 	}
 
 	/// @dev After a debit the source keeps as much of its reduction target as
 	/// it can still cover. Only the excess can follow the commitment to the receiver.
 	/// For example, transferring 60 from 100 with a target of 70 leaves a target
 	/// of 40 here and passes 30 to the receiver before the minimum-size check.
-	function _takeExcessTarget(Node storage source) internal returns (uint256 excess) {
+	function _takeExcessTarget(Node storage source) private returns (uint256 excess) {
 		if (source.targetCommitment > source.commitment) {
 			excess = source.targetCommitment - source.commitment;
 			source.targetCommitment = source.commitment;

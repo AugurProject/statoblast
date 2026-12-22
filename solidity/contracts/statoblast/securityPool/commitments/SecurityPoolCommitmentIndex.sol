@@ -140,12 +140,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_touch(id);
 		Position storage source = positions[id];
 		Node storage leaf = nodes[source.node];
-		require(!leaf.released && commitment != 0 && commitment <= leaf.commitment && sourceDebitAttoRep <= leaf.rep, 'Invalid commitment transfer');
-		require(commitment != leaf.commitment || sourceDebitAttoRep == leaf.rep, 'Residual REP has no commitment');
+		_checkTransfer(leaf, sourceDebitAttoRep, commitment);
 		uint96 batch = source.batch;
 		_detach(source.batch, source.node);
-		_debitSource(leaf, sourceDebitAttoRep, commitment, remainingMaxPrice);
-		uint256 receiverTarget = _takeExcessTarget(leaf);
+		uint256 receiverTarget = _debitSource(leaf, sourceDebitAttoRep, commitment, remainingMaxPrice);
 		// A residual target below the economic minimum becomes a full exit (#1563).
 		if (receiverTarget < minimumCommitment) receiverTarget = 0;
 		_reinsert(source);
@@ -207,17 +205,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Node storage to = nodes[receiver.node];
 		require(receiver.batch == ACTIVE_BATCH || source.batch == receiver.batch, 'Commitment batches differ');
 		require(!from.released && !to.released && to.commitment != 0, 'Position is not live');
-		require(commitment != 0 && commitment <= from.commitment && sourceDebitAttoRep <= from.rep, 'Invalid commitment transfer');
-		require(commitment != from.commitment || sourceDebitAttoRep == from.rep, 'Residual REP has no commitment');
+		_checkTransfer(from, sourceDebitAttoRep, commitment);
 		_detach(source.batch, source.node);
 		_detach(receiver.batch, receiver.node);
 		if (receiver.batch != ACTIVE_BATCH) _requeueReduction(receiverId);
-		_debitSource(from, sourceDebitAttoRep, commitment, sourceMaxPrice);
+		uint256 inheritedTarget = _debitSource(from, sourceDebitAttoRep, commitment, sourceMaxPrice);
 		// Includes the existing pledge, idle REP and reward, not the source refund.
 		to.rep = receiverPrincipalAttoRep;
 		to.commitment += commitment;
 		to.lowestMaxHealthyPrice = receiverMaxPrice;
-		uint256 inheritedTarget = _takeExcessTarget(from);
 		// Never leave the receiver a residual target below the economic minimum (#1563).
 		if (receiver.batch != ACTIVE_BATCH && to.targetCommitment + inheritedTarget >= minimumCommitment) to.targetCommitment += inheritedTarget;
 		_reinsert(source);
