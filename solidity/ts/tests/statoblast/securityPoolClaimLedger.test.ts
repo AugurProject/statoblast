@@ -270,7 +270,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect((await collateralState(1n))[2]).toBe(supply - reserve)
 		expect(await quote(1n, 1n, supply)).toEqual([reserve, reserve])
 		await seal(1n)
-		await child(1n, supply / 2n)
+		await child(1n, supply)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [2n] })).toBe(false)
 		await scheduleWithFee(2n, 2n, 0, supply * 1_000_000_000n)
 		// A skipped charge is not recorded. A fully funded sibling collects it (#1877).
@@ -368,10 +368,8 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 18n, 1251n)
 		const fundingTarget = await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })
 		expect(fundingTarget).toBe(13598n)
-		// The first shortfall above 2% of the target keeps the target.
-		const short = fundingTarget - fundingTarget / 50n - 1n
 		let parent = 1n
-		for (const funding of [short, 0n, fundingTarget / 2n, 1n, 0n, short, fundingTarget]) {
+		for (const funding of [fundingTarget - 1n, 0n, fundingTarget / 2n, 1n, 0n, fundingTarget - 1n, fundingTarget]) {
 			expect(await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [parent] })).toBe(fundingTarget)
 			await seal(parent)
 			await child(parent, funding)
@@ -382,42 +380,13 @@ describe('Statoblast: central internal settlement units', () => {
 			parent = id
 		}
 	})
-	test('#2108 a child short by at most 2%, including an inherited shortfall, is funded at the cash it holds', async () => {
-		await mint(1n, 17n, 12347n)
-		await mint(1n, 18n, 1251n)
-		const accepted = 13598n - 13598n / 50n
-		const required = (id: bigint) => client.readContract({ ...target(), functionName: 'requiredCash', args: [id] })
-		const funded = (id: bigint) => client.readContract({ ...target(), functionName: 'isCashFunded', args: [id] })
-		await seal(1n)
-		await child(1n, accepted)
-		await child(1n, accepted - 1n)
-		expect([await required(2n), await funded(2n)]).toEqual([accepted, true])
-		expect([await required(3n), await funded(3n)]).toEqual([13598n, false])
-		// Purchases pay the lowered rate, so they do not dilute the inherited claims.
-		const claimValue = async () => {
-			const [value] = await quote(2n, 17n, 12347n)
-			if (value === undefined) throw new Error('Expected a redemption value')
-			return value
-		}
-		const before = await claimValue()
-		await mint(2n, 18n, 5_000n)
-		expect(await claimValue()).toBeGreaterThanOrEqual(before)
-		expect(await funded(2n)).toBe(true)
-		// A grandchild that raises most of an inherited shortfall accepts the rest of it.
-		await seal(3n)
-		await child(3n, accepted)
-		expect([await required(4n), await funded(4n)]).toEqual([accepted, true])
-		// Without cash there is nothing to lower the claims to.
-		await child(3n, 0n)
-		expect([await required(5n), await funded(5n)]).toEqual([13598n, false])
-	})
 	test('I-MIN-CASH near-cap funding targets survive underfunded inheritance and funded minting', async () => {
 		const scale = 1_000_000_000n
 		const limit = 1n << 128n
 		const deposit = (limit - 1n) / scale - 10n
 		await mint(1n, 1n, deposit)
 		await seal(1n)
-		await child(1n, deposit - deposit / 50n - 1n)
+		await child(1n, deposit - 1n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [2n] })).toBe(deposit)
 		await seal(2n)
 		await child(2n, 0n)
@@ -442,7 +411,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await capacity(1n)).toBe((unitsLeft - 1n) / 1_000_000_000n)
 		await seal(1n, 1)
 		expect(await capacity(1n)).toBe(0n)
-		await child(1n, 195n)
+		await child(1n, 198n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [2n] })).toBe(199n)
 		expect(await capacity(2n)).toBe(0n)
 		await seal(2n, 1)

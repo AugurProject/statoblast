@@ -11,7 +11,6 @@ import {
 } from '../../types/contractArtifact'
 import { readOwnerCollateral, writeForkChoice } from '../../testSupport/capitalLens'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getPendingReportId, getRequestPriceCostAttoEth, openOracleSettle, requestPriceWithValue } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
@@ -19,7 +18,6 @@ import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getZoltarAd
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { createE2E } from '../auditE2EHarness'
-import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const adversePrice = 4n * unit
@@ -127,65 +125,4 @@ describe('Statoblast: imported owners can answer prices around branch activation
 			expect(await branch.keeper.readContract({ ...feed, functionName: 'reportOutcome', args: [nextId] })).toBe(1n)
 			expect(await branch.liquidationStarted(branch.target)).not.toBe(0n)
 		})
-})
-
-describe('Statoblast: a branch accepts a small remaining shortfall at activation', () => {
-	const fixture = useSecurityPoolFixture()
-	const e2e = createE2E(fixture)
-
-	/** The owner commits `ownerCommitment` and chooses Yes. A dissenter with the pool minimum and the least REP it admits chooses No. The single lot cannot open after a 0.1% price rise. */
-	const activateDissentedYesChild = async (ownerCommitment: bigint) => {
-		const [owner, dissenter] = [fixture.owner(), fixture.other()]
-		const source = fixture.base.genesisUniverse
-		await fixture.prepare(1_000n * unit, ownerCommitment)
-		const least = await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'requiredRep', args: [unit, 10_000n] })
-		await fixture.deposit(least, dissenter)
-		await fixture.authorize(unit, dissenter)
-		await fixture.mint(ownerCommitment / 2n, fixture.secondQuestionId)
-		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
-		const branch = await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })
-		await branch.report((unit * 1_001n) / 1_000n)
-		await expect(branch.open()).rejects.toThrow('Collateral repair auction inventory cannot back one lot')
-		await branch.finalize()
-		await e2e.materialize(await e2e.poolOf(fixture.secondQuestionId, source), branch.child)
-		const ledger = await e2e.claimLedger()
-		const collateral = async (universe: bigint) => {
-			const id = await e2e.collateralStateId(universe)
-			const [cash, , , , , feesEnabled] = await owner.readContract({ ...ledger, functionName: 'totals', args: [id] })
-			return { cash, feesEnabled, required: await owner.readContract({ ...ledger, functionName: 'requiredCash', args: [id] }), funded: await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [id] }) }
-		}
-		const mint = async () => {
-			const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
-			const weth = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-			await approveToken(owner, weth, services)
-			return writeContractAndWait(owner, () => owner.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'createCompleteSet', args: [branch.child, fixture.secondQuestionId, unit, owner.account.address, 0n, unit] }))
-		}
-		return { ...branch, source, collateral, mint }
-	}
-
-	test('#2108 a minimum-size dissenter whose lot cannot sell leaves the branch open', async () => {
-		const branch = await activateDissentedYesChild(200n * unit)
-		const parent = await branch.collateral(branch.source)
-		const child = await branch.collateral(branch.child)
-		// The claims absorb the dissenter's 1/201 share and the branch funds exactly the cash it holds.
-		expect(child.cash).toBeLessThan(parent.cash)
-		expect(child.cash).toBeGreaterThan((parent.cash * 995n) / 1_000n)
-		expect(child).toMatchObject({ funded: true, feesEnabled: true, required: child.cash })
-		await branch.mint()
-		const funded = (await branch.collateral(branch.child)).cash
-		expect(funded).toBeGreaterThan(child.cash)
-		// Providers earn holding fees again.
-		await branch.mock.advanceTime(30n * DAY)
-		await writeContractAndWait(branch.owner, () => branch.owner.writeContract({ abi: capitalArtifact.abi, address: branch.capital, functionName: 'checkpoint', args: [] }))
-		expect((await branch.collateral(branch.child)).cash).toBeLessThan(funded)
-	})
-
-	test('a shortfall above the accepted share keeps the branch in runoff at its original target', async () => {
-		// One of 41 commitment dissents: 2.4%.
-		const branch = await activateDissentedYesChild(40n * unit)
-		const child = await branch.collateral(branch.child)
-		expect(child.funded).toBe(false)
-		expect(child.required).toBeGreaterThan(child.cash)
-		await expect(branch.mint()).rejects.toThrow('Settlement in runoff')
-	})
 })
