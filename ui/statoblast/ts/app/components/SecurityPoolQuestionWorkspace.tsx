@@ -51,7 +51,7 @@ type Props = {
 	openDepositSearch?: boolean
 }
 
-/** Question-specific shares and reporting; backing, liquidation and auctions live in the security pool workspace. */
+/** Question-specific shares and reporting; backing and auctions live in the security pool workspace. */
 export function SecurityPoolQuestionWorkspace({ accountState, parameters, deploymentStatuses, enabled, environmentKey, universeId, currentTimestamp, entry, readUnavailable = false, registerPageRefresh, onReadStatus, autoRefresh = false, openDepositSearch = false }: Props) {
 	const [snapshot, setSnapshot] = useState<{ environmentKey: number; identity: string; observedAt: number; block: { number: bigint; timestamp: bigint }; question: ListedQuestionLedger; sharesFacts: Awaited<ReturnType<typeof loadStatoblastQuestion>>['sharesFacts'] }>()
 	const selectionKey = `${entry.pool}:${entry.questionId}:${universeId}`

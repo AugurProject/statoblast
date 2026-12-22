@@ -29,7 +29,6 @@ export async function auctionFixture() {
 		depositedRawCollateral: 2n * unit,
 		securityMultiplierBps: 20_000n,
 		conservativePrice: 2n * unit,
-		liquidationPrice: unit,
 		priceValidUntil: 4_000n,
 		acceptedExposureLimitRawCollateral: 20n * unit,
 		acceptedRepExposureLimitAttoRep: 100n * unit,
@@ -39,7 +38,7 @@ export async function auctionFixture() {
 		bids: [owner, false, false, 2n, 60n * unit],
 		previewBid: [owner, 1n, unit, 100n * unit, unit],
 		clearing: [100n * unit, 1n, unit, 100n * unit, false],
-		repairAuctionPositions: [[owner, 100n * unit, unit, 0n, false, 7n * unit]],
+		repairAuctionPositions: [[owner, 100n * unit, unit, false, 7n * unit]],
 	})
 	fixture.set(capital, 'universeId', 42n)
 	fixture.set(auctionAddress, 'universeId', 42n)

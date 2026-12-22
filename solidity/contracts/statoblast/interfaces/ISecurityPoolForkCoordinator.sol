@@ -13,6 +13,7 @@ interface ISecurityPoolForkCoordinator {
 		Inactive,
 		Operational,
 		Choosing,
+		Pricing,
 		Recapitalizing,
 		Finalizable
 	}
@@ -26,6 +27,7 @@ interface ISecurityPoolForkCoordinator {
 		ForkPhase phase;
 		uint256 forkTime;
 		uint256 choiceDeadline;
+		uint256 pricingDeadline;
 		uint256 activationDeadline;
 	}
 	/// @dev Stage describes entry from the parent, independent of this universe's own fork.
@@ -46,6 +48,7 @@ interface ISecurityPoolForkCoordinator {
 	function getBranchStatus(uint256 universeId) external view returns (BranchStatus memory);
 	function clocks(uint256 universeId) external view returns (uint48 inheritedTime, uint48 activatedAt, bool ready);
 	function getForkChoiceDeadline(uint256 universeId) external view returns (uint256);
+	function getForkPricingDeadline(uint256 universeId) external view returns (uint256);
 	function getForkRecapitalizationDeadline(uint256 universeId) external view returns (uint256);
 	function isReady(uint256 universeId) external view returns (bool);
 	function isPriceReportingOpen(uint256 universeId) external view returns (bool);

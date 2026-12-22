@@ -58,11 +58,11 @@ describe('holding fee budget', () => {
 		expect(await isCashFunded(context.child)).toBe(true)
 
 		const capital = { abi: capitalArtifact.abi, address: context.capital }
-		await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + 365n * DAY)
+		await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + 30n * DAY)
 		const before = await e2e.cash(owner.account.address)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'claimEarnings', args: [owner.account.address], gas: BRANCH_GAS }))
-		// The owner holds 200 of about 267 commitment, and the claims pay 10 per year.
-		expect((await e2e.cash(owner.account.address)) - before).toBeGreaterThan(6n * unit)
+		// The owner holds 200 of about 267 commitment, and the claims pay 10 per year. A fresh child price keeps a month of fees.
+		expect((await e2e.cash(owner.account.address)) - before).toBeGreaterThan((6n * unit * 30n) / 365n)
 	})
 	test('a purchase cannot extend an exhausted question without a holding fee', async () => {
 		await fixture.prepare()

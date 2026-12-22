@@ -1,11 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
-import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { deployContract } from '../testSupport/deployContract'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { balanceOfShares } from '../testSupport/simulator/utils/contracts/statoblast'
-import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streams,
@@ -21,63 +19,6 @@ import { createE2E } from './auditE2EHarness'
 import { accountingModel } from './protocolAccountingModel'
 import { tradingModel } from './protocolTradingModel'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
-
-describe('Accounting across liquidation fills', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
-	const chain = createE2E(fixture)
-	test('partial reward, rejected receiver and full settlement after expiry preserve both ledgers', async () => {
-		const owner = fixture.owner()
-		const receiver = fixture.other()
-		const { genesisUniverse: root, questionId: q, mockWindow } = fixture.base
-		const address = fixture.underwriterLedger
-		const host = { abi: capital.abi, address }
-		const model = accountingModel(root, 0n)
-		await fixture.prepare(400n * unit, 100n * unit)
-		model.underwrite(owner.account.address, 400n * unit, 100n * unit)
-		await fixture.mint(100n * unit)
-		model.mint(q, 100n * unit)
-		await fixture.refreshPrice(q, 4n * unit)
-		const { positionId } = await owner.readContract({ ...host, functionName: 'ownerAccount', args: [owner.account.address] })
-		const start = BigInt(await owner.readContract({ ...host, functionName: 'liquidationStarted', args: [positionId] }))
-		const price = await owner.readContract({ ...host, functionName: 'conservativePrice' })
-		const fill = model.liquidation(owner.account.address, price, 20000n, unit)
-		const take = (amount: bigint, limit: bigint) => writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, address, positionId, amount, 0n, limit)))
-		await mockWindow.setTime(start + 900n)
-		expect(await owner.readContract({ ...host, functionName: 'isPriceValid' })).toBe(false)
-		expect(() => fill(receiver.account.address, 20n * unit, 900n, 0n)).toThrow('Insufficient backing')
-		await expect(take(20n * unit, 0n)).rejects.toThrow('Receiver collateral insufficient')
-		expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
-		const deposit = 3000n * unit
-		await fixture.deposit(deposit, receiver)
-		const wallet = await chain.rep(root, receiver.account.address)
-		for (const [elapsed, amount, idle] of [
-			[1500n, 20n * unit, deposit],
-			[3601n, 30n * unit, 0n],
-			[4200n, 50n * unit, 0n],
-		] as const) {
-			await mockWindow.setTime(start + elapsed)
-			expect(await owner.readContract({ ...host, functionName: 'isPriceValid' })).toBe(false)
-			await take(amount, idle)
-			const age = (await owner.getBlock()).timestamp - start
-			const expected = fill(receiver.account.address, amount, age, idle)
-			const paid = (await readOwnerCollateral(owner, address, receiver.account.address))[0] - deposit
-			expect(paid).toBeGreaterThanOrEqual(0n)
-			expect(paid).toBeLessThanOrEqual((400n * unit * (age < 3600n ? age : 3600n)) / 3600n)
-			expect(expected.commitment).toBe(amount)
-			for (const provider of [owner, receiver]) {
-				const holder = provider.account.address
-				const position = model.position(root, holder)
-				expect((await readOwnerCollateral(owner, address, holder)).slice(0, 2)).toEqual([position.rep, position.commitment])
-			}
-			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'takeoverRewardPaidAttoRep', args: [positionId] })).toBe(expected.paid)
-			expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
-			expect(await chain.rep(root, receiver.account.address)).toBe(wallet)
-			expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
-			expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
-		}
-		expect(model.position(root, receiver.account.address).rep).toBe(3400n * unit)
-	})
-})
 
 for (const annualBps of [1n, 375n, 2300n, 10000n])
 	describe(`Trading and settlement at ${annualBps} annual basis points`, () => {

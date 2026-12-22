@@ -52,8 +52,8 @@ const collateralOf = async (securityPool: Address, read: StateRead): Promise<Rea
 }
 
 /**
- * How far a position's pledged REP is above the REP its commitment requires at the ledger's liquidation
- * price, in basis points. Below 10,000 the position is under the price at which a take-over is allowed.
+ * A position's pledged REP relative to the REP its commitment requires at the last accepted conservative
+ * price, in basis points. Below 10,000 the REP covers only part of the commitment.
  * A position without commitment, or a ledger that never accepted a price, has no health factor.
  */
 const capitalHealthFactorBps = (pledgedAttoRep: bigint, requiredAttoRep: bigint | undefined): string | undefined => (requiredAttoRep === undefined || requiredAttoRep === 0n ? undefined : ((pledgedAttoRep * BPS) / requiredAttoRep).toString())
@@ -67,9 +67,10 @@ type LedgerState = {
 	readonly multiplier: bigint
 	readonly acceptedPrice: bigint
 	readonly conservativePrice: bigint
-	readonly liquidationPrice: bigint
 	readonly priceValidUntil: bigint
 	readonly priceValid: boolean
+	// Covered commitment earns fees until this time unless a newer price is accepted; zero before the first price.
+	readonly feesEarnedUntil: bigint
 	readonly frozen: boolean
 	readonly importing: boolean
 	// Zoltar forked the universe: the ledger rejects every owner operation even before its `freeze()` call.
@@ -91,9 +92,9 @@ const ledgerState = async (ledger: Address, read: StateRead): Promise<LedgerStat
 		multiplier: quantity(pool['securityMultiplierBps'], 'securityMultiplierBps'),
 		acceptedPrice: quantity(pool['acceptedPrice'], 'acceptedPrice'),
 		conservativePrice: quantity(pool['conservativePrice'], 'conservativePrice'),
-		liquidationPrice: quantity(pool['liquidationPrice'], 'liquidationPrice'),
 		priceValidUntil: quantity(pool['priceValidUntil'], 'priceValidUntil'),
 		priceValid: flag(pool['priceValid'], 'priceValid'),
+		feesEarnedUntil: quantity(pool['feesEarnedUntil'], 'feesEarnedUntil'),
 		frozen: flag(pool['frozen'], 'frozen'),
 		importing: flag(pool['importing'], 'importing'),
 		universeForked: quantity(pool['forkTime'], 'forkTime') !== 0n,
@@ -106,9 +107,9 @@ const ledgerFields = (state: LedgerState): Record<string, unknown> => ({
 	securityMultiplierBps: state.multiplier.toString(),
 	acceptedPrice: state.acceptedPrice.toString(),
 	conservativePrice: state.conservativePrice.toString(),
-	liquidationPrice: state.liquidationPrice.toString(),
 	priceValidUntil: state.priceValidUntil.toString(),
 	priceValid: state.priceValid,
+	feesEarnedUntil: state.feesEarnedUntil.toString(),
 	frozen: state.frozen,
 	importing: state.importing,
 	universeForked: state.universeForked,
@@ -188,8 +189,9 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const state = await ledgerState(ledger, read)
 	const pool = state.pool
 	const [controller, feed] = await Promise.all([call(state.securityPool, 'securityPool', 'forkController'), call(state.securityPool, 'securityPool', 'priceFeed', [state.universeId])])
-	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['healthyCommitmentRawCollateral']]
-	const demand = pool['demandRawCollateral']
+	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['coveredCommitmentRawCollateral']]
+	const covered = quantity(totals[2], 'totals.covered')
+	const demand = quantity(pool['demandRawCollateral'], 'demandRawCollateral')
 	const free = pool['totalFreeAttoRep']
 	const pendingCredit = pool['pendingCreditAttoRep']
 	const lastPositionId = pool['lastPositionId']
@@ -201,10 +203,10 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		priceFeed: address(feed, 'priceFeed').toLowerCase(),
 		pledgedAttoRep: quantity(totals[0], 'totals.rep').toString(),
 		commitmentRawCollateral: quantity(totals[1], 'totals.commitment').toString(),
-		healthyCommitmentRawCollateral: quantity(totals[2], 'totals.healthy').toString(),
-		demandRawCollateral: quantity(demand, 'demandRawCollateral').toString(),
-		// Commitment above demand. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
-		spareCommitmentRawCollateral: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandRawCollateral') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandRawCollateral') : 0n).toString(),
+		coveredCommitmentRawCollateral: covered.toString(),
+		demandRawCollateral: demand.toString(),
+		// Covered commitment above demand: what new sales can still use while the price is recent enough.
+		spareCommitmentRawCollateral: (covered > demand ? covered - demand : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
 		pendingCreditAttoRep: quantity(pendingCredit, 'pendingCreditAttoRep').toString(),
 		frozenBackingAttoRep: quantity(fork[0], 'forks.pledgedAttoRep').toString(),
@@ -232,7 +234,6 @@ type UnclaimedRepairAuctionLots = {
 	readonly principal: bigint
 	readonly commitment: bigint
 	readonly earnedRawCollateral: bigint
-	readonly liquidationStarted: bigint
 }
 
 /**
@@ -252,7 +253,6 @@ const unclaimedRepairAuctionLots = async (ledger: Address, adapter: Address, own
 	let principal = 0n
 	let commitment = 0n
 	let earnedRawCollateral = 0n
-	let liquidationStarted = 0n
 	const unclaimedIds: string[] = []
 	for (const [slot, bidId] of bidIds.entries()) {
 		const bid = struct(positions[slot], 'repairAuctionPositions')
@@ -261,21 +261,17 @@ const unclaimedRepairAuctionLots = async (ledger: Address, adapter: Address, own
 		const bidPrincipal = quantity(bid['principal'], 'repairAuctionPositions.principal')
 		const bidCommitment = quantity(bid['commitment'], 'repairAuctionPositions.commitment')
 		const bidFees = quantity(bid['earnedRawCollateral'], 'repairAuctionPositions.earnedRawCollateral')
-		// A full take-over can leave only fees in an isolated position.
 		if (bidPrincipal === 0n && bidCommitment === 0n && bidFees === 0n) continue
 		unclaimedIds.push(bidId.toString())
 		principal += bidPrincipal
 		commitment += bidCommitment
 		earnedRawCollateral += bidFees
-		// Isolated bids can have different clocks. Report the earliest active one.
-		const started = quantity(bid['liquidationStarted'], 'repairAuctionPositions.liquidationStarted')
-		if (started !== 0n && (liquidationStarted === 0n || started < liquidationStarted)) liquidationStarted = started
 	}
 	if (unclaimedIds.length === 0) return undefined
-	return { bidIds: unclaimedIds, principal, commitment, earnedRawCollateral, liquidationStarted }
+	return { bidIds: unclaimedIds, principal, commitment, earnedRawCollateral }
 }
 
-/** One owner's capital in one universe's ledger: principal, commitment, health and unclaimed earnings. */
+/** One owner's capital in one universe's ledger: principal, commitment, its REP coverage and unclaimed earnings. */
 export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const call = caller(read)
 	const state = await ledgerState(ledger, read)
@@ -297,17 +293,16 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 	let pledged = principal - freeAttoRep
 	let unclaimedFeesRawCollateral = quantity(owned['accruedFeesRawCollateral'], 'ownerState.accruedFeesRawCollateral')
 	let position: Record<string, unknown> = {}
-	// Pending lots can sit in the aggregate auction position or a separate liquidating position. `ownerCollateral` covers only the
+	// Pending lots sit in the aggregate auction position. The owner state covers only the
 	// account's own position, so the unclaimed lots' REP, commitment and earnings are read per bid and added here once.
 	const unclaimedBids = adapter === owner ? 0n : quantity(owned['unclaimedRepairAuctionBids'], 'unclaimedRepairAuctionBids')
 	const pending = unclaimedBids === 0n || adapter === zeroAddress ? undefined : await unclaimedRepairAuctionLots(ledger, adapter, owner, read)
 	principal += pending?.principal ?? 0n
 	commitment += pending?.commitment ?? 0n
 	if (positionId !== 0n) {
-		const [rawPosition, started] = auctionPositionId === 0n ? [owned['position'], owned['liquidationStarted']] : await Promise.all([call(state.index, 'securityPoolCommitmentIndex', 'accountOf', [positionId]), call(ledger, kind, 'liquidationStarted', [positionId])])
+		const rawPosition = auctionPositionId === 0n ? owned['position'] : await call(state.index, 'securityPoolCommitmentIndex', 'accountOf', [positionId])
 		const indexed = struct(rawPosition, 'accountOf')
 		const maxHealthyPrice = quantity(indexed['maxHealthyPrice'], 'accountOf.maxHealthyPrice')
-		const liquidationStartedAt = quantity(started, 'liquidationStarted')
 		pledged = quantity(indexed['rep'], 'accountOf.rep') + (pending?.principal ?? 0n)
 		if (auctionPositionId !== 0n) {
 			// Unclaimed winning bids: the auction position's REP and commitment are not yet split among the winning bidders.
@@ -316,26 +311,17 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		}
 		// The index holds earnings the ledger has not yet moved to the owner's account.
 		unclaimedFeesRawCollateral += (auctionPositionId === 0n ? 0n : quantity(indexed['feesRawCollateral'], 'accountOf.feesRawCollateral')) + (pending?.earnedRawCollateral ?? 0n)
-		// The take-over condition belongs to this index position alone, not to the bidder's unclaimed auction lots.
-		const belowLiquidationPrice = quantity(indexed['commitment'], 'accountOf.commitment') !== 0n && state.liquidationPrice !== 0n && maxHealthyPrice < state.liquidationPrice
 		position = {
 			maxHealthyPrice: maxHealthyPrice.toString(),
 			releasedAttoRep: quantity(indexed['releasedRep'], 'accountOf.releasedRep').toString(),
 			reductionBatch: quantity(indexed['batch'], 'accountOf.batch').toString(),
 			targetCommitmentRawCollateral: quantity(indexed['targetCommitment'], 'accountOf.targetCommitment').toString(),
-			liquidationStartedAt: liquidationStartedAt.toString(),
-			belowLiquidationPrice,
-			// What a take-over needs before the ledger removes unbacked commitment: an open universe and a started clock, even after price expiry.
-			// The ledger first removes unbacked commitment without payment; if that restores health, the call succeeds with zero transfer.
-			// The removal also depends on the public minimum commitment. An unclaimed auction position is taken over per bid, never as a whole.
-			takeoverPreconditionsMet: auctionPositionId === 0n && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
 		}
 	} else if (pending !== undefined) {
 		// Before a claim the auction position holds the bids' commitment and shares out indexed fees per bid;
 		// the bidder's own account may already hold fees from earlier positions.
 		pledged += pending.principal
 		unclaimedFeesRawCollateral += pending.earnedRawCollateral
-		position['liquidationStartedAt'] = pending.liquidationStarted.toString()
 	}
 	// Every unclaimed bid, including one that won nothing, blocks the owner's fork-choice export until it is claimed.
 	if (unclaimedBids !== 0n) position['repairAuctionUnclaimedBids'] = unclaimedBids.toString()
@@ -343,13 +329,12 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		position = {
 			...position,
 			repairAuctionPendingBidIds: pending.bidIds,
-			repairAuctionPendingLiquidationStartedAt: pending.liquidationStarted.toString(),
 			repairAuctionPendingPrincipalAttoRep: pending.principal.toString(),
 			repairAuctionPendingCommitmentRawCollateral: pending.commitment.toString(),
 			repairAuctionPendingEarnedRawCollateral: pending.earnedRawCollateral.toString(),
 		}
-	// The pure index formula at the protocol health floor; it rejects a zero price, so it is read only once a price exists.
-	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : quantity(await call(state.index, 'securityPoolCommitmentIndex', 'requiredRep', [commitment, state.liquidationPrice, state.multiplier, BPS]), 'requiredRep')
+	// The pure index formula for full coverage; it rejects a zero price, so it is read only once a price exists.
+	const required = commitment === 0n || state.conservativePrice === 0n ? undefined : quantity(await call(state.index, 'securityPoolCommitmentIndex', 'requiredRep', [commitment, state.conservativePrice, state.multiplier, BPS]), 'requiredRep')
 	return {
 		...ledgerFields(state),
 		ledger: ledger.toLowerCase(),
@@ -358,6 +343,8 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		...(auctionPositionId === 0n ? {} : { unclaimedAuctionPosition: true, unclaimedAuctionPositionRemainingLots: quantity(auctionPosition[2], 'unclaimedAuctionPosition.remainingLots').toString() }),
 		principalAttoRep: principal.toString(),
 		commitmentRawCollateral: commitment.toString(),
+		// The lens covers the account's own position only, so an auction adapter and a bidder's unclaimed lots have none here.
+		...(auctionPositionId === 0n ? { coveredCommitmentRawCollateral: quantity(owned['coveredCommitment'], 'ownerState.coveredCommitment').toString() } : {}),
 		withdrawableAttoRep: quantity(collateral[2], 'ownerCollateral.withdrawable').toString(),
 		freeAttoRep: freeAttoRep.toString(),
 		pledgedAttoRep: pledged.toString(),

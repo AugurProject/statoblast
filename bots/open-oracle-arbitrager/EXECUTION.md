@@ -190,7 +190,7 @@ The dashboard balance calculation reports:
 - The best executable WETH output for selling the entire REP balance through a currently accepted pool.
 - Estimated executable security pool value: `ETH + WETH + quoted REP value`, treating 1 ETH as 1 WETH.
 
-That security pool value is a liquidation estimate. It is not cost-basis accounting and can move sharply when REP/WETH liquidity is shallow.
+That security pool value is an estimate of what an immediate sale would return. It is not cost-basis accounting and can move sharply when REP/WETH liquidity is shallow.
 
 ## Transaction delivery and tracking
 

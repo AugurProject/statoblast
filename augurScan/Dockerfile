@@ -3,7 +3,6 @@ WORKDIR /workspace
 COPY package.json bun.lock ./
 COPY augurScan/package.json ./augurScan/package.json
 COPY bots/chaos/package.json ./bots/chaos/package.json
-COPY bots/liquidator/package.json ./bots/liquidator/package.json
 COPY bots/open-oracle-arbitrager/package.json ./bots/open-oracle-arbitrager/package.json
 COPY bots/shared/package.json ./bots/shared/package.json
 COPY shared/core/package.json ./shared/core/package.json

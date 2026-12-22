@@ -63,7 +63,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	if (questionId === undefined) throw new Error(auctionSetup.questionMissing)
 	const { securityPool, underwriterLedger } = seeded
 
-	// More purchased claims, within the seeded healthy commitment, leave the chosen branch an ETH shortfall of several lots.
+	// More purchased claims, within the seeded covered commitment, leave the chosen branch an ETH shortfall of several lots.
 	for (let round = 0; round < 6; round++) {
 		await sendSecurityPoolTransaction(ownerClient, await prepareSeededSecurityPoolMint(reader, owner, securityPool, questionId, unit, 1_000n), auctionSetup.mintSets)
 		await reportStep(auctionSetup.mintedClaim(round + 1))

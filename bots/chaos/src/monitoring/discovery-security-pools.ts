@@ -105,7 +105,6 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			minimumCommitmentRawCollateral: canonicalUintString(capital.economics.minimumCommitmentRawCollateral),
 			securityMultiplierBps: canonicalUintString(capital.securityMultiplierBps),
 			ownerConservativePrice: canonicalUintString(capital.ownerConservativePrice),
-			ownerLiquidating: capital.positions.some(position => position.maxHealthyPrice < capital.liquidationPrice),
 			priceValid: capital.priceValid,
 			priceValidUntil: canonicalUintString(capital.priceValidUntil),
 			forkTime: canonicalUintString(capital.forkTime),

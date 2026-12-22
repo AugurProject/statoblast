@@ -1,9 +1,8 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
-import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, getAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './securityPoolCollateralRepairAuctionFixture'
+import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -76,11 +75,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		'stale price failure: raise the health target',
 		'stale price failure: withdraw pledged principal',
 		'reduction: incumbent releases all spare capacity',
-		'liquidation: keeper deposits principal',
-		'liquidation: winner removes unbacked commitment from its claimed lots',
-		'liquidation failure: takeover rejected by bounds',
-		'liquidation: keeper repairs an unmaterialized winner',
-		'liquidation: keeper repairs a materialized winner',
 		'fork: winner claims its bids',
 		'fork: winner chooses a branch',
 		'fork: another winner claims its bids',
@@ -92,11 +86,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 	const measure = async (bookSize: (typeof bookSizes)[number]) => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const { owner, other, mock } = context
-		const renewDistressedPrice = async () => {
-			const reportId = await context.report(20n * unit, 5n * unit)
-			// Recycling report inventory is a separate action from accepting its price.
-			await withdrawSettledReportFunding(owner, reportId)
-		}
 		const keeper = createWriteClient(mock, TEST_ADDRESSES[3])
 		const stranger = createWriteClient(mock, TEST_ADDRESSES[4])
 		const measurements: Measurement[] = []
@@ -209,7 +198,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 			if (result.filledLots !== 0n && result.refundRawCollateral !== 0n && partial === undefined) partial = { id, bidder }
 		}
 		if (partial === undefined || empty === undefined) throw new Error('Expected both partial and unfilled tied bids')
-		const auctionPosition = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
 		const finalized = await snapshot()
 
 		// Refunds after closing: the full loser, an unfilled tied bid, and a partially filled bid.
@@ -275,54 +263,8 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await revertedGasOf('stale price failure: withdraw pledged principal', other, context.capital, withdrawPrincipalData(unit, other.account.address))
 		await restore(finalized)
 
-		// Liquidation of an unmaterialized winner by a keeper, then of a
-		// materialized winner, after the REP price leaves the winner undercollateralized.
-		// The incumbent first releases its spare capacity so distressed commitment
-		// is needed by claims and must be taken over instead of simply losing its unbacked commitment.
+		// The incumbent's exit releases only spare capacity.
 		await gasOf('reduction: incumbent releases all spare capacity', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
-		await addRepToMigrationBalance(owner, context.source, 1_000n * unit)
-		await splitMigrationRep(owner, context.source, 1_000n * unit, [1])
-		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'transfer', args: [keeper.account.address, 600n * unit] }))
-		await approveToken(keeper, context.token, context.capital)
-		await gasOf('liquidation: keeper deposits principal', keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [600n * unit] }))
-		await renewDistressedPrice()
-		const distressStart = await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition[1]] })
-		expect(distressStart).toBeGreaterThan(0n)
-		// One hour of uninterrupted distress earns the full takeover reward; the price
-		// observation must be refreshed because the feed window is shorter.
-		for (let renewal = 0; renewal < 6; renewal++) {
-			await mock.advanceTime(120n)
-			await renewDistressedPrice()
-		}
-		expect(await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition[1]] })).toBe(distressStart)
-		const totalCommitment = (await owner.readContract({ ...capital, functionName: 'totals' }))[1]
-		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const acceptedPriceEpoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-		const liquidation = await snapshot()
-		// Only the winner removes unbacked commitment, after claiming its bid. Without spare capacity the removal has
-		// nothing to remove and the whole exit waits in the reduction queue.
-		await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
-		await setOwnCommitment(totalCommitment > demand ? 'liquidation: winner removes unbacked commitment from its claimed lots' : 'liquidation: winner exit without spare capacity queues', other, 0n)
-		await restore(liquidation)
-		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, expectedSourceBatch: 0n }
-		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment
-		await revertedGasOf('liquidation failure: takeover rejected by bounds', keeper, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, { ...takeoverBounds, maximumOwnerPrincipal: 1n }] }))
-		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)
-		const conservativePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
-		const securityMultiplierBps = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
-		const liquidationElapsed = await owner.readContract({ ...capital, functionName: 'liquidationElapsed', args: [auctionPosition[1]] })
-		expect(liquidationElapsed).toBeGreaterThanOrEqual(3600n)
-		const repair = securityPoolTakeoverSource(
-			{ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral: totalCommitment, demandRawCollateral: demand, economics: { minimumCommitmentRawCollateral: unit } },
-			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, batch: 0n, targetCommitment: 0n, liquidationElapsed },
-		)
-		expect(repair.maximumTakeoverReward).toBe(winnerPosition.principal)
-		expect(repair.maximumTakeoverCommitment).toBeGreaterThanOrEqual(unit)
-		await gasOf('liquidation: keeper repairs an unmaterialized winner', keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, takeoverBounds] }))
-		await restore(liquidation)
-		await writeContractAndWait(stranger, () => stranger.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
-		const materializedId = await positionIdOf(other.account.address)
-		await gasOf('liquidation: keeper repairs a materialized winner', keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [materializedId, winnerCommitment, 0n, 600n * unit, takeoverBounds] }))
 		await restore(finalized)
 
 		// Fork transition: the winner's first operation after the child forks is

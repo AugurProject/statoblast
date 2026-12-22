@@ -57,6 +57,7 @@ export type WatchlistRow = {
 	forkedAt?: bigint
 	forkQuestionId?: bigint
 	forkChoiceDeadline?: bigint
+	forkPricingDeadline?: bigint
 	forkChoiceRecorded?: boolean
 	forkChoiceOutcome?: string
 	forkChildUniverse?: bigint
@@ -80,7 +81,26 @@ function decodeWatchlistRow(value: unknown): WatchlistRow | undefined {
 		if (entity === undefined) return undefined
 		const status = read.oneOf('status', ['pool', 'question', 'failed', 'invalid-pool', 'non-statoblast-contract', 'unregistered-question', 'unprepared-question'])
 		const row: WatchlistRow = { entity, status }
-		for (const key of ['missingDeposits', 'reportingPrincipal', 'escalationEnd', 'earnedCollateral', 'annualFee', 'purchaseFeePeriod', 'minimumFee', 'observedAt', 'capacity', 'commitment', 'demand', 'pledged', 'healthBps', 'forkedAt', 'forkQuestionId', 'forkChoiceDeadline', 'forkChildUniverse'] as const) {
+		for (const key of [
+			'missingDeposits',
+			'reportingPrincipal',
+			'escalationEnd',
+			'earnedCollateral',
+			'annualFee',
+			'purchaseFeePeriod',
+			'minimumFee',
+			'observedAt',
+			'capacity',
+			'commitment',
+			'demand',
+			'pledged',
+			'healthBps',
+			'forkedAt',
+			'forkQuestionId',
+			'forkChoiceDeadline',
+			'forkPricingDeadline',
+			'forkChildUniverse',
+		] as const) {
 			const amount = read.optional(key, read.bigint)
 			if (amount !== undefined && amount >= 0n) row[key] = amount
 		}
@@ -192,11 +212,13 @@ async function readPoolFork(read: ReadWatchlistBatch, fork: ReturnType<typeof wa
 	if (controller.status !== 'success' || controller.result === zeroAddress) return fields
 	const coordinator = { abi: forkAbi, address: controller.result } as const
 	// Each pool's coordinator owns its choice window; it stays zero until this pool's own branch is ready.
-	const [deadline, choice] = await read([
+	const [deadline, pricing, choice] = await read([
 		{ ...coordinator, functionName: 'getForkChoiceDeadline', args: [universeId] },
+		{ ...coordinator, functionName: 'getForkPricingDeadline', args: [universeId] },
 		{ ...coordinator, functionName: 'choices', args: [universeId, owner] },
 	])
 	if (deadline.status === 'success' && deadline.result > 0n) fields.forkChoiceDeadline = deadline.result
+	if (pricing.status === 'success' && pricing.result > 0n) fields.forkPricingDeadline = pricing.result
 	if (choice.status !== 'success') return fields
 	const [outcome, recorded] = choice.result
 	fields.forkChoiceRecorded = recorded
@@ -274,7 +296,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (capital.status !== 'success' || capital.result === zeroAddress) return row
 	const ledger = capital.result
 	// These groups coalesce into one batch. Broad lens snapshots also calculate capacity,
-	// reduction and liquidation fields that this row does not display.
+	// reduction and coverage fields that this row does not display.
 	const [poolReads, ownerReads] = await Promise.all([
 		read([
 			{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },

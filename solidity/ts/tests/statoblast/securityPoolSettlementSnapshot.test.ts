@@ -27,7 +27,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint256)').slice(0, 10))
 		const expected = [
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
-			[claimLedger, 'checkpointFees(uint64,uint48)'],
+			[claimLedger, 'freezeMatured(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[capital, 'setDemandForPurchase(uint256)'],
 			[claimLedger, 'mint(uint64,uint256,uint256,uint48)'],
@@ -66,7 +66,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const capital = fixture.underwriterLedger
 		const expected = [
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[claimLedger, 'checkpointFees(uint64,uint48)'],
+			[claimLedger, 'freezeMatured(uint64,uint48)'],
 			[claimLedger, 'collectFees(uint64,uint256)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[claimLedger, 'finalizeQuestion(uint64,uint256,uint48)'],
@@ -77,7 +77,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[collateral, 'transfer(address,uint256)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[settlement, 'checkpointQuestionSettlement(uint8)'],
-			[claimLedger, 'checkpointFees(uint64,uint48)'],
+			[claimLedger, 'freezeMatured(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[claimLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
@@ -116,11 +116,11 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const trace = await fixture.base.mockWindow.request({ method: 'debug_traceTransaction', params: [hash, { tracer: 'callTracer' }] })
 		const call = (address: string, signature: string) => address.toLowerCase() + keccak256(signature).slice(0, 10)
 		const pause = call(claimLedger.address, 'setFeeAccrualEnabled(uint64,bool,uint48)')
-		const accrue = call(claimLedger.address, 'checkpointFees(uint64,uint48)')
+		const accrue = call(claimLedger.address, 'freezeMatured(uint64,uint48)')
 		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
 		const sync = call(capital.address, 'reduceDemandTo(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
-		const allocate = call(index, 'creditProportionalFees(uint256)')
+		const allocate = call(index, 'creditFees(uint256,uint256,uint256)')
 		const collect = call(claimLedger.address, 'collectFees(uint64,uint256)')
 		const observed = [pause, accrue, collect, credit, sync, allocate]
 		// The ledger receives one result and applies the credit locally. Neither

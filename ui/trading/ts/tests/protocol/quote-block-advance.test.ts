@@ -281,7 +281,7 @@ describe('submitting a quote after the chain advances', () => {
 					linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n },
 					settlementRawCollateral: 100n,
 					totalUnderwritingLimitRawCollateral: 100n,
-					healthyUnderwritingLimitRawCollateral: 100n,
+					coveredUnderwritingLimitRawCollateral: 100n,
 					lastFeeCheckpointNativeTime: 2n,
 				},
 			},
@@ -307,7 +307,7 @@ describe('submitting a quote after the chain advances', () => {
 					timestamp: 2n,
 					feeEndTime: 1_000n,
 					projectedRawCollateral: 100n,
-					feeAccounting: { linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n }, settlementRawCollateral: 100n, totalUnderwritingLimitRawCollateral: 100n, healthyUnderwritingLimitRawCollateral: 100n, lastFeeCheckpointNativeTime: 2n },
+					feeAccounting: { linearFee: { rateRawCollateralPerSecond: 1n, endTime: 1_000n }, settlementRawCollateral: 100n, totalUnderwritingLimitRawCollateral: 100n, coveredUnderwritingLimitRawCollateral: 100n, lastFeeCheckpointNativeTime: 2n },
 				},
 			}
 			const send = quote.kind === 'sell' ? submitFreshExit(client, configuration, account, quote.value, write) : submitFreshLiquidity(client, configuration, account, quote.value, write)

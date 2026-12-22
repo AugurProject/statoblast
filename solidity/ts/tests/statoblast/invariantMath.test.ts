@@ -128,15 +128,12 @@ test('settlement one-less/one-more bounds and oracle price brackets', async () =
 				}
 	const D = 10n ** 7n
 	for (const p of [1n, 7n, D - 1n, D, D + 1n, 10n ** 38n + 7n]) {
-		let oldL = p,
-			oldH = p
+		let previous = p
 		for (const e of [0n, 1n, 13n, 1000n, D / 2n, D - 2n, D - 1n]) {
-			const [lo, hi] = await client.readContract({ abi: artifact.abi, address, functionName: 'bounds', args: [p, e] })
-			expect(lo <= p && hi >= p && lo <= oldL && hi >= oldH).toBe(true)
-			expect(lo * (D + e) <= p * D && (lo + 1n) * (D + e) > p * D).toBe(true)
-			expect(hi * (D - e) >= p * D && (hi - 1n) * (D - e) < p * D).toBe(true)
-			oldL = lo
-			oldH = hi
+			const high = await client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [p, e] })
+			expect(high >= p && high >= previous).toBe(true)
+			expect(high * (D - e) >= p * D && (high - 1n) * (D - e) < p * D).toBe(true)
+			previous = high
 		}
 	}
 })
@@ -171,23 +168,17 @@ test('oracle conservative bounds reject exactly unrepresentable prices', async (
 	const maximum = (1n << 256n) - 1n
 	for (const uncertainty of [1n, 13n, D / 2n, D - 1n]) {
 		const last = (maximum * (D - uncertainty)) / D
-		const [lo, hi] = await client.readContract({ abi: artifact.abi, address, functionName: 'bounds', args: [last, uncertainty] })
-		expect(lo).toBe((last * D) / (D + uncertainty))
+		const hi = await client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [last, uncertainty] })
 		expect(hi).toBe((last * D + D - uncertainty - 1n) / (D - uncertainty))
-		await expect(client.readContract({ abi: artifact.abi, address, functionName: 'bounds', args: [last + 1n, uncertainty] })).rejects.toThrow('Conservative oracle price exceeds uint256')
+		await expect(client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [last + 1n, uncertainty] })).rejects.toThrow('Conservative oracle price exceeds uint256')
 	}
 	for (const price of [0n, (1n << 255n) - 1n, 1n << 255n, maximum]) {
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'bounds', args: [price, 0n] })).toEqual([price, price])
-	}
-	for (const uncertainty of [1n, D / 2n, D - 1n]) {
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationPrice', args: [maximum, uncertainty] })).toBe((maximum * D) / (D + uncertainty))
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [price, 0n] })).toBe(price)
 	}
 	const fundedMaximum = ((1n << 128n) - 1n) * 10n ** 18n
-	const [, conservative] = await client.readContract({ abi: artifact.abi, address, functionName: 'bounds', args: [fundedMaximum, D - 1n] })
+	const conservative = await client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [fundedMaximum, D - 1n] })
 	expect(conservative).toBe(fundedMaximum * D)
-	for (const uncertainty of [D, D + 1n, maximum]) {
-		for (const functionName of ['conservativePrice', 'liquidationPrice'] as const) await expect(client.readContract({ abi: artifact.abi, address, functionName, args: [1n, uncertainty] })).rejects.toThrow('Invalid oracle uncertainty')
-	}
+	for (const uncertainty of [D, D + 1n, maximum]) await expect(client.readContract({ abi: artifact.abi, address, functionName: 'conservativePrice', args: [1n, uncertainty] })).rejects.toThrow('Invalid oracle uncertainty')
 })
 
 test('I-MIN-CASH carry can change the minimum raw cash or overflow the scaled intermediate', async () => {

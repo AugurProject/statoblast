@@ -34,14 +34,6 @@ export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, healt
 	return undefined
 }
 
-/** Collateral a position's REP backs when the fresh liquidation price shows it underwater. */
-export function coveredUnderwaterCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'priceValid' | 'liquidationPrice' | 'securityMultiplierBps'>, position: Pick<SecurityPoolCapitalSnapshot['positions'][number], 'rep' | 'commitment' | 'maxHealthyPrice'>) {
-	if (!snapshot.priceValid || snapshot.liquidationPrice === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice) return undefined
-	// Matches the commitment index's rounding: the REP-backed amount rounds down.
-	const covered = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.liquidationPrice
-	return covered < position.commitment ? covered : undefined
-}
-
 export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id: bigint, remaining: bigint | undefined) {
 	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.reductionsClosed
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
@@ -59,7 +51,6 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
 	if (commitment < snapshot.economics.minimumCommitmentRawCollateral) return copy.commitmentBelowMinimum
 	const active = snapshot.positions.find(position => position.commitment > 0n)
-	if (active !== undefined && active.liquidationStarted !== 0n) return copy.liquidationActive
 	if (active !== undefined && active.batch !== 0n) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
@@ -76,8 +67,4 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 		if (!snapshot.priceValid) return copy.withdrawalNeedsCurrentPrice
 	}
 	return copy.amountAboveWithdrawable
-}
-
-export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions'>) {
-	return snapshot.positions.some(position => position.liquidationStarted !== 0n) ? copy.liquidationActive : undefined
 }

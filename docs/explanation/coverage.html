@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="description" content="How deposited REP covers a security pool’s commitments, what happens when REP falls, and what a share holder still risks at a fork." />
+		<title>REP coverage · Augur documentation</title>
+		<link rel="stylesheet" href="../assets/css/shared-docs.css" />
+		<link rel="stylesheet" href="../assets/css/docsShell.css" />
+	</head>
+	<body class="doc-openoracle">
+		<main>
+			<header>
+				<h1>REP coverage</h1>
+				<p>Owners of <a href="../reference/glossary.html#vault">vaults</a> in a <a href="../reference/glossary.html#security-pool">security pool</a> deposit <a href="../reference/glossary.html#rep">REP</a> and commit to back an amount of collateral. Coverage says how much of that <a href="../reference/glossary.html#underwriting-commitment">commitment</a> the REP still supports at the current price. When REP falls, coverage falls with it: the pool stops selling, pays providers less and holds back exits until coverage returns. A lower price never takes REP from an owner.</p>
+			</header>
+			<section id="covered-commitment">
+				<h2>Covered commitment</h2>
+				<p>Each unit of commitment needs REP worth the <a href="../reference/glossary.html#security-multiplier">security multiplier</a>. A position’s covered commitment is the part its own pledged REP supports at the last accepted price, plus a margin for price error. A position with spare REP does not cover another owner’s shortfall. The pool’s covered commitment is the sum over all positions, and its coverage is that sum compared with demand, the collateral owed to live questions.</p>
+				<p>Suppose a pool has a 2× multiplier, 1,000 USDC of commitment and 900 USDC of demand. Every owner has pledged exactly the REP required. If REP then halves, covered commitment is 500 USDC and coverage is about 56%.</p>
+			</section>
+			<section id="when-rep-falls">
+				<h2>What happens when REP falls</h2>
+				<p>An accepted report at the lower price has three effects.</p>
+				<ul>
+					<li><strong>Sales stop.</strong> New <a href="../reference/glossary.html#complete-set">complete sets</a> need covered commitment above demand. They also stop one day after the last price expires.</li>
+					<li><strong>Exits wait.</strong> No commitment, covered or not, can leave while demand exceeds covered commitment.</li>
+					<li><strong>Providers earn less.</strong> See <a href="#fees">fees</a>.</li>
+				</ul>
+				<p>Holders can still redeem complete sets, and an owner can always add REP. Coverage returns when owners add REP, new owners join, demand falls or REP recovers. Each owner decides whether to do so, and nobody else can change the position.</p>
+				<p>Nothing pays anyone to report a fall either. Until somebody funds a report, the pool uses the old price. The one-day limit on sales and the <a href="#fees">31-day limit on fees</a> bound how long that lasts.</p>
+			</section>
+			<section id="fees">
+				<h2>Why uncovered commitment earns nothing</h2>
+				<p>Providers divide <a href="./fees.html">fees</a> by covered commitment. When coverage is below 100%, the pool also burns part of the fees. At 90% coverage providers together receive 94.5% of the fees, and at 50% they receive 62.5%. Traders pay the same fee either way.</p>
+				<p>The split rewards covered commitment: a covered unit earns up to one and a half times its normal rate in a pool with a shortfall, so adding REP then pays more. The burn keeps providers as a group from gaining by leaving a shortfall open.</p>
+				<p>Fees that accrue more than 31 days after the last price expired are burned. This stops providers from living off an old, high price. The <a href="../reference/contracts/securitypoolfactory.html#coverage-and-fees">contract reference</a> gives the exact formula.</p>
+			</section>
+			<section id="exits">
+				<h2>Leaving a pool</h2>
+				<p>An owner whose REP exceeds what its commitment needs can withdraw the surplus at a fresh price, whatever the state of the rest of the pool. To take out the rest, the owner must first lower the commitment.</p>
+				<p>At a fresh price, a request to lower it runs at once if demand stays covered after it and every earlier request. Otherwise it waits in a queue. Commitment that REP no longer covers can leave without waiting its turn, once the price is fresh and the pool as a whole is covered. A full exit returns all of the owner’s REP. There is no penalty, but the owner cannot cancel a request.</p>
+				<p>The rule protects share holders at a cost to careful owners. A provider with ample REP can be held in the pool because others are short, and may wait until the questions resolve. See the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction rules</a>.</p>
+			</section>
+			<section id="residual-risk">
+				<h2>What this means for share holders</h2>
+				<p><strong>A large fall in REP can leave a pool undercollateralized in REP, for as long as nobody adds more.</strong> Before a <a href="../reference/glossary.html#child-universe">fork</a> this does not reduce a payout. Shares redeem from collateral that the pool already holds, and a redemption never depends on the REP price.</p>
+				<p>The risk appears if the universe forks. Each owner then takes its commitment to one branch, and collateral follows. An owner who chooses a false branch forfeits its REP in the true one. If that REP is worth less than the collateral that follows it, choosing falsely can pay, and holders in the true branch can receive less than full value. The branch’s <a href="./collateral-repair-auctions.html">repair auction</a> tries to raise the difference by selling REP, which may not be worth enough.</p>
+			</section>
+			<section id="branch-confirmation">
+				<h2>How branch prices limit the loss</h2>
+				<p>After choices close, a one-week market test asks which branch holders of REP value. Anyone may report the price of a branch’s REP in parent REP. One parent REP can become one REP in every branch, so branch prices together should not exceed the parent’s. A branch at 80% or more leaves little for the others.</p>
+				<p>If exactly one branch holds at least 80% for more than half of the time since the fork’s first accepted price, every pool treats it as confirmed. Its commitment then carries as much collateral as its multiplier supports, and every other branch gives up collateral as commitment on the confirmed branch grows. Once a fifth of the commitment that chose any branch is on the confirmed branch, the others receive nothing.</p>
+				<p>Often no branch is confirmed. A true branch can trade below 80%, nobody may report it, or an opponent may push the price down cheaply. The pool then divides collateral by commitment and limits what each branch can take. That limit protects holders well while coverage is healthy and less when REP has fallen far.</p>
+				<p>A false confirmation is worse than none, because it sends collateral to the wrong branch. Preventing it depends on people correcting false reports, as with <a href="../reference/security-model.html#correction-test">every OpenOracle price</a>. The <a href="../reference/contracts/questionforker.html#branch-choices">fork reference</a> gives the split and the <a href="../reference/contracts/forkbranchoracle.html">oracle reference</a> the confirmation rule.</p>
+			</section>
+		</main>
+		<script src="../assets/js/responsiveDocs.js"></script>
+		<script src="../assets/js/docsData.js"></script>
+		<script src="../assets/js/docsShell.js"></script>
+	</body>
+</html>

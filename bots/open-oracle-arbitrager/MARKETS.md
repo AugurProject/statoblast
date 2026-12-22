@@ -22,7 +22,7 @@ On Ethereum mainnet startup discovery reads Augur’s genesis universe, its fork
 
 These tokens are discovered for monitoring only. Neither Augur discovery nor `tokenAddresses` authorizes execution. The latter adds monitoring tokens; the selected network's genesis REP is used for the top-level REP security pool summary.
 
-Both the arbitrager and liquidator use `approvedUniverses` from the canonical Zoltar universe tree. In **Settings → Approved universes**, select the root or the truthful child outcome and save the selection. The arbitrager and liquidator example configurations both start with no approvals. Approvals are saved per network profile; root universe `0` also requires approval. Only one child path per fork can be approved, including when selecting deeper descendants.
+The arbitrager uses `approvedUniverses` from the canonical Zoltar universe tree. In **Settings → Approved universes**, select the root or the truthful child outcome and save the selection. The example configuration starts with no approvals. Approvals are saved per network profile; root universe `0` also requires approval. Only one child path per fork can be approved, including when selecting deeper descendants.
 
 The arbitrager resolves approved universes to their exact onchain REP tokens on each scan. A newly deployed universe remains monitoring-only until approved; an arbitrary token address or an authenticated token contract does not grant universe approval. Approved tokens must additionally pass coordinator, liquidity, pricing, and profitability checks. Approval changes apply before the next execution scan. Revoking approval stops new positions; existing positions continue settlement and recovery.
 

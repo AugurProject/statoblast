@@ -138,9 +138,9 @@ export function createE2E(fixture: Fixture) {
 	/** Each branch step is its own transaction, as on mainnet. `finalize` can be skipped to interleave an auction. */
 	const startBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
-		const choiceDeadline = await owner().readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [parent] })
-		if (choiceDeadline === 0n) throw new Error('Parent fork schedule unavailable')
-		if ((await mock().getTime()) < choiceDeadline) await mock().setTime(choiceDeadline)
+		const pricingDeadline = await owner().readContract({ ...target, functionName: 'getForkPricingDeadline', args: [parent] })
+		if (pricingDeadline === 0n) throw new Error('Parent fork schedule unavailable')
+		if ((await mock().getTime()) < pricingDeadline) await mock().setTime(pricingDeadline)
 		await freeze(parent, sender)
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'prepareBranch', args: [parent, BigInt(outcome)], gas: BRANCH_GAS }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'startBranch', args: [parent, BigInt(outcome)], gas: BRANCH_GAS }))

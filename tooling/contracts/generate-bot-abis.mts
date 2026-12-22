@@ -1,4 +1,3 @@
-import { keccak256 } from '../../shared/core/ts/evm/ethereum.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { repositoryRoot } from '../repo/root.mts'
@@ -12,7 +11,7 @@ import { repositoryRoot } from '../repo/root.mts'
 const artifactPath = path.join(repositoryRoot, 'solidity', 'artifacts', 'Contracts.json')
 
 type ContractSelection = { readonly artifactSource: string; readonly contract: string; readonly functions?: readonly string[] }
-type AbiExport = { readonly name: string; readonly sources: readonly ContractSelection[] } | { readonly name: string; readonly source: ContractSelection; readonly event: string }
+type AbiExport = { readonly name: string; readonly sources: readonly ContractSelection[] }
 
 const statoblast = (contract: string, functions?: readonly string[]): ContractSelection => ({ artifactSource: `contracts/statoblast/${contract}.sol`, contract: contract.split('/').at(-1) ?? contract, ...(functions === undefined ? {} : { functions }) })
 const trading = (contract: string): ContractSelection => ({ artifactSource: `contracts/trading/${contract}.sol`, contract })
@@ -33,7 +32,6 @@ const SHARED_ABI_EXPORTS: readonly AbiExport[] = [
 	{ name: 'escalationGameAbi', sources: escalationGame },
 	{ name: 'multicall3Abi', sources: [statoblast('Multicall3')] },
 	{ name: 'securityPoolRepairAuctionAbi', sources: [statoblast('securityPool/repair/SecurityPoolRepairAuction')] },
-	{ name: 'securityPoolCapitalLensAbi', sources: [statoblast('securityPool/capital/SecurityPoolCapitalLens')] },
 	{ name: 'securityPoolUnderwriterLedgerAbi', sources: [statoblast('securityPool/capital/SecurityPoolUnderwriterLedger')] },
 	{ name: 'securityPoolAbi', sources: [statoblast('securityPool/SecurityPool')] },
 	{ name: 'securityPoolCommitmentIndexAbi', sources: [statoblast('securityPool/commitments/SecurityPoolCommitmentIndex')] },
@@ -48,49 +46,7 @@ const SHARED_ABI_EXPORTS: readonly AbiExport[] = [
 	{ name: 'twoWayConstantProductPairAbi', sources: [trading('TwoWayConstantProductPair')] },
 	{ name: 'twoWayConstantProductRouterAbi', sources: [trading('TwoWayConstantProductRouter')] },
 	{ name: 'genesisUniswapV3SeederAbi', sources: [uniswapSeeder('GenesisUniswapV3Seeder')] },
-	{ name: 'deployQuestionLedgerEvent', source: statoblast('factories/SecurityPoolFactory'), event: 'DeployQuestionLedger' },
 ]
-const SECURITY_POOL_RUNTIME_CONTRACTS = [
-	'securityPool/SecurityPool',
-	'securityPool/capital/SecurityPoolUnderwriterLedger',
-	'securityPool/commitments/SecurityPoolCommitmentIndex',
-	'securityPool/capital/SecurityPoolCapitalFeeStreams',
-	'securityPool/settlement/SecurityPoolCollateralCustody',
-	'securityPool/settlement/SecurityPoolClaimLedger',
-	'securityPool/reporting/SecurityPoolReporterLedger',
-	'securityPool/fork/SecurityPoolForkCoordinator',
-	'securityPool/capital/SecurityPoolUnderwriterOperationsDelegate',
-	'securityPool/repair/SecurityPoolRepairAuction',
-	'Multicall3',
-] as const
-
-function renderRuntimeIdentities(contracts: Record<string, unknown>) {
-	const identities = Object.fromEntries(
-		SECURITY_POOL_RUNTIME_CONTRACTS.map(sourcePath => {
-			const selection = statoblast(sourcePath)
-			const name = selection.contract
-			const artifact = record(record(contracts[selection.artifactSource], selection.artifactSource)[name], name)
-			const bytecode = record(record(artifact['evm'], `${name}.evm`)['deployedBytecode'], `${name}.runtime`)
-			const object = bytecode['object']
-			if (typeof object !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(object)) throw new Error(`${name} runtime contains missing bytecode or unlinked libraries`)
-			const references = record(bytecode['immutableReferences'], `${name}.immutables`)
-			let masked = object.toLowerCase()
-			for (const entries of Object.values(references)) {
-				if (!Array.isArray(entries)) throw new Error(`${name} immutable references are invalid`)
-				for (const raw of entries) {
-					const entry = record(raw, `${name}.immutable`)
-					const start = entry['start']
-					const length = entry['length']
-					if (typeof start !== 'number' || typeof length !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length <= 0 || (start + length) * 2 > object.length) throw new Error(`${name} immutable range is invalid`)
-					masked = masked.slice(0, start * 2) + '0'.repeat(length * 2) + masked.slice((start + length) * 2)
-				}
-			}
-			return [name, { runtimeCodeHash: keccak256(`0x${masked}`), runtimeCodeLength: object.length / 2, immutableReferences: references }]
-		}),
-	)
-	return `export const securityPoolRuntimeIdentities = ${JSON.stringify(identities)} as const\n`
-}
-
 const outputPath = path.join(repositoryRoot, 'bots', 'shared', 'src', 'contracts', 'abi.generated.ts')
 
 type AbiItem = { readonly type: string; readonly name: string | undefined; readonly entry: Record<string, unknown> }
@@ -118,16 +74,11 @@ function contractAbi(contracts: Record<string, unknown>, selection: ContractSele
 }
 
 function renderExport(contracts: Record<string, unknown>, abiExport: AbiExport): string {
-	if ('event' in abiExport) {
-		const event = contractAbi(contracts, abiExport.source).find(item => item.type === 'event' && item.name === abiExport.event)
-		if (event === undefined) throw new Error(`${abiExport.source.contract} artifact ABI has no event ${abiExport.event}`)
-		return `export const ${abiExport.name} = ${JSON.stringify(event.entry)} as const\n`
-	}
 	return `export const ${abiExport.name} = ${JSON.stringify(abiExport.sources.flatMap(source => contractAbi(contracts, source).map(item => item.entry)))} as const\n`
 }
 
 async function renderSharedAbis(contracts: Record<string, unknown>): Promise<string> {
-	const unformatted = `// Generated by tooling/contracts/generate-bot-abis.mts from solidity/artifacts/Contracts.json. Do not edit.\n${SHARED_ABI_EXPORTS.map(abiExport => renderExport(contracts, abiExport)).join('\n')}\n${renderRuntimeIdentities(contracts)}`
+	const unformatted = `// Generated by tooling/contracts/generate-bot-abis.mts from solidity/artifacts/Contracts.json. Do not edit.\n${SHARED_ABI_EXPORTS.map(abiExport => renderExport(contracts, abiExport)).join('\n')}`
 	const formatter = Bun.spawnSync(['bunx', '@biomejs/biome', 'format', '--stdin-file-path', outputPath], { cwd: repositoryRoot, stderr: 'pipe', stdin: Buffer.from(unformatted), stdout: 'pipe' })
 	if (!formatter.success) throw new Error(`Could not format the generated bot ABIs: ${formatter.stderr.toString()}`)
 	return formatter.stdout.toString()

@@ -41,7 +41,7 @@ test('component CI does not duplicate tests covered by the check task', () => {
 })
 
 test('bot component CI builds its shared dashboard UI dependency before checking', () => {
-	for (const packageName of ['bot-shared', 'chaos', 'arbitrager', 'liquidator']) {
+	for (const packageName of ['bot-shared', 'chaos', 'arbitrager']) {
 		const plan = createComponentCiPlan(packageName)
 		expect(plan[0]).toMatchObject({ command: ['bun', 'run', 'tsc'], cwd: 'ui/coreShared' })
 	}

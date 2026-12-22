@@ -570,7 +570,6 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 10000n
 				case 'acceptedPrice':
 				case 'conservativePrice':
-				case 'liquidationPrice':
 				case 'openingConservativePrice':
 					return 10n ** 18n
 				case 'closesAt':

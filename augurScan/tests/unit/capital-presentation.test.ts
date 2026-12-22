@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { capitalEventPresentation, underwriterLedgerSummary, capitalPositionListLabel, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionPath, capitalPositionSummary, capitalSummaryMetrics, liquidationSummary, liquidationTitle } from '../../browser/capital-presentation.ts'
+import { capitalEventPresentation, underwriterLedgerSummary, capitalPositionListLabel, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionPath, capitalPositionSummary, capitalSummaryMetrics, reportOperationSummary } from '../../browser/capital-presentation.ts'
 import { operationsDetailHeaderPresentation, operationsDetailSummaryPresentation, operationsRiskPresentation } from '../../browser/operations-presentation.ts'
 import { parseOperationsDetailRoute, canonicalOperationsPath, classifyRoute, routeDataContext, routeTitle } from '../../browser/routes.ts'
 import { semanticFields } from '../../browser/semantic-evidence.ts'
@@ -23,37 +23,34 @@ test('summarizes a position with REP principal and commitment in the ledger coll
 	expect(capitalPositionSummary({ principalAttoRep: '0', commitmentRawCollateral: '7' })).toBe('0 REP principal · 7 collateral units commitment · no health factor')
 	expect(capitalSummaryMetrics({ healthFactorBps: '12550' })[2]).toEqual(['Health factor', '125.5%'])
 	expect(capitalSummaryMetrics({})[2]).toEqual(['Health factor', 'No health factor'])
+	// Coverage is shown only once a price exists; before that the ledger reports zero although nothing is uncovered.
+	expect(capitalSummaryMetrics({ ...state, coveredCommitmentRawCollateral: '47500000', acceptedPrice: '1' })[2]).toEqual(['Covered commitment', '47.5 USDC'])
+	expect(capitalSummaryMetrics({ ...state, coveredCommitmentRawCollateral: '0', acceptedPrice: '0' })[2]).toEqual(['Health factor', '95%'])
 	// Unclaimed repair-auction bids get their own card: losing bids still count, and winning lots show their REP.
 	expect(capitalSummaryMetrics({ ...state, repairAuctionUnclaimedBids: '3', repairAuctionPendingPrincipalAttoRep: (70n * 10n ** 18n).toString() })[5]).toEqual(['Unclaimed auction bids', '3 · 70 REP in winning lots'])
 	expect(capitalSummaryMetrics({ ...state, repairAuctionUnclaimedBids: '1' })[5]).toEqual(['Unclaimed auction bids', '1 · no winning lots'])
 })
 
 test('summarizes a ledger and says whether its price is fresh', () => {
-	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentRawCollateral: '150000000', healthyCommitmentRawCollateral: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
-	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '0', healthyCommitmentRawCollateral: '0' }, 4)).toBe('1,470 REP pledged · 150 USDC committed · 0 USDC healthy · No accepted price · 4 owners')
-	expect(underwriterLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price expired · 4 owners')
+	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentRawCollateral: '150000000', coveredCommitmentRawCollateral: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
+	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '0', coveredCommitmentRawCollateral: '0' }, 4)).toBe('1,470 REP pledged · 150 USDC committed · No accepted price · 4 owners')
+	expect(underwriterLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC covered at the last accepted conservative price · 200 REP/USDC accepted · price expired · 4 owners')
 	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '1', collateral: { symbol: 'TKN', decimals: 38 } }, 4)).toContain('100 REP/TKN')
-	expect(underwriterLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 1 owner')
+	expect(underwriterLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC covered at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 1 owner')
 })
 
-test('attributes take-overs, removals of unbacked commitment and report operations to owners and a universe', () => {
-	const takeover = { event_name: 'CommitmentTakenOver', event_data: { sourceId: '1', receiverId: '2', commitment: '40000000', takeoverRewardAttoRep: (25n * 10n ** 18n).toString() }, source_owner: alice, receiver_owner: bob, universe_id: '0', collateral: usdc }
-	expect(liquidationTitle(takeover)).toBe('Commitment take-over')
-	expect(liquidationSummary(takeover)).toBe('position 1 (0xaaaaaa…aaaaaa) → position 2 (0xbbbbbb…bbbbbb) · 40 USDC commitment · 25 REP takeover reward · universe 0')
-	expect(liquidationSummary(takeover, { universe: false })).toBe('position 1 (0xaaaaaa…aaaaaa) → position 2 (0xbbbbbb…bbbbbb) · 40 USDC commitment · 25 REP takeover reward')
+test('states the order of a ranked position list', () => {
 	expect(capitalPositionListLabel(100, 240)).toBe('The 100 most at risk of 240 positions')
 	expect(capitalPositionListLabel(3, 3)).toBe('3 positions · most at risk first')
 	expect(capitalPositionListLabel(1, 1)).toBe('1 position · most at risk first')
-	// An id whose owner no event or ledger read has supplied is stated as unresolved, never guessed.
-	expect(liquidationSummary({ ...takeover, receiver_owner: null })).toContain('position 2 (owner unresolved)')
-	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10000000' }, source_owner: alice, universe_id: '0', collateral: usdc })).toBe('position 1 (0xaaaaaa…aaaaaa) · 10 USDC commitment removed · universe 0')
+})
+
+test('attributes a report operation to its sponsor and a universe', () => {
 	const operation = { event_name: 'ReportOperationAttempted', event_data: { reportId: '7', sponsor: bob, operationIndex: '0', success: true }, universe_id: '0' }
-	expect(liquidationTitle(operation)).toBe('Report operation')
-	expect(liquidationSummary(operation)).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · succeeded · universe 0')
-	expect(liquidationSummary({ ...operation, event_data: { ...operation.event_data, success: false }, universe_id: null })).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · failed')
-	// A ledger that has not been read yet has no collateral metadata or universe.
-	expect(liquidationSummary({ event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '5', removedCommitment: '1' } })).toBe('position 5 (owner unresolved) · 1 collateral units commitment removed')
-	expect(liquidationSummary({ event_name: 'Unknown' })).toBe('Capital evidence unavailable')
+	expect(reportOperationSummary(operation)).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · succeeded · universe 0')
+	expect(reportOperationSummary(operation, { universe: false })).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · succeeded')
+	// A feed whose ledger has not been read yet has no universe.
+	expect(reportOperationSummary({ ...operation, event_data: { ...operation.event_data, success: false }, universe_id: null })).toBe('report 7 operation 0 · sponsor 0xbbbbbb…bbbbbb · failed')
 })
 
 test("presents an owner's ledger events in REP and the ledger collateral", () => {
@@ -64,8 +61,7 @@ test("presents an owner's ledger events in REP and the ledger collateral", () =>
 	expect(at('FreePrincipalPledged', { owner: alice, positionId: '7', amountAttoRep: (2n * 10n ** 18n).toString(), rep: (5n * 10n ** 18n).toString(), commitment: '100000000' })).toEqual({ title: 'Free principal pledged', summary: '2 REP pledged to position 7 · 5 REP backing 100 USDC' })
 	expect(at('EarningsClaimed', { owner: alice, amountRawCollateral: '1500000' })?.summary).toBe('1.5 USDC')
 	expect(at('RepairAuctionBidClaimed', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
-	expect(at('RepairAuctionBidIsolated', { bidId: '4', bidder: alice, positionId: '3' })?.summary).toBe('bid 4 held separately in position 3 during liquidation')
-	expect(at('CommitmentTakenOver', {})).toBeUndefined()
+	expect(at('ReportOperationAttempted', {})).toBeUndefined()
 })
 
 test('summarizes cash fee economics and question stream status', () => {
@@ -117,26 +113,25 @@ test('capital position routes parse, canonicalize and keep their snapshot block'
 
 test('capital detail uses the risk catalog, protocol state labels and readable ledger prices', () => {
 	expect(operationsDetailHeaderPresentation('capital', { blockNumber: '1', lagBlocks: '0' }, true).catalogPath).toBe('/operations/risk')
-	expect(operationsDetailSummaryPresentation('capital', { protocolState: 'takeover-preconditions-met', scannerSeverity: 'critical' })).toEqual({ label: 'Protocol state', value: 'Take-over preconditions met' })
+	expect(operationsDetailSummaryPresentation('capital', { protocolState: 'partly-covered', scannerSeverity: 'critical' })).toEqual({ label: 'Protocol state', value: 'Partly covered' })
 	for (const [state, label] of [
 		['healthy', 'Healthy'],
 		['uncommitted', 'No commitment'],
-		['under-collateralized', 'Below liquidation price'],
 		['frozen', 'Frozen by fork'],
 	] as const)
 		expect(operationsRiskPresentation(state, 'healthy').protocolState).toBe(label)
 	const fields = Object.fromEntries(
-		semanticFields({ liquidationPrice: (190n * 10n ** 30n).toString(), maxHealthyPrice: (2n ** 256n - 1n).toString(), liquidationStartedAt: '0', priceValidUntil: '1767225600', healthFactorBps: '9500', principalAttoRep: (475n * 10n ** 18n).toString(), commitmentRawCollateral: '50000000', collateral: usdc }, 'ETH'),
+		semanticFields({ conservativePrice: (190n * 10n ** 30n).toString(), maxHealthyPrice: (2n ** 256n - 1n).toString(), feesEarnedUntil: '0', priceValidUntil: '1767225600', healthFactorBps: '9500', principalAttoRep: (475n * 10n ** 18n).toString(), commitmentRawCollateral: '50000000', collateral: usdc }, 'ETH'),
 	)
 	expect(fields).toMatchObject({
 		// 36 - 6 collateral decimals: attoREP per whole USDC scaled by 1e18.
-		'Liquidation Price': '190 REP/USDC',
+		'Conservative Price': '190 REP/USDC',
 		'Max Healthy Price': 'No limit',
-		'Liquidation Started At': 'Not started',
+		'Fees Earned Until': 'No accepted price',
 		'Price Valid Until': '2026-01-01 00:00:00 UTC',
 		'Health Factor': '95%',
 		Principal: '475 REP',
 		Commitment: '50 USDC',
 	})
-	expect(Object.fromEntries(semanticFields({ liquidationStartedAt: '1767225600', liquidationPrice: '5' }, 'ETH'))).toEqual({ 'Liquidation Started At': '2026-01-01 00:00:00 UTC', 'Liquidation Price': '5' })
+	expect(Object.fromEntries(semanticFields({ feesEarnedUntil: '1767225600', conservativePrice: '5' }, 'ETH'))).toEqual({ 'Fees Earned Until': '2026-01-01 00:00:00 UTC', 'Conservative Price': '5' })
 })

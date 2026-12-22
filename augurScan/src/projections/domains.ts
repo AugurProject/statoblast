@@ -54,13 +54,15 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('auction', 'auction', ['RepairAuctionOpened', 'BidSubmitted', 'RepairAuctionFinalized', 'BidSettled', 'BidClaimed', 'RefundWithdrawn']),
 	...definitions('risk', 'pool', ['DeployQuestionLedger', 'CompleteSetCreated', 'CompleteSetRedeemed', 'EscalationGameSet', 'QuestionAccountingCheckpoint', 'SharesRedeemed', 'SystemStateSet'], ['questionLedger']),
 	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
-	// The bidder owns both a separate liquidating position and the claim into their account.
-	...definitions('risk', 'vault', ['RepairAuctionBidClaimed', 'RepairAuctionBidIsolated'], ['bidder']),
-	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
+	...definitions('risk', 'vault', ['RepairAuctionBidClaimed'], ['bidder']),
+	...definitions('risk', 'capital-position', ['UnclaimedAuctionPositionInstalled'], ['positionId']),
 	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
 	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen'], ['universeId']),
+	// One oracle prices every fork's branches for all pools: a report belongs to the forked universe, a price to its branch.
+	...definitions('fork', 'fork', ['BranchReportOpened'], ['parent']),
+	...definitions('fork', 'fork', ['BranchPriceAccepted'], ['branch']),
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
 	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.

@@ -67,7 +67,7 @@ describe('Security pool fork and exit gas', () => {
 			const choose = await gas(writeContractAndWait(owner, () => writeForkChoice(owner, controller.address, source, BigInt(YES), 4_300_000n)))
 			if (generation < 2) await chain.migrateWalletRep(chain.account(5), source, BigInt(2 - generation) * threshold, [YES])
 			const schedule = await owner.readContract({ ...controller, functionName: 'getForkSchedule', args: [source] })
-			await base.mockWindow.setTime(schedule.choiceDeadline)
+			await base.mockWindow.setTime(schedule.pricingDeadline)
 			const start = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'startBranch', args: [source, BigInt(YES)], gas: 650_000n })))
 			await base.mockWindow.setTime(schedule.activationDeadline)
 			const activate = await gas(writeContractAndWait(owner, () => owner.writeContract({ ...controller, functionName: 'activateBranch', args: [child], gas: 2_000_000n })))

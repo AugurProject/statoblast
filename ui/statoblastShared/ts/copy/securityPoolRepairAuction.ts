@@ -1,7 +1,7 @@
 import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks fill first. Every winning lot gets the higher of the highest winning ask and the minimum REP needed to back a lot at closing.'
-export const ownership = 'Claiming a winning bid adds its lots to this wallet’s position on this branch at the minimum health. If the wallet already has a position there, the lots merge into it and share its health target, losses and pending reductions. Bid from a fresh address to keep them separate.'
+export const ownership = 'Claiming a winning bid adds its lots to this wallet’s position on this branch at the minimum health. If the wallet already has a position there, the lots merge into it and share its health target and pending reductions. Bid from a fresh address to keep them separate.'
 export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
 export const connect = 'Connect a wallet to view and fund your auction bids.'
 export const selectBranch = 'Select a fork branch first.'

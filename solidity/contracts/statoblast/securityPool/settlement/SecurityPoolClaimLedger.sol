@@ -471,12 +471,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		emit FinalityScheduled(collateralStateId, questionId, finalAfter);
 	}
 
-	/// @notice Checkpoint time fees only. Unrelated maturities stay pending. A sealed collateral state is left unchanged.
-	function checkpointFees(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement {
-		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
-		if (!collateralState.isSealed) _accrueFees(collateralStateId, collateralState, securityPoolTimestamp);
-	}
-
 	/// @notice Checkpoint fees and reserve a mature claim, which then stops counting as underwriting demand.
 	/// An underfunded collateral state reserves it at the current rate.
 	/// Sealed collateral states stay unchanged.

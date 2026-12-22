@@ -49,7 +49,7 @@ function createSelectedPool(overrides: Partial<ListedQuestionLedger> = {}): List
 	const selectedPool: ListedQuestionLedger = {
 		securityPoolAddress: zeroAddress,
 		settlementRawCollateral: 0n,
-		healthyUnderwritingLimitRawCollateral: overrides.totalUnderwritingLimitRawCollateral ?? 5n * 10n ** 18n,
+		coveredUnderwritingLimitRawCollateral: overrides.totalUnderwritingLimitRawCollateral ?? 5n * 10n ** 18n,
 		marketDetails: createMarketDetails(),
 		questionOutcome: 'none',
 		questionId: '0x01',
@@ -542,7 +542,7 @@ void describe('TradingSection', () => {
 				{...createTradingSectionProps({
 					selectedPool: createSelectedPool({
 						settlementRawCollateral: 0n,
-						healthyUnderwritingLimitRawCollateral: 0n,
+						coveredUnderwritingLimitRawCollateral: 0n,
 						totalPoolHeldAttoRep: 20n * 10n ** 18n,
 						totalUnderwritingLimitRawCollateral: 0n,
 						universeHasForked: false,
@@ -612,7 +612,7 @@ void describe('TradingSection', () => {
 	})
 
 	void test('shows zero mint capacity without waiting for an unavailable price', async () => {
-		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitRawCollateral: 0n, healthyUnderwritingLimitRawCollateral: 0n }) })} />)
+		const rendered = await renderIntoDocument(<TradingSection {...createTradingSectionProps({ selectedPool: createSelectedPool({ totalUnderwritingLimitRawCollateral: 0n, coveredUnderwritingLimitRawCollateral: 0n }) })} />)
 		cleanupRenderedComponent = rendered.cleanup
 		expect(document.body.textContent).toContain('No mint capacity remaining.')
 		expect(document.body.textContent).not.toContain('Loading mint capacity…')

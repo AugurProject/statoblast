@@ -334,22 +334,6 @@ export const projects: readonly Project[] = [
 		ci: { scope: 'arbitrager', componentName: 'arbitrager', requiresContractArtifacts: true },
 	},
 	{
-		id: 'liquidator',
-		path: 'bots/liquidator',
-		type: 'bot',
-		dependencies: ['shared-core', 'shared-statoblast', 'bot-shared', 'contracts', 'ui-core'],
-		tasks: {
-			setup: packageInstallTask('bots/liquidator'),
-			test: packageTask('bots/liquidator', 'test'),
-			check: packageTask('bots/liquidator', 'check', { covers: ['typecheck', 'lint', 'test'], groups: ['complete-validation'] }),
-			lint: packageTask('bots/liquidator', 'lint'),
-			typecheck: packageTask('bots/liquidator', 'typecheck'),
-			audit: { ...packageTask('bots/liquidator', 'audit'), command: botAudit },
-		},
-		generatedDirectories: [],
-		ci: { scope: 'liquidator', componentName: 'liquidator', requiresContractArtifacts: true },
-	},
-	{
 		id: 'augur-scan',
 		path: 'augurScan',
 		type: 'service',

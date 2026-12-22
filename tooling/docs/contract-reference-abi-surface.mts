@@ -74,6 +74,10 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		recoverReport: ['public(uint256)'],
 		recoverSettledPendingReport: ['external()'],
 	},
+	'solidity/contracts/statoblast/oracle/ForkBranchOracle.sol': {
+		report: ['external(uint256,uint256,uint128)'],
+		openOracleCallback: ['external(uint256,uint256,uint256,uint256,address,address)'],
+	},
 	'solidity/contracts/statoblast/tokens/ERC1155.sol': {
 		setApprovalForAll: ['external(address,bool)'],
 		safeTransferFrom: ['external(address,address,uint256,uint256,bytes)'],
@@ -95,6 +99,7 @@ export const stateChangingAbiFingerprintBySource: Record<string, string> = {
 	'solidity/contracts/Zoltar.sol': '3a1eba1ef3de562991eae76d5f90091e85098a15e372a4177bb6ad76dc3393d0',
 	'solidity/contracts/ZoltarQuestionData.sol': '904b4369195f070fa3b04bbcbc1acba529810ffa2da4667569cd9168ac568d65',
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': '3d45306b66d67e62b8c85495d886e83fc44525875114133c14a6750e6099e151',
+	'solidity/contracts/statoblast/oracle/ForkBranchOracle.sol': 'a8004b97b2ec50ad60157830473069831986241450ca2c6e4c006fc4eb3e5dc5',
 	'solidity/contracts/statoblast/questions/QuestionLedger.sol': 'd2e4e74a00c1f9062f1c38dfa25555b1777f579f3cb871cc0ba4cb15fc3fdc31',
 	'solidity/contracts/statoblast/questions/QuestionForker.sol': '975848a4483dc212d2e8ed4f11b90c48d0162c32ab9473099b6e2be1f394f876',
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': '6f0c0ade96bd30df647b453178a0441209c4a4a101adf32800cafd7faae189e1',

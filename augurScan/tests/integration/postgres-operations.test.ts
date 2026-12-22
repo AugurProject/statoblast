@@ -107,32 +107,32 @@ const expectTradingObservationBoundary = async ({ database, operationsChainId, o
 			`
 }
 
-// The risk overview feeds the underwriter ledger's take-overs and no longer reports approvals or vaults.
-const expectRecentTakeovers = async ({ database, operationsChainId, oracle }: OperationsContext): Promise<void> => {
+// The risk overview lists the price feed's report operations and no longer reports approvals or vaults.
+const expectReportOperations = async ({ database, operationsChainId, oracle }: OperationsContext): Promise<void> => {
 	const overviewResponse = await handleApi(new Request(`http://localhost/api/v1/operations?chainId=${operationsChainId}`), database.sql)
 	if (overviewResponse === undefined) throw new Error('operations endpoint did not return a response')
 	const overview = (await overviewResponse.json()) as { data: Record<string, unknown> & { risk: Record<string, unknown>; totals: Record<string, unknown> } }
-	// The liquidation feed names the owner that the read of position 1 supplied; position 2 has not been read.
-	const takeover = { event_name: 'CommitmentTakenOver', source_contract: oracle.toLowerCase(), event_data: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: '5' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	const removal = { event_name: 'UnbackedCommitmentRemoved', event_data: { positionId: '1', removedCommitment: '10' }, source_owner: address.toLowerCase(), receiver_owner: null }
-	expect(overview.data.risk['recentLiquidations']).toEqual([expect.objectContaining(takeover), expect.objectContaining(removal)])
+	const operation = (operationIndex: string, success: boolean) => ({ event_name: 'ReportOperationAttempted', source_contract: oracle.toLowerCase(), event_data: { reportId: '7', sponsor: address, operationIndex, success } })
+	const first = operation('0', true)
+	const second = operation('1', false)
+	expect(overview.data.risk['recentReportOperations']).toEqual([expect.objectContaining(second), expect.objectContaining(first)])
 	expect(overview.data.risk).toMatchObject({ capitalPositions: [], capitalPositionTotal: 0, underwriterLedgers: [] })
-	for (const removed of ['vaults', 'approvalEvents', 'recentTakeovers']) expect(overview.data.risk).not.toHaveProperty(removed)
+	for (const removed of ['vaults', 'approvalEvents']) expect(overview.data.risk).not.toHaveProperty(removed)
 	const api = async (path: string) => {
 		const response = await handleApi(new Request(`http://localhost${path}`), database.sql)
 		if (response === undefined) throw new Error(`${path} did not return a response`)
 		return response
 	}
-	const liquidations = await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&limit=1`)
-	expect(liquidations.status).toBe(200)
-	const firstPage = (await liquidations.json()) as { data: { items: unknown[]; hasMore: boolean; nextCursor: string } }
-	expect(firstPage.data).toMatchObject({ items: [takeover], hasMore: true })
-	const secondPage = (await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&limit=1&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).json()) as { data: { items: unknown[]; hasMore: boolean } }
-	expect(secondPage.data).toMatchObject({ items: [removal], hasMore: false })
-	expect(await (await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${promotedAddress}`)).json()).toMatchObject({ data: { items: [] } })
+	const reportOperations = await api(`/api/v1/state/report-operations?chainId=${operationsChainId}&limit=1`)
+	expect(reportOperations.status).toBe(200)
+	const firstPage = (await reportOperations.json()) as { data: { items: unknown[]; hasMore: boolean; nextCursor: string } }
+	expect(firstPage.data).toMatchObject({ items: [second], hasMore: true })
+	const secondPage = (await (await api(`/api/v1/state/report-operations?chainId=${operationsChainId}&limit=1&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).json()) as { data: { items: unknown[]; hasMore: boolean } }
+	expect(secondPage.data).toMatchObject({ items: [first], hasMore: false })
+	expect(await (await api(`/api/v1/state/report-operations?chainId=${operationsChainId}&owner=${promotedAddress}`)).json()).toMatchObject({ data: { items: [] } })
 	// A cursor belongs to the filter it was issued for.
-	expect((await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=${address}&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).status).toBe(400)
-	expect((await api(`/api/v1/state/liquidations?chainId=${operationsChainId}&owner=0x12`)).status).toBe(400)
+	expect((await api(`/api/v1/state/report-operations?chainId=${operationsChainId}&owner=${address}&cursor=${encodeURIComponent(firstPage.data.nextCursor)}`)).status).toBe(400)
+	expect((await api(`/api/v1/state/report-operations?chainId=${operationsChainId}&owner=0x12`)).status).toBe(400)
 	expect(await (await api(`/api/v1/state/capital?chainId=${operationsChainId}`)).json()).toMatchObject({ data: { ledgers: [], positions: { items: [], total: 0, hasMore: false } } })
 	expect((await api(`/api/v1/state/capital?chainId=${operationsChainId}&offset=1`)).status).toBe(400)
 	expect((await api(`/api/v1/state/capital/${operationsChainId}/${oracle}/${address}`)).status).toBe(404)
@@ -168,7 +168,6 @@ const expectRiskHistoryAndSeverity = async ({ database, operationsChainId, oracl
 	}
 	expect(firstRiskHistory.data.history.stateSnapshots).toHaveLength(1)
 	expect(firstRiskHistory.data.history.accountingSnapshots).toEqual([expect.objectContaining({ pool_address: oracle.toLowerCase(), reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40' })])
-	expect(firstRiskHistory.data.history).not.toHaveProperty('liquidations')
 	expect(firstRiskHistory.data).not.toHaveProperty('approvalEvents')
 	expect(firstRiskHistory.data.history.nextCursor).toBeString()
 	await addObservation('augurscan.pool-risk.late', '2029-01-01T00:00:00Z')
@@ -326,7 +325,7 @@ postgresTest(
 			await expectRiskAndForkCatalogs(context)
 			await expectQuestionHistoryCursors(context)
 			await expectTradingObservationBoundary(context)
-			await expectRecentTakeovers(context)
+			await expectReportOperations(context)
 			await expectRiskHistoryAndSeverity(context)
 			await expectSnapshotsAndIndexedPlans(context)
 			await expectUniqueEscalationCollections(context)

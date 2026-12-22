@@ -10,7 +10,9 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported
 	const current = !closed && snapshot.priceValid
 	const reduction = position.commitment - position.targetCommitment
-	const total = (preview?.queuedAheadCommitment ?? 0n) + reduction
+	// Only the covered part of a reduction needs free capacity; uncovered commitment supports no shares.
+	const needed = preview?.coverageReduction ?? 0n
+	const total = (preview?.queuedAheadCommitment ?? 0n) + needed
 	const percentage = (amount: bigint) => (total <= 0n ? 0 : Number(((amount >= total ? total : amount) * 10_000n) / total) / 100)
 	const value = (amount: bigint) => <CurrencyValue value={amount} suffix={snapshot.collateral.symbol} units={snapshot.collateral.decimals} />
 	let reason = copy.reductionPreviewUnavailable
@@ -27,7 +29,7 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 					{value(position.commitment)} <span>→</span> {value(position.targetCommitment)}
 				</strong>
 			</div>
-			{current && preview !== undefined && total > 0n && (
+			{current && preview !== undefined && needed > 0n && (
 				<>
 					<div className='statoblast-reduction-queue' aria-hidden='true'>
 						<div style={{ inlineSize: `${percentage(preview.queuedAheadCommitment)}%` }} />
@@ -39,11 +41,12 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 							{copy.queueAhead} <strong>{value(preview.queuedAheadCommitment)}</strong>
 						</span>
 						<span>
-							{copy.queueYourReduction} <strong>{value(reduction)}</strong>
+							{copy.queueYourReduction} <strong>{value(needed)}</strong>
 						</span>
 					</div>
 				</>
 			)}
+			{current && preview !== undefined && needed < reduction && <p className='detail'>{copy.uncoveredReduction(formatValueWithUnit(formatRoundedCurrencyBalance(reduction - needed, decimals), symbol))}</p>}
 			{current && preview?.status === 'ready' && <Badge tone='ok'>{copy.readyToRelease}</Badge>}
 			{(!current || preview?.status !== 'ready') && reason !== copy.waitingForFreeCapacity && <UserMessage tone='warning' detail={reason} />}
 		</>

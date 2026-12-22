@@ -494,15 +494,15 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		// The child fork's choice window starts at activation, so a winner joins it after claiming the lots.
 		const [, activation] = await context.owner.readContract({ ...forks, functionName: 'clocks', args: [context.child] })
 		const choiceDeadline = await context.owner.readContract({ ...forks, functionName: 'getForkChoiceDeadline', args: [context.child] })
-		expect(choiceDeadline).toBe(BigInt(activation) + 8n * 7n * DAY)
+		expect(choiceDeadline).toBe(BigInt(activation) + 7n * 7n * DAY)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id, second.id]], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => context.other.writeContract({ ...forks, functionName: 'freeze', args: [context.child], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => writeForkChoice(context.other, forks.address, context.child, 1n, 16_777_216n))
-		// The grandchild branch starts after that window, activates one week later and holds the winner's chosen backing.
-		await context.mock.setTime(choiceDeadline)
+		// The grandchild branch starts after that window and the pricing week, activates one week later and holds the winner's chosen backing.
+		await context.mock.setTime(choiceDeadline + 7n * DAY)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'startBranch', args: [context.child, 1n], gas: 16_777_216n }))
 		const grandchild = getChildUniverseId(context.child, 1n)
-		await context.mock.setTime(choiceDeadline + 7n * DAY)
+		await context.mock.setTime(choiceDeadline + 14n * DAY)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'activateBranch', args: [grandchild], gas: 16_777_216n }))
 		expect(await context.owner.readContract({ ...forks, functionName: 'isReady', args: [grandchild] })).toBe(true)
 		const [, , chosenPledgedAttoRep] = await context.owner.readContract({ ...forks, functionName: 'branches', args: [grandchild] })
@@ -525,9 +525,9 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 			repBound = 0,
 			cashBound = 0,
 			dust = 0
-		await expect(c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [1n] })).rejects.toThrow('Oracle liquidation price is zero')
+		await expect(c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [0n] })).rejects.toThrow('Initial oracle price zero')
 		const switchPrice = (rep * unit + cash - 1n) / cash
-		for (const p of [...new Set([2n, 13n, 997n, unit / 5n, unit - 1n, unit, unit + 1n, switchPrice - 1n, switchPrice, switchPrice + 1n, 10n ** 27n].filter(p => p > 0n))].sort((a, b) => (a < b ? -1 : 1))) {
+		for (const p of [...new Set([1n, 2n, 13n, 997n, unit / 5n, unit - 1n, unit, unit + 1n, switchPrice - 1n, switchPrice, switchPrice + 1n, 10n ** 27n].filter(p => p > 0n))].sort((a, b) => (a < b ? -1 : 1))) {
 			const needed = await c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [p] })
 			expect(needed >= cash && needed * p >= rep * unit).toBe(true)
 			expect(needed - 1n < cash || (needed - 1n) * p < rep * unit).toBe(true)

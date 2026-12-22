@@ -163,7 +163,7 @@ export function signerLockConflictMessage(error: ExecutionSignerLockHeldError) {
 	let bot = 'another bot'
 	try {
 		const owner: unknown = JSON.parse(error.owner)
-		if (typeof owner === 'object' && owner !== null && 'bot' in owner && ['chaos-bot', 'liquidator', 'open-oracle-arbitrager'].includes(String(owner.bot))) bot = String(owner.bot)
+		if (typeof owner === 'object' && owner !== null && 'bot' in owner && ['chaos-bot', 'open-oracle-arbitrager'].includes(String(owner.bot))) bot = String(owner.bot)
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error
 		// Older or unreadable metadata cannot identify the bot holding the signer.

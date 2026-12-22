@@ -5,7 +5,7 @@ export function formatRoundedUnits(value: bigint, decimals = 18, maximumFraction
 	return formatAmountDisplay(value, { units: decimals, decimals: maximumFractionDigits })
 }
 
-/** Formats two collateral amounts with a shared unit, e.g. minted against maximum capacity or total against healthy commitment limits. Both round the same way, so their order is preserved. */
+/** Formats two collateral amounts with a shared unit, e.g. minted against maximum capacity or total against covered commitment limits. Both round the same way, so their order is preserved. */
 export function formatCollateralAmountPair(firstRawCollateral: bigint, secondRawCollateral: bigint, asset = { decimals: 18, symbol: 'ETH' }) {
 	return `${formatRoundedUnits(firstRawCollateral, asset.decimals)} / ${formatRoundedUnits(secondRawCollateral, asset.decimals)} ${asset.symbol}`
 }

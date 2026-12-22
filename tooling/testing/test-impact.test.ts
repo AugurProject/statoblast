@@ -126,9 +126,9 @@ describe('test impact recommendations', () => {
 		expect(
 			getTestImpactRecommendations([
 				{ path: 'bun-test-setup.ts', status: 'modified' },
-				{ path: 'bots/liquidator/tests/renamed-impact.test.ts', previousPath: 'tooling/testing/test-impact.test.ts', status: 'renamed' },
+				{ path: 'bots/chaos/tests/renamed-impact.test.ts', previousPath: 'tooling/testing/test-impact.test.ts', status: 'renamed' },
 			]).map(recommendation => recommendation.command),
-		).toEqual([INFRASTRUCTURE_COMMAND_WITHOUT_IMPACT_TEST, 'cd bots/liquidator && bun ../../tooling/testing/bun-test.mts tests/renamed-impact.test.ts'])
+		).toEqual([INFRASTRUCTURE_COMMAND_WITHOUT_IMPACT_TEST, 'cd bots/chaos && bun ../../tooling/testing/bun-test.mts tests/renamed-impact.test.ts'])
 	})
 
 	test('does not retain opaque specialized tiers for deleted or renamed integration tests', () => {
@@ -138,27 +138,27 @@ describe('test impact recommendations', () => {
 			'bun run ensure-contract-artifacts && RUN_MAINNET_INTEGRATION_TESTS=1 bun ./tooling/testing/bun-test.mts --preload ./bun-test-setup-ui.ts ui/zoltar/ts/tests/protocol/uniswapQuoter.renamed.test.ts',
 		])
 		const forkTest = 'ui/zoltar/ts/tests/protocol/uniswapQuoter.fork.test.ts'
-		const renamedForkTest = 'bots/liquidator/tests/uniswapQuoter.fork.test.ts'
+		const renamedForkTest = 'bots/chaos/tests/uniswapQuoter.fork.test.ts'
 		expect(
 			getTestImpactRecommendations([
 				{ path: 'ui/zoltarShared/ts/protocol/uniswapQuoter.ts', status: 'modified' },
 				{ path: renamedForkTest, previousPath: forkTest, status: 'renamed' },
 			]).map(recommendation => recommendation.command),
-		).toEqual(['bun ./tooling/testing/bun-test.mts --preload ./bun-test-setup-ui.ts ui/zoltar/ts/tests/protocol/uniswapQuoter.test.ts', 'bun run ensure-contract-artifacts && cd bots/liquidator && RUN_MAINNET_FORK_INTEGRATION_TESTS=1 bun ../../tooling/testing/bun-test.mts tests/uniswapQuoter.fork.test.ts'])
+		).toEqual(['bun ./tooling/testing/bun-test.mts --preload ./bun-test-setup-ui.ts ui/zoltar/ts/tests/protocol/uniswapQuoter.test.ts', 'bun run ensure-contract-artifacts && cd bots/chaos && RUN_MAINNET_FORK_INTEGRATION_TESTS=1 bun ../../tooling/testing/bun-test.mts tests/uniswapQuoter.fork.test.ts'])
 	})
 
 	test('removes or rewrites browser tiers when their owned production-build test moves', () => {
 		const productionSource: ChangedFileEntry = { path: 'tooling/ui/production.mts', status: 'modified' }
 		const productionTest = 'tooling/ui/productionBuild.test.ts'
 		expect(getTestImpactRecommendations([productionSource, { path: productionTest, status: 'deleted' }])).toEqual([])
-		expect(getTestImpactRecommendations([{ path: 'bots/liquidator/tests/productionBuild.test.ts', previousPath: productionTest, status: 'renamed' }]).map(recommendation => recommendation.command)).toEqual(['cd bots/liquidator && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts'])
-		const combinedCommands = getTestImpactRecommendations([productionSource, { path: 'bots/liquidator/tests/productionBuild.test.ts', previousPath: productionTest, status: 'renamed' }]).map(recommendation => recommendation.command)
+		expect(getTestImpactRecommendations([{ path: 'bots/chaos/tests/productionBuild.test.ts', previousPath: productionTest, status: 'renamed' }]).map(recommendation => recommendation.command)).toEqual(['cd bots/chaos && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts'])
+		const combinedCommands = getTestImpactRecommendations([productionSource, { path: 'bots/chaos/tests/productionBuild.test.ts', previousPath: productionTest, status: 'renamed' }]).map(recommendation => recommendation.command)
 		expect(combinedCommands).toHaveLength(3)
 		expect(combinedCommands).toEqual(
 			expect.arrayContaining([
-				'bun run ensure-contract-artifacts && cd bots/liquidator && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts',
-				"bun run ensure-contract-artifacts && cd bots/liquidator && RUN_PRODUCTION_BROWSER_WORKFLOWS=1 bun ../../tooling/testing/bun-test.mts --timeout 600000 --test-name-pattern '^production workflow:' tests/productionBuild.test.ts",
-				'cd bots/liquidator && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts',
+				'bun run ensure-contract-artifacts && cd bots/chaos && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts',
+				"bun run ensure-contract-artifacts && cd bots/chaos && RUN_PRODUCTION_BROWSER_WORKFLOWS=1 bun ../../tooling/testing/bun-test.mts --timeout 600000 --test-name-pattern '^production workflow:' tests/productionBuild.test.ts",
+				'cd bots/chaos && bun ../../tooling/testing/bun-test.mts tests/productionBuild.test.ts',
 			]),
 		)
 	})

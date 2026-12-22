@@ -46,7 +46,7 @@ describe('capital lens snapshots', () => {
 			client.readContract({ abi: indexArtifact.abi, address: pool.commitmentIndex, functionName: 'accountOf', args: [owned.account.positionId] }),
 			client.readContract({ abi: capitalArtifact.abi, address: ledger, functionName: 'collateralCustody' }),
 		])
-		expect(pool).toMatchObject({ securityPool: fixture.securityPool, totalPledgedAttoRep: totals[0], totalCommitmentRawCollateral: totals[1], healthyCommitmentRawCollateral: totals[2], priceValid: true, forkTime: 0n, forkChoiceDeadline: 0n })
+		expect(pool).toMatchObject({ securityPool: fixture.securityPool, totalPledgedAttoRep: totals[0], totalCommitmentRawCollateral: totals[1], coveredCommitmentRawCollateral: totals[2], priceValid: true, forkTime: 0n, forkChoiceDeadline: 0n })
 		expect(pool.availableMintCapacityRawCollateral).toBe(await client.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [pool.universeId] }))
 		expect(owned.account).toEqual(account)
 		expect(owned.position).toEqual(position)
@@ -70,8 +70,8 @@ describe('capital lens snapshots', () => {
 		await fixture.base.mockWindow.advanceTime(BigInt(validUntil) - now + 1n)
 		const stale = await snapshots()
 		expect(stale.pool.priceValid).toBe(false)
-		expect(queued.pool.healthyCommitmentRawCollateral).toBeGreaterThan(0n)
-		expect(stale.pool.healthyCommitmentRawCollateral).toBe(queued.pool.healthyCommitmentRawCollateral)
+		expect(queued.pool.coveredCommitmentRawCollateral).toBeGreaterThan(0n)
+		expect(stale.pool.coveredCommitmentRawCollateral).toBe(queued.pool.coveredCommitmentRawCollateral)
 		expect(stale.owned.withdrawable).toBe(stale.owned.account.freeAttoRep + stale.owned.position.releasedRep)
 		expect(stale.owned.principal).toBe(1_000n * unit)
 	})

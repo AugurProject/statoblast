@@ -40,7 +40,7 @@ export const seedRootWithFeeDust = async (client: WriteClient, address: Address,
 	await write({ abi: artifact.abi, address, functionName: 'mint', args: [rootCollateralStateId, questionId, rawCash, 0] })
 	await write({ abi: artifact.abi, address, functionName: 'replaceFeeStream', args: [rootCollateralStateId, questionId, 123_456_789n, SEEDED_FEE_SECONDS, 0] })
 	await ethereum.advanceTime(BigInt(SEEDED_FEE_SECONDS))
-	await write({ abi: artifact.abi, address, functionName: 'checkpointFees', args: [rootCollateralStateId, SEEDED_FEE_SECONDS] })
+	await write({ abi: artifact.abi, address, functionName: 'freezeMatured', args: [rootCollateralStateId, SEEDED_FEE_SECONDS] })
 }
 
 /**

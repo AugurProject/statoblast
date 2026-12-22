@@ -7,7 +7,7 @@ import { storeLogProjections } from '../../src/database-projections.ts'
 import { ScannerDatabase } from '../../src/database.ts'
 import { getAddress, type Hex } from '../../src/ethereum.ts'
 import { auctionCollateral } from '../../src/repositories/auction-collateral.ts'
-import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../../src/repositories/capital.ts'
+import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, reportOperationRows } from '../../src/repositories/capital.ts'
 import { richListRows } from '../../src/repositories/security-pool.ts'
 import { initializeSchema } from '../../src/schema.ts'
 import type { StoredLog } from '../../src/types.ts'
@@ -20,6 +20,7 @@ const address = (digit: string) => getAddress(`0x${digit.repeat(40)}`)
 const ledger = address('1')
 const otherLedger = address('2')
 const feed = address('3')
+const otherFeed = address('5')
 const securityPool = address('4')
 const alice = address('a')
 const bob = address('b')
@@ -51,7 +52,7 @@ const ownerState = (owner: string, fields: Record<string, unknown>) => ({
 	...fields,
 })
 
-test.skipIf(url === undefined)('capital positions rank by health, attribute liquidations to owners and select their own snapshot targets', async () => {
+test.skipIf(url === undefined)('capital positions rank by health, attribute report operations to sponsors and select their own snapshot targets', async () => {
 	if (url === undefined) throw new Error('POSTGRES_TEST_URL is required')
 	const sql = new SQL(url)
 	await initializeSchema(sql)
@@ -95,13 +96,10 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 			event(1, 1, ledger, 'CommitmentAuthorized', { owner: alice, positionId: '1', rep: '500', commitment: '100', targetHealthFactorBps: '12000' }),
 			event(1, 2, ledger, 'PrincipalDeposited', { owner: bob, amountAttoRep: '900' }),
 			event(1, 3, ledger, 'RepairAuctionBidClaimed', { bidId: '4', bidder: carol, positionId: '3', principal: '70', commitment: '10' }),
-			event(2, 3, ledger, 'RepairAuctionBidIsolated', { bidId: '5', bidder: carol, positionId: '4' }),
-			// Bob takes over part of Alice's position. The split creates position 2, which no event ties to an owner.
-			event(2, 0, ledger, 'CommitmentTakenOver', { sourceId: '1', receiverId: '2', commitment: '40', takeoverRewardAttoRep: '25' }),
-			event(2, 1, ledger, 'UnbackedCommitmentRemoved', { positionId: '1', removedCommitment: '10' }),
+			event(2, 0, ledger, 'FreePrincipalPledged', { owner: alice, positionId: '1', amountAttoRep: '5', rep: '505', commitment: '100' }),
 			event(2, 2, feed, 'ReportOperationAttempted', { reportId: '7', sponsor: bob, operationIndex: '0', success: true }),
-			// Position 5 of the other ledger is unresolved and must not be attributed across ledgers.
-			event(3, 0, otherLedger, 'UnbackedCommitmentRemoved', { positionId: '5', removedCommitment: '1' }),
+			// The other ledger's feed must not be attributed across ledgers.
+			event(3, 0, otherFeed, 'ReportOperationAttempted', { reportId: '8', sponsor: carol, operationIndex: '0', success: false }),
 			event(3, 1, ledger, 'EarningsClaimed', { owner: alice, amountRawCollateral: '3' }),
 		]
 		for (const item of events) await storeLogProjections(connection, chainId, item)
@@ -123,15 +121,15 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 				VALUES (${chainId}, ${entityType}, ${identity}, ${blockNumber}, ${blockHash(blockNumber)}, ${new Date(Date.UTC(2026, 0, blockNumber))}, ${`augurscan.${entityType}-state.v1`}, ${status}, ${readResult === null ? null : JSON.stringify(readResult)}::text::jsonb, ${readResult === null ? 'execution reverted' : null}, true)`
 		const identity = (owner: string) => `${lower(ledger)}:${lower(owner)}`
 		await snapshot('underwriter-ledger', lower(ledger), 2, { securityPool: lower(securityPool), universeId: '0', priceFeed: lower(feed), lastPositionId: '3', commitmentRawCollateral: '150', pledgedAttoRep: '1470', collateral: { address: lower(address('9')), symbol: 'USDC', decimals: 6 } })
-		await snapshot('capital-owner', identity(alice), 1, ownerState(alice, { positionId: '1', principalAttoRep: '500', commitmentRawCollateral: '100', pledgedAttoRep: '500', healthFactorBps: '20000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
-		await snapshot('capital-owner', identity(alice), 3, ownerState(alice, { positionId: '1', principalAttoRep: '475', commitmentRawCollateral: '50', pledgedAttoRep: '475', healthFactorBps: '9500', belowLiquidationPrice: true, takeoverPreconditionsMet: true }))
-		await snapshot('capital-owner', identity(bob), 3, ownerState(bob, { positionId: '2', principalAttoRep: '925', commitmentRawCollateral: '40', pledgedAttoRep: '925', healthFactorBps: '11000', belowLiquidationPrice: false, takeoverPreconditionsMet: false }))
+		await snapshot('capital-owner', identity(alice), 1, ownerState(alice, { positionId: '1', principalAttoRep: '500', commitmentRawCollateral: '100', pledgedAttoRep: '500', healthFactorBps: '20000' }))
+		await snapshot('capital-owner', identity(alice), 3, ownerState(alice, { positionId: '1', principalAttoRep: '475', commitmentRawCollateral: '50', pledgedAttoRep: '475', healthFactorBps: '9500' }))
+		await snapshot('capital-owner', identity(bob), 3, ownerState(bob, { positionId: '2', principalAttoRep: '925', commitmentRawCollateral: '40', pledgedAttoRep: '925', healthFactorBps: '11000' }))
 		await snapshot('capital-owner', identity(carol), 2, ownerState(carol, { positionId: '0', principalAttoRep: '70', commitmentRawCollateral: '0', pledgedAttoRep: '0' }))
 		await snapshot('capital-owner', identity(dave), 3, null, 'failed')
 		// A fork imported two positions into the other ledger without any event; its read reports the last id.
-		await snapshot('underwriter-ledger', lower(otherLedger), 3, { securityPool: lower(securityPool), universeId: '9', lastPositionId: '2' })
+		await snapshot('underwriter-ledger', lower(otherLedger), 3, { securityPool: lower(securityPool), universeId: '9', priceFeed: lower(otherFeed), lastPositionId: '2' })
 		const positionRead = async (ledgerAddress: string, id: string, owner: string) => await snapshot('capital-position', `${lower(ledgerAddress)}:${id}`, 3, { ledger: lower(ledgerAddress), positionId: id, owner: lower(owner) })
-		// The take-over's source and the receiver that the split created, and the first imported position.
+		// The positions of two owners that events name, and the first imported position.
 		await positionRead(ledger, '1', alice)
 		await positionRead(ledger, '2', bob)
 		// Dave holds position 3 without any event naming him; his own read has failed so far.
@@ -159,7 +157,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		])
 		const classified = (await capitalRiskOverview(connection, chainId, '3')).capitalPositions
 		expect(classified.map((position: Record<string, unknown>) => [position['protocol_state'], position['scanner_severity'], position['universe_id']])).toEqual([
-			['takeover-preconditions-met', 'critical', '0'],
+			['partly-covered', 'critical', '0'],
 			['healthy', 'warning', '0'],
 			['uncommitted', 'healthy', '0'],
 			['unavailable', 'unavailable', undefined],
@@ -182,25 +180,22 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		])
 
 		const page = { block: '3', log: 2_147_483_647, tx: `0x${'f'.repeat(64)}`, limit: 100 }
-		const feedRows = await liquidationRows(connection, { chainId, snapshotBlock: '3', page })
-		expect(feedRows.map((row: Record<string, unknown>) => [row['event_name'], row['ledger_address'], row['universe_id'], row['source_owner'], row['receiver_owner']])).toEqual([
-			['UnbackedCommitmentRemoved', lower(otherLedger), '9', null, null],
-			['ReportOperationAttempted', lower(ledger), '0', null, null],
-			['UnbackedCommitmentRemoved', lower(ledger), '0', lower(alice), null],
-			['CommitmentTakenOver', lower(ledger), '0', lower(alice), lower(bob)],
+		const feedRows = await reportOperationRows(connection, { chainId, snapshotBlock: '3', page })
+		expect(feedRows.map((row: Record<string, unknown>) => [row['event_name'], row['ledger_address'], row['universe_id']])).toEqual([
+			['ReportOperationAttempted', lower(otherLedger), '9'],
+			['ReportOperationAttempted', lower(ledger), '0'],
 		])
-		expect(feedRows[3]).toMatchObject({ securityPool: lower(securityPool), collateral: { symbol: 'USDC', decimals: 6 }, event_data: { commitment: '40', takeoverRewardAttoRep: '25' } })
-		// Bob received the take-over and sponsored the report operation; the removal from Alice's position is not his.
-		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', owner: lower(bob), page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['ReportOperationAttempted', 'CommitmentTakenOver'])
-		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', ledger: lower(otherLedger), page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['UnbackedCommitmentRemoved'])
-		expect((await liquidationRows(connection, { chainId, snapshotBlock: '3', page: { ...page, limit: 2 } })).map((row: Record<string, unknown>) => row['log_index'])).toEqual([0, 2])
-		expect((await liquidationRows(connection, { chainId, snapshotBlock: '1', page })).length).toBe(0)
+		expect(feedRows[1]).toMatchObject({ securityPool: lower(securityPool), collateral: { symbol: 'USDC', decimals: 6 }, event_data: { reportId: '7', operationIndex: '0', success: true } })
+		expect((await reportOperationRows(connection, { chainId, snapshotBlock: '3', owner: lower(bob), page })).map((row: Record<string, unknown>) => row['ledger_address'])).toEqual([lower(ledger)])
+		expect((await reportOperationRows(connection, { chainId, snapshotBlock: '3', ledger: lower(otherLedger), page })).map((row: Record<string, unknown>) => row['log_index'])).toEqual([0])
+		expect((await reportOperationRows(connection, { chainId, snapshotBlock: '3', page: { ...page, limit: 1 } })).map((row: Record<string, unknown>) => row['log_index'])).toEqual([0])
+		expect((await reportOperationRows(connection, { chainId, snapshotBlock: '1', page })).length).toBe(0)
 
 		const aliceEvents = await capitalOwnerEventRows(connection, { chainId, ledger: lower(ledger), owner: lower(alice), snapshotBlock: '3', page })
-		expect(aliceEvents.map((row: Record<string, unknown>) => row['event_name'])).toEqual(['EarningsClaimed', 'UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'CommitmentAuthorized', 'PrincipalDeposited'])
+		expect(aliceEvents.map((row: Record<string, unknown>) => row['event_name'])).toEqual(['EarningsClaimed', 'FreePrincipalPledged', 'CommitmentAuthorized', 'PrincipalDeposited'])
 		const bobEvents = await capitalOwnerEventRows(connection, { chainId, ledger: lower(ledger), owner: lower(bob), snapshotBlock: '3', page })
-		expect(bobEvents.map((row: Record<string, unknown>) => row['event_name'])).toEqual(['ReportOperationAttempted', 'CommitmentTakenOver', 'PrincipalDeposited'])
-		expect((await capitalOwnerEventRows(connection, { chainId, ledger: lower(ledger), owner: lower(carol), snapshotBlock: '3', page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['RepairAuctionBidIsolated', 'RepairAuctionBidClaimed'])
+		expect(bobEvents.map((row: Record<string, unknown>) => row['event_name'])).toEqual(['ReportOperationAttempted', 'PrincipalDeposited'])
+		expect((await capitalOwnerEventRows(connection, { chainId, ledger: lower(ledger), owner: lower(carol), snapshotBlock: '3', page })).map((row: Record<string, unknown>) => row['event_name'])).toEqual(['RepairAuctionBidClaimed'])
 
 		const history = await capitalPositionHistoryRows(connection, { chainId, ledger: lower(ledger), owner: lower(alice), snapshotBlock: '3', limit: 10 })
 		expect(history.map((row: Record<string, unknown>) => [row['block_number'], (row['read_result'] as Record<string, unknown>)['healthFactorBps']])).toEqual([
@@ -210,9 +205,9 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 
 		const overview = await capitalRiskOverview(connection, chainId, '3')
 		expect(overview.capitalPositionTotal).toBe(5)
-		expect(overview.capitalPositions[0]).toMatchObject({ owner_address: lower(alice), protocol_state: 'takeover-preconditions-met' })
+		expect(overview.capitalPositions[0]).toMatchObject({ owner_address: lower(alice), protocol_state: 'partly-covered' })
 		expect(overview.underwriterLedgers[0]).toMatchObject({ ledger_address: lower(ledger), securityPool: lower(securityPool), universe_id: '0' })
-		expect(overview.recentLiquidations).toHaveLength(4)
+		expect(overview.recentReportOperations).toHaveLength(2)
 
 		// The rich list and the address profile read the same latest position per ledger.
 		await connection`INSERT INTO networks (chain_id, id, name, explorer_base_url, start_block, indexed_block, indexed_hash) VALUES (${chainId}, 'test', 'Test', '', 0, 3, ${blockHash(3)})`
@@ -284,7 +279,7 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		expect(firstCatalog.data.ledgers).toHaveLength(2)
 		expect(firstCatalog.data.positions).toMatchObject({ total: 5, hasMore: true })
 		expect(firstCatalog.data.positions.items.map(item => [item['owner_address'], item['protocol_state']])).toEqual([
-			[lower(alice), 'takeover-preconditions-met'],
+			[lower(alice), 'partly-covered'],
 			[lower(bob), 'healthy'],
 			[lower(carol), 'uncommitted'],
 		])
@@ -305,15 +300,15 @@ test.skipIf(url === undefined)('capital positions rank by health, attribute liqu
 		type DetailBody = { data: Record<string, unknown> & { history: { snapshots: Record<string, unknown>[]; truncated: boolean }; events: { items: Record<string, unknown>[]; hasMore: boolean; nextCursor?: string } } }
 		const detailPath = `/api/v1/state/capital/${chainId}/${lower(ledger)}/${lower(alice)}`
 		const detail = (await (await api(`${detailPath}?limit=2`)).json()) as DetailBody
-		expect(detail.data).toMatchObject({ ledger_address: lower(ledger), owner_address: lower(alice), protocol_state: 'takeover-preconditions-met', scanner_severity: 'critical', universe_id: '0', ledger: { ledger_address: lower(ledger), owner_count: 4 } })
+		expect(detail.data).toMatchObject({ ledger_address: lower(ledger), owner_address: lower(alice), protocol_state: 'partly-covered', scanner_severity: 'critical', universe_id: '0', ledger: { ledger_address: lower(ledger), owner_count: 4 } })
 		// The detail view renders the read through its risk panel; a second `snapshot` copy would duplicate it.
 		expect(detail.data).not.toHaveProperty('snapshot')
 		expect(detail.data.history).toMatchObject({ truncated: false })
 		expect(detail.data.history.snapshots.map(row => row['block_number'])).toEqual(['3', '1'])
-		expect(detail.data.events.items.map(row => row['event_name'])).toEqual(['EarningsClaimed', 'UnbackedCommitmentRemoved'])
+		expect(detail.data.events.items.map(row => row['event_name'])).toEqual(['EarningsClaimed', 'FreePrincipalPledged'])
 		expect(detail.data.events.hasMore).toBe(true)
 		const older = (await (await api(`${detailPath}?limit=2&cursor=${encodeURIComponent(detail.data.events.nextCursor ?? '')}`)).json()) as DetailBody
-		expect(older.data.events.items.map(row => row['event_name'])).toEqual(['CommitmentTakenOver', 'CommitmentAuthorized'])
+		expect(older.data.events.items.map(row => row['event_name'])).toEqual(['CommitmentAuthorized', 'PrincipalDeposited'])
 		// The detail cursor belongs to its position.
 		expect((await api(`/api/v1/state/capital/${chainId}/${lower(ledger)}/${lower(bob)}?cursor=${encodeURIComponent(detail.data.events.nextCursor ?? '')}`)).status).toBe(400)
 		// A historical snapshot shows the position as it was read then.

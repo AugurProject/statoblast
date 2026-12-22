@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addressCloneBindings, boundCloneRuntimeCode } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { boundCloneRuntimeCode, commitmentIndexCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { loadSecurityPoolAccount, verifyRuntimeCode } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
 import { capitalClient, fixtureInfrastructure, modules } from '../features/security-pools/capitalClient.js'
 import { capitalSnapshot, owner, securityPool, capital, index } from '../features/security-pools/capitalFixture.js'
@@ -89,9 +89,9 @@ test('unrecognized pool operations contract code blocks security pool approval',
 test('a fee stream that is not a fee stream bound to this underwriter ledger blocks security pool approval', async () => {
 	const fixture = capitalClient()
 	const infrastructure = fixtureInfrastructure()
-	fixture.codes.set(modules.fees, boundCloneRuntimeCode(infrastructure.securityPoolCapitalFeeStreamsImplementation, addressCloneBindings(index)))
+	fixture.codes.set(modules.fees, boundCloneRuntimeCode(infrastructure.securityPoolCapitalFeeStreamsImplementation, feeStreamsCloneBindings({ underwriterLedger: index, purchaseFeePeriod: 1n, resolutionFeePeriod: 1n })))
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the pool fees contract.')
-	fixture.codes.set(modules.fees, boundCloneRuntimeCode(infrastructure.securityPoolCommitmentIndexImplementation, addressCloneBindings(capital)))
+	fixture.codes.set(modules.fees, boundCloneRuntimeCode(infrastructure.securityPoolCommitmentIndexImplementation, commitmentIndexCloneBindings({ underwriterLedger: capital, securityMultiplierBps: 10_500n })))
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the pool fees contract.')
 })
 test('runtime masking requires repeated immutable instances to agree', () => {

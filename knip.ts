@@ -167,11 +167,6 @@ const config = (options => {
 				project: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!'],
 				paths: { ...sharedPackagePaths },
 			},
-			'bots/liquidator': {
-				entry: ['src/cli/*.ts!', 'scripts/*.mts!', 'tests/**/*.ts', 'src/dashboard/dashboard.ts!'],
-				project: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!'],
-				paths: { ...sharedPackagePaths },
-			},
 			'bots/open-oracle-arbitrager': {
 				entry: ['src/cli/*.ts!', 'scripts/*.mts!', 'tests/**/*.ts', 'src/dashboard/dashboard.ts!', 'docs/chart-runtime.ts!'],
 				project: ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!', '!docs/chart-runtime.js'],

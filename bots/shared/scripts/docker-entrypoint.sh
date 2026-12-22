@@ -2,14 +2,9 @@
 
 set -eu
 
-# Compose persists operator state in this mounted directory. Each image serves one bot, so at most one of the
-# bot-specific configuration selectors may be set.
+# Compose persists operator state in this mounted directory.
 default_settings_file='.state/operator.json'
-if [ -n "${ZOLTAR_LIQUIDATOR_CONFIG:-}" ] && [ -n "${OPEN_ORACLE_ARBITRAGER_CONFIG:-}" ]; then
-	echo 'Set only one of ZOLTAR_LIQUIDATOR_CONFIG and OPEN_ORACLE_ARBITRAGER_CONFIG' >&2
-	exit 1
-fi
-settings_file=${ZOLTAR_LIQUIDATOR_CONFIG:-${OPEN_ORACLE_ARBITRAGER_CONFIG:-$default_settings_file}}
+settings_file=${OPEN_ORACLE_ARBITRAGER_CONFIG:-$default_settings_file}
 temporary_file=''
 
 cleanup() {

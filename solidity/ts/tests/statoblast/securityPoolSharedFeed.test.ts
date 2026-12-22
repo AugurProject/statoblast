@@ -67,7 +67,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect([...(await current())]).toEqual([observation, epoch])
 	})
 
-	test('#1624 recovery rejects a settled positive price with a zero liquidation bound', async () => {
+	test('#1624 recovery rejects a settled price that rounds to zero', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
@@ -81,7 +81,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [id] })).toBe(0n)
 		const oracle = getInfraContractAddresses().openOracle
 		const [, amount2] = await owner.readContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'storedGame', args: [id] })
-		const amount1 = amount2 * unit
+		const amount1 = amount2 * unit + 1n
 		expect(amount1).toBeLessThan(1n << 128n)
 		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/statoblast/openOracle/OpenOracle.sol', 'OpenOracle'))
 		const field = layout.find(entry => entry.label === 'storedGame')
@@ -97,11 +97,11 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'lastPrice' })).toBe(priceBefore)
 	})
 
-	test('#1624 positive prices whose liquidation bound is zero cannot be quoted', async () => {
+	test('#1624 a zero price cannot be quoted and every positive price can', async () => {
 		await fixture.prepare()
 		const target = { abi: feedArtifact.abi, address: await feed() }
-		await expect(fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [1n] })).rejects.toThrow('Oracle liquidation price is zero')
-		expect(await fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [2n] })).toBeGreaterThan(0n)
+		await expect(fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [0n] })).rejects.toThrow('Initial oracle price zero')
+		expect(await fixture.owner().readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [1n] })).toBeGreaterThan(0n)
 		const numerator = unit * (await fixture.owner().readContract({ ...target, functionName: 'minimumToken2ReportAttoRep' }))
 		const price = 7n
 		expect(numerator % price).not.toBe(0n)
@@ -281,8 +281,11 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// 300 REP cover 46.5 of the 100 commitment at the adverse price and its uncertainty, and one unit is sold.
+		const adverseCapacity = await capacity()
+		expect(adverseCapacity).toBeGreaterThan(46n * unit)
+		expect(adverseCapacity).toBeLessThan(47n * unit)
+		await expect(fixture.mint(47n * unit)).rejects.toThrow('Purchase exceeds covered capacity')
 		await openOracleSettle(owner, normal)
 		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
 		expect(await capacity()).toBeLessThan(100n * unit)
@@ -417,7 +420,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), 2n * unit, 100n * unit)
 		const largeReport = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(1n)
-		// The candidate must fund all pledged REP, including principal now exposed to liquidation penalties.
+		// The candidate must fund all pledged REP, including principal now exposed as backing.
 		await requestPriceWithValue(owner, otherCoordinator, await getRequestPriceCostAttoEth(owner, otherCoordinator), unit, 10n * unit)
 		const smallReport = await getPendingReportId(owner, otherCoordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
@@ -468,10 +471,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		expect(await owner.readContract({ ...shared, functionName: 'lastPrice' })).toBe(0n)
 		expect(await owner.readContract({ ...capital, functionName: 'acceptedPrice' })).toBe(0n)
-		for (const functionName of ['conservativePrice', 'liquidationPrice'] as const) {
-			expect(await owner.readContract({ ...shared, functionName })).toBe(0n)
-			expect(await owner.readContract({ ...capital, functionName })).toBe(0n)
-		}
+		expect(await owner.readContract({ ...shared, functionName: 'conservativePrice' })).toBe(0n)
+		expect(await owner.readContract({ ...capital, functionName: 'conservativePrice' })).toBe(0n)
 
 		const price = 2n * unit
 		await fixture.refreshPrice(fixture.secondQuestionId, price)
@@ -481,17 +482,11 @@ describe('Statoblast: central capital shared price feed', () => {
 		const uncertainty = await owner.readContract({ ...shared, functionName: 'targetPriceErrorForDispute' })
 		const scaled = price * precision
 		const conservativeDenominator = precision - uncertainty
-		const liquidationDenominator = precision + uncertainty
 		expect(scaled % conservativeDenominator).toBeGreaterThan(0n)
-		expect(scaled % liquidationDenominator).toBeGreaterThan(0n)
 		const conservativePrice = scaled / conservativeDenominator + 1n
-		const liquidationPrice = scaled / liquidationDenominator
-		expect(liquidationPrice).toBeLessThan(price)
 		expect(conservativePrice).toBeGreaterThan(price)
 		expect(await owner.readContract({ ...shared, functionName: 'conservativePrice' })).toBe(conservativePrice)
 		expect(await owner.readContract({ ...capital, functionName: 'conservativePrice' })).toBe(conservativePrice)
-		expect(await owner.readContract({ ...shared, functionName: 'liquidationPrice' })).toBe(liquidationPrice)
-		expect(await owner.readContract({ ...capital, functionName: 'liquidationPrice' })).toBe(liquidationPrice)
 		const settled = await owner.readContract({ ...shared, functionName: 'lastSettlementTimestamp' })
 		for (const question of [fixture.base.questionId, fixture.secondQuestionId]) {
 			const target = { abi: coordinatorArtifact.abi, address: fixture.poolFor(question).priceFeed }

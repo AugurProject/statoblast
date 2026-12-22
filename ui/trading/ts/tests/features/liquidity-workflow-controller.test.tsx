@@ -260,7 +260,7 @@ describe('liquidity workflow controller state', () => {
 		const feeAccounting = {
 			settlementRawCollateral: 100n * unit,
 			totalUnderwritingLimitRawCollateral: 100n * unit,
-			healthyUnderwritingLimitRawCollateral: 100n * unit,
+			coveredUnderwritingLimitRawCollateral: 100n * unit,
 			lastFeeCheckpointNativeTime: 1n,
 			linearFee: { rateRawCollateralPerSecond: unit / 1000n, endTime: 10_000n },
 		}
@@ -301,7 +301,7 @@ describe('liquidity workflow controller state', () => {
 	test('#1659 first liquidity on an existing fee-paying question checks signed deposit ceilings', async () => {
 		let controller: Controller | undefined
 		const unit = 10n ** 18n
-		const feeAccounting = { settlementRawCollateral: 100n * unit, totalUnderwritingLimitRawCollateral: 100n * unit, healthyUnderwritingLimitRawCollateral: 100n * unit, lastFeeCheckpointNativeTime: 1n, linearFee: { rateRawCollateralPerSecond: unit / 100n, endTime: 10000n } }
+		const feeAccounting = { settlementRawCollateral: 100n * unit, totalUnderwritingLimitRawCollateral: 100n * unit, coveredUnderwritingLimitRawCollateral: 100n * unit, lastFeeCheckpointNativeTime: 1n, linearFee: { rateRawCollateralPerSecond: unit / 100n, endTime: 10000n } }
 		const existingQuestion = { ...market, ...feeAccounting, shareTokenSupplyAttoShares: 100n * unit, yesReserve: 0n, noReserve: 0n, lpTotalSupply: 0n, valuation: { timestamp: 1n, feeEndTime: 10000n, projectedRawCollateral: 100n * unit, feeAccounting } }
 		const walletClient = createWalletClient({ account, transport: custom({ request: async () => undefined }) })
 		const rendered = await renderIntoDocument(

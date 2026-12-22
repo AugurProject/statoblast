@@ -1,4 +1,4 @@
-/* Statoblast feature styles: collateral repair auction, escalation and reporting visualisations, question ledger workspace, vaults, liquidation, staged operations, and the open oracle. Loaded after ui/coreShared/css/index.css by the pages that render these features. */
+/* Statoblast feature styles: collateral repair auction, escalation and reporting visualisations, question ledger workspace, vaults, staged operations, and the open oracle. Loaded after ui/coreShared/css/index.css by the pages that render these features. */
 
 :root[data-product="statoblast"],
 :root[data-product="openoracle"] {
@@ -424,8 +424,6 @@
 
 /* Inside a row the figures sit on one line without the stacked grid's dividers; fixed tracks keep each figure in the same column on every row, and extras wrap beneath. */
 
-/* A blocked liquidation's reason sits under the buttons without widening the actions column. */
-
 /* Below desktop width the address and actions share the first line and the figures take the full width beneath. */
 
 /* On phones the figures pair up and the actions follow them. */
@@ -733,7 +731,7 @@
 	margin-inline-end: 0.25rem;
 }
 
-/* Inline warnings (a clamped liquidation, a withdrawal that empties the vault, a lifecycle blocker) share one quiet warning treatment. */
+/* Inline warnings (a withdrawal that empties the vault, a lifecycle blocker) share one quiet warning treatment. */
 .notice.warning {
 	margin: 0;
 	padding: var(--space-2) var(--space-3);
@@ -760,7 +758,7 @@
 
 /* Inside a form field the shared `.field span` caption style would shrink and mute the button's label spans. */
 
-/* Question ledger UX fixes: next-action buttons and vault liquidation reasons. */
+/* Question ledger UX fixes: next-action buttons. */
 
 .security-pool-flow {
 	display: grid;
@@ -2453,7 +2451,7 @@
 }
 .statoblast-price-band dl {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--space-2);
 	margin: 0;
 	font-size: var(--font-caption);
@@ -2479,9 +2477,6 @@
 }
 .statoblast-price-band-track > i {
 	inline-size: 3px;
-}
-.statoblast-price-band-track > .statoblast-price-liquidation-pin {
-	background: var(--warning);
 }
 .statoblast-price-band-track > .statoblast-price-health-pin {
 	background: var(--text);
@@ -2595,8 +2590,7 @@
 .statoblast-report-legend > span:last-child::before {
 	background: var(--text);
 }
-.statoblast-response-timeline,
-.statoblast-liquidation-reward {
+.statoblast-response-timeline {
 	display: grid;
 	gap: var(--space-2);
 }
@@ -2657,101 +2651,6 @@
 	border-radius: var(--radius-circle);
 	background: var(--milestone-color, var(--text));
 	vertical-align: middle;
-}
-.statoblast-liquidation-reward progress {
-	inline-size: 100%;
-	accent-color: var(--accent);
-}
-.statoblast-liquidation-workspace {
-	display: grid;
-	grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-	align-items: start;
-	gap: var(--space-3);
-}
-.statoblast-liquidation-lookup {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: end;
-	gap: var(--space-2);
-}
-.statoblast-liquidation-lookup .actions {
-	margin: 0;
-}
-.statoblast-liquidation-timeline,
-.statoblast-liquidation-reward-values {
-	display: grid;
-	gap: var(--space-2);
-	margin: 0;
-}
-.statoblast-liquidation-timeline {
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.statoblast-liquidation-reward-values {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.statoblast-liquidation-timeline > div {
-	display: grid;
-	align-content: start;
-}
-.statoblast-liquidation-timeline > div:nth-child(2) {
-	text-align: center;
-}
-.statoblast-liquidation-timeline > div:last-child,
-.statoblast-liquidation-reward-values > div:last-child {
-	text-align: end;
-}
-.statoblast-liquidation-reward-values dt,
-.statoblast-liquidation-timeline span,
-.statoblast-liquidation-comparison dt {
-	color: var(--muted);
-}
-.statoblast-liquidation-comparison dd,
-.statoblast-liquidation-reward-values dd {
-	margin: 0;
-}
-.statoblast-liquidation-limits {
-	display: grid;
-	gap: var(--space-2);
-	min-inline-size: 0;
-	padding: 0;
-	margin: 0;
-	border: 0;
-}
-.statoblast-liquidation-limits legend {
-	padding: 0;
-	font-weight: 600;
-}
-.statoblast-liquidation-limits button {
-	justify-self: start;
-}
-@media (min-width: 64rem) {
-	.statoblast-liquidation-limits .form-grid {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-	}
-
-	.statoblast-liquidation-limits .form-grid > .field {
-		grid-row: span 3;
-		grid-template-rows: subgrid;
-	}
-}
-.statoblast-liquidation-comparison dl {
-	display: grid;
-	gap: var(--space-2);
-	margin: 0;
-}
-.statoblast-liquidation-comparison dl > div {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: space-between;
-	align-items: baseline;
-	gap: var(--space-1) var(--space-2);
-	border-block-end: 1px solid var(--divider-strong);
-	padding-block-end: var(--space-2);
-}
-@media (max-width: 64rem) {
-	.statoblast-liquidation-workspace {
-		grid-template-columns: minmax(0, 1fr);
-	}
 }
 
 .statoblast-fork-diagram {
@@ -2859,108 +2758,6 @@
 .statoblast-step-done {
 	margin-inline-start: var(--space-2);
 	color: var(--success);
-}
-
-.statoblast-liquidation-positions {
-	container-type: inline-size;
-}
-
-.statoblast-liquidation-table {
-	width: 100%;
-	table-layout: fixed;
-	border-collapse: collapse;
-	text-align: start;
-}
-
-.statoblast-liquidation-table th,
-.statoblast-liquidation-table td {
-	padding: var(--space-2);
-	border-block-end: 1px solid var(--divider-strong);
-	text-align: start;
-	vertical-align: middle;
-	overflow-wrap: anywhere;
-}
-
-.statoblast-liquidation-table thead th:nth-child(2) {
-	width: 27%;
-}
-
-.statoblast-liquidation-table .address-value {
-	font-size: var(--font-caption);
-}
-
-@container (width < 16rem) {
-	.statoblast-liquidation-table .address-value {
-		font-size: var(--font-label);
-	}
-}
-
-.statoblast-liquidation-table thead th:nth-child(5),
-.statoblast-liquidation-table thead th:nth-child(6) {
-	width: 15%;
-}
-
-.statoblast-liquidation-table tr[data-selected] {
-	background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-
-.statoblast-liquidation-health {
-	display: grid;
-	gap: var(--space-1);
-}
-.statoblast-liquidation-health[data-distressed] strong {
-	color: var(--danger);
-}
-
-.statoblast-liquidation-health meter {
-	width: 100%;
-	max-width: 10rem;
-}
-
-@container (width < 60rem) {
-	.statoblast-liquidation-table,
-	.statoblast-liquidation-table tbody {
-		display: block;
-	}
-
-	.statoblast-liquidation-table thead {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-	}
-
-	.statoblast-liquidation-table tbody tr {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		padding: var(--space-2);
-		border-block-end: 1px solid var(--divider-strong);
-	}
-
-	.statoblast-liquidation-table tbody th,
-	.statoblast-liquidation-table td {
-		padding: var(--space-1);
-		border: 0;
-		min-width: 0;
-	}
-
-	.statoblast-liquidation-table td:nth-child(2) {
-		grid-column: 1 / -1;
-		grid-row: 2;
-	}
-
-	.statoblast-liquidation-table td:last-child {
-		grid-row: 1;
-		grid-column: 2;
-		justify-self: end;
-	}
-
-	.statoblast-liquidation-table td[data-label]::before {
-		content: attr(data-label) / "";
-		display: block;
-		font-size: var(--font-caption);
-	}
 }
 
 .statoblast-claim-table {

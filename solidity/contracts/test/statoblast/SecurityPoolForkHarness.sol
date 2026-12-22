@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
 interface ITestForkInitializer {
 	function activateOrigin() external;
@@ -104,6 +104,9 @@ contract SecurityPoolForkHarness {
 	address public forkController;
 	address public immutable repairAuctionImplementation;
 	uint256 public constant minimumCommitmentRawCollateral = 1e15;
+	uint256 public constant statoblastSecurityMultiplierBps = 10_500;
+	/// @dev Plays the factory's fork branch oracle. Zero means that the market confirmed no branch.
+	mapping(uint256 => uint256) public confirmedBranch;
 	uint256 public constant initialReportPriorityFeeAttoEthPerGas = 2e9;
 	mapping(uint256 => bool) private knownUniverses;
 	mapping(uint256 => SecurityPoolUnderwriterLedger) public underwriterLedger;
@@ -117,6 +120,15 @@ contract SecurityPoolForkHarness {
 		knownUniverses[0] = true;
 	}
 	receive() external payable {}
+	function factory() external view returns (address) {
+		return address(this);
+	}
+	function forkBranchOracle() external view returns (address) {
+		return address(this);
+	}
+	function setConfirmedBranch(uint256 parent, uint256 branch) external {
+		confirmedBranch[parent] = branch;
+	}
 	/// @dev Settlement keeps the collected fees, owed to the universe's underwriter ledger.
 	function _creditFees(uint256 u, uint256 amount) private {
 		underwriterLedger[u].applySettlement(amount, underwriterLedger[u].demandRawCollateral());
@@ -140,7 +152,7 @@ contract SecurityPoolForkHarness {
 		return ITestForkInitializer(forkController).forkSecurityPoolTime(u);
 	}
 	function _createCapital(uint256 u) private returns (SecurityPoolUnderwriterLedger capital) {
-		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentRawCollateral, forkController);
+		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, statoblastSecurityMultiplierBps, minimumCommitmentRawCollateral, forkController);
 		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
 		underwriterLedger[u] = capital;
 	}
@@ -165,14 +177,14 @@ contract SecurityPoolForkHarness {
 		collateralCustody.setFeesEnabled(u, true, securityPoolTime(u));
 		collateralCustody.replaceFeeStream(address(pools[u][q]), rate, end, securityPoolTime(u));
 	}
-	function checkpointCapitalFees(uint256 u, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory result) {
+	function checkpointCapitalFees(uint256 u) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(underwriterLedger[u]), 'Only capital');
 		uint64 collateralStateId = collateralCustody.collateralStateIds(u);
 		if (collateralStateId == 0) return result;
 		(, , , , bool isSealed, ) = collateralCustody.claimLedger().totals(collateralStateId);
 		if (isSealed) return result;
 		result.active = true;
-		if (maturedClaims == MaturedClaims.Reserve) collateralCustody.reserveMatured(u, securityPoolTime(u));
+		collateralCustody.reserveMatured(u, securityPoolTime(u));
 		(result.earnedFees, result.demand) = collateralCustody.checkpointUniverse(u, securityPoolTime(u));
 	}
 	function registerQuestion(uint256 u, uint256 q, IQuestionLedger questionLedger) external {

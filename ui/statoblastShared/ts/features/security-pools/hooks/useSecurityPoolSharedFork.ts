@@ -101,7 +101,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 					const child = branchPriceTarget(state)
 					const block = { number: state.blockNumber, timestamp: state.timestamp }
 					if (state.forkTime > 0n) {
-						const { chainId, securityPool, owner, universeId, timestamp, forkTime, choiceDeadline, activationDeadline, choice, branch } = state
+						const { chainId, securityPool, owner, universeId, timestamp, forkTime, choiceDeadline, pricingDeadline, activationDeadline, choice, branch } = state
 						const display = {
 							chainId,
 							securityPool,
@@ -110,6 +110,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 							timestamp,
 							forkTime,
 							choiceDeadline,
+							pricingDeadline,
 							activationDeadline,
 							choice,
 							branch: branch === undefined ? undefined : { universeId: branch.universeId, outcomeIndex: branch.outcomeIndex, prepared: branch.prepared, started: branch.started, ready: branch.ready, parentCash: branch.parentCash },
@@ -135,7 +136,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const state = current?.state
 	const savedState = savedFork.value?.backend === backend && savedFork.value.key === presentationKey ? savedFork.value : undefined
 	const restoredState = useMemo(() => (state === undefined && savedState === undefined ? displayCache?.read() : undefined), [displayCache, state, savedState])
-	const lockedFork = state ?? savedState?.state
+	const splitFork = state ?? savedState?.state
 	const displayedState = state ?? savedState?.state ?? restoredState?.value
 	const savedBranch = useMemo(() => (state === undefined ? branchCache?.read()?.value : undefined), [branchCache, key, state])
 	const questionKey = `${state?.blockHash}:${universeId}:${questionId}:${retry.value}:${questionRetry.value}`
@@ -180,6 +181,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		const schedule = scheduleReason(selected)
 		if (schedule !== undefined) return schedule
 		if (selected.phase === 'choosing') return transactionCopy.waitForChoiceDeadline
+		if (selected.phase === 'pricing') return transactionCopy.waitForBranchPricing
 		return selected.branch?.started ? transactionCopy.migrationStarted : undefined
 	}
 	const prepareBranchReason = publicBranchReason ?? (state && custodyPreparationReason(state))
@@ -211,7 +213,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		(state?.phase === 'choosing' ? pageCopy.waitForChoiceDeadline : undefined) ??
 		(questionSource?.pool !== zeroAddress ? pageCopy.questionAlreadyPrepared : undefined)
 
-	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? (claims?.auction?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
+	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? copy.claimAfterClose : undefined)
 	if (claimBidsReason === undefined && claims?.auction !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(claims.auction, claims.auction.claimableBidIds)
@@ -249,8 +251,9 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		forkError: current?.error,
 		retryFork: () => retry.value++,
 		savedBranch,
-		lockedCollateral: lockedFork?.fork.frozen ? lockedFork.fork.lockedCash : undefined,
-		lockedCollateralFinal: lockedFork !== undefined && lockedFork.phase !== 'choosing' && lockedFork.phase !== 'inactive',
+		// The coordinator projects the split from the choices so far until branch pricing closes.
+		carriedCollateral: splitFork?.fork.frozen ? splitFork.branch?.parentCash : undefined,
+		carriedCollateralFinal: splitFork?.phase === 'recapitalizing' || splitFork?.phase === 'finalizable',
 		questionError: questionState?.error,
 		retryQuestion: () => questionRetry.value++,
 		outcome: current?.outcome,

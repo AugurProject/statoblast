@@ -40,7 +40,6 @@
 		"isPriceValid": "view",
 		"lastPrice": "view",
 		"lastSettlementTimestamp": "view",
-		"liquidationPrice": "view",
 		"maxSettlementBaseFeeMultiplierBps": "view",
 		"maximumReportPriorityFeeAttoEthPerGas": "view",
 		"minimumReportCollateral": "view",
@@ -96,7 +95,6 @@
 		"isPriceValid": "isPriceValid()",
 		"lastPrice": "lastPrice()",
 		"lastSettlementTimestamp": "lastSettlementTimestamp()",
-		"liquidationPrice": "liquidationPrice()",
 		"maxSettlementBaseFeeMultiplierBps": "maxSettlementBaseFeeMultiplierBps()",
 		"maximumReportPriorityFeeAttoEthPerGas": "maximumReportPriorityFeeAttoEthPerGas()",
 		"minimumReportCollateral": "minimumReportCollateral()",
@@ -151,7 +149,7 @@
 			"4": "RepBudgetInsufficient",
 			"5": "NotNewer",
 			"6": "Stale",
-			"7": "ZeroLiquidationPrice"
+			"7": "ZeroPrice"
 		}
 	}
 }

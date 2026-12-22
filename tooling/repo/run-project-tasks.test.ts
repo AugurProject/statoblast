@@ -73,7 +73,7 @@ test('project task plans reject unknown projects and unsupported tasks', () => {
 })
 
 test('component setup combines the repository bootstrap and the component closure into one deduplicated plan', () => {
-	for (const directory of ['augurScan', 'bots/liquidator']) {
+	for (const directory of ['augurScan', 'bots/chaos']) {
 		const plan = createProjectTaskPlan('setup', selectProjectIdsFromArguments('setup', ['repository', '--project-path', directory, '--dependencies']))
 		expect(plan.filter(entry => entry.cwd === '.' && entry.command.join(' ') === 'bun ./tooling/repo/install-frozen.mts')).toHaveLength(1)
 	}

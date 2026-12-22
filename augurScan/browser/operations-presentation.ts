@@ -59,10 +59,8 @@ const poolProtocolStateLabel = (value: JsonValue | undefined): string => {
 			return 'Healthy'
 		case 'uncommitted':
 			return 'No commitment'
-		case 'under-collateralized':
-			return 'Below liquidation price'
-		case 'takeover-preconditions-met':
-			return 'Take-over preconditions met'
+		case 'partly-covered':
+			return 'Partly covered'
 		case 'frozen':
 			return 'Frozen by fork'
 		case 'unavailable':

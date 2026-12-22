@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
-import { addressCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { commitmentIndexCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { boundCloneInitCode } from '../../testSupport/boundClones'
 import { deployContract } from '../../testSupport/deployContract'
 import { test_statoblast_CommitmentIndexHarness_InspectableCommitmentIndex as artifact } from '../../types/contractArtifact'
@@ -12,13 +12,12 @@ import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 
 const owner = (id: number) => addressString(BigInt(id) + 0x1000n)
 
-describe('Statoblast: auction position materialization preserves liquidation history', () => {
+describe('Statoblast: auction position materialization', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
 	let outsider: WriteClient
 	let address: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
-	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.readContract({ abi: artifact.abi, address, functionName: 'validate', args: [0n] })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
@@ -29,8 +28,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [id, receiver, 0n, rep, commitment, 0n] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
-	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [price, price, 0n] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
+	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditFees', args: [eth, 100n, 10n] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
 
@@ -40,83 +38,10 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		client = createWriteClient(ethereum, TEST_ADDRESSES[0])
 		outsider = createWriteClient(ethereum, TEST_ADDRESSES[1])
 		const implementation = await deployContract(client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))
-		// The index binds its underwriter ledger as one ABI word; the test account plays the ledger.
-		address = await deployContract(client, boundCloneInitCode(implementation, addressCloneBindings(client.account.address)))
+		// The index binds its underwriter ledger and security multiplier; the test account plays the ledger.
+		address = await deployContract(client, boundCloneInitCode(implementation, commitmentIndexCloneBindings({ underwriterLedger: client.account.address, securityMultiplierBps: 10_500n })))
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize' }))
 		await setBaselineSnapshot()
-	})
-
-	test('delayed partial and full materialization retain the first adverse observation', async () => {
-		const source = await create(1_000n, 100n, 10n)
-		await observe(10n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(11n)
-		const distress = await started(source)
-		expect(distress).toBeGreaterThan(0n)
-		await getAnvilWindowEthereum().advanceTime(3_600n)
-		await observe(12n)
-		const first = await split(source, 250n, 25n)
-		expect(await started(source)).toBe(distress)
-		expect(await started(first)).toBe(distress)
-		expect(await account(source)).toMatchObject({ rep: 750n, commitment: 75n, maxHealthyPrice: 10n })
-		expect(await account(first)).toMatchObject({ owner: owner(2), rep: 250n, commitment: 25n, maxHealthyPrice: 10n })
-		const last = await split(source, 750n, 75n)
-		expect(await account(source)).toMatchObject({ rep: 0n, commitment: 0n, maxHealthyPrice: 10n })
-		expect(await started(source)).toBe(0n)
-		expect(await started(last)).toBe(distress)
-		expect(await totals()).toEqual([1_000n, 100n])
-		await validate()
-	})
-
-	test('a newly created auction position and its materialized owners begin distress only on their first new observation', async () => {
-		await observe(20n)
-		const source = await create(100n, 10n, 10n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		const receiver = await split(source, 50n, 5n)
-		expect(await started(source)).toBe(0n)
-		expect(await started(receiver)).toBe(0n)
-		await observe(20n)
-		const distress = (await client.getBlock()).timestamp
-		expect(await started(source)).toBe(distress)
-		expect(await started(receiver)).toBe(distress)
-	})
-
-	test('the first adverse observation survives recovery, repeated splits and relapse without affecting neighbors', async () => {
-		const low = await create(1_000n, 100n, 10n)
-		const source = await create(1_000n, 100n, 20n)
-		const high = await create(1_000n, 100n, 30n)
-		await observe(0n)
-		await observe(21n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		// A later healthy price cannot end an open auction.
-		await observe(10n)
-		await observe(21n)
-		const distress = await started(source)
-		const receiver = await split(source, 250n, 25n)
-		expect(await Promise.all([low, source, receiver, high].map(started))).toEqual([distress, distress, distress, 0n])
-		await observe(0n)
-		const later = await split(receiver, 100n, 10n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(31n)
-		const relapse = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, relapse, distress])
-		expect(await totals()).toEqual([3_000n, 300n])
-		await validate()
-	})
-
-	test('a split inherits the boundary left by a controller-certified recovery', async () => {
-		const source = await create(100n, 10n, 10n)
-		await observe(11n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [source, 120n, 10n, 12n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'clearLiquidation', args: [source] }))
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(13n)
-		const distress = await started(source)
-		expect(distress).toBe((await client.getBlock()).timestamp)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		const receiver = await split(source, 60n, 5n)
-		expect(await started(source)).toBe(distress)
-		expect(await started(receiver)).toBe(distress)
 	})
 
 	test('old fees remain claimable on an emptied source while new owners earn only future fees', async () => {
@@ -174,21 +99,5 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const source = await create(100n, 10n, 10n)
 		await split(source, 100n, 10n)
 		await expect(split(source, 1n, 1n)).rejects.toThrow('Auction position is not active')
-	})
-
-	test('ordinary takeover split still grants the receiver fresh history', async () => {
-		const source = await create(100n, 10n, 10n)
-		await observe(0n)
-		await observe(11n)
-		const distress = await started(source)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'transferToNewPosition', args: [source, owner(2), 50n, 5n, 10n, 10n, 0n] }))
-		const receiver = await client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
-		expect(await started(source)).toBe(distress)
-		expect(await started(receiver)).toBe(0n)
-		await observe(11n)
-		expect(await started(receiver)).toBe((await client.getBlock()).timestamp)
-		expect(await started(source)).toBe(distress)
-		await validate()
 	})
 })

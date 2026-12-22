@@ -24,7 +24,7 @@ test('categorized dashboard errors answer with the category named by the error a
 })
 
 test('public dashboard errors answer with the fallback and the requested status', async () => {
-	const response = publicDashboardError('liquidator', new Error('sensitive /home/operator path'), 503, 'state-read', 'State is unavailable.')
+	const response = publicDashboardError('chaos', new Error('sensitive /home/operator path'), 503, 'state-read', 'State is unavailable.')
 	expect(response.status).toBe(503)
 	expect(await response.json()).toEqual({ error: 'State is unavailable.' })
 })

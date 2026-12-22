@@ -12,6 +12,7 @@ import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { BRANCH_GAS, createE2E, OUTCOMES, YES } from './auditE2EHarness'
 import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { uncarriedForkCash } from '../testSupport/uncarriedForkCash'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const HOLDER_PURCHASE = 10n * unit
@@ -50,7 +51,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		// The owner chooses Yes. The passive provider never chooses.
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		const coordinator = await e2e.coordinator()
-		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] })
+		const locked = await uncarriedForkCash(owner, coordinator.address, source)
 		const [, , , , carried, , , auctionAddress] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] })
 		const exposure = () => owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [child] })
 		const preparingExposure = await exposure()

@@ -197,16 +197,6 @@ body.docs-diagram-expanded {
 	max-width: none !important;
 }
 
-#fig-liquidation-punitive-flow.plot-figure-expanded > .plot-chart {
-	justify-content: flex-start;
-}
-
-#fig-liquidation-punitive-flow.plot-figure-expanded > .plot-chart > svg {
-	width: 56.25rem !important;
-	min-width: 56.25rem !important;
-	max-width: none !important;
-}
-
 .plot-figure-expanded > .diagram-caption {
 	max-height: min(24vh, 10rem);
 	margin-top: 0.5rem;

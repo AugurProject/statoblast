@@ -5,7 +5,6 @@ import { buildSecurityPoolPricePreparationRequest, buildSecurityPoolPriceRequest
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
@@ -199,7 +198,7 @@ describe('Statoblast: child security pool price preparation', () => {
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
 	})
 
-	test('a child that forked before activating with a valid price records it without reserving the fork question', async () => {
+	test('a child that forked before activating keeps its valid price without reserving the fork question', async () => {
 		const context = await prepare()
 		await context.start()
 		const activation = await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkRecapitalizationDeadline', args: [context.source] })
@@ -216,8 +215,6 @@ describe('Statoblast: child security pool price preparation', () => {
 		const capital = { abi: capitalArtifact.abi, address: context.capital }
 		expect(await context.owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(true)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
-		const index = await context.owner.readContract({ ...capital, functionName: 'commitmentIndex' })
-		expect(await context.owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(1n)
 		// The fork question is final in the child, but its claims stay active for the child's own fork seal.
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })

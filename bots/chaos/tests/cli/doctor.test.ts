@@ -543,7 +543,7 @@ describe('chaos launch doctor', () => {
 	test('lets dashboard startup handle signer contention but still rejects state contention and headless conflicts', async () => {
 		const configured = await settingsFixture('operator.configured-placeholder.json')
 		const live = { ...configured, privateKey: `0x${'66'.repeat(32)}` as const, runtime: { ...configured.runtime, execute: true, ui: true } }
-		const conflict = new ExecutionSignerLockHeldError('Signer', '{"bot":"liquidator"}', '/protected/signer.lock')
+		const conflict = new ExecutionSignerLockHeldError('Signer', '{"bot":"open-oracle-arbitrager"}', '/protected/signer.lock')
 		const dependencies = passiveDoctorDependencies(live, {
 			acquireLocks: async () => {
 				throw conflict

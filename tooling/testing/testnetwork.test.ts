@@ -6,7 +6,7 @@ const testnetworkRoot = join(import.meta.dir, '..', '..', 'testnetwork')
 const composeFile = join(testnetworkRoot, 'compose.yaml')
 const dockerfile = join(testnetworkRoot, 'Dockerfile')
 const windowsLauncher = join(testnetworkRoot, 'start.bat')
-const liquidatorComposeFile = join(import.meta.dir, '..', '..', 'bots', 'liquidator', 'compose.yaml')
+const chaosComposeFile = join(import.meta.dir, '..', '..', 'bots', 'chaos', 'compose.yaml')
 const arbitragerComposeFile = join(import.meta.dir, '..', '..', 'bots', 'open-oracle-arbitrager', 'compose.yaml')
 const arbitragerExampleFile = join(import.meta.dir, '..', '..', 'bots', 'open-oracle-arbitrager', 'config', 'operator.example.json')
 
@@ -58,7 +58,7 @@ describe('local test network packaging', () => {
 	})
 
 	test('defaults both bots to one reader while the arbitrager owns its policy in saved settings', async () => {
-		expect(await readFile(liquidatorComposeFile, 'utf8')).toContain('ZOLTAR_BOT_RPC_QUORUM: ${ZOLTAR_BOT_RPC_QUORUM-1}')
+		expect(await readFile(chaosComposeFile, 'utf8')).toContain('ZOLTAR_BOT_RPC_QUORUM: ${ZOLTAR_BOT_RPC_QUORUM-1}')
 		expect(await readFile(arbitragerComposeFile, 'utf8')).toContain('ZOLTAR_BOT_RPC_QUORUM: ${ZOLTAR_BOT_RPC_QUORUM-1}')
 		// The unconfigured example stores no connectivity, so quorum falls back to the one-reader environment default until the operator saves it.
 		const arbitragerExample: unknown = JSON.parse(await readFile(arbitragerExampleFile, 'utf8'))

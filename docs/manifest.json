@@ -86,7 +86,7 @@
 		{
 			"path": "reference/contracts/securitypoolfactory.html",
 			"title": "SecurityPoolFactory",
-			"summary": "Pool deployment, module authority, provider commitments, commitment reduction and liquidation bounds.",
+			"summary": "Pool deployment, module authority, provider commitments, withdrawals, commitment reduction and coverage.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["factory", "deployment", "registration", "CREATE2"]
@@ -122,6 +122,14 @@
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["OpenOracle", "price", "shared feed"]
+		},
+		{
+			"path": "reference/contracts/forkbranchoracle.html",
+			"title": "ForkBranchOracle",
+			"summary": "Branch REP price reports after a fork and the rule that confirms one branch.",
+			"section": "reference",
+			"topic": "Contracts",
+			"keywords": ["fork", "branch price", "confirmed branch", "OpenOracle"]
 		},
 		{
 			"path": "reference/contracts/sharetoken.html",
@@ -204,12 +212,12 @@
 			"keywords": ["Escalation Game", "disputes", "deadlines", "accounting"]
 		},
 		{
-			"path": "explanation/liquidations.html",
-			"title": "Vault liquidation",
-			"summary": "Funded commitment repairs, original REP ownership, receiver approvals, and remaining price risks.",
+			"path": "explanation/coverage.html",
+			"title": "REP coverage",
+			"summary": "How deposited REP covers commitments, what happens when REP falls, and the remaining risk at a fork.",
 			"section": "explanation",
 			"topic": "Economics",
-			"keywords": ["liquidation", "underwriting commitment", "backing constraints", "operator", "receiver vault", "approval", "reservation", "bad debt"]
+			"keywords": ["coverage", "covered commitment", "undercollateralized", "REP price", "exit", "withdraw", "fork pricing", "confirmed branch", "risk"]
 		},
 		{
 			"path": "explanation/fees.html",
@@ -222,7 +230,7 @@
 		{
 			"path": "explanation/collateral-repair-auctions.html",
 			"title": "Collateral Repair Auctions",
-			"summary": "Auction clearing, settlement, and weak-demand loss allocation.",
+			"summary": "Collateral each branch receives, auction clearing, settlement, and weak-demand loss allocation.",
 			"section": "explanation",
 			"topic": "Economics",
 			"keywords": ["collateral repair auction", "clearing", "settlement", "repair"]
@@ -241,7 +249,7 @@
 			"summary": "Operator, indexer, and research material that lives beside the code.",
 			"section": "reference",
 			"topic": "Ecosystem",
-			"keywords": ["bots", "liquidator", "arbitrager", "augurScan", "research", "README"]
+			"keywords": ["bots", "arbitrager", "augurScan", "research", "README"]
 		},
 		{
 			"path": "reference/open-oracle.html",

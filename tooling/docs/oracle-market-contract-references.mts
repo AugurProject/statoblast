@@ -1,12 +1,12 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '807779dc3a6e3ff8b39c263eaab034a1128e4e02879463b2909d5967e3e0b806',
+		compiledAbiFingerprint: '3c38394a554e387d8733a196c888f0e776742d81c9ab6ea8a30cc597f4cfbb9d',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: '17a3f3465cec07f9809d3cda1474a2f93e68a480b323c333dd7c3f15de55a457',
+		readAbiFingerprint: 'd785ebd8ad1f10dc9603e8906d4df5a0e79c48fe3d97f1123161143a097766c6',
 		readSurface:
-			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
+			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 		securityBoundary:
 			'Timely settlement needs [A-SUBMISSION](./security-model.html#a-submission), [A-INCLUSION](./security-model.html#a-inclusion) and a [round without another dispute](./security-model.html#a-dispute-limit). Assess [correction capability and price accuracy](./security-model.html#correction-test) separately.',
@@ -18,7 +18,6 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{ name: 'aggregateExposureRawCollateral' },
 			{ name: 'validateExposure' },
 			{ name: 'conservativePrice' },
-			{ name: 'liquidationPrice' },
 			{ name: 'minimumToken1ReportRawCollateral' },
 			{ name: 'minimumToken2ReportAttoRep' },
 			{ name: 'minimumToken1ReportRawCollateralForPrice' },
@@ -103,6 +102,53 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				preconditions: 'Latest candidate is settled and recoverable.',
 				signals: '`PendingReportRecovered` and report outcome events',
 				declarations: [{ name: 'recoverSettledPendingReport' }],
+			},
+		],
+	},
+	{
+		compiledAbiFingerprint: '23e6a802f732ffa5410d283071b4159873d56189898fae68e87287f3268bafdf',
+		name: 'ForkBranchOracle',
+		moduleSections: [
+			{
+				title: 'Confirmation rule',
+				paragraphs: [
+					'Branch reports are open only in the eighth week after the fork, `PRICING_TIME` long and starting `PRICING_OPENS_AFTER_FORK` after it. An accepted price confirms its branch while it is at least `CONFIRMATION_BPS`, 80%, of parent REP. One clock per fork starts at the first accepted price of any branch and runs until pricing ends. A branch is confirmed if confirming prices stood for more than half of that clock.',
+					'A fork’s first price counts only if at least `MINIMUM_PRICED_TIME`, 72 hours, remains. Without one, no branch is confirmed. If more than one branch qualifies, none is confirmed.',
+					'The contract orders reports of a branch by the time of their last OpenOracle report or dispute, not by settlement. It ignores an older report. Of two reports of equal age, the one that does not confirm wins. A report settled after pricing ends has no effect.',
+				],
+			},
+			{
+				title: 'Report terms',
+				paragraphs: [
+					'Each report trades `reportBranchAttoRep(branch)`, the branch’s theoretical REP supply divided by `REPORT_SUPPLY_DIVISOR` (2,000), against the parent REP the reporter names. A report settles 480 seconds after its last price. Each dispute raises the size by 15% until it reaches ten times the opening size, and pays the replaced reporter a 1% fee. Several reports of one branch can run at once.',
+				],
+			},
+		],
+		purpose: 'Decides once per fork, for every security pool, whether market prices confirm one branch. It compares branch REP with parent REP through OpenOracle, holds no funds between transactions and has no controller.',
+		readAbiFingerprint: '6008748cb615729783eca5dc66fd69be40a4bcd0ff0cb837fb7ab8ed8a00081f',
+		readSurface:
+			'`confirmedBranch(parent)` returns the confirmed child universe ID. It returns zero while pricing runs and when no single branch is confirmed. `pricingEnds(parent)` gives the time from which the result is final. `reportBranchAttoRep(branch)` gives the branch REP a new report needs. `branchPrices` holds each branch’s last accepted report and its confirming time, `forkResults` the fork’s clock and confirmed count, and `branchReports` the fork and branch of an OpenOracle report ID. The rule’s constants are `PRICING_OPENS_AFTER_FORK`, `PRICING_TIME`, `MINIMUM_PRICED_TIME`, `CONFIRMATION_BPS` and `REPORT_SUPPLY_DIVISOR`. `zoltar` and `openOracle` identify the contracts it reads.',
+		securityBoundary:
+			'A confirmation is only as good as the reports behind it. It relies on [A-SUBMISSION](./security-model.html#a-submission), [A-INCLUSION](./security-model.html#a-inclusion) and on somebody disputing false prices. Nothing pays anyone to report a branch. [Fork risk](../explanation/coverage.html#branch-confirmation) describes the result of a missing or false confirmation.',
+		sourcePath: 'solidity/contracts/statoblast/oracle/ForkBranchOracle.sol',
+		readDeclarations: [{ name: 'pricingEnds' }, { name: 'reportBranchAttoRep' }, { name: 'confirmedBranch' }],
+		readStorageDeclarations: [{ name: 'PRICING_OPENS_AFTER_FORK' }, { name: 'PRICING_TIME' }, { name: 'MINIMUM_PRICED_TIME' }, { name: 'CONFIRMATION_BPS' }, { name: 'REPORT_SUPPLY_DIVISOR' }, { name: 'zoltar' }, { name: 'openOracle' }, { name: 'branchPrices' }, { name: 'forkResults' }, { name: 'branchReports' }],
+		interactions: [
+			{
+				call: '`report(parent, outcome, parentAttoRep)`',
+				caller: 'Anyone',
+				effect: 'Creates the branch’s child universe if needed and opens an OpenOracle report that offers the fixed amount of branch REP against `parentAttoRep`. The caller is the reporter and receives returned funding in its OpenOracle balance. `msg.value` becomes the settler reward.',
+				preconditions: 'The parent has forked (`Universe has not forked`) and pricing is open (`Branch pricing closed`). The caller has approved this contract for both REP amounts. `msg.value` fits in uint96 (`Settler reward too large`). The branch supply yields a usable report size (`Branch supply unsupported`).',
+				signals: '`BranchReportOpened`',
+				declarations: [{ name: 'report' }],
+			},
+			{
+				call: '`openOracleCallback(reportId, branchAttoRep, parentAttoRep)`',
+				caller: 'OpenOracle only (`Callback not from OpenOracle`), when a report settles',
+				effect: 'Applies the [confirmation rule](#confirmation-rule) to the settled price. A report that is late, older than the current price or too close to the end returns without an effect. The function also receives the settlement timestamp and both token addresses and ignores them.',
+				preconditions: 'This contract opened the report (`Unknown branch report`). A settlement that supplies too little callback gas reverts, so the report stays open for another settler.',
+				signals: '`BranchPriceAccepted` for an applied price; none for an ignored one',
+				declarations: [{ name: 'openOracleCallback' }],
 			},
 		],
 	},

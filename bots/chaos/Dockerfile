@@ -7,7 +7,6 @@ COPY tooling/ ./tooling/
 COPY package.json bun.lock /source/
 COPY augurScan/package.json /source/augurScan/package.json
 COPY bots/chaos/package.json /source/bots/chaos/package.json
-COPY bots/liquidator/package.json /source/bots/liquidator/package.json
 COPY bots/open-oracle-arbitrager/package.json /source/bots/open-oracle-arbitrager/package.json
 COPY bots/shared/package.json /source/bots/shared/package.json
 COPY solidity/package.json /source/solidity/package.json
@@ -39,7 +38,6 @@ COPY bots/shared/src/ ./bots/shared/src/
 COPY package.json bun.lock /app/
 COPY augurScan/package.json /app/augurScan/package.json
 COPY bots/chaos/package.json /app/bots/chaos/package.json
-COPY bots/liquidator/package.json /app/bots/liquidator/package.json
 COPY bots/open-oracle-arbitrager/package.json /app/bots/open-oracle-arbitrager/package.json
 COPY bots/shared/package.json /app/bots/shared/package.json
 COPY solidity/package.json /app/solidity/package.json

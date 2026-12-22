@@ -36,8 +36,8 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		const capitalEvidence = [
 			{ name: 'PrincipalDeposited', argumentsValue: { owner: address, amountAttoRep: 120n.toString() } },
 			{ name: 'CommitmentAuthorized', argumentsValue: { owner: address, positionId: '1', rep: '120', commitment: '100', targetHealthFactorBps: '12000' } },
-			{ name: 'UnbackedCommitmentRemoved', argumentsValue: { positionId: '1', removedCommitment: '10' } },
-			{ name: 'CommitmentTakenOver', argumentsValue: { sourceId: '1', receiverId: '2', commitment: '90', takeoverRewardAttoRep: 5n.toString() } },
+			{ name: 'ReportOperationAttempted', argumentsValue: { reportId: '7', sponsor: address, operationIndex: '0', success: true } },
+			{ name: 'ReportOperationAttempted', argumentsValue: { reportId: '7', sponsor: address, operationIndex: '1', success: false } },
 			// The decoder keeps the uint8 reason as a number.
 			{ name: 'QuestionAccountingCheckpoint', argumentsValue: { reason: 2, settlementRawCollateral: 40n.toString(), shareTokenSupplyAttoShares: 40n.toString(), lastSettlementSecurityPoolTime: '1767225620' } },
 		]
@@ -71,19 +71,19 @@ export const storeOperationsEvidenceBlock = async ({ database, operationsChainId
 		expect(storedCapitalEvents).toEqual([
 			{ semantic_event_kind: 'PrincipalDeposited', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
 			{ semantic_event_kind: 'CommitmentAuthorized', entity_type: 'vault', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}` },
-			{ semantic_event_kind: 'UnbackedCommitmentRemoved', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
-			{ semantic_event_kind: 'CommitmentTakenOver', entity_type: 'capital-position', entity_identity: `${oracle.toLowerCase()}:1` },
+			{ semantic_event_kind: 'ReportOperationAttempted', entity_type: 'price-feed', entity_identity: oracle.toLowerCase() },
+			{ semantic_event_kind: 'ReportOperationAttempted', entity_type: 'price-feed', entity_identity: oracle.toLowerCase() },
 			{ semantic_event_kind: 'QuestionAccountingCheckpoint', entity_type: 'pool', entity_identity: oracle.toLowerCase() },
 		])
 		// The same checkpoint is the pool's accounting snapshot.
 		expect(await database.sql`SELECT reason, settlement_raw_collateral::text, share_token_supply_atto_shares::text, last_settlement_security_pool_time::text AS last_settlement FROM pool_snapshots WHERE chain_id = ${operationsChainId}`).toEqual([
 			{ reason: 2, settlement_raw_collateral: '40', share_token_supply_atto_shares: '40', last_settlement: '1767225620' },
 		])
-		const indexedResponse = await handleApi(new Request(`http://localhost/api/v1/state/timeline?chainId=${operationsChainId}&event=CommitmentTakenOver`), database.sql)
+		const indexedResponse = await handleApi(new Request(`http://localhost/api/v1/state/timeline?chainId=${operationsChainId}&event=CommitmentAuthorized`), database.sql)
 		if (indexedResponse === undefined) throw new Error('indexed timeline endpoint did not return a response')
 		expect(indexedResponse.status).toBe(200)
 		expect(await indexedResponse.json()).toMatchObject({
-			data: { items: [{ semantic_event_kind: 'CommitmentTakenOver', entity_identity: `${oracle.toLowerCase()}:1`, summary_data: capitalEvidence[3]?.argumentsValue }], totalIsExact: false },
+			data: { items: [{ semantic_event_kind: 'CommitmentAuthorized', entity_identity: `${oracle.toLowerCase()}:${address.toLowerCase()}`, summary_data: capitalEvidence[1]?.argumentsValue }], totalIsExact: false },
 		})
 		await database.storeEntityStateSnapshots(
 			operationsChainId,

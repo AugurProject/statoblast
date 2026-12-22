@@ -104,7 +104,7 @@ function ForkQuestionPicker({ model, snapshot, disabled, forkQuestion }: { model
 	)
 }
 
-/** What a fork does to share holders here: the collateral no branch receives, and the rare step that lets shares pass through this universe. */
+/** What a fork does to share holders here: the collateral the selected branch receives, and the rare step that lets shares pass through this universe. */
 export function SecurityPoolForkShares({ model, actions, snapshot, forkQuestion }: { model: Model; actions: Pick<SecurityPoolActions, 'scope' | 'busy'>; snapshot: SecurityPoolAccountSnapshot | undefined; forkQuestion?: ForkQuestionTitle | undefined }) {
 	const disabled = actions.busy !== undefined
 	const questionErrorId = useId()
@@ -112,14 +112,14 @@ export function SecurityPoolForkShares({ model, actions, snapshot, forkQuestion 
 	return (
 		<SectionBlock title={pageCopy.sharesAndCollateral}>
 			<p className='detail'>{pageCopy.sharesExplanation}</p>
-			{model.lockedCollateral !== undefined && (
+			{model.carriedCollateral !== undefined && (
 				<>
 					<div className='workflow-metric-grid'>
-						<MetricField label={pageCopy.lockedCollateral}>
-							<CurrencyValue value={model.lockedCollateral} units={snapshot?.collateral.decimals ?? 18} suffix={snapshot?.collateral.symbol ?? ''} />
+						<MetricField label={pageCopy.carriedCollateral}>
+							<CurrencyValue value={model.carriedCollateral} units={snapshot?.collateral.decimals ?? 18} suffix={snapshot?.collateral.symbol ?? ''} />
 						</MetricField>
 					</div>
-					{!model.lockedCollateralFinal && <p className='detail'>{pageCopy.lockedCollateralProjection}</p>}
+					{!model.carriedCollateralFinal && <p className='detail'>{pageCopy.carriedCollateralProjection}</p>}
 				</>
 			)}
 			<details className='statoblast-fork-question'>

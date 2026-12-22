@@ -9,9 +9,7 @@ export const connectToSeePosition = 'Connect a wallet to see your position.'
 export const healthUnavailable = 'Health unavailable'
 export const formatHealth = (detail: string | number | bigint) => `${detail}% health`
 export const positionHealth = 'Position health'
-export const liquidationThresholdUnavailable = 'Liquidation threshold unavailable'
-export const formatLiquidation = (liquidation: string | number | bigint) => `Liquidation ${liquidation}%`
-export const backingAndTargetTail = (backing: number, target: number) => ` · Backing ${backing}% · Target ${target}%`
+export const backingAndTarget = (backing: number, target: number) => `Backing ${backing}% · Target ${target}%`
 export const savedQuestions = 'Your saved questions'
 export const savedQuestionsHere = (count: number) => `Showing the ${count} you saved here.`
 export const question = 'Question'
@@ -48,7 +46,6 @@ export const priceWindowEndedChecking = 'Price window ended · checking…'
 export const tryAgain = 'Try again'
 export const openSecurityPool = 'Open security pool'
 export const universeUnforked = 'This universe has not forked.'
-export const liquidationsUnavailableAfterFork = 'Liquidations are unavailable in a universe that has forked.'
 export const returnFundsOnly = 'Return funds only'
 export const breadcrumbs = 'Breadcrumbs'
 export const watchlist = 'Watchlist'
@@ -78,7 +75,7 @@ export const formatFeePeriod = (seconds: bigint) => formatFeeDays(formatUnits((s
 export const minimumFeeLead = ' (min '
 export const securityPoolViews = 'Security pool views'
 export const pageLead = 'Page '
-export const poolTabLabels = { capital: 'Capital', questions: 'Questions', price: 'REP price', liquidations: 'Liquidations', fork: forkTab }
+export const poolTabLabels = { capital: 'Capital', questions: 'Questions', price: 'REP price', fork: forkTab }
 export const unstarPositionConfirmation = 'Remove this security pool from your Watchlist? You have a position here.'
 export const addLabel = 'Add a label'
 export const poolLabel = 'Pool label'

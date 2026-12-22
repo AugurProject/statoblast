@@ -227,7 +227,7 @@
 							<td>
 								<a href="#i-capital-health"><code>I-CAPITAL-HEALTH</code></a>
 							</td>
-							<td>Owner commitments and loss isolation</td>
+							<td>Owner commitments and position control</td>
 							<td>Safety</td>
 							<td>Reviewed preservation</td>
 						</tr>
@@ -329,10 +329,10 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-distress-age"><code>I-DISTRESS-AGE</code></a>
+								<a href="#i-covered-fees"><code>I-COVERED-FEES</code></a>
 							</td>
-							<td>Distress age after a bid claim</td>
-							<td>Safety</td>
+							<td>Fees follow covered commitment</td>
+							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
@@ -340,14 +340,6 @@
 								<a href="#i-reduction-merge"><code>I-REDUCTION-MERGE</code></a>
 							</td>
 							<td>Reduction request across an auction merge</td>
-							<td>Safety</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
-							</td>
-							<td>Irreversible liquidation</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -453,6 +445,14 @@
 							</td>
 							<td>Rounding across fully chosen branches</td>
 							<td>Conservation</td>
+							<td>Tested property</td>
+						</tr>
+						<tr>
+							<td>
+								<a href="#i-branch-confirmation"><code>I-BRANCH-CONFIRMATION</code></a>
+							</td>
+							<td>At most one confirmed branch</td>
+							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
 						<tr>
@@ -595,7 +595,7 @@
 							<td>
 								<a href="#i-price-bounds"><code>I-PRICE-BOUNDS</code></a>
 							</td>
-							<td>Outward price bounds</td>
+							<td>Conservative price bound</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1035,9 +1035,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-capital-health">
-						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and loss isolation</span></summary>
+						<summary><code>I-CAPITAL-HEALTH</code><span class="invariant-title">Owner commitments and position control</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each owner authorizes its commitment and health target. Health counts that owner’s pledged principal against its full commitment. Before a fork, a winning repair-auction claim pledges the owner’s free principal only when the lots join the owner’s position. Lots held in a <a href="#i-claim-before-fork">separate bid position</a> leave it free. A liquidation affects the target’s position; other owners do not absorb its penalty. Fee income is paid in collateral and never counts as principal.</div>
+							<div class="invariant-property">Only the owner can lower a position’s commitment, set its health target or withdraw its pledged principal, through its own calls or its own sponsored operations. Anyone may execute a reduction the owner requested or claim a bid the owner won. A price change alters neither principal nor commitment, and one owner’s surplus principal never counts for another. Fee income is paid in collateral and never counts as principal. A fork ends this control for principal that its owner does not assign to a branch.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1051,7 +1051,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.sol</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a
 										>, and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -1061,7 +1061,7 @@
 					<details class="invariant-entry" id="i-capital-exit">
 						<summary><code>I-CAPITAL-EXIT</code><span class="invariant-title">Commitment reduction and withdrawal accounting</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">An owner cannot withdraw principal needed by its live commitment or pending risk. A reduction request immediately removes capacity available to new purchases while the claim ledger tracks when the old demand becomes releasable. Owners do not claim separately for every question.</div>
+							<div class="invariant-property">An owner cannot withdraw principal its live commitment needs at its target. A reduction request immediately removes capacity available to new purchases. While covered commitment is below demand no reduction executes, and an executed reduction leaves covered commitment at or above demand at the price it used. A full exit returns all of the position’s principal.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1085,7 +1085,7 @@
 					<details class="invariant-entry" id="i-share-backing">
 						<summary><code>I-SHARE-BACKING</code><span class="invariant-title">Question shares and backing floor</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each question has its own outcome shares and cash entitlement. Purchases check healthy aggregate capacity and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor. Finalized claims use their protected settlement state.</div>
+							<div class="invariant-property">Each question has its own outcome shares and cash entitlement. Purchases check remaining covered commitment and the configured minimum backing floor. Complete-set returns release their demand; fees stop before settlement backing would fall below the floor. Finalized claims use their protected settlement state.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1324,7 +1324,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
+							<div class="invariant-property">A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The covered retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1343,14 +1343,14 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-distress-age">
-						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
+					<details class="invariant-entry" id="i-covered-fees">
+						<summary><code>I-COVERED-FEES</code><span class="invariant-title">Fees follow covered commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots retain the first adverse observation when split. Before a fork, a claim cannot combine a liquidating position with another position or add free REP to its reward. A separate bid position must settle before fork export.</div>
+							<div class="invariant-property">For fee income <code>F</code>, demand <code>D</code> and covered commitment <code>E</code> at the last accepted price, let <code>κ = min(1, E/D)</code>, or 1 without demand. Positions together earn <code>F × κ × (1 + (1 − κ)/2)</code> before rounding, in proportion to covered commitment. The rest is burned, as is all income accruing after <code>feesEarnedUntil</code>: 31 days after the last price expired, or at least 31 days after activation in a fork child. A fork at or before that time removes the limit in the forked universe. Earned and burned income together equal <code>F</code>. A changed price or position affects only later income.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
-									<dd>Safety</dd>
+									<dd>Conservation</dd>
 								</div>
 								<div>
 									<dt>Enforcement status</dt>
@@ -1359,8 +1359,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionPositionSplit.test.ts"><code>securityPoolAuctionPositionSplit.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1383,29 +1383,6 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-liquidation-lock">
-						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Irreversible liquidation</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. Deposits cannot rescue it. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Safety</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1622,7 +1599,7 @@
 					<details class="invariant-entry" id="i-purchase-fee">
 						<summary><code>I-PURCHASE-FEE</code><span class="invariant-title">Purchase fee</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle healthy underwriting capacity cannot discount it. The entire fee pulled from the buyer into the underwriter ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
+							<div class="invariant-property">The purchase fee basis is the smaller of the cash the purchase adds and its principal. The fee is the annual holding charge on that basis for the purchase-fee period, rounded up to a whole raw unit, subject to the configured minimum. Under unchanged configuration a temporary increase in idle underwriting capacity cannot discount it. The entire fee pulled from the buyer into the underwriter ledger vests linearly over that period. When the minimum does not increase the rounded fee, this purchase’s vested contribution at each second through expiry is less than the exact holding accrual on the same basis plus one raw unit. This bound applies before the shared schedule combines contributions and releases whole units.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1678,7 +1655,7 @@
 					<details class="invariant-entry" id="i-branch-cash">
 						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, a branch with chosen commitment <code>k&gt;0</code> receives <code>max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
+							<div class="invariant-property">At a frozen source with cash <code>C</code>, commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, let branch commitment be <code>k&gt;0</code> and <code>o = ⌊C × k / K⌋</code>, lowered when <code>o &gt; k</code> to <code>k + ⌊(o − k) × max(0, k − 4(S − k)) / k⌋</code>. Without a confirmed branch, the branch receives <code>u = min(⌊C × k / S⌋, max(o, ⌊k × M × 0.6⌋))</code>. If branch <code>w</code> is confirmed with <code>k_w&gt;0</code>, it receives <code>c = min(C, max(u_w, ⌊M × k_w⌋))</code> and every other branch, with <code>O = S − k_w</code>, receives <code>min(⌊u × max(0, O − 4k_w) / O⌋, ⌊(C − c) × k / O⌋)</code>. The shares never add up to more than <code>C</code>. Grouping or reordering owners who make the same choices cannot change them.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1691,7 +1668,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkSplitMath.test.ts"><code>securityPoolForkSplitMath.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1700,7 +1678,7 @@
 					<details class="invariant-entry" id="i-branch-rounding">
 						<summary><code>I-BRANCH-ROUNDING</code><span class="invariant-title">Rounding across fully chosen branches</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">If all source commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. If any commitment remains unchosen, the carried limit can leave more cash locked.</div>
+							<div class="invariant-property">If no branch is confirmed, source cash does not exceed source commitment and all commitment chooses among <code>b&gt;0</code> nonempty branches, unassigned cash from rounding is between zero and <code>b−1</code> raw units. In every other case more cash can stay locked.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1719,10 +1697,32 @@
 							</dl>
 						</div>
 					</details>
+					<details class="invariant-entry" id="i-branch-confirmation">
+						<summary><code>I-BRANCH-CONFIRMATION</code><span class="invariant-title">At most one confirmed branch</span></summary>
+						<div class="invariant-details">
+							<div class="invariant-property">The result for a fork is fixed once its eighth week ends. A branch is confirmed only if accepted prices of at least 80% of parent REP stood for more than half of the time since the fork’s first accepted price, and that price arrived at least 72 hours before the end. If several branches qualify, none is confirmed. The rule reads prices only. It does not establish which answer is true.</div>
+							<dl class="invariant-metadata">
+								<div>
+									<dt>Type</dt>
+									<dd>Safety</dd>
+								</div>
+								<div>
+									<dt>Enforcement status</dt>
+									<dd>Tested property</dd>
+								</div>
+								<div>
+									<dt>Primary evidence</dt>
+									<dd>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkBranchConfirmation.test.ts"><code>securityPoolForkBranchConfirmation.test.ts</code></a>
+									</dd>
+								</div>
+							</dl>
+						</div>
+					</details>
 					<details class="invariant-entry" id="i-locked-fork-cash">
 						<summary><code>I-LOCKED-FORK-CASH</code><span class="invariant-title">Collateral no branch carries stays locked</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After choices close, the cash of a frozen source that no branch carries stays in settlement custody. No operation pays it out or assigns it to a universe. If no commitment chose a branch, all of that cash stays.</div>
+							<div class="invariant-property">After branch pricing closes, the cash of a frozen source that no branch carries stays in settlement custody. No operation pays it out or assigns it to a universe. If no commitment chose a branch, all of that cash stays.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1833,7 +1833,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1847,7 +1847,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.claimRepairAuctionBids</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol"><code>SecurityPoolUnderwriterOperationsDelegate.exportChoice</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol"><code>SecurityPoolUnderwriterLedger.exportChoice</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 									</dd>
 								</div>
@@ -2114,9 +2114,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-price-bounds">
-						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Outward price bounds</span></summary>
+						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Conservative price bound</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">With raw uint256 price <code>p</code>, percentage precision <code>D = 10,000,000</code> and uncertainty <code>0 ≤ e &lt; D</code>, the liquidation bound is <code>⌊pD/(D+e)⌋</code>. The conservative bound is <code>⌈pD/(D−e)⌉</code> when <code>p ≤ ⌊M(D−e)/D⌋</code>, where <code>M = 2²⁵⁶−1</code>; larger prices revert with <code>Conservative oracle price exceeds uint256</code>. These domain expressions use mathematical integers. Both helpers reject <code>e ≥ D</code>. Increasing only uncertainty weakly widens the interval while both conservative bounds remain representable. At zero uncertainty both equal <code>p</code>, including <code>M</code>.</div>
+							<div class="invariant-property">With raw uint256 price <code>p</code>, percentage precision <code>D = 10,000,000</code> and uncertainty <code>0 ≤ e &lt; D</code>, the conservative bound is <code>⌈pD/(D−e)⌉</code> when <code>p ≤ ⌊M(D−e)/D⌋</code>, where <code>M = 2²⁵⁶−1</code>; larger prices revert with <code>Conservative oracle price exceeds uint256</code>. These domain expressions use mathematical integers. The helper rejects <code>e ≥ D</code>. Increasing only uncertainty cannot lower the bound while it remains representable. At zero uncertainty it equals <code>p</code>, including <code>M</code>.</div>
 							<p>Funded reports derive <code>p = ⌊amount2 × 10¹⁸ / amount1⌋</code> from positive collateral <code>amount1</code> and uint128 REP <code>amount2</code>. Thus <code>p ≤ (2¹²⁸−1) × 10¹⁸</code>, and even <code>pD</code> fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters and report authorization inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain.</p>
 							<dl class="invariant-metadata">
 								<div>
@@ -2227,9 +2227,7 @@
 					<details class="invariant-entry" id="i-report-funding">
 						<summary><code>I-REPORT-FUNDING</code><span class="invariant-title">Two-asset report funding</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">
-								Let <code>collateralMinimum</code> be the price feed’s collateral-side minimum, <code>repMinimum</code> its REP-side minimum, <code>proposedPrice</code> the proposed price, <code>uncertainty</code> the configured target price error, <code>pricePrecision=10¹⁸</code>, and <code>uncertaintyPrecision=10⁷</code>. A quote succeeds only when <code>proposedPrice&gt;0</code>, the rounded liquidation price <code>⌊proposedPrice × uncertaintyPrecision / (uncertaintyPrecision + uncertainty)⌋</code> from <a href="#i-price-bounds"><code>I-PRICE-BOUNDS</code></a> is nonzero, and the REP-side bound <code>⌈repMinimum × pricePrecision / proposedPrice⌉</code> fits in <code>uint256</code>; otherwise the quote reverts. For a successful quote, the minimum report collateral <code>reportCollateral</code> is the smallest integer with both <code>reportCollateral ≥ collateralMinimum</code> and <code>reportCollateral × proposedPrice ≥ repMinimum × pricePrecision</code>. At fixed exposures, raising only <code>proposedPrice</code> cannot increase <code>reportCollateral</code>. The actual initial REP transfer rounds up separately.
-							</div>
+							<div class="invariant-property">Let <code>collateralMinimum</code> be the price feed’s collateral-side minimum, <code>repMinimum</code> its REP-side minimum, <code>proposedPrice</code> the proposed price and <code>pricePrecision=10¹⁸</code>. A quote succeeds only when <code>proposedPrice&gt;0</code> and the REP-side bound <code>⌈repMinimum × pricePrecision / proposedPrice⌉</code> fits in <code>uint256</code>; otherwise the quote reverts. For a successful quote, the minimum report collateral <code>reportCollateral</code> is the smallest integer with both <code>reportCollateral ≥ collateralMinimum</code> and <code>reportCollateral × proposedPrice ≥ repMinimum × pricePrecision</code>. At fixed exposures, raising only <code>proposedPrice</code> cannot increase <code>reportCollateral</code>. The actual initial REP transfer rounds up separately.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2544,13 +2542,13 @@
 					</dd>
 					<dt>Owner totals</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 					</dd>
-					<dt>Health</dt>
+					<dt>Backing and coverage</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolHealthPolicy.test.ts"><code>securityPoolHealthPolicy.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a>
 					</dd>
 					<dt>Shared capacity</dt>
 					<dd>
@@ -2566,10 +2564,10 @@
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalIssueRegressions.test.ts"><code>securityPoolCapitalIssueRegressions.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a>
 					</dd>
-					<dt>Loss isolation</dt>
+					<dt>Position control</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts"><code>securityPoolCapitalTakeoverBounds.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a>
 					</dd>
 					<dt>Fees</dt>
 					<dd>
@@ -2708,7 +2706,7 @@
 				<dl>
 					<dt>Reference models</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditCapitalIndexFuzz.test.ts"><code>auditCapitalIndexFuzz.test.ts</code></a
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterCoverageFuzz.test.ts"><code>auditUnderwriterCoverageFuzz.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolMaturityMap.test.ts"><code>securityPoolMaturityMap.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditClaimLedgerFuzz.test.ts"><code>auditClaimLedgerFuzz.test.ts</code></a>
 					</dd>

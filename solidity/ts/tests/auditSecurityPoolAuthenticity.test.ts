@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, getAddress, getCreateAddress, parseAbiParameters, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { addressCloneBindings, boundCloneInitCode, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { boundCloneInitCode, boundCloneRuntimeCode, capitalCloneBindings, commitmentIndexCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
@@ -176,7 +176,7 @@ describe('audit: only security pools the factory deployed are canonical', () => 
 				}),
 				capitalArtifact,
 			],
-			['commitment index', await owner.readContract({ ...ledger, functionName: 'commitmentIndex' }), infra.securityPoolCommitmentIndexImplementation, addressCloneBindings(capital), indexArtifact],
+			['commitment index', await owner.readContract({ ...ledger, functionName: 'commitmentIndex' }), infra.securityPoolCommitmentIndexImplementation, commitmentIndexCloneBindings({ underwriterLedger: capital, securityMultiplierBps: fixture.base.statoblastSecurityMultiplierBps }), indexArtifact],
 			[
 				'fee streams',
 				await owner.readContract({ ...ledger, functionName: 'feeStreams' }),

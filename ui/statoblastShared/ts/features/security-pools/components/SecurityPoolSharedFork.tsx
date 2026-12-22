@@ -65,10 +65,11 @@ export function SecurityPoolSharedFork({
 	// The fork coordinator reports zero deadlines until this universe's own branch is active, so no date is known yet.
 	const knownDeadline = (deadline: bigint | undefined) => (deadline === 0n ? undefined : deadline)
 	const choiceAt = knownDeadline(display?.choiceDeadline) ?? knownDeadline(shownPool?.forkChoiceDeadline)
+	const pricingAt = knownDeadline(display?.pricingDeadline) ?? knownDeadline(shownPool?.forkPricingDeadline)
 	const activationAt = knownDeadline(display?.activationDeadline) ?? knownDeadline(shownPool?.forkRecapitalizationDeadline)
 	const choiceTime = display?.timestamp ?? shownPool?.timestamp
 	const forkTime = display?.forkTime ?? shownPool?.forkTime ?? 0n
-	const nextDeadline = forkTime === 0n || choiceTime === undefined ? undefined : [choiceAt, activationAt].find(deadline => deadline !== undefined && deadline > choiceTime)
+	const nextDeadline = forkTime === 0n || choiceTime === undefined ? undefined : [choiceAt, pricingAt, activationAt].find(deadline => deadline !== undefined && deadline > choiceTime)
 	const check = useSecurityPoolDeadline({
 		scope: `${shownPool?.chainId}:${shownPool?.securityPool}:${shownPool?.owner}:${model.sourceInput}`,
 		deadline: nextDeadline,
@@ -195,6 +196,12 @@ export function SecurityPoolSharedFork({
 							</>
 						}
 					/>
+				)}
+				{pricingAt !== undefined && (choiceTime === undefined || choiceTime < pricingAt) && (
+					<div className='statoblast-branch-recapitalization'>
+						<strong>{pageCopy.branchPricingEnds}</strong> <span>{formatTimestamp(pricingAt)}</span>
+						<p className='detail'>{pageCopy.branchPricingHint}</p>
+					</div>
 				)}
 				{activationAt !== undefined && activationAt > 0n && (
 					<div className='statoblast-branch-recapitalization'>

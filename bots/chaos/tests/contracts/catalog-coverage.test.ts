@@ -86,6 +86,7 @@ const expectedCanonicalManifest = [
 	'SecurityPoolFactory:contracts/statoblast/factories/SecurityPoolFactory.sol:static-endpoint',
 	'QuestionLedger:contracts/statoblast/questions/QuestionLedger.sol:dynamic-endpoint',
 	'SharedPoolPriceFeed:contracts/statoblast/oracle/SharedPoolPriceFeed.sol:dynamic-endpoint',
+	'ForkBranchOracle:contracts/statoblast/oracle/ForkBranchOracle.sol:dynamic-endpoint',
 	'SharedPoolReportCallback:contracts/statoblast/oracle/SharedPoolReportCallback.sol:dynamic-endpoint',
 	'QuestionForker:contracts/statoblast/questions/QuestionForker.sol:static-endpoint',
 	'EscalationGameFactory:contracts/statoblast/factories/EscalationGameFactory.sol:static-endpoint',

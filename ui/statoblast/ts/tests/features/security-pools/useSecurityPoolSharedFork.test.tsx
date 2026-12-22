@@ -35,15 +35,15 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			const { timestamp } = await source.client.getBlock()
 			let phase = 2n
 			if (timestamp >= 2000n) phase = 3n
-			if (timestamp >= 3000n) phase = 4n
+			if (timestamp >= 2400n) phase = 4n
+			if (timestamp >= 3000n) phase = 5n
 			let stage = 0n
 			if (prepared || chosen) stage = 1n
 			if (started) stage = 2n
 			if (ready) stage = 3n
 			const values: Record<string, unknown> = {
-				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
+				getForkSchedule: [phase, snapshot.forkTime, 2000n, 2400n, 3000n],
 				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 5n * unit, true, true],
-				lockedForkCash: 4n * unit,
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
 				getRepToken: token,
@@ -252,26 +252,32 @@ test('one irreversible choice has an explicit review and rechecks the strict nat
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('no longer available')
 })
-test('shared preparation waits until cutoff and activation waits until the activation deadline', async () => {
+test('branches start only after branch pricing ends and activation waits until the activation deadline', async () => {
 	const { hook, source, snapshot, requests } = await setup()
 	expect(hook.state().startReason).toContain('choice deadline')
 	expect(hook.state().finalizeReason).toContain('earliest activation time')
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n, blockNumber: 11n })
+	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'10'.repeat(32)}` } })
+	await waitFor(() => expect(hook.state().state?.phase).toBe('pricing'))
+	expect(hook.state().chooseReason).toBe('The fork choice window has closed.')
+	expect(hook.state().startReason).toBe('Wait until branch confirmation ends.')
+	await expect(hook.state().start()).rejects.toThrow('branch confirmation ends')
+	source.setSnapshot({ ...snapshot, timestamp: 2_400n, blockNumber: 12n })
 	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'11'.repeat(32)}` } })
-	await waitFor(() => expect(hook.state().state?.timestamp).toBe(2_000n))
+	await waitFor(() => expect(hook.state().state?.timestamp).toBe(2_400n))
 	expect(hook.state().startReason).toBeUndefined()
 	await act(() => hook.state().start())
 	expect(requests).toHaveLength(1)
 })
 
 test('a forked child whose own branch is not yet active waits for activation instead of reporting a closed choice window', async () => {
-	const { hook } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
+	const { hook } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n, 0n] })
 	const waiting = 'The fork choice window opens after this universe’s own branch activates.'
 	expect(hook.state().chooseReason).toBe(waiting)
 	expect(hook.state().startReason).toBe(waiting)
 	expect(hook.state().finalizeReason).toBe(waiting)
-	// The locked amount is still a projection, because no choice window has run.
-	expect(hook.state().lockedCollateralFinal).toBe(false)
+	// The branch's share is still a projection, because no choice window has run.
+	expect(hook.state().carriedCollateralFinal).toBe(false)
 })
 
 test('a viewer can prepare, start and activate a branch using their own wallet', async () => {
@@ -478,22 +484,28 @@ test('question preparation opens saved questions or a submitted decimal or hexad
 	}
 })
 
-test('locked collateral is a projection until choices close and uses collateral precision', async () => {
-	const fixture = await setup({}, { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, true, true], lockedForkCash: 4_000_000n })
+test('the selected branch’s collateral is a projection until branch pricing ends and uses collateral precision', async () => {
+	const extraValues = { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, true, true], choices: [1n, true], getBranchStatus: [1n, 0n, 1n, 0n, 0n, 4_000_000n, zeroAddress, 900n, 0n, false] }
+	const fixture = await setup({}, extraValues)
 	const snapshot = capitalSnapshot({ ...fixture.snapshot, collateral: { address: token, symbol: 'USDC', decimals: 6 } })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} snapshot={snapshot} />))
 	const section = () => [...view.container.querySelectorAll('section')].find(candidate => candidate.querySelector('h3')?.textContent === 'Shares and collateral')
 	await waitFor(() => expect(section()?.querySelector('.currency-value')?.getAttribute('title')?.trim()).toBe('4 USDC'))
-	expect(section()?.textContent).toContain('Final when the choice window closes')
-	expect(fixture.hook.state()).toMatchObject({ lockedCollateral: 4_000_000n, lockedCollateralFinal: false })
+	expect(section()?.textContent).toContain('Final when branch confirmation ends')
+	expect(view.container.textContent).toContain('Branch confirmation ends')
+	expect(fixture.hook.state()).toMatchObject({ carriedCollateral: 4_000_000n, carriedCollateralFinal: false })
 	fixture.source.setSnapshot({ ...fixture.snapshot, timestamp: 2_000n })
+	await fixture.hook.setProps({ snapshot: { ...fixture.snapshot, blockHash: `0x${'46'.repeat(32)}` } })
+	await waitFor(() => expect(fixture.hook.state().state?.phase).toBe('pricing'))
+	expect(fixture.hook.state().carriedCollateralFinal).toBe(false)
+	fixture.source.setSnapshot({ ...fixture.snapshot, timestamp: 2_400n })
 	await fixture.hook.setProps({ snapshot: { ...fixture.snapshot, blockHash: `0x${'47'.repeat(32)}` } })
-	await waitFor(() => expect(fixture.hook.state().lockedCollateralFinal).toBe(true))
+	await waitFor(() => expect(fixture.hook.state().carriedCollateralFinal).toBe(true))
 })
 
-test('locked collateral stays hidden until the fork is frozen and its cash is known', async () => {
-	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, false, false], lockedForkCash: 0n })
-	expect(hook.state().lockedCollateral).toBeUndefined()
+test('the selected branch’s collateral stays hidden until the fork is frozen and its cash is known', async () => {
+	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, false, false] })
+	expect(hook.state().carriedCollateral).toBeUndefined()
 })
 
 test('preparing a question waits for the choice deadline and a missing ledger', async () => {
@@ -552,7 +564,7 @@ test('preparing a question is not sent once the source fork has no schedule yet'
 	// The coordinator reports zero deadlines for a forked universe whose own branch is not active.
 	const extraValues: Record<string, unknown> = {}
 	const { validate } = await prepareForkQuestion(extraValues)
-	extraValues['getForkSchedule'] = [0n, 900n, 0n, 0n]
+	extraValues['getForkSchedule'] = [0n, 900n, 0n, 0n, 0n]
 	await expect(validate()).rejects.toThrow('question or its status changed')
 })
 test('the first owner can record a choice for a fresh branch in one transaction', async () => {
@@ -619,7 +631,7 @@ test('without unclaimed bids the choice is not blocked by the auction', async ()
 })
 
 test('an inactive source blocks preparing a grandchild until activation', async () => {
-	const { hook, snapshot, setPrepared } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n] })
+	const { hook, snapshot, setPrepared } = await setup({}, { getForkSchedule: [0n, 900n, 0n, 0n, 0n] })
 	setPrepared(false)
 	await hook.setProps({ snapshot: { ...snapshot, blockHash: `0x${'66'.repeat(32)}` } })
 	await waitFor(() => expect(hook.state().state?.branch?.prepared).toBe(false))

@@ -42,8 +42,9 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		}
 		const branch = await controller()
 		const choice = await owner.readContract({ ...branch, functionName: 'getForkChoiceDeadline', args: [fixture.base.genesisUniverse] })
+		const pricing = await owner.readContract({ ...branch, functionName: 'getForkPricingDeadline', args: [fixture.base.genesisUniverse] })
 		const recap = await owner.readContract({ ...branch, functionName: 'getForkRecapitalizationDeadline', args: [fixture.base.genesisUniverse] })
-		return { choice, recap, branch }
+		return { choice, pricing, recap, branch }
 	}
 
 	test.each([false, true])('owner choices close exactly at the native cutoff (own: %s)', async own => {
@@ -65,12 +66,12 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 
 	test.each([false, true])('shared branch activation uses fixed phase boundaries (own: %s)', async own => {
 		const owner = fixture.owner()
-		const { choice, recap, branch } = await trigger(own)
+		const { pricing, recap, branch } = await trigger(own)
 		await writeContractAndWait(owner, () => writeForkChoice(owner, branch.address, fixture.base.genesisUniverse, 1n))
 		const child = getChildUniverseId(fixture.base.genesisUniverse, 1)
-		await fixture.base.mockWindow.setTime(choice - 1n)
-		await expect(owner.simulateContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] })).rejects.toThrow('Fork choices still open')
-		await fixture.base.mockWindow.setTime(choice)
+		await fixture.base.mockWindow.setTime(pricing - 1n)
+		await expect(owner.simulateContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] })).rejects.toThrow('Fork branch pricing still open')
+		await fixture.base.mockWindow.setTime(pricing)
 		await owner.simulateContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] })
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [fixture.base.genesisUniverse, 1n] }))
 		await fixture.base.mockWindow.setTime(recap - 1n)

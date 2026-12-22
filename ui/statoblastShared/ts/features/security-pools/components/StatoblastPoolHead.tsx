@@ -21,12 +21,12 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 	const snapshot = model.presentationSnapshot
 	const forked = (snapshot?.forkTime ?? 0n) > 0n
 	const hasPosition = (snapshot?.ownerPrincipalAttoRep ?? 0n) > 0n || (snapshot?.ownerCommitmentRawCollateral ?? 0n) > 0n
-	const tabs = poolTabs.filter(tab => (tab === 'fork' ? forked : tab !== 'liquidations' || !forked))
+	const tabs = poolTabs.filter(tab => tab !== 'fork' || forked)
 	const collateral = (value: bigint | undefined) => <CurrencyValue value={value} suffix={snapshot?.collateral.symbol ?? ''} units={snapshot?.collateral.decimals ?? 18} />
 	const currentPrice = snapshot?.priceValid === true && !priceChecking
 	const priceBadge = forked || snapshot === undefined ? undefined : <Badge tone={currentPrice ? 'ok' : 'warning'}>{currentPrice ? capitalCopy.priceValid : capitalCopy.priceStale}</Badge>
 	const labelForTab = (tab: PoolTab) => (forked && fundsRemain && tab === 'price' ? pageCopy.returnFundsOnly : pageCopy.poolTabLabels[tab])
-	const forkTabStatus = { capital: pageCopy.limitedCapital, questions: pageCopy.mintingClosed, fork: pageCopy.forkActionRequired, price: undefined, liquidations: undefined }
+	const forkTabStatus = { capital: pageCopy.limitedCapital, questions: pageCopy.mintingClosed, fork: pageCopy.forkActionRequired, price: undefined }
 	const mobileTabLabel = (tab: PoolTab) => {
 		const label = labelForTab(tab)
 		const status = forked ? forkTabStatus[tab] : undefined
@@ -126,7 +126,7 @@ export function StatoblastPoolHead({ page, model, wallet, priceChecking, fundsRe
 						<>
 							{collateral(snapshot.demandRawCollateral)}
 							{pageCopy.ofTail}
-							{collateral(snapshot.healthyCommitmentRawCollateral)}
+							{collateral(snapshot.coveredCommitmentRawCollateral)}
 						</>
 					)}
 				</MetricField>

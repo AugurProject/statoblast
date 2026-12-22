@@ -23,6 +23,7 @@ export const dependencyDiscoveryKinds = {
 export const securityPoolComponentKinds = {
 	securityPool: { kind: 'securityPool', label: 'Security Pool' },
 	forkCoordinator: { kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
+	forkBranchOracle: { kind: 'forkBranchOracle', label: 'Fork Branch Oracle' },
 	settlement: { kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
 	claimLedger: { kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 	reporterLedger: { kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },

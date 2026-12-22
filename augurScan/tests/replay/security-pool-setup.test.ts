@@ -6,7 +6,7 @@ import { discoveredReceiptReplay } from '../support/replay-receipt-block.ts'
 test('a security pool deployment indexes the origin CollateralStateCreated its setup transaction emitted before the factory event', async () => {
 	const { database, indexer, hash, tx, header, position } = discoveredReceiptReplay()
 	const address = (value: bigint) => getAddress(toHex(value, { size: 20 }))
-	const [pool, settlement, claimLedger, sender, factory, services, controller, reporters, capital, index, streams] = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 10n, 11n].map(address)
+	const [pool, settlement, claimLedger, sender, factory, services, controller, reporters, capital, index, streams, forkBranchOracle] = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 10n, 11n, 12n].map(address)
 	if (pool === undefined || settlement === undefined || claimLedger === undefined || sender === undefined || factory === undefined || capital === undefined) throw new Error('Fixture addresses missing')
 	const topic = (signature: string) => keccak256(stringToHex(signature))
 	const word = (value: string) => encodeAbiParameters([{ type: 'address' }], [getAddress(value)])
@@ -19,7 +19,7 @@ test('a security pool deployment indexes the origin CollateralStateCreated its s
 		data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [0n, 0n]),
 	}
 	// Every module back-reference names the pool, except the claim ledger (its settlement) and the capital custody (its ledger).
-	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkController: controller, collateralCustody: settlement, reporters, claimLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
+	const values: Readonly<Record<string, Address | bigint | undefined>> = { factory, services, forkBranchOracle, forkController: controller, collateralCustody: settlement, reporters, claimLedger, originUniverseId: 0n, universeId: 0n, commitmentIndex: index, feeStreams: streams }
 	const read = (target: Address, functionName: string): Address | bigint | undefined => {
 		if (target === claimLedger) return functionName === 'settlementAuthority' ? settlement : undefined
 		if (functionName === 'securityPool') return pool

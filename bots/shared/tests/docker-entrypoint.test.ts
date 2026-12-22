@@ -7,17 +7,14 @@ const entrypoint = join(import.meta.dir, '..', 'scripts', 'docker-entrypoint.sh'
 const botsDirectory = join(import.meta.dir, '..', '..')
 const temporaryDirectories: string[] = []
 
-// Every bot image that ships the shared entrypoint seeds its first configuration from its own example.
-const botsUsingSharedEntrypoint = [
-	{ bot: 'liquidator', expectedSettings: [] },
-	{ bot: 'open-oracle-arbitrager', expectedSettings: ['"once": false', '"ui": true'] },
-]
+// The arbitrager image is the only one that ships the shared entrypoint; it seeds its first configuration from its own example.
+const bot = 'open-oracle-arbitrager'
 
 afterEach(async () => {
 	await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { force: true, recursive: true })))
 })
 
-async function fixture(bot: string) {
+async function fixture() {
 	const directory = await mkdtemp(join(tmpdir(), `zoltar-${bot}-docker-`))
 	temporaryDirectories.push(directory)
 	await mkdir(join(directory, '.state'))
@@ -27,7 +24,7 @@ async function fixture(bot: string) {
 }
 
 function entrypointEnvironment(overrides: Record<string, string | undefined>) {
-	const environment: Record<string, string | undefined> = { ...process.env, ZOLTAR_LIQUIDATOR_CONFIG: undefined, OPEN_ORACLE_ARBITRAGER_CONFIG: undefined, ...overrides }
+	const environment: Record<string, string | undefined> = { ...process.env, OPEN_ORACLE_ARBITRAGER_CONFIG: undefined, ...overrides }
 	return Object.fromEntries(Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined))
 }
 
@@ -44,21 +41,19 @@ describe('shared bot Docker entrypoint', () => {
 		expect(source).not.toContain('\r')
 	})
 
-	for (const { bot, expectedSettings } of botsUsingSharedEntrypoint) {
-		test(`creates a private Compose-ready ${bot} configuration on first start`, async () => {
-			const directory = await fixture(bot)
-			await runEntrypoint(directory)
+	test('creates a private Compose-ready configuration on first start', async () => {
+		const directory = await fixture()
+		await runEntrypoint(directory)
 
-			const settingsFile = join(directory, '.state', 'operator.json')
-			const settings = await readFile(settingsFile, 'utf8')
-			for (const expected of ['"paused": true', '"execute": false', '"uiHost": "0.0.0.0"', ...expectedSettings]) expect(settings).toContain(expected)
-			expect(settings).not.toContain('"uiHost": "127.0.0.1"')
-			expect((await stat(settingsFile)).mode & 0o777).toBe(0o600)
-		})
-	}
+		const settingsFile = join(directory, '.state', 'operator.json')
+		const settings = await readFile(settingsFile, 'utf8')
+		for (const expected of ['"paused": true', '"execute": false', '"uiHost": "0.0.0.0"', '"once": false', '"ui": true']) expect(settings).toContain(expected)
+		expect(settings).not.toContain('"uiHost": "127.0.0.1"')
+		expect((await stat(settingsFile)).mode & 0o777).toBe(0o600)
+	})
 
 	test('preserves an existing operator configuration', async () => {
-		const directory = await fixture('liquidator')
+		const directory = await fixture()
 		const settingsFile = join(directory, '.state', 'operator.json')
 		await writeFile(settingsFile, 'existing settings')
 		await chmod(settingsFile, 0o644)
@@ -70,7 +65,7 @@ describe('shared bot Docker entrypoint', () => {
 	})
 
 	test('does not preserve a partial configuration when initialization fails', async () => {
-		const directory = await fixture('open-oracle-arbitrager')
+		const directory = await fixture()
 		const executableDirectory = join(directory, 'bin')
 		await mkdir(executableDirectory)
 		const failingSed = join(executableDirectory, 'sed')
@@ -84,54 +79,47 @@ describe('shared bot Docker entrypoint', () => {
 		expect(await Bun.file(join(directory, '.state', 'operator.json')).exists()).toBe(true)
 	})
 
-	for (const variable of ['ZOLTAR_LIQUIDATOR_CONFIG', 'OPEN_ORACLE_ARBITRAGER_CONFIG']) {
-		test(`secures the configuration selected by ${variable} without seeding the default file`, async () => {
-			const directory = await fixture('liquidator')
-			const selected = join(directory, '.state', 'selected.json')
-			await writeFile(selected, 'selected settings')
-			await chmod(selected, 0o644)
+	test('secures a selected configuration without seeding the default file', async () => {
+		const directory = await fixture()
+		const selected = join(directory, '.state', 'selected.json')
+		await writeFile(selected, 'selected settings')
+		await chmod(selected, 0o644)
 
-			await runEntrypoint(directory, process.env['PATH'], { [variable]: '.state/selected.json' })
+		await runEntrypoint(directory, process.env['PATH'], { OPEN_ORACLE_ARBITRAGER_CONFIG: '.state/selected.json' })
 
-			expect((await stat(selected)).mode & 0o777).toBe(0o600)
-			expect(await Bun.file(join(directory, '.state', 'operator.json')).exists()).toBe(false)
-		})
+		expect((await stat(selected)).mode & 0o777).toBe(0o600)
+		expect(await Bun.file(join(directory, '.state', 'operator.json')).exists()).toBe(false)
+	})
 
-		test(`rejects a missing configuration selected by ${variable}`, async () => {
-			const directory = await fixture('liquidator')
-			await expect(runEntrypoint(directory, process.env['PATH'], { [variable]: '.state/missing.json' })).rejects.toThrow('Selected bot configuration does not exist')
-			expect(await Bun.file(join(directory, '.state', 'operator.json')).exists()).toBe(false)
-		})
-	}
-
-	test('rejects conflicting configuration selections', async () => {
-		const directory = await fixture('liquidator')
-		await expect(runEntrypoint(directory, process.env['PATH'], { OPEN_ORACLE_ARBITRAGER_CONFIG: '.state/b.json', ZOLTAR_LIQUIDATOR_CONFIG: '.state/a.json' })).rejects.toThrow('Set only one of')
+	test('rejects a missing selected configuration', async () => {
+		const directory = await fixture()
+		await expect(runEntrypoint(directory, process.env['PATH'], { OPEN_ORACLE_ARBITRAGER_CONFIG: '.state/missing.json' })).rejects.toThrow('Selected bot configuration does not exist')
+		expect(await Bun.file(join(directory, '.state', 'operator.json')).exists()).toBe(false)
 	})
 
 	test('rejects a state path that is a symbolic link or not a directory', async () => {
-		const linked = await fixture('liquidator')
+		const linked = await fixture()
 		const target = join(linked, 'elsewhere')
 		await mkdir(target)
 		await rm(join(linked, '.state'), { recursive: true })
 		await symlink(target, join(linked, '.state'))
 		await expect(runEntrypoint(linked)).rejects.toThrow('bot state path must be a real directory')
 
-		const file = await fixture('liquidator')
+		const file = await fixture()
 		await rm(join(file, '.state'), { recursive: true })
 		await writeFile(join(file, '.state'), 'not a directory')
 		await expect(runEntrypoint(file)).rejects.toThrow('bot state path must be a real directory')
 	})
 
 	test('restricts the state directory to its owner', async () => {
-		const directory = await fixture('liquidator')
+		const directory = await fixture()
 		await chmod(join(directory, '.state'), 0o755)
 		await runEntrypoint(directory)
 		expect((await stat(join(directory, '.state'))).mode & 0o777).toBe(0o700)
 	})
 
 	test('rejects a settings file that is a symbolic link', async () => {
-		const directory = await fixture('liquidator')
+		const directory = await fixture()
 		const target = join(directory, 'outside.json')
 		await writeFile(target, 'outside settings')
 		await chmod(target, 0o644)

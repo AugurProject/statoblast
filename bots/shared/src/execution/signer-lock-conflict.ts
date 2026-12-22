@@ -3,5 +3,5 @@ export function signerConflictCopy(bot: string) {
 }
 
 export function isSignerLockConflictMessage(message: string) {
-	return ['another bot', 'chaos-bot', 'liquidator', 'open-oracle-arbitrager'].some(bot => message === signerConflictCopy(bot))
+	return ['another bot', 'chaos-bot', 'open-oracle-arbitrager'].some(bot => message === signerConflictCopy(bot))
 }

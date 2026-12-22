@@ -5,7 +5,7 @@ import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfil
 import { statoblastDisplayCache } from './statoblastPageCache.js'
 
 type BranchProgress = Pick<NonNullable<SecurityPoolForkSnapshot['branch']>, 'universeId' | 'outcomeIndex' | 'prepared' | 'started' | 'ready' | 'parentCash'>
-export type ForkPageDisplay = Pick<SecurityPoolForkSnapshot, 'chainId' | 'securityPool' | 'owner' | 'universeId' | 'timestamp' | 'forkTime' | 'choiceDeadline' | 'activationDeadline' | 'choice'> & { branch: BranchProgress | undefined }
+export type ForkPageDisplay = Pick<SecurityPoolForkSnapshot, 'chainId' | 'securityPool' | 'owner' | 'universeId' | 'timestamp' | 'forkTime' | 'choiceDeadline' | 'pricingDeadline' | 'activationDeadline' | 'choice'> & { branch: BranchProgress | undefined }
 
 export function forkDisplayCache(profile: NetworkProfile, securityPool: Address, owner: Address, universeId: bigint, outcomeIndex?: bigint) {
 	return statoblastDisplayCache<ForkPageDisplay>(profile, { universeId, owner, page: `fork:${securityPool.toLowerCase()}:${outcomeIndex ?? 'chosen'}` }, value =>
@@ -19,6 +19,7 @@ export function forkDisplayCache(profile: NetworkProfile, securityPool: Address,
 				timestamp: read.bigint('timestamp'),
 				forkTime: read.bigint('forkTime'),
 				choiceDeadline: read.bigint('choiceDeadline'),
+				pricingDeadline: read.bigint('pricingDeadline'),
 				activationDeadline: read.bigint('activationDeadline'),
 				choice: { recorded: choice.boolean('recorded'), outcomeIndex: choice.bigint('outcomeIndex') },
 				branch: read.optional('branch', key => {

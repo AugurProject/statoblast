@@ -54,20 +54,3 @@ export function endpointRow(className: string, endpoint: { status: string; targe
 	item.append(status, target, detailElement)
 	return item
 }
-
-export function createMetric(label: string, value: string, detail?: string) {
-	const container = document.createElement('dl')
-	container.className = 'metric'
-	const term = document.createElement('dt')
-	term.textContent = label
-	const description = document.createElement('dd')
-	description.textContent = value
-	container.append(term, description)
-	if (detail !== undefined) {
-		const note = document.createElement('dd')
-		note.className = 'metric-detail'
-		note.textContent = detail
-		container.append(note)
-	}
-	return container
-}

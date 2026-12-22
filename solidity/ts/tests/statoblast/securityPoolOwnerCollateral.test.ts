@@ -1,5 +1,4 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
-import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -40,8 +39,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		return owner.positionId
 	}
 	const exitCommitment = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [0n] }))
-	const healthy = async () => (await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totals' }))[2]
-	const earnedEth = async (client: WriteClient, id: bigint) => (await account(client)).feesRawCollateral + (await position(id)).feesRawCollateral
+	const covered = async () => (await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totals' }))[2]
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -63,25 +61,8 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await price((3n * E) / 2n)
-		expect(await healthy()).toBe(100n * E)
+		expect(await covered()).toBe(100n * E)
 		expect(await position(id)).toMatchObject({ rep: 158n * E, commitment: 100n * E })
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
-	})
-
-	test('a liquidating owner cannot partially top up even after an oracle recovery restores indexed health', async () => {
-		await deposit(alice, 105n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price((3n * E) / 2n)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
-		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
-		expect(await healthy()).toBe(0n)
-		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
-		expect(await healthy()).toBe(100n * E)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		expect((await position(id)).commitment).toBe(100n * E)
 	})
 
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {
@@ -94,7 +75,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await position(id)).rep).toBe((315n * E) / 2n)
 		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([(315n * E) / 2n, 100n * E, 0n])
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
-		expect(await healthy()).toBe(100n * E)
+		expect(await covered()).toBe(100n * E)
 	})
 
 	test('partial reduction retains all principal as backing for the remaining owner commitment', async () => {
@@ -104,7 +85,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await authorize(alice, 75n * E)
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 75n * E, releasedRep: 0n })
 		await price(2n * E)
-		expect(await healthy()).toBe(75n * E)
+		expect(await covered()).toBe(75n * E)
 		await withdraw(alice, (105n * E) / 2n)
 		expect((await position(id)).rep).toBe((315n * E) / 2n)
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
@@ -121,98 +102,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
 
-	test('oracle recovery preserves equal underwriting income before and after the price change', async () => {
-		await deposit(alice, 105n * E)
-		await deposit(bob, 210n * E)
-		const a = await authorize(alice, 100n * E)
-		const b = await authorize(bob, 100n * E)
-		await demand(200n * E)
-		await price((3n * E) / 2n)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 86400n * E }))
-		const fundedAt = (await alice.getBlock()).timestamp
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
-		await price(E)
-		const restoredAt = (await alice.getBlock()).timestamp
-		const priorAlice = await earnedEth(alice, a)
-		const priorBob = await earnedEth(bob, b)
-		expect(priorAlice).toBe(((restoredAt - fundedAt) * E) / 2n)
-		// Both vaults underwrite the same amount despite different collateral health.
-		expect(priorBob).toBe(((restoredAt - fundedAt) * E) / 2n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
-		const laterAlice = (await earnedEth(alice, a)) - priorAlice
-		const laterBob = (await earnedEth(bob, b)) - priorBob
-		expect(laterAlice).toBeGreaterThanOrEqual(50n * E)
-		expect(laterAlice).toBe(laterBob)
-	})
-
-	test('a partial repair transfers a proportional pledged takeover reward without changing custody', async () => {
-		await deposit(alice, 105n * E)
-		await deposit(keeper, 200n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price(2n * E)
-		await getAnvilWindowEthereum().advanceTime(1800n)
-		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E)))
-		const source = await position(id)
-		const receiver = await position((await account(keeper)).positionId)
-		expect(receiver.rep).toBeGreaterThan(200n * E)
-		expect(source.commitment).toBe(50n * E)
-		expect(source.rep).toBeLessThan(105n * E)
-		expect((await account(alice)).freeAttoRep).toBe(0n)
-		expect(source.rep + receiver.rep).toBe(305n * E)
-	})
-
-	test('deposits credit only their caller, so a one-attoREP donation cannot grief exact takeover collateral consent', async () => {
-		await deposit(alice, 105n * E)
-		await deposit(keeper, 200n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price(2n * E)
-		await getAnvilWindowEthereum().advanceTime(3601n)
-		expect((await account(keeper)).freeAttoRep).toBe(200n * E)
-		expect((await account(keeper)).positionId).toBe(0n)
-		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E - 1n)))).rejects.toThrow('Receiver consent exceeded')
-		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E)))
-		expect((await account(keeper)).freeAttoRep).toBe(0n)
-		expect((await position((await account(keeper)).positionId)).commitment).toBe(50n * E)
-	})
-
-	test('liquidation blocks partial top-ups through oracle recovery', async () => {
-		await deposit(alice, 105n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price((3n * E) / 2n)
-		expect(await healthy()).toBe(0n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
-		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
-		await price(E)
-		await expect(deposit(alice, 53n * E)).rejects.toThrow('Liquidation active')
-		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(100n * E)
-	})
-
-	test('an existing receiver with a queued reduction cannot assume active obligations or leave its batch', async () => {
-		await deposit(alice, 105n * E)
-		await deposit(keeper, 210n * E)
-		const source = await authorize(alice, 100n * E)
-		const receiver = await authorize(keeper, 100n * E)
-		await demand(200n * E)
-		await exitCommitment(keeper)
-		await price(2n * E)
-		await getAnvilWindowEthereum().advanceTime(3601n)
-		const takeover = async () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, source, 50n * E, 0n, 0n)))
-		await expect(takeover()).rejects.toThrow('Receiver reduction differs')
-		expect((await position(receiver)).commitment).toBe(100n * E)
-		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [100n * E] }))).rejects.toThrow('Reduction pending')
-		await deposit(keeper, 105n * E)
-		await expect(takeover()).rejects.toThrow('Receiver reduction differs')
-		expect((await position(receiver)).batch).not.toBe(0n)
-	})
-
-	test('earnings remain claimable income and cannot conceal an undercollateralized commitment', async () => {
+	test('earnings remain claimable income and cannot back a commitment', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
@@ -221,15 +111,16 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await price(2n * E)
 		expect((await position(id)).feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
 		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
+		// REP covers half of the commitment, whatever the owner has earned.
+		expect(await covered()).toBe(50n * E)
 		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E, 100n * E, 0n])
 		const before = await collateralBalance(alice, harness, alice.account.address)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'claimEarnings', args: [alice.account.address] }))
 		const after = await collateralBalance(alice, harness, alice.account.address)
 		expect(after - before).toBeGreaterThanOrEqual(200n * E)
 		expect((await position(id)).rep).toBe(105n * E)
-		expect(await healthy()).toBe(0n)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
+		// REP covers half of the commitment, whatever the owner has earned.
+		expect(await covered()).toBe(50n * E)
 	})
 
 	test('withdrawing live collateral requires a fresh price while uncommitted owners can exit', async () => {
@@ -262,7 +153,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await account(alice)).positionId).toBe(0n)
 	})
 
-	test('a chosen health buffer constrains withdrawals without moving the liquidation floor', async () => {
+	test('a chosen health buffer constrains withdrawals without changing the commitment', async () => {
 		await deposit(alice, 147n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setHealthTarget', args: [12_000n] }))
 		const id = await authorize(alice, 100n * E)
@@ -272,7 +163,6 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect((await account(alice)).targetHealthFactorBps).toBe(12_000n)
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
 		await price((11n * E) / 10n)
-		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
 	test('fork snapshots include all committed owner principal while zero-commitment cash stays withdrawable', async () => {

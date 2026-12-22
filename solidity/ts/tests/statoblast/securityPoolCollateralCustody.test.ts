@@ -161,7 +161,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		expect(await collateralBalance(address)).toBe(300n)
 	})
 
-	test('the inherited fork question stays pending until its own checkpoint after the child response window', async () => {
+	test('any checkpoint after the child response window reserves the inherited fork question, before it is registered', async () => {
 		await mint(nativePool, 100n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 100] }))
 		const deadline = 100 + 3 * 24 * 60 * 60
@@ -170,7 +170,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await checkpoint(1n, deadline)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
 		await checkpoint(1n, deadline + 1)
-		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
+		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([0n, 0n])
 		await register(childPool, 1n, 1n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointQuestion', args: [childPool, deadline + 1] }))
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([0n, 0n])

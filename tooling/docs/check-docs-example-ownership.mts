@@ -15,14 +15,14 @@ export async function assertAccountingExampleOwnership(): Promise<void> {
 async function assertExplanationPagesDelegateToReference(): Promise<void> {
 	const escalationGameHtml = await readFile('docs/explanation/escalation-game.html', 'utf8')
 	const feesHtml = await readFile('docs/explanation/fees.html', 'utf8')
-	const liquidationsHtml = await readFile('docs/explanation/liquidations.html', 'utf8')
+	const coverageHtml = await readFile('docs/explanation/coverage.html', 'utf8')
 	const collateralRepairAuctionsHtml = await readFile('docs/explanation/collateral-repair-auctions.html', 'utf8')
 	assert.match(escalationGameHtml, /href="\.\.\/reference\/contracts\/escalationgame\.html#winning-deposit-payout"/, 'escalation explanation must delegate the exact payout to the EscalationGame reference')
 	assert.match(escalationGameHtml, /href="\.\.\/reference\/contracts\/escalationgame\.html#required-support-threshold"/, 'escalation explanation must delegate the attrition curve to the EscalationGame reference')
 	assert.doesNotMatch(escalationGameHtml, /class="equation"/, 'escalation explanation must not repeat the attrition formula')
 	assert.match(feesHtml, /href="\.\.\/reference\/contracts\/questionledger\.html#fee-custody-and-vesting"/, 'fees explanation must delegate fee vesting to the question ledger reference')
 	assert.doesNotMatch(feesHtml, /class="equation"/, 'fees explanation must not repeat the annualization formula')
-	assert.match(liquidationsHtml, /href="\.\.\/reference\/contracts\/securitypoolfactory\.html#liquidation-bounds"/, 'liquidation explanation must delegate liquidation details to the security pool reference')
+	assert.match(coverageHtml, /href="\.\.\/reference\/contracts\/securitypoolfactory\.html#coverage-and-fees"/, 'coverage explanation must delegate the coverage and fee formulas to the security pool reference')
 	assert.match(collateralRepairAuctionsHtml, /href="\.\.\/reference\/contracts\/questionforker\.html#repair-auctions"/, 'collateral repair auction explanation must delegate lot pricing to the security pool auction reference')
 	assert.doesNotMatch(collateralRepairAuctionsHtml, /class="equation"/, 'collateral repair auction explanation must not repeat the auction allocation formula')
 }

@@ -20,7 +20,7 @@ const abi = parseAbi([
 	'function collateralCustody() view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function additionalMintCapacityRawCollateral() view returns (uint256)',
-	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
+	'function totals() view returns (uint256 rep,uint256 commitment,uint256 covered)',
 	'function snapshotQuestion(address pool) view returns ((uint256 outcomeSupplyAttoShares,uint256 questionCash,uint48 poolTime) snapshot)',
 ])
 
@@ -99,7 +99,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 		mintingCapacityRawCollateral: cash + remainingCapacity,
 		totalPoolHeldAttoRep: requireBigintValue(totals[0], 'total REP'),
 		totalUnderwritingLimitRawCollateral: requireBigintValue(totals[1], 'total commitment'),
-		healthyUnderwritingLimitRawCollateral: requireBigintValue(totals[2], 'commitment backed by REP'),
+		coveredUnderwritingLimitRawCollateral: requireBigintValue(totals[2], 'commitment backed by REP'),
 		lastFeeCheckpointNativeTime: feeTime,
 		linearFee,
 		feeEndTimestamp: feeEnd,

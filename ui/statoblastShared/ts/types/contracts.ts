@@ -24,7 +24,7 @@ export type ForkAuctionAction =
 	| 'settleForkedEscalation'
 	| 'forkUniverse'
 type CollateralRepairAuctionSettlementMode = 'claim' | 'mixed' | 'refund'
-type OracleQueueOperation = 'liquidation' | 'withdrawRep' | 'setVaultUnderwritingLimit' | 'vaultOperations'
+type OracleQueueOperation = 'withdrawRep' | 'setVaultUnderwritingLimit' | 'vaultOperations'
 type StagedOracleExecutionResult = {
 	errorMessage: string | undefined
 	operation: OracleQueueOperation
@@ -131,7 +131,7 @@ export type ListedQuestionLedger = {
 		feeEndTimestamp: bigint
 		lastFeeCheckpointNativeTime: bigint
 	}
-	healthyUnderwritingLimitRawCollateral: bigint
+	coveredUnderwritingLimitRawCollateral: bigint
 	hasEscalationGame: boolean
 	hasReachedNonDecision?: boolean | undefined
 	initialReportingResponseWindow?: bigint | undefined

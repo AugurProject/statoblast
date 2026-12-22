@@ -16,6 +16,7 @@ import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
+import { SecurityPoolForkSplitMath as ForkSplitMath } from './SecurityPoolForkSplitMath.sol';
 
 /// @notice One owner choice and one shared migration per actual native fork.
 /// @dev No operation enumerates questions, owners, bidders or previous forks.
@@ -28,14 +29,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	using SecurityPoolQuestionMap for SecurityPoolQuestionMap.Store;
 
 	/// @dev Owners choose a branch for this long once a fork's phases start.
-	uint256 private constant FORK_CHOICE_TIME = 8 weeks;
-	/// @dev Branches recapitalize for this long after the choice deadline.
+	uint256 private constant FORK_CHOICE_TIME = 7 weeks;
+	/// @dev Choices stay closed while `ForkBranchOracle` finds out whether the market confirms a branch, so nobody can
+	/// wait for a failed confirmation and then choose a false branch. A pool that was active at the fork prices in the
+	/// oracle's own week. A later one starts after it and reads the finished result.
+	uint256 private constant FORK_PRICING_TIME = 1 weeks;
+	/// @dev Branches recapitalize for this long after the pricing deadline.
 	uint256 private constant FORK_RECAPITALIZATION_TIME = 1 weeks;
-	/// @notice Commitment that chose a branch carries unchosen commitment's collateral only while all the collateral it
-	/// carries stays within this share of the REP the security multiplier requires behind it.
-	/// @dev Choosing a false branch forfeits that REP to move the collateral, so this share leaves a 40% fall in the
-	/// REP price before it pays. It never reduces the commitment's own share of the collateral.
-	uint256 public constant CARRIED_COLLATERAL_LIMIT_BPS = 6_000;
 
 	/// @dev Each coordinator clone binds its security pool, Zoltar and the origin universe as ABI words.
 	uint256 private constant BINDING_WORDS = 3;
@@ -127,7 +127,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return (clock.inheritedTime, clock.activatedAt, clock.stage == BranchStage.Active);
 	}
 
-	/// @dev `parentCash` is a projection from the choices so far until the choice window closes, then final.
+	/// @dev `parentCash` is a projection from the choices so far until pricing closes, then final.
 	function branches(uint256 universeId) external view returns (uint256 parent, uint256 outcome, uint256 chosenPledgedAttoRep, uint256 chosenCommitment, uint256 parentCash, bool prepared, bool started, SecurityPoolRepairAuction repairAuction, uint64 fixedRoot) {
 		Branch storage branch = branchData[universeId];
 		BranchStage stage = universeClocks[universeId].stage;
@@ -140,7 +140,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	/// @notice A universe's own fork cannot start its choice clock until the branch is active.
-	/// Freezing is lazy and never changes the schedule. Both windows exclude their closing second.
+	/// Freezing is lazy and never changes the schedule. Every window excludes its closing second.
 	function getForkSchedule(uint256 universeId) public view returns (ForkSchedule memory schedule) {
 		schedule.forkTime = zoltar().getForkTime(universeId);
 		UniverseClock memory clock = universeClocks[universeId];
@@ -150,9 +150,12 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			return schedule;
 		}
 		schedule.choiceDeadline = Math.max(schedule.forkTime, clock.activatedAt) + FORK_CHOICE_TIME;
-		schedule.activationDeadline = schedule.choiceDeadline + FORK_RECAPITALIZATION_TIME;
+		schedule.pricingDeadline = schedule.choiceDeadline + FORK_PRICING_TIME;
+		schedule.activationDeadline = schedule.pricingDeadline + FORK_RECAPITALIZATION_TIME;
 		if (block.timestamp < schedule.choiceDeadline) {
 			schedule.phase = ForkPhase.Choosing;
+		} else if (block.timestamp < schedule.pricingDeadline) {
+			schedule.phase = ForkPhase.Pricing;
 		} else if (block.timestamp < schedule.activationDeadline) {
 			schedule.phase = ForkPhase.Recapitalizing;
 		} else {
@@ -180,6 +183,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return getForkSchedule(universeId).choiceDeadline;
 	}
 
+	function getForkPricingDeadline(uint256 universeId) external view returns (uint256) {
+		return getForkSchedule(universeId).pricingDeadline;
+	}
+
 	function getForkRecapitalizationDeadline(uint256 universeId) external view returns (uint256) {
 		return getForkSchedule(universeId).activationDeadline;
 	}
@@ -189,8 +196,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(schedule.choiceDeadline != 0, 'Fork schedule unavailable');
 	}
 
-	function _afterChoice(uint256 universeId) private view {
-		require(_scheduledFork(universeId).phase != ForkPhase.Choosing, 'Fork choices still open');
+	function _afterPricing(uint256 universeId) private view {
+		require(_scheduledFork(universeId).phase >= ForkPhase.Recapitalizing, 'Fork branch pricing still open');
 	}
 
 	/// @dev A child's own native fork cannot close its parent's preparation window.
@@ -333,29 +340,20 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
 	}
 
-	/// @notice Source collateral no branch may carry. It stays locked in settlement and nobody can withdraw it.
-	/// Rounding can lock up to one more raw unit per chosen branch.
-	/// @dev A projection from the choices so far until the choice window closes, then final.
-	function lockedForkCash(uint256 source) external view returns (uint256) {
-		Fork storage fork = forks[source];
-		return fork.cash - _carriedCash(source, fork.chosenCommitment);
-	}
-
+	/// @dev The part of the parent's collateral that `branch` carries. The result is final once pricing closes, never
+	/// exceeds the parent's collateral in total and does not depend on the order in which branches start. Source
+	/// collateral no branch carries stays locked in settlement and nobody can withdraw it. Rounding can lock up to one
+	/// more raw unit per chosen branch.
 	function _parentCash(Branch storage branch) private view returns (uint256) {
-		return _carriedCash(branch.parent, branch.chosenCommitment);
-	}
-
-	/// @dev Source collateral that moves with `commitment`, a part of the commitment that chose a branch. The result is
-	/// final once the choice window closes. Every term is linear in `commitment`, so each branch carries the same
-	/// collateral per unit of commitment and no operation enumerates branches.
-	function _carriedCash(uint256 source, uint256 commitment) private view returns (uint256) {
+		uint256 commitment = branch.chosenCommitment;
 		if (commitment == 0) return 0;
-		Fork storage fork = forks[source];
-		uint256 ownShare = Math.mulDiv(fork.cash, commitment, fork.commitment);
-		// The commitment that chose shares the whole collateral. Rounding down here keeps all branches within `fork.cash`.
-		uint256 chosenShare = Math.mulDiv(fork.cash, commitment, fork.chosenCommitment);
-		uint256 limit = Math.mulDiv(commitment, securityPool().underwriterLedger(source).securityMultiplierBps() * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
-		return Math.max(ownShare, Math.min(chosenShare, limit));
+		uint256 source = branch.parent;
+		Fork storage parentFork = forks[source];
+		ForkSplitMath.Fork memory fork = ForkSplitMath.Fork({ cash: parentFork.cash, commitment: parentFork.commitment, chosen: parentFork.chosenCommitment, securityMultiplierBps: securityPool().statoblastSecurityMultiplierBps() });
+		uint256 confirmed = securityPool().factory().forkBranchOracle().confirmedBranch(source);
+		if (confirmed == 0) return ForkSplitMath.unconfirmedCash(fork, commitment);
+		if (confirmed == zoltar().getChildUniverseId(source, branch.outcome)) return ForkSplitMath.confirmedCash(fork, commitment);
+		return ForkSplitMath.opposingCash(fork, commitment, branchData[confirmed].chosenCommitment);
 	}
 
 	/// @dev Unprepared -> Prepared. The parent is frozen. Bind the inherited clock
@@ -405,12 +403,12 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		_startBranch(child);
 	}
 
-	/// @dev Prepared -> Started after choice closes. Split the source REP once,
+	/// @dev Prepared -> Started after pricing closes. Split the source REP once,
 	/// fund chosen positions and auction or burn the remaining inventory.
 	function _startBranch(uint256 child) private {
 		Branch storage branch = branchData[child];
 		if (universeClocks[child].stage >= BranchStage.Started) return;
-		_afterChoice(branch.parent);
+		_afterPricing(branch.parent);
 		Fork storage fork = forks[branch.parent];
 		universeClocks[child].stage = BranchStage.Started;
 		SecurityPoolUnderwriterLedger childCapital = securityPool().underwriterLedger(child);
@@ -498,10 +496,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		// No inherited reporting time elapses while the branch is in preparation.
 		universeClocks[child].activatedAt = CheckedCast.toUint48(block.timestamp);
 		_initializeChildSettlement(child, branch, parentCash, raisedCollateral);
-		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral);
+		SecurityPoolUnderwriterLedger childCapital = securityPool().underwriterLedger(child);
+		childCapital.finishForkImport(parentCash + raisedCollateral);
 		universeClocks[child].stage = BranchStage.Active;
 		securityPool().activateForkChild(child);
-		securityPool().underwriterLedger(child).recordActivationPrice();
+		// The fork decided some claims. Reserve them now that the child's clock runs, so they neither use coverage nor hold
+		// providers. The fork seal does this for a child that has itself forked.
+		if (zoltar().getForkTime(child) == 0) childCapital.checkpoint();
 		emit BranchActivated(child, parentCash + raisedCollateral);
 	}
 

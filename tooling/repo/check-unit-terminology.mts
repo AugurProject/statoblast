@@ -25,11 +25,6 @@ const serializedAtomicStringAllowlist = new Set([
 	'augurScan/tests/integration/semantic-state.test.ts',
 	'augurScan/tests/unit/operations.test.ts',
 	'augurScan/tests/unit/snapshots.test.ts',
-	'bots/liquidator/scripts/serve-dashboard-fixture.mts',
-	'bots/liquidator/tests/config/settings.test.ts',
-	// Security pool instructions serialize exact atomic integers as decimal strings.
-	'bots/liquidator/tests/config/security-pool-instructions.test.ts',
-	'bots/liquidator/README.md',
 	'docs/mainnet-deployment-addresses.json',
 	'docs/sepolia-deployment-addresses.json',
 	'docs/mainnet-no-deployment-addresses.json',
@@ -40,7 +35,7 @@ const serializedAtomicStringAllowlist = new Set([
 const textFilePattern = /\.(?:css|html|json|md|mts|sol|ts|tsx)$/
 const legacyTerminology = /pool[ -]?ownership|poolOwnership|unpaidEthFees|feesOwedToVaults|completeSetCollateral|cashToShares|sharesToCash|pool-level REP|selectedVaultAddress|ChildPoolRepSwept|poolRepAtForkAttoRep|poolRepAmountAttoRep|resultingChildPoolRepBalanceAttoRep|\b(?:wei|gwei)\b|seiz(?:e|ed|ing)[^\n]{0,24}REP/i
 const missingAtomicSuffixIdentifiers =
-	/\b(?:ethBalance|wethBalance|requestPriceEthCost|getRequestPriceEthCost|getQueuedOperationEthCost|ethCost|queuedOperationEthCost|totalAccruedFees|requiredEthCost|walletEthBalance|liquidationMaxAmount|netProfitWeth|winningEth|candidateWinningEth|activeCumulativeEth|provisionalEthRaised|acceptedEth|profitBeforeGasWeth|wethRefund|expectedEth|initialWeth|pendingReportMaxSettlementBaseFee|calculateOracleMinimumWethReport|snapshotDenominator|snapshotPoolHeldRepBalanceAttoRep|snapshotPoolHeldRepBalanceBackingUnits)\b/
+	/\b(?:ethBalance|wethBalance|requestPriceEthCost|getRequestPriceEthCost|getQueuedOperationEthCost|ethCost|queuedOperationEthCost|totalAccruedFees|requiredEthCost|walletEthBalance|netProfitWeth|winningEth|candidateWinningEth|activeCumulativeEth|provisionalEthRaised|acceptedEth|profitBeforeGasWeth|wethRefund|expectedEth|initialWeth|pendingReportMaxSettlementBaseFee|calculateOracleMinimumWethReport|snapshotDenominator|snapshotPoolHeldRepBalanceAttoRep|snapshotPoolHeldRepBalanceBackingUnits)\b/
 const formattedAtomicStringField = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*\??:\s*string\b/
 const humanDecimalUnderAtomicKey = /["'][A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*["']\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
 const humanDecimalUnderAtomicProperty = /\b[A-Za-z_$][A-Za-z0-9_$]*(?:AttoEth|AttoRep|AttoShares|RawCollateral)[A-Za-z0-9_$]*\s*:\s*["'](?:0|[1-9]\d*)(?:\.\d+)?["']/
@@ -56,7 +51,6 @@ const ambiguousVaultActorTerminology = /\b(?:REP vaults|vault users)\b/i
 const vaultContainerActingAsCaller = /\bvault(?:s)? (?:stages?|claims?|invokes?|calls?|can (?:lock|report)|as caller)\b/i
 const unsuffixedAtomicEthEquationSymbol = /(?:data-source="[^"]*|<mi>)(?:rawEthBalance|explicitSurplus)(?!AttoEth)\b/
 const ambiguousParentEscalationTerminology = /\b(?:parent[- ]locks?|parent escalation[- ]locks?|unresolved[- ]locks?|escalation[- ]lock accounting)\b/i
-const ambiguousLiquidationBackingTerminology = /\b(?:target-assigned rescue collateral|seize the rescue deposit)\b/i
 const ambiguousPoolHeldRepTerminology = /(?<!-)\bpool REP\b/i
 const ambiguousSettlementCollateralTerminology = /\b(?:open-interest|parent) collateral\b/i
 const uiEscrowAccountingAlias = /\b(?:escalationEscrowedAttoRep|connectedWalletEscrowedAttoRep)\b/
@@ -64,7 +58,6 @@ const uiDirectRepCollateralRepairAuctionClaimAlias = /\b(?:child-pool(?:-held)? 
 const docsDirectRepCollateralRepairAuctionClaimAlias = /\bbought locked REP and security commitments\b/i
 const invalidQuestionLedgerInterfaceCapacityUnits = /Capacity ownership[^\n]*denominated in attoETH|REP backing units, commitments and fees use attoETH|assignFinalizedAuctionFees\(address vault, uint256 amountAttoEth/
 const capacityOwnershipIdentifierWithAttoEthUnits = /\b(?:capacityOwnership|CapacityOwnership)[A-Za-z0-9]*AttoEth\b/
-const legacyLiquidatorCoverageModel = /\b(?:coverageCommitment|CoverageCommitment|totalCoverageCommitmentAttoEth|initiatorVault)\b|coverage commitment/i
 const uiLegacyDisputeStakeCopy = /\b(?:Total side stake|Your side stake|Total stake|Your stake|current stakes|escrow attributed to this vault)\b/i
 const pathSpecificForbidden = new Map<string, RegExp>([
 	['bots/shared/src/monitoring/market-consensus.ts', /\bminimum(?:Ask|Bid)DepthEthPerSource\b/],
@@ -77,7 +70,6 @@ const pathSpecificForbidden = new Map<string, RegExp>([
 	],
 	['docs/explanation/open-oracle.html', /\b(?:[A-Za-z_$][A-Za-z0-9_$]*Atomic[A-Za-z0-9_$]*|priorityFeeReport|baseFeeReport|openInterestReport|initialWethReport)\b/],
 	['docs/explanation/escalation-game.html', /\b(?:currentCarryTotal|effectiveInheritedUnresolvedTotal|localUnresolvedTotal)\b/],
-	['docs/explanation/liquidations.html', /\bbonusRepQuote\b/],
 	['docs/explanation/collateral-repair-auctions.html', /\b(?:postAuctionEffectiveOutcomeBalance|preAuctionOutcomeBalance)\b/],
 	['solidity/contracts/statoblast/escalation/EscalationGame.sol', /\b(?:attritionCost|forkCarryInitialBacking|minimumBacking|sourceRetainedAmount|inheritedUnresolvedTotal|directlyClaimedPrincipal|_getEffectiveInheritedUnresolvedTotal)\b/],
 	['bots/shared/src/monitoring/constant-product-markets.ts', /\bethReceived\b/],
@@ -105,7 +97,6 @@ if (!unsuffixedAtomicEthEquationSymbol.test('<math data-source="rawEthBalance = 
 if (!docsDirectRepCollateralRepairAuctionClaimAlias.test('participants claim their bought locked REP and security commitments')) throw new Error('Unit terminology checker negative fixture did not detect obsolete collateral-repair-auction settlement terminology')
 if (!invalidQuestionLedgerInterfaceCapacityUnits.test('function assignFinalizedAuctionFees(address vault, uint256 amountAttoEth, uint256 feeIndex)')) throw new Error('Unit terminology checker negative fixture did not detect attoETH capacity ownership in IQuestionLedger')
 if (!capacityOwnershipIdentifierWithAttoEthUnits.test('const capacityOwnershipTransferAttoEth = 1n')) throw new Error('Unit terminology checker negative fixture did not detect an attoETH capacity-ownership identifier')
-if (!legacyLiquidatorCoverageModel.test('totalCoverageCommitmentAttoEth')) throw new Error('Unit terminology checker negative fixture did not detect the legacy liquidator coverage model')
 
 if (!legacyTerminology.test('1 wei') || !legacyTerminology.test('1 gwei')) throw new Error('Unit terminology checker accepted non-SI ETH units')
 if (legacyTerminology.test('1 ETH 1 nanoETH 1 nano ETH 1 REP 1 nanoREP 1 nano REP')) throw new Error('Unit terminology checker rejected SI token units')
@@ -136,7 +127,6 @@ for (const path of sourceFiles) {
 	if (path.startsWith('docs/') && vaultContainerActingAsCaller.test(source)) failures.push(`${path}: presents a vault accounting container as a caller`)
 	if (path.startsWith('docs/') && unsuffixedAtomicEthEquationSymbol.test(source)) failures.push(`${path}: contains an unsuffixed atomic ETH symbol in a documentation equation`)
 	if (path !== terminologyCheckPath && ambiguousParentEscalationTerminology.test(source)) failures.push(`${path}: uses an ambiguous parent escalation-lock alias`)
-	if (path !== terminologyCheckPath && ambiguousLiquidationBackingTerminology.test(source)) failures.push(`${path}: describes target-assigned REP backing as rescue collateral or seizure`)
 	if (path !== terminologyCheckPath && ambiguousPoolHeldRepTerminology.test(source)) failures.push(`${path}: uses pool REP instead of pool-held REP`)
 	if ((path.startsWith('docs/') || /^ui\/(?:coreShared|zoltarShared|statoblastShared|zoltar|statoblast|trading|openoracle)\/ts\/copy\//.test(path)) && ambiguousSettlementCollateralTerminology.test(source)) failures.push(`${path}: uses generic open-interest or parent collateral instead of settlement collateral`)
 	if (/^ui\/(?:coreShared|zoltarShared|statoblastShared|zoltar|statoblast|trading|openoracle)\/ts\//.test(path) && uiEscrowAccountingAlias.test(source)) failures.push(`${path}: uses escrow mechanics terminology for the dispute-staked REP accounting state`)
@@ -144,7 +134,6 @@ for (const path of sourceFiles) {
 	if (path === 'docs/explanation/statoblast.html' && docsDirectRepCollateralRepairAuctionClaimAlias.test(source)) failures.push(`${path}: describes collateral-repair-auction settlement as direct locked REP and undefined security commitments`)
 	if (path === 'solidity/contracts/statoblast/interfaces/IQuestionLedger.sol' && invalidQuestionLedgerInterfaceCapacityUnits.test(source)) failures.push(`${path}: describes attoREP capacity ownership as attoETH or uses obsolete commitment units`)
 	if (path !== terminologyCheckPath && capacityOwnershipIdentifierWithAttoEthUnits.test(source)) failures.push(`${path}: uses attoETH units in a capacity-ownership identifier; use attoREP for ownership or an explicit debt/capacity-value name`)
-	if (path.startsWith('bots/liquidator/') && legacyLiquidatorCoverageModel.test(source)) failures.push(`${path}: uses the removed fixed-coverage liquidator model`)
 	if (/^ui\/(?:coreShared|zoltarShared|statoblastShared|zoltar|statoblast|trading|openoracle)\/ts\//.test(path) && uiLegacyDisputeStakeCopy.test(source)) failures.push(`${path}: uses stake or escrow copy instead of dispute-staked REP`)
 	if (pathSpecificForbidden.get(path)?.test(source)) failures.push(`${path}: contains an atomic or command identifier without canonical naming`)
 }

@@ -28,10 +28,6 @@ export function mergeMarketObservations(existing: readonly MarketConsensusObserv
 	return merged.filter(observation => observation.observedAt <= now && now - observation.observedAt <= maximumAgeMilliseconds).slice(-MAXIMUM_RETAINED_OBSERVATIONS)
 }
 
-export function marketObservationsForAsset(observations: readonly MarketConsensusObservation[], assetId: string, chainId: number) {
-	return observations.filter(observation => observation.chainId === chainId && observation.assetId.toLowerCase() === assetId.toLowerCase())
-}
-
 export async function clearOrphanedDexEvidenceForHeadReplacement(
 	previous: { hash: string | undefined; number: bigint | undefined },
 	current: { hash: string; number: bigint },

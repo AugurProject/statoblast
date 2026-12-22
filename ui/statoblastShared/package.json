@@ -429,10 +429,6 @@
 			"bun": "./ts/copy/collateral.ts",
 			"default": "./js/copy/collateral.js"
 		},
-		"./features/security-pools/components/SecurityPoolTakeover.js": {
-			"bun": "./ts/features/security-pools/components/SecurityPoolTakeover.tsx",
-			"default": "./js/features/security-pools/components/SecurityPoolTakeover.js"
-		},
 		"./features/security-pools/components/SecurityPoolSharedFork.js": {
 			"bun": "./ts/features/security-pools/components/SecurityPoolSharedFork.tsx",
 			"default": "./js/features/security-pools/components/SecurityPoolSharedFork.js"

@@ -14,12 +14,14 @@ const reporters = getAddress('0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB')
 const index = getAddress('0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC')
 const streams = getAddress('0xDDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd')
 const feed = getAddress('0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE')
+const branchOracle = getAddress('0x6666666666666666666666666666666666666666')
 const emitter = { address: factory, kind: 'securityPoolFactory', label: 'Question factory', provenance: 'test' }
 const event = { name: 'DeployQuestionLedger', status: 'decoded' as const, arguments: { questionLedger: pool, universeId: 0n }, summary: 'Question created' }
 // Each read names the contract it must be asked of; `securityPool` and `underwriterLedger` are back-references answered by several components.
 const readTargets: Readonly<Record<string, readonly string[]>> = {
 	securityPoolOf: [factory],
 	factory: [securityPool],
+	forkBranchOracle: [factory],
 	forkController: [securityPool],
 	collateralCustody: [securityPool],
 	reporters: [securityPool],
@@ -36,7 +38,7 @@ const reader =
 	(overrides: Readonly<Record<string, unknown>> = {}): StateRead =>
 	async (address, abi, name, args = []) => {
 		encodeFunctionData({ abi, functionName: name, args })
-		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkController: controller, collateralCustody: settlement, reporters, settlementAuthority: settlement, claimLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
+		const values: Readonly<Record<string, unknown>> = { securityPoolOf: securityPool, factory, forkBranchOracle: branchOracle, forkController: controller, collateralCustody: settlement, reporters, settlementAuthority: settlement, claimLedger, commitmentIndex: index, feeStreams: streams, universeId: 0n, ...overrides }
 		if (name === 'securityPoolOf') expect(args).toEqual([pool])
 		expect(readTargets[name]).toContain(address)
 		// The claim ledger's authority is the settlement contract; every other back-reference is the security pool.
@@ -55,6 +57,7 @@ test('question factory deployment discovers authenticated security pool and shar
 	expect(await discoverSecurityPoolEventDependencies(emitter, event, reader())).toEqual([
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
+		{ address: branchOracle, kind: 'forkBranchOracle', label: 'Fork Branch Oracle' },
 		{ address: settlement, kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
 		{ address: claimLedger, kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },
@@ -63,6 +66,7 @@ test('question factory deployment discovers authenticated security pool and shar
 })
 
 for (const [override, value, error] of [
+	['forkBranchOracle', zeroAddress, 'fork branch oracle'],
 	['collateralCustody', zeroAddress, 'settlement binding'],
 	[`securityPool:${settlement}`, pool, 'settlement binding'],
 	['claimLedger', zeroAddress, 'claim ledger binding'],
@@ -120,6 +124,7 @@ test('a questionless pool deployment discovers every component and the origin ca
 	expect(await discoverSecurityPoolEventDependencies(emitter, deployed, reader({ originUniverseId: 0n }))).toEqual([
 		{ address: securityPool, kind: 'securityPool', label: 'Security Pool' },
 		{ address: controller, kind: 'securityPoolForkCoordinator', label: 'Security Pool Fork Coordinator' },
+		{ address: branchOracle, kind: 'forkBranchOracle', label: 'Fork Branch Oracle' },
 		{ address: settlement, kind: 'securityPoolCollateralCustody', label: 'Security Pool Settlement' },
 		{ address: claimLedger, kind: 'securityPoolClaimLedger', label: 'Claim Ledger' },
 		{ address: reporters, kind: 'securityPoolReporterLedger', label: 'Security Pool Reporter Ledger' },

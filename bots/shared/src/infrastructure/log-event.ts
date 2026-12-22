@@ -1,4 +1,4 @@
-export type BotName = 'arbitrager' | 'chaos' | 'liquidator'
+export type BotName = 'arbitrager' | 'chaos'
 
 /**
  * `info` is routine progress, `warning` a skipped or degraded step the bot tolerates and retries on its own, and

@@ -1,6 +1,6 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { addressCloneBindings, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { boundCloneRuntimeCode, capitalCloneBindings, commitmentIndexCloneBindings, feeStreamsCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { priceFeedCloneBindings } from '../../testSupport/boundClones'
 import { decodeEventLog, getAddress, parseAbiItem, toFunctionSelector, zeroAddress, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
@@ -158,7 +158,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		expect(await owner().readContract({ ...streams, functionName: 'rewardDuration', args: [1] })).toBe(streamArgs[1])
 		expect(await owner().readContract({ ...index, functionName: 'nextBatch' })).toBe(2n)
 		for (const [address, implementation, bindings] of [
-			[index.address, indexImplementation, addressCloneBindings(childLedger)],
+			[index.address, indexImplementation, commitmentIndexCloneBindings({ underwriterLedger: childLedger, securityMultiplierBps: fixture.base.statoblastSecurityMultiplierBps })],
 			[streams.address, streamsImplementation, feeStreamsCloneBindings({ underwriterLedger: childLedger, purchaseFeePeriod: streamArgs[0], resolutionFeePeriod: streamArgs[1] })],
 		] as const) {
 			expect((await owner().getCode({ address }))?.toLowerCase()).toBe(boundCloneRuntimeCode(implementation, bindings).toLowerCase())

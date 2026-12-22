@@ -1,6 +1,6 @@
 import type { SQL } from 'bun'
 import { capitalPositionRisk } from '../operations.ts'
-import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, liquidationRows } from '../repositories/capital.ts'
+import { underwriterLedgerRows, capitalOwnerEventRows, capitalPositionHistoryRows, capitalPositionRows, reportOperationRows } from '../repositories/capital.ts'
 import { detailPage, paged, protocolCursorFor, protocolCursorForRequest } from './entity-details.ts'
 import { ApiRequestError, evmAddress, json, jsonRecord, postgresBigint, routeInteger } from './shared.ts'
 import { operationsAsOfForContinuations } from './snapshot.ts'
@@ -22,16 +22,16 @@ const underwriterLedger = (row: Record<string, unknown>): Record<string, unknown
 
 /** The risk catalog's capital half: every ledger and the positions most at risk at the snapshot block. */
 export const capitalRiskOverview = async (sql: SQL, chainId: number, snapshotBlock: string, limit = 100) => {
-	const [positions, ledgers, liquidations] = await Promise.all([
+	const [positions, ledgers, reportOperations] = await Promise.all([
 		capitalPositionRows(sql, { chainId, snapshotBlock, limit, offset: 0 }),
 		underwriterLedgerRows(sql, chainId, snapshotBlock),
-		liquidationRows(sql, { chainId, snapshotBlock, page: { block: snapshotBlock, log: 2_147_483_647, tx: `0x${'f'.repeat(64)}`, limit: 25 } }),
+		reportOperationRows(sql, { chainId, snapshotBlock, page: { block: snapshotBlock, log: 2_147_483_647, tx: `0x${'f'.repeat(64)}`, limit: 25 } }),
 	])
 	return {
 		underwriterLedgers: ledgers.map(underwriterLedger),
 		capitalPositions: positions.map(capitalPosition),
 		capitalPositionTotal: Number(positions[0]?.['total'] ?? 0),
-		recentLiquidations: liquidations,
+		recentReportOperations: reportOperations,
 	}
 }
 
@@ -91,15 +91,15 @@ export const capitalDetailResponse = async (sql: SQL, parts: readonly string[], 
 	})
 }
 
-export const liquidationCatalogResponse = async (sql: SQL, url: URL): Promise<Response> => {
+export const reportOperationCatalogResponse = async (sql: SQL, url: URL): Promise<Response> => {
 	const { chainId } = snapshotCatalogRequest(url)
 	const ledger = evmAddress(url.searchParams.get('ledger'), 'ledger')
 	const owner = evmAddress(url.searchParams.get('owner'), 'owner')
 	const identity = JSON.stringify({ ledger, owner })
-	const cursor = protocolCursorForRequest(url, chainId, 'liquidations', identity)
+	const cursor = protocolCursorForRequest(url, chainId, 'report-operations', identity)
 	const asOf = await operationsAsOfForContinuations(sql, chainId, cursor === undefined ? [] : [cursor.snapshot], postgresBigint(url.searchParams.get('atBlock'), 'atBlock'))
 	const snapshotBlock = String(asOf['blockNumber'])
-	const page = detailPage(url, chainId, 'liquidations', identity, asOf, cursor)
-	const rows = await liquidationRows(sql, { chainId, snapshotBlock, ledger, owner, page: { ...page.position, limit: page.queryLimit } })
-	return json({ chainId, asOf, filters: { ledger, owner }, data: paged(rows, page.limit, row => protocolCursorFor(chainId, 'liquidations', identity, asOf, row)) })
+	const page = detailPage(url, chainId, 'report-operations', identity, asOf, cursor)
+	const rows = await reportOperationRows(sql, { chainId, snapshotBlock, ledger, owner, page: { ...page.position, limit: page.queryLimit } })
+	return json({ chainId, asOf, filters: { ledger, owner }, data: paged(rows, page.limit, row => protocolCursorFor(chainId, 'report-operations', identity, asOf, row)) })
 }

@@ -11,8 +11,9 @@ abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
 	uint256 internal lastNode;
 	// Leaves hold one position; internal nodes aggregate principal and commitment.
-	// Fee balances may remain lazy on internal nodes. Only a
-	// detached leaf is ever marked released.
+	// Fee balances may remain lazy on internal nodes. `collateralFees` divides by
+	// commitment and `repFees` by REP, because an underbacked position earns only on
+	// the commitment its REP backs. Only a detached leaf is ever marked released.
 	struct Node {
 		uint256 parent;
 		uint256 left;
@@ -20,6 +21,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 rep;
 		uint256 commitment;
 		uint128 collateralFees;
+		uint128 repFees;
 		uint256 lowestMaxHealthyPrice;
 		uint256 highestMaxHealthyPrice;
 		uint96 positionId;
@@ -32,7 +34,6 @@ abstract contract SecurityPoolCommitmentTree {
 		uint96 batch;
 		uint256 node;
 		bool releasedRepClaimed;
-		uint64 lastRestoredHealthyEpoch;
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
@@ -168,16 +169,76 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(replacement);
 	}
 
-	function _healthyAmount(uint256 cursor, uint256 price, bool retained) internal view returns (uint256 amount) {
+	/// @dev One tree split at a price. Fully backed leaves are a suffix of the price order and the others a prefix, so
+	/// only the path that crosses the boundary descends.
+	struct Coverage {
+		uint256 fullyBacked;
+		uint256 fullyBackedTarget;
+		uint256 partlyBackedRep;
+		uint256 partlyBackedCommitment;
+		uint256 partlyBackedTarget;
+	}
+
+	function _coverage(uint256 cursor, uint256 price) internal view returns (Coverage memory result) {
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (retained && node.targetCommitment == 0) return amount;
-			if (node.lowestMaxHealthyPrice >= price) return amount + (retained ? node.targetCommitment : node.commitment);
-			if (node.highestMaxHealthyPrice < price) return amount;
+			if (node.lowestMaxHealthyPrice >= price) {
+				_addFullyBacked(result, node);
+				return result;
+			}
+			if (node.highestMaxHealthyPrice < price) {
+				_addPartlyBacked(result, node);
+				return result;
+			}
 			if (nodes[node.right].lowestMaxHealthyPrice < price) {
+				_addPartlyBacked(result, nodes[node.left]);
 				cursor = node.right;
 			} else {
-				amount += retained ? nodes[node.right].targetCommitment : nodes[node.right].commitment;
+				_addFullyBacked(result, nodes[node.right]);
+				cursor = node.left;
+			}
+		}
+	}
+
+	function _addFullyBacked(Coverage memory result, Node storage node) private view {
+		result.fullyBacked += node.commitment;
+		result.fullyBackedTarget += node.targetCommitment;
+	}
+
+	function _addPartlyBacked(Coverage memory result, Node storage node) private view {
+		result.partlyBackedRep += node.rep;
+		result.partlyBackedCommitment += node.commitment;
+		result.partlyBackedTarget += node.targetCommitment;
+	}
+
+	/// @dev Credit one tree at the same price split as `_coverage`: `fullyBackedFees` by commitment above the boundary
+	/// and `partlyBackedFees` by REP below it. Each running remainder goes to the last subtree, so nothing is lost.
+	/// The balances are amounts, so a later price cannot reprice them.
+	function _creditCoverage(uint256 cursor, uint256 price, Coverage memory weights, uint256 fullyBackedFees, uint256 partlyBackedFees) internal {
+		while (cursor != 0) {
+			Node storage node = nodes[cursor];
+			if (node.lowestMaxHealthyPrice >= price) {
+				_addFees(node, fullyBackedFees);
+				return;
+			}
+			if (node.highestMaxHealthyPrice < price) {
+				_addRepFees(node, partlyBackedFees);
+				return;
+			}
+			_push(cursor);
+			if (nodes[node.right].lowestMaxHealthyPrice < price) {
+				Node storage left = nodes[node.left];
+				uint256 fees = left.rep == 0 ? 0 : Math.mulDiv(partlyBackedFees, left.rep, weights.partlyBackedRep);
+				_addRepFees(left, fees);
+				partlyBackedFees -= fees;
+				weights.partlyBackedRep -= left.rep;
+				cursor = node.right;
+			} else {
+				Node storage right = nodes[node.right];
+				uint256 fees = Math.mulDiv(fullyBackedFees, right.commitment, weights.fullyBacked);
+				_addFees(right, fees);
+				fullyBackedFees -= fees;
+				weights.fullyBacked -= right.commitment;
 				cursor = node.left;
 			}
 		}
@@ -196,9 +257,21 @@ abstract contract SecurityPoolCommitmentTree {
 			_addFees(right, node.collateralFees - fees);
 			node.collateralFees = 0;
 		}
+		if (node.repFees != 0) {
+			uint256 fees = Math.mulDiv(node.repFees, left.rep, node.rep);
+			_addRepFees(left, fees);
+			_addRepFees(right, node.repFees - fees);
+			node.repFees = 0;
+		}
 	}
 
-	function _addFees(Node storage node, uint256 fees) internal {
+	function _addRepFees(Node storage node, uint256 fees) private {
+		uint256 totalFees = uint256(node.repFees) + fees;
+		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
+		node.repFees = uint128(totalFees);
+	}
+
+	function _addFees(Node storage node, uint256 fees) private {
 		uint256 totalFees = uint256(node.collateralFees) + fees;
 		require(totalFees <= type(uint128).max, 'Fee budget exceeds token domain');
 		node.collateralFees = uint128(totalFees);
@@ -226,14 +299,19 @@ abstract contract SecurityPoolCommitmentTree {
 			path[depth++] = cursor;
 			cursor = nodes[cursor].parent;
 		}
+		uint256 repFees;
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
+			repFees += node.repFees;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftFees = Math.mulDiv(collateralFees, nodes[node.left].commitment, node.commitment);
-			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
+			Node storage left = nodes[node.left];
+			uint256 leftFees = Math.mulDiv(collateralFees, left.commitment, node.commitment);
+			uint256 leftRepFees = repFees == 0 ? 0 : Math.mulDiv(repFees, left.rep, node.rep);
+			(collateralFees, repFees) = child == node.left ? (leftFees, leftRepFees) : (collateralFees - leftFees, repFees - leftRepFees);
 			cursor = child;
 		}
+		collateralFees += repFees;
 	}
 }

@@ -92,7 +92,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(await collateralBalance(fixture.owner(), fixture.securityPool, before.engine)).toBeLessThan(cash)
 	})
 
-	test.each([0, 8])('a permissionless question checkpoint reserves only that question with %i other populated deadlines', async additionalCount => {
+	test.each([0, 8])('a permissionless question checkpoint reserves every claim already final with %i other populated deadlines', async additionalCount => {
 		const owner = fixture.owner()
 		const additional = []
 		for (let index = 1; index <= additionalCount; index++) {
@@ -125,7 +125,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 
 		const state = await settlementState()
 		const secondFrozenId = async () => (await owner.readContract({ abi: claimLedgerArtifact.abi, address: state.claimLedger, functionName: 'question', args: [state.collateralStateId, fixture.secondQuestionId] }))[1]
-		expect(state.frozenStateId).toBe(0n)
+		// The first question became final before the last report, whose checkpoint already reserved its claims.
+		expect(state.frozenStateId).not.toBe(0n)
 		expect(await secondFrozenId()).toBe(0n)
 		const keeper = fixture.other()
 		const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ ...pool(), functionName: 'updateSettlementCollateral' }))
@@ -134,10 +135,11 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		expect(gas).toBeLessThan(1_500_000n)
 		const firstFrozenId = (await settlementState()).frozenStateId
 		expect(firstFrozenId).not.toBe(0n)
-		expect(await secondFrozenId()).toBe(0n)
+		// The second claim is final only in the sparse fixture.
+		expect((await secondFrozenId()) === 0n).toBe(additionalCount !== 0)
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...pool(), functionName: 'updateSettlementCollateral' }))
 		expect((await settlementState()).frozenStateId).toBe(firstFrozenId)
-		expect(await secondFrozenId()).toBe(0n)
+		expect((await secondFrozenId()) === 0n).toBe(additionalCount !== 0)
 		const genesis = fixture.base.genesisUniverse
 		await approveToken(owner, getRepTokenAddress(genesis), getZoltarAddress())
 		await forkUniverse(owner, genesis, fixture.secondQuestionId)

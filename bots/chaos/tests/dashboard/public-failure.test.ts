@@ -6,7 +6,7 @@ import { SignerOperationBusy } from '../../src/runtime/configuration-commit.ts'
 test('signer contention returns recovery copy while raw ownership metadata stays in the protected log', async () => {
 	const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 	try {
-		const error = new ExecutionSignerLockHeldError('Signer', '{"bot":"liquidator","secret":"private-value"}', '/protected/signer.lock')
+		const error = new ExecutionSignerLockHeldError('Signer', '{"bot":"open-oracle-arbitrager","secret":"private-value"}', '/protected/signer.lock')
 		const response = publicFailure('mutation:/api/configuration', error)
 		expect(response.status).toBe(400)
 		expect(await response.json()).toEqual({ error: signerLockConflictMessage(error) })

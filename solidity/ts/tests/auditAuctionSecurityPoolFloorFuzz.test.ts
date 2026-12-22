@@ -140,7 +140,6 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				const fill = expected.fills.get(bid.id) ?? 0n
 				const position = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 				expect({ label, bid: bid.id, principal: position.principal, commitment: position.commitment, claimed: position.claimed }).toEqual({ label, bid: bid.id, principal: fill * expected.attoRepPerLot, commitment: fill * lot, claimed: false })
-				if (fill !== 0n && BigInt(position.liquidationStarted) !== 0n) throw new Error(`winner ${bid.id} is under an adverse observation (${position.liquidationStarted}, ${typeof position.liquidationStarted}) immediately after closing: ${label}`)
 			}
 			// Lazy materialization into each bidder's own account, in random bid order. Whichever of a
 			// bidder's bids comes first moves all its winning lots; the owner also holds an imported position.
@@ -162,27 +161,15 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				order[index] = second
 				order[other] = first
 			}
-			const waitingBids = new Set<bigint>()
 			for (const bid of order) {
-				const id = (await accountOf(bid.bidder)).positionId
-				const lots = expected.fills.get(bid.id) ?? 0n
-				const claim = () => writeContractAndWait(bid.bidder, () => bid.bidder.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
-				if (lots !== 0n && id !== 0n && BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [id] })) !== 0n) {
-					// Lots cannot join a liquidating position, so they wait in their own position (#2087).
-					await claim()
-					waitingBids.add(bid.id)
-					const separate = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isolatedBidPosition', args: [bid.id] })
-					expect(separate).not.toBe(0n)
-					expect(await positionOf(separate)).toMatchObject({ rep: lots * expected.attoRepPerLot, commitment: lots * lot })
-					expect((await repairAuctionPositionOf(context.owner, context.capital, bid.id)).claimed).toBe(false)
-				} else await claim()
+				await writeContractAndWait(bid.bidder, () => bid.bidder.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 			}
 			for (const [slot, bidder] of bidders.entries()) {
 				const base = bases[slot]
 				if (base === undefined) throw new Error('Bidder base missing')
 				const owner = await accountOf(bidder)
-				const won = bids.filter(bid => bid.bidder === bidder && !waitingBids.has(bid.id)).reduce((sum, bid) => sum + (expected.fills.get(bid.id) ?? 0n), 0n)
-				expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [bidder.account.address] })).toBe(BigInt(bids.filter(bid => bid.bidder === bidder && waitingBids.has(bid.id)).length))
+				const won = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (expected.fills.get(bid.id) ?? 0n), 0n)
+				expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [bidder.account.address] })).toBe(0n)
 				if (won === 0n) {
 					expect(owner.positionId).toBe(base.positionId)
 					continue
@@ -192,8 +179,7 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				const position = await positionOf(owner.positionId)
 				expect({ label, bidder: slot, rep: position.rep, commitment: position.commitment }).toEqual({ label, bidder: slot, rep: base.rep + won * expected.attoRepPerLot, commitment: base.commitment + won * lot })
 				if (base.positionId !== 0n) continue
-				// A bidder holding only auction lots starts healthy and backed at 100% at the ledger's conservative price.
-				expect(BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [owner.positionId] }))).toBe(0n)
+				// A bidder holding only auction lots starts backed at 100% at the ledger's conservative price.
 				expect(position.rep).toBeGreaterThanOrEqual(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'requiredRep', args: [position.commitment, 10_000n] }))
 			}
 			expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedAuctionPosition' }))[2]).toBe(0n)

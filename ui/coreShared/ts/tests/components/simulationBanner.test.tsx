@@ -21,11 +21,11 @@ import { installTestRouting } from '../testUtils/testRouting.js'
 const SIMULATION_REP_MINT_AMOUNT = 1_000_000n * 10n ** 18n
 
 registerSimulationScenario('security-pool', {
-	description: 'One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and liquidation paths.',
+	description: 'One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and reporting paths.',
 	label: 'Question ledger',
 })
 registerSimulationScenario('securitypoolx2', {
-	description: 'Two question ledgers sharing a vault with underwriting commitments split between them. Use it to test cross-pool liquidation and settlement paths.',
+	description: 'Two question ledgers sharing a vault with underwriting commitments split between them. Use it to test cross-pool reporting and settlement paths.',
 	label: 'Question Ledger x2',
 })
 registerSimulationScenario('securitypoolx2-auction', {
@@ -153,7 +153,7 @@ describe('SimulationBanner', () => {
 			const documentQueries = within(renderedComponent.container)
 			expect(documentQueries.getByRole('heading', { name: 'Browser simulation' })).not.toBeNull()
 			expect(documentQueries.queryByText('Simulation Mode')).toBeNull()
-			expect(documentQueries.getByText('One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and liquidation paths.')).not.toBeNull()
+			expect(documentQueries.getByText('One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and reporting paths.')).not.toBeNull()
 		} finally {
 			await renderedComponent.cleanup()
 			domEnvironment.cleanup()
@@ -405,7 +405,7 @@ describe('SimulationBanner', () => {
 
 		try {
 			const documentQueries = within(renderedComponent.container)
-			expect(documentQueries.getByText('One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and liquidation paths.')).not.toBeNull()
+			expect(documentQueries.getByText('One seeded question, one question ledger, and one funded vault with an active underwriting commitments. Use it to test pool actions and reporting paths.')).not.toBeNull()
 			expect(documentQueries.getByText('Deploying seeded question ledger')).not.toBeNull()
 		} finally {
 			await renderedComponent.cleanup()

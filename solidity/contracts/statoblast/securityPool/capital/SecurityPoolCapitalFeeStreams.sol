@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE } from '../../interfaces/ICapitalAccounting.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { CheckedCast } from '../../../CheckedCast.sol';
 
 import { SecurityPoolCapitalModule } from './SecurityPoolCapitalModule.sol';
@@ -87,10 +88,11 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		releasedThrough = until;
 	}
 
-	/// @notice Checkpoint old eligibility before the authority changes it. Returns
-	/// all income earned since the previous checkpoint for the authority to credit.
-	function checkpoint() external onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
-		if (block.timestamp > releasedThrough) return release(CheckedCast.toUint48(block.timestamp));
+	/// @notice Release all income up to now before the authority changes who earns it. Income that vested after
+	/// `eligibleUntil` is reported separately, whatever the time since the previous checkpoint.
+	function checkpoint(uint256 eligibleUntil) external onlyUnderwriterLedger returns (uint256 eligibleRawCollateral, uint256 lateRawCollateral) {
+		if (eligibleUntil > releasedThrough) eligibleRawCollateral = release(uint48(Math.min(eligibleUntil, block.timestamp)));
+		if (block.timestamp > releasedThrough) lateRawCollateral = release(CheckedCast.toUint48(block.timestamp));
 	}
 
 	/// @dev Future quote times are permitted. They do not release any assets.

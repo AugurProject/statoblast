@@ -284,8 +284,8 @@ function searchResultTitles(): string[] {
 
 // A fixture index keeps the ranking test independent of page titles and wording in the live corpus.
 const searchFixturePages = [
-	{ path: 'explanation/fixture-overview.html', section: 'explanation', keywords: [], summary: 'How the fixture protocol works.', title: 'Fixture overview', topic: 'Fixture', text: 'How the fixture protocol keeps vaults solvent, and how liquidations restore coverage.' },
-	{ path: 'how-to/fixture-liquidation.html', section: 'how-to', keywords: ['liquidation'], summary: 'Liquidate an undercollateralized fixture vault.', title: 'Fixture liquidation', topic: 'Fixture', text: 'Liquidate a vault whose backing no longer covers its commitment.' },
+	{ path: 'explanation/fixture-overview.html', section: 'explanation', keywords: [], summary: 'How the fixture protocol works.', title: 'Fixture overview', topic: 'Fixture', text: 'How the fixture protocol keeps vaults solvent, and how migrations restore coverage.' },
+	{ path: 'how-to/fixture-migration.html', section: 'how-to', keywords: ['migration'], summary: 'Migrate an undercollateralized fixture vault.', title: 'Fixture migration', topic: 'Fixture', text: 'Migrate a vault whose backing no longer covers its commitment.' },
 	{ path: 'reference/fixture-glossary.html', section: 'reference', keywords: [], summary: 'Fixture terms.', title: 'Fixture glossary', topic: 'Fixture', text: 'Reporting and escalation terms.' },
 ]
 const searchFixture = `window.statoblastDocsSearch = ${JSON.stringify(searchFixturePages.map(({ path, text }) => ({ path, text, fragment: '', heading: '' })))}`
@@ -293,14 +293,14 @@ const searchFixture = `window.statoblastDocsSearch = ${JSON.stringify(searchFixt
 test('documentation search ignores question filler words and matches other word forms', async () => {
 	const shell = await loadShell(undefined, undefined, manifest => ({ ...manifest, pages: [...manifest.pages, ...searchFixturePages] }))
 	try {
-		await openLoadedSearch('how do I liquidate a vault', searchFixture)
-		expect(searchResultTitles()[0]).toBe('Fixture liquidation')
-		const input = await openLoadedSearch('liquidations', searchFixture)
+		await openLoadedSearch('how do I migrate a vault', searchFixture)
+		expect(searchResultTitles()[0]).toBe('Fixture migration')
+		const input = await openLoadedSearch('migrations', searchFixture)
 		const pluralResults = searchResultTitles()
-		input.value = 'liquidate'
+		input.value = 'migrate'
 		input.dispatchEvent(new Event('input'))
 		expect(searchResultTitles()).toEqual(pluralResults)
-		expect(pluralResults).toContain('Fixture liquidation')
+		expect(pluralResults).toContain('Fixture migration')
 	} finally {
 		shell.cleanup()
 	}

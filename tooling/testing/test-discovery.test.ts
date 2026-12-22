@@ -53,7 +53,7 @@ describe('canonical test discovery', () => {
 		expect(weightedPaths).toEqual(canonicalFiles)
 		expect(canonicalFiles).toContain('tooling/testing/testnetwork.test.ts')
 		expect(canonicalFiles).toContain('shared/core/ts/evm/ethereum.test.ts')
-		expect(canonicalFiles).toContain('solidity/ts/tests/statoblast/securityPoolCommitmentStateful.test.ts')
+		expect(canonicalFiles).toContain('solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts')
 		expect(canonicalFiles).not.toContain('tooling/ui/browserSmoke.test.ts')
 		expect(canonicalFiles).not.toContain('tooling/ui/productionBuild.test.ts')
 		expect(canonicalFiles).not.toContain('tooling/ui/layoutAudit.test.ts')
@@ -133,7 +133,7 @@ describe('canonical test discovery', () => {
 
 		expect(shardedFiles).toEqual(expectedFiles)
 		expect(shardedFiles).toContain('solidity/ts/tests/openOracleDispute.test.ts')
-		expect(shardedFiles).toContain('solidity/ts/tests/statoblast/securityPoolCommitmentStateful.test.ts')
+		expect(shardedFiles).toContain('solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts')
 		expect(new Set(shardedFiles).size).toBe(shardedFiles.length)
 		expect(shards.every(shard => shard.length > 0)).toBe(true)
 	})

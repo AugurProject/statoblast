@@ -33,7 +33,6 @@ describe('Docker tooling dependencies', () => {
 	for (const [dockerfilePath, stageName] of [
 		['ui/Dockerfile', 'common-builder'],
 		['bots/chaos/Dockerfile', 'shared-builder'],
-		['bots/liquidator/Dockerfile', 'shared-builder'],
 		['bots/open-oracle-arbitrager/Dockerfile', 'shared-builder'],
 	] as const) {
 		test(`${dockerfilePath} copies build tooling before the commands that import it`, async () => {
@@ -81,7 +80,7 @@ test('Docker defaults match the canonical Bun package manager version', async ()
 	if (typeof manifest !== 'object' || manifest === null || !('packageManager' in manifest) || typeof manifest.packageManager !== 'string') throw new Error('Missing package manager pin')
 	const version = manifest.packageManager.replace(/^bun@/, '')
 	const digests = new Set<string>()
-	for (const file of ['ui/Dockerfile', 'bots/chaos/Dockerfile', 'bots/liquidator/Dockerfile', 'bots/open-oracle-arbitrager/Dockerfile', 'augurScan/Dockerfile']) {
+	for (const file of ['ui/Dockerfile', 'bots/chaos/Dockerfile', 'bots/open-oracle-arbitrager/Dockerfile', 'augurScan/Dockerfile']) {
 		const source = await readFile(join(repositoryRoot, file), 'utf8')
 		expect(source).not.toContain('ARG BUN_VERSION')
 		const stages = source.match(/FROM oven\/bun:[^\s]+/g) ?? []

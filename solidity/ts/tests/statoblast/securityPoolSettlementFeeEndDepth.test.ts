@@ -85,7 +85,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 		await stream(1n, 2n, GRANULARITY + 1n)
 		await stream(2n, 3n, 2n * GRANULARITY - 1n)
 		await getAnvilWindowEthereum().advanceTime(2n * GRANULARITY)
-		const checkpoint = (timestamp: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, Number(timestamp)] }))
+		const checkpoint = (timestamp: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [1n, Number(timestamp)] }))
 		const accrued = async () => (await client.readContract({ ...target(), functionName: 'totals', args: [1n] }))[2]
 		await checkpoint(GRANULARITY - 1n)
 		expect(await accrued()).toBe(5n * (GRANULARITY - 1n))

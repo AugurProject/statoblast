@@ -25,26 +25,19 @@ describe('Statoblast contract liveness', () => {
 		const window = fixture.base.mockWindow
 		await window.setTime(forkTime + 63n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
-		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...root, functionName: 'underwriterLedger', args: [child] }) }
 		const demand = () => caller.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const question = () => caller.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, questionId] })
-		const finalize = { ...settlement, functionName: 'finalizeQuestion' as const, args: [child, questionId] as const }
-		const before = await demand()
-		expect((await question())[1]).toBe(0n)
-		await expect(owner.readContract({ ...root, functionName: 'getQuestionLedger', args: [questionId, child] })).rejects.toThrow('Question pool unavailable')
-		// The fork fixed this question in the child, so it is final from the branch's activation.
-		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })).toBeGreaterThan(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTimeForNative', args: [child, 0] }))
-		await window.setTime(activatedAt + 1n)
-		await writeContractAndWait(caller, () => caller.writeContract(finalize))
+		// The fork fixed this question in the child, so activation already reserved its claims.
 		const [, frozen] = await question()
 		expect(frozen).not.toBe(0n)
-		expect(await demand()).toBe(before - 10n * unit)
-		await writeContractAndWait(caller, () => caller.writeContract(finalize))
+		expect(await demand()).toBe(20n * unit)
+		await expect(owner.readContract({ ...root, functionName: 'getQuestionLedger', args: [questionId, child] })).rejects.toThrow('Question pool unavailable')
+		await writeContractAndWait(caller, () => caller.writeContract({ ...settlement, functionName: 'finalizeQuestion', args: [child, questionId] }))
 		expect((await question())[1]).toBe(frozen)
-		expect(await demand()).toBe(before - 10n * unit)
+		expect(await demand()).toBe(20n * unit)
 	})
 })
