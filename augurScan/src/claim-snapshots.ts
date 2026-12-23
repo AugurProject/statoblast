@@ -33,10 +33,27 @@ const escalationDepositId = (game: Address, outcome: number, depositIndex: bigin
 
 type Deposit = { depositor: Address; amountAttoRep: bigint; cumulativeAmountAttoRep: bigint }
 const PAGE_SIZE = 100n
+const MAX_POSITIONS = 250
+const UNRESOLVED = 3n
+const OUTCOMES = [0, 1, 2]
+
+/** Splits the position slots between outcomes: each gets an equal share, and what a shorter list leaves over goes to the longer ones. */
+const positionShares = (counts: readonly number[]): number[] => {
+	const shares = counts.map(() => 0)
+	let slots = MAX_POSITIONS
+	const shortestFirst = [...counts.entries()].sort(([, left], [, right]) => left - right)
+	for (const [rank, [index, count]] of shortestFirst.entries()) {
+		const share = Math.min(count, Math.floor(slots / (counts.length - rank)))
+		shares[index] = share
+		slots -= share
+	}
+	return shares
+}
 
 // All calls inherit the sampler's one canonical block tag. The budget fails closed
 // instead of returning valid-looking evidence. Deposits have no minimum, so a list anyone can lengthen is
-// truncated and flagged instead: it must not hide every other depositor's evidence.
+// truncated and flagged instead: it must not hide every other depositor's evidence. Dust on one outcome must not
+// hide the others either: a final game lists its winning outcome first, an open one gives each outcome its own share.
 export const sampleClaimPositions = async (gameAddress: Address, read: StateRead, state: Readonly<Record<string, unknown>>, limits = runtimeConfig.claimReconstruction) => {
 	const cache = new Map<string, Promise<unknown>>()
 	let reads = 0
@@ -77,26 +94,46 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 	}
 	const resolution = uint(state['finalQuestionResolution'])
 	const poolResolution = uint(await call(forker, 'questionForker', 'getQuestionOutcome', [pool]))
-	const positions: Record<string, unknown>[] = []
-	collect: for (let outcome = 0; outcome < 3; outcome++) {
+	const sampleOutcome = async (outcome: number) => {
 		const view = object(await call(gameAddress, 'escalationGame', 'getOutcomeState', [outcome]))
-		// A settled game retires its losing deposits without consuming them one by one.
-		const localRetired = uint(view['localUnresolvedTotalAttoRep']) === 0n
-		for (const [generation, origin] of lineage.entries()) {
-			const isInherited = generation > 0
-			if (!isInherited && localRetired) continue
+		// A final game reports no unresolved principal for carried losing deposits, and a settled one none for its own,
+		// without consuming them one by one. Nothing is left to claim there.
+		const hasLocal = uint(view['localUnresolvedTotalAttoRep']) > 0n
+		const hasInherited = uint(view['inheritedUnresolvedTotalAttoRep']) > 0n
+		return { outcome, view, origins: lineage.filter(origin => (origin === gameAddress ? hasLocal : hasInherited)) }
+	}
+	const readableDepositCount = async (origins: readonly Address[], outcome: number) => {
+		let total = 0
+		for (const origin of origins) {
+			const count = uint(await call(origin, 'escalationGame', 'getDepositCount', [outcome]))
+			total += count < BigInt(limits.maxLeaves) ? Number(count) : limits.maxLeaves
+		}
+		return total
+	}
+	const winnerFirst = [...OUTCOMES].sort((left, right) => Number(BigInt(right) === resolution) - Number(BigInt(left) === resolution))
+	const samples = []
+	for (const outcome of winnerFirst) samples.push(await sampleOutcome(outcome))
+	// An open game has consumed nothing, so its list lengths are the number of positions to share the slots between.
+	const shares = resolution === UNRESOLVED ? positionShares(await Promise.all(samples.map(({ origins, outcome }) => readableDepositCount(origins, outcome)))) : samples.map(() => MAX_POSITIONS)
+	const positions: Record<string, unknown>[] = []
+	for (const [sampleIndex, { outcome, view, origins }] of samples.entries()) {
+		const share = shares[sampleIndex]
+		if (share === undefined) throw new Error('Missing claim position share')
+		const end = Math.min(positions.length + share, MAX_POSITIONS)
+		collect: for (const origin of origins) {
+			const isInherited = origin !== gameAddress
 			for (const [index, deposit] of (await deposits(origin, outcome)).entries()) {
 				const depositIndex = BigInt(index)
 				const depositId = escalationDepositId(origin, outcome, depositIndex)
 				// The claiming game records consumption of its own and its carried deposits alike.
 				if (flag(await call(gameAddress, 'escalationGame', 'isConsumed', [depositId]))) continue
-				if (positions.length >= 250) {
+				if (positions.length >= end) {
 					truncated = true
 					// Checking the rest would only spend the read budget.
 					break collect
 				}
 				let status = 'pending'
-				if (resolution !== 3n && resolution === poolResolution) status = resolution === BigInt(outcome) ? 'claimable' : 'losing'
+				if (resolution !== UNRESOLVED && resolution === poolResolution) status = resolution === BigInt(outcome) ? 'claimable' : 'losing'
 				else if (resolution !== poolResolution) status = 'resolution-mismatch'
 				const principal = deposit.amountAttoRep
 				const result = status === 'claimable' ? winningPayout({ amount: principal, cumulative: deposit.cumulativeAmountAttoRep, binding: uint(state['bindingCapitalAttoRep']), winningBalance: uint(view['balanceAttoRep']) }) : undefined

@@ -853,7 +853,7 @@ test('a live System refresh re-renders an open question once its time window end
 				created_timestamp: '2026-01-01T00:00:00Z',
 				start_time: '1000',
 				end_time: '2000',
-				num_ticks: '0',
+				num_ticks: '1',
 				display_value_min: '0',
 				display_value_max: '0',
 				answer_unit: '',

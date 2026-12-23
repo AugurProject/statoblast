@@ -359,10 +359,8 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					const entry = Object.values(graph.uniswapPoolsByRep ?? {}).find(candidate => candidate.pool.toLowerCase() === parameters.address.toLowerCase())
 					return [entry?.initialized === true ? 1n << 96n : 0n, 0, 0, 0, 0, 0, true]
 				}
-				case 'liquidity': {
-					const entry = Object.values(graph.uniswapPoolsByRep ?? {}).find(candidate => candidate.pool.toLowerCase() === parameters.address.toLowerCase())
-					return entry?.liquidity ?? 0n
-				}
+				case 'liquidity':
+					return Object.values(graph.uniswapPoolsByRep ?? {}).find(candidate => candidate.pool.toLowerCase() === parameters.address.toLowerCase())?.liquidity ?? 0n
 				case 'universes': {
 					const universeId = parameters.args?.[0]
 					if (typeof universeId !== 'bigint') throw new Error('Universe ID required')
@@ -384,6 +382,7 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return graph.childPreparation?.ready ? address(91) : zeroAddress
 				case 'getForkSchedule':
 					return { phase: graph.childPreparation?.ready ? 1n : 0n, forkTime: 0n, choiceDeadline: 0n, activationDeadline: 0n }
+				case 'getRepToken':
 				case 'forkController':
 				case 'reporters':
 					return address(89)
