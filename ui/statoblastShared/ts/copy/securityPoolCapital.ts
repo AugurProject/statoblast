@@ -116,7 +116,8 @@ export { readUnavailable } from './securityPool.js'
 
 export const liquidationActive = 'This position is liquidating. This action is locked.'
 export const liquidationChanged = 'The position’s liquidating status changed. Review the deposit again.'
-export const recoveryDeposit = (amount: bigint, priceValid: boolean) => `This position is liquidating. Deposit at least ${formatUnits(amount, 18)} REP to restore backing${priceValid ? '.' : ' at the last accepted price. That price has expired, so a new report could require more.'}`
+export const recoveryDeposit = (amount: bigint) => `This position is liquidating. Deposit at least ${formatUnits(amount, 18)} REP to restore backing.`
+export const recoveryPriceExpired = 'The REP price has expired. A new report could require more REP.'
 
 export const resubmitReduction = 'Retry reduction'
 export const preview = 'Preview'

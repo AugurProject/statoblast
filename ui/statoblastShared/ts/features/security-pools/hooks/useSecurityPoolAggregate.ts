@@ -27,7 +27,7 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
-import { capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
+import { withRecoveryPriceWarning, capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
@@ -357,7 +357,7 @@ export function useSecurityPoolAggregate(
 		deposit: () =>
 			run('depositSecurityPoolRep', capitalCopy.deposit, depositReason, selected => {
 				if (depositAttoRep === undefined) throw new Error(transactionCopy.depositRequired)
-				return { ...buildSecurityPoolCapitalDepositRequest({ ...base(selected), amountAttoRep: depositAttoRep }), reviewDescription: transactionCopy.reviewDeposit(formatCurrencyBalance(depositAttoRep)) }
+				return { ...buildSecurityPoolCapitalDepositRequest({ ...base(selected), amountAttoRep: depositAttoRep }), reviewDescription: withRecoveryPriceWarning(selected, transactionCopy.reviewDeposit(formatCurrencyBalance(depositAttoRep))) }
 			}),
 		withdraw: () =>
 			run(
@@ -402,7 +402,7 @@ export function useSecurityPoolAggregate(
 					if (healthDepositAttoRep === undefined || healthBps === undefined) throw new Error(transactionCopy.depositAndTargetRequired)
 					return {
 						...buildSecurityPoolCapitalDepositAndSetHealthRequest({ ...base(selected), amountAttoRep: healthDepositAttoRep, targetHealthFactorBps: healthBps }),
-						reviewDescription: capitalCopy.healthDepositReview,
+						reviewDescription: withRecoveryPriceWarning(selected, capitalCopy.healthDepositReview),
 					}
 				},
 				async latest => {

@@ -83,5 +83,11 @@ export function capitalDepositReason(snapshot: SecurityPoolCapitalSnapshot, amou
 	if (position === undefined) return undefined
 	if (position.liquidationTerms === undefined) return copy.liquidationActive
 	const needed = requiredSecurityPoolCollateral(snapshot, position.commitment, position.liquidationTerms[1], minimumSecurityPoolHealthFactorBps) - position.rep
-	return (amount ?? 0n) < needed ? copy.recoveryDeposit(needed, snapshot.priceValid) : undefined
+	return (amount ?? 0n) < needed ? withRecoveryPriceWarning(snapshot, copy.recoveryDeposit(needed)) : undefined
+}
+
+/** A recovery deposit restores backing at the last accepted price, which can be out of date once it expires. */
+export function withRecoveryPriceWarning(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions' | 'priceValid'>, text: string) {
+	const recovering = snapshot.positions.some(position => position.liquidationStarted !== 0n)
+	return recovering && !snapshot.priceValid ? `${text} ${copy.recoveryPriceExpired}` : text
 }

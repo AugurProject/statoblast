@@ -553,12 +553,14 @@ test.each(['0', '5'])('the liquidation reduction review explains REP release for
 })
 
 test('a fresh full deposit can restore a liquidating position', async () => {
-	const { hook } = await setup(liquidating())
+	const { hook, requests } = await setup(liquidating())
 	await act(() => hook.state().setDepositAmount('0.999999999999999999'))
 	expect(hook.state().fundingReason).toContain('1 REP')
 	expect(hook.state().fundingReason).not.toContain('expired')
 	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositReason).toBeUndefined()
+	await act(() => hook.state().deposit())
+	expect(requests[0]?.reviewDescription).not.toContain('expired')
 })
 
 test('a funded fill still allows a full deposit on the remaining commitment', async () => {
@@ -587,7 +589,10 @@ test('an expired price still allows a full recovery deposit, but not a higher he
 	await act(() => hook.state().deposit())
 	const request = requests[0]
 	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
+	expect(request.reviewDescription).toContain('price has expired')
 	await request.validateBeforeSubmit()
+	await act(() => hook.state().depositAndSetHealth())
+	expect(requests[1]?.reviewDescription).toContain('price has expired')
 	await act(() => hook.state().setHealthPercent('150'))
 	expect(hook.state().healthDepositReason).toContain('price')
 })
