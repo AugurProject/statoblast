@@ -1,5 +1,6 @@
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { securityPoolSettlementBountyRampSeconds, securityPoolSettlementPaymentAttoEth } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import * as collateralCopy from '../../../copy/collateral.js'
@@ -247,9 +248,19 @@ export function SecurityPoolPriceReport({
 			<PriceActionStep title={requestLabel}>{reportPrice}</PriceActionStep>
 		</ol>
 	)
+	const settleElapsed = report === undefined || now === undefined || now < report.eligibleAt ? undefined : now - report.eligibleAt
+	const settleDetail = () => {
+		if (report?.bounty === undefined || report.state.settled) return undefined
+		const bounty = <CurrencyValue value={report.bounty} suffix={common.eth} />
+		const payable = model.settleReason !== copy.waitForBaseFee
+		if (payable && settleElapsed !== undefined && settleElapsed >= securityPoolSettlementBountyRampSeconds) return copy.settleEarnsAll(bounty)
+		const growth = copy.settleEarns(bounty, formatDuration(securityPoolSettlementBountyRampSeconds))
+		if (!payable || settleElapsed === undefined) return growth
+		return [...growth, ...copy.settleEarnsNow(<CurrencyValue value={securityPoolSettlementPaymentAttoEth(report.bounty, settleElapsed)} suffix={common.eth} />)]
+	}
 	const recoverySteps = (
 		<ol className='statoblast-price-actions'>
-			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={report?.bounty === undefined || report.state.settled ? undefined : copy.settleEarns(<CurrencyValue value={report.bounty} suffix={common.eth} />)}>
+			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={settleDetail()}>
 				{settleReport}
 			</PriceActionStep>
 			<PriceActionStep title={copy.recoverStep} complete={recoveryComplete}>
@@ -268,11 +279,15 @@ export function SecurityPoolPriceReport({
 				<MetricField label={scoped.releasedRep} loading={model.loading}>
 					<CurrencyValue value={model.balance?.rep} suffix={common.rep} />
 				</MetricField>
+				<MetricField label={copy.releasedToken(common.eth)} loading={model.loading}>
+					<CurrencyValue value={model.balance?.eth} suffix={common.eth} />
+				</MetricField>
 			</MetricGrid>
 			<SecurityPoolInput label={copy.withdrawalRecipient} hint={copy.withdrawalRecipientHint} error={model.recipientError} value={model.recipientInput} onChange={model.setRecipient} disabled={disabled} />
 			<div className='actions'>
 				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawCollateral')} label={copy.withdrawToken(model.collateral.symbol)} pendingLabel={copy.withdrawingToken(model.collateral.symbol)} reason={model.withdrawCollateralReason} onClick={() => model.withdrawToken('collateral')} />
 				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawRep')} label={copy.withdrawToken(common.rep)} pendingLabel={copy.withdrawingToken(common.rep)} reason={model.withdrawRepReason} onClick={() => model.withdrawToken('rep')} />
+				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawEth')} label={copy.withdrawToken(common.eth)} pendingLabel={copy.withdrawingToken(common.eth)} reason={model.withdrawEthReason} onClick={() => model.withdrawToken('eth')} />
 			</div>
 		</SectionBlock>
 	)

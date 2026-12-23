@@ -3,13 +3,16 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { erc20Abi, openOracleAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
-import { createPublicClient, createWalletClient, formatUnits, privateKeyToAccount, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
+import { createPublicClient, createWalletClient, formatUnits, privateKeyToAccount, zeroAddress, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { http } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { encodeDeployData, mainnet, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { loadConfiguration } from '#config/configuration'
 import { parseOperatorSettings, saveOperatorSettings } from '#config/settings-store'
 import { executorArtifact } from '#contracts/artifacts.generated'
+import { feedSettlementPayments, executeSettlement } from '#execution/settlement-execution'
+import { settlementEconomics, settlementMaxFeePerGas } from '#core/settlement-strategy'
+import type { SettlementRecord } from '#state/settlement-store'
 import { requiresIndependentSettlement } from '#core/safety-controls'
 import { calculateNextAmount1 } from '#core/strategy'
 import { processPositionLifecycle } from '#execution/position-lifecycle'
@@ -18,7 +21,7 @@ import example from '../../config/operator.example.json'
 import { deployContract } from '../../../../solidity/ts/testSupport/deployContract'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/deployStatoblast'
-import { getPendingReportId, loadOpenOracleEventState, wrapWeth } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
+import { getPendingReportId, loadOpenOracleEventState, requestPriceWithValue, wrapWeth } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../../../solidity/ts/testSupport/simulator/utils/utilities'
 import { useSecurityPoolFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -177,17 +180,76 @@ test.each([{ batchGas: 600_000n }, { batchGas: 6_000_000n }])('#2035: the bot co
 		expect(gas).toBe(((900_000n + corrected.callbackGasLimit) * 12n) / 10n + 10_000n)
 		expect(gas).toBeLessThanOrEqual(2n ** 24n)
 
-		// Recover: the feed took the corrected price, and the stake and the settler reward came back.
+		// Recover: the feed took the corrected price, and the stake came back.
 		expect((await loadOpenOracleEventState(sponsor, reportId)).latest.game.settlementTimestamp).not.toBe(0n)
 		expect(await sponsor.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, functionName: 'lastPrice' })).toBe(unit)
 		// 1.5 REP sold for 1.5 WETH pays for the 1 WETH report side; only the 1% and protocol dispute fees are lost.
 		expect((await balance(weth)) + (await balance(rep))).toBeGreaterThan(before.weth + before.rep)
 		const reward = (await bot.getBalance({ address: account.address })) - ethBeforeSettlement + receipt.gasUsed * receipt.effectiveGasPrice
-		expect(reward).toBe(corrected.settlerRewardAttoEth)
+		// The position's own settlement bypasses the feed, so it earns no bounty and the sponsor gets the whole amount back.
+		expect(reward).toBe(0n)
+		expect(await bot.readContract({ abi: openOracleAbi, address: openOracle, functionName: 'tokenHolder', args: [sponsor.account.address, zeroAddress] })).toBe(bounty + 1n)
 
 		for (let block = 0; block < 12; block++) await ethereum.request({ method: 'evm_mine', params: [] })
 		expect(await run()).toBe('processed')
 		expect(position.status).toBe('closed')
+	} finally {
+		await server.stop(true)
+		await rm(directory, { recursive: true, force: true })
+	}
+}, 600_000)
+
+test('settles a shared-feed report through its feed and earns the payment the feed quotes', async () => {
+	const sponsor = fixture.owner()
+	const ethereum = fixture.base.mockWindow
+	const { openOracle } = getInfraContractAddresses()
+	const { priceFeed } = fixture.poolFor(fixture.base.questionId)
+	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
+	await ethereum.setBalance(account.address, 1_000n * unit)
+	const directory = await mkdtemp(join(tmpdir(), 'feed-settlement-'))
+	const server = serveChain()
+	try {
+		const endpoint = `http://127.0.0.1:${server.port}`
+		const settingsFile = join(directory, 'operator.json')
+		const runtime = { ...example.runtime, historyFile: join(directory, 'history.jsonl'), positionFile: join(directory, 'positions.json'), priceHistoryFile: join(directory, 'prices.jsonl') }
+		await saveOperatorSettings(settingsFile, parseOperatorSettings({ ...example, network: 'mainnet', networkConfigured: true, connectivity: { publicRpcUrls: [endpoint], quorumRpcUrls: [], readRpcUrl: endpoint }, submission: { ...example.submission, mode: 'public' }, runtime }))
+		const config = { ...(await loadConfiguration(settingsFile)), openOracle }
+		for (const token of [config.network.weth, getRepTokenAddress(fixture.base.genesisUniverse)]) await approveToken(sponsor, token, priceFeed)
+		await requestPriceWithValue(sponsor, priceFeed, unit, unit)
+		const reportId = await getPendingReportId(sponsor, priceFeed)
+		const report = (await loadOpenOracleEventState(sponsor, reportId)).latest
+		const client = createPublicClient({ chain: mainnet, transport: http(endpoint) })
+		const wallet = createWalletClient({ account, chain: mainnet, transport: http(endpoint) })
+		const head = async () => {
+			const block = await client.getBlock()
+			if (block.number === undefined || block.baseFeePerGas === undefined) throw new Error('Block missing')
+			return { baseFeePerGas: block.baseFeePerGas, number: block.number }
+		}
+		const paymentAt = async (block: { baseFeePerGas: bigint; number: bigint }) => (await feedSettlementPayments([client], config, [report], block)).get(reportId.toString())
+		await ethereum.advanceTime(report.game.settlementTime)
+		expect(await paymentAt(await head())).toBe(0n)
+		await ethereum.advanceTime(150n)
+		const block = await head()
+		const payment = await paymentAt(block)
+		// Half of the ramp offers a quarter of the bounty.
+		expect(payment).toBeGreaterThanOrEqual(unit / 4n)
+		if (payment === undefined) throw new Error('Payment missing')
+		// The feed refuses settlements above the report's base-fee ceiling.
+		expect(await paymentAt({ ...block, baseFeePerGas: 10n ** 15n })).toBe(0n)
+
+		const maxFeePerGas = settlementMaxFeePerGas(block.baseFeePerGas, config.settlement)
+		const { gas, projectedGasCostAttoEth } = settlementEconomics({ callbackGasLimit: report.game.callbackGasLimit, gasPrice: 1n, maxFeePerGas, rewardAttoEth: payment, settings: config.settlement, throughFeed: true })
+		const records: SettlementRecord[] = []
+		const record = await executeSettlement(
+			{ baseFeePerGas: block.baseFeePerGas, blockNumber: block.number, client, config, isPaused: () => false, maxFeePerGas, persist: async entry => void records.push(entry), readClients: [client], track: () => {}, wallet },
+			{ coordinator: priceFeed, gas, projectedGasCostAttoEth, report, rewardAttoEth: payment, target: priceFeed, token: report.game.token2, tokenSymbol: 'REP' },
+		)
+		expect(record.status).toBe('confirmed')
+		expect(record.transactionIntent.to.toLowerCase()).toBe(priceFeed.toLowerCase())
+		// OpenOracle keeps a one-unit marker in a balance's first credit, and the payment grew until inclusion.
+		const earned = await client.readContract({ abi: openOracleAbi, address: openOracle, functionName: 'tokenHolder', args: [account.address, zeroAddress] })
+		expect(earned).toBeGreaterThan(payment)
+		expect(earned).toBeLessThan(unit)
 	} finally {
 		await server.stop(true)
 		await rm(directory, { recursive: true, force: true })

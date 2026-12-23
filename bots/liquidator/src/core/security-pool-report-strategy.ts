@@ -1,15 +1,21 @@
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
-import { securityPoolReportedPosition, securityPoolReportedRewardFloor } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolReportedPosition, securityPoolReportedRewardFloor, securityPoolReporterBudgetAttoRep } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { fullyFundedTakeoverPlan, securityPoolTakeoverPlan, type SecurityPoolTakeover } from './security-pool-strategy.ts'
 
 const UNIT = 10n ** 18n
 
 /**
- * At most one report per pool in this period, because a report whose takeover fails still costs its bounty. A deposit
+ * At most one report per pool in this period, because a report whose takeover fails still costs its gas and settlement. A deposit
  * made for a report also waits this long for a viable report, so changing fees cannot cause repeated deposits.
  */
 export const REPORT_INTERVAL_SECONDS = 86_400n
+
+/** Gas to settle a report through its feed: the callback, the gas each relay call keeps back, and the fixed work around it. */
+export function reportSettlementGas(callbackGas: bigint) {
+	const settle = callbackGas + callbackGas / 63n + 350_000n
+	return settle + settle / 63n + 60_000n
+}
 
 /** The pool as the ledger will see it when the report is accepted at the price it proposes. */
 export type ReportedPoolState = {
@@ -19,12 +25,17 @@ export type ReportedPoolState = {
 	/** Active demand at settlement, after holding fees and claims that are final by then. */
 	demandRawCollateral: bigint
 	healthyCommitmentRawCollateral: bigint
+	/** Minimum report collateral, which caps the reporter fee. */
+	minimumReportRawCollateral: bigint
 	settlementTimestamp: bigint
 	validUntil: bigint
 }
 
-/** WETH and REP locked in the report, and the ETH paid to whoever settles it. */
-export type ReportFunding = { rawCollateral: bigint; attoRep: bigint; bountyAttoEth: bigint; missingApprovals: bigint }
+/**
+ * WETH and REP locked in the report, and the ETH bounty deposited with it. The bot settles its own report at the first
+ * scan after the window, and the feed refunds what it does not pay out, so the bounty costs about one settlement.
+ */
+export type ReportFunding = { rawCollateral: bigint; attoRep: bigint; bountyAttoEth: bigint; settlementCostAttoEth: bigint; missingApprovals: bigint }
 
 export type SecurityPoolReportPlan = { position: SecurityPoolPosition; takeover: SecurityPoolTakeover; signedMinimumReward: bigint; netRewardAttoEth: bigint }
 
@@ -41,7 +52,9 @@ export function reportCandidates({ snapshot, positions }: SecurityPoolObservatio
 export function projectReportedPool(observation: SecurityPoolObservation, reported: ReportedPoolState): SecurityPoolObservation {
 	const { snapshot } = observation
 	const { conservativePrice, liquidationPrice, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp } = reported
-	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T) => securityPoolReportedPosition(snapshot, position, reported)
+	// This wallet funds the report, so it also earns the reporter fee from every position whose clock the report starts.
+	const reporterBudget = { reporter: snapshot.owner, attoRep: securityPoolReporterBudgetAttoRep(reported.minimumReportRawCollateral, reported.price) }
+	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T) => securityPoolReportedPosition(snapshot, position, { ...reported, reporterBudget })
 	return {
 		...observation,
 		acceptedPriceEpoch: observation.acceptedPriceEpoch + 1n,
@@ -65,8 +78,8 @@ export function projectReportedPool(observation: SecurityPoolObservation, report
 }
 
 /**
- * Choose the target whose starting reward best covers opening the report. The settlement bounty counts as spent, because
- * anyone can settle and collect it. The report's own stake counts toward the same exposure and wallet limits as principal.
+ * Choose the target whose reporter fee best covers opening the report. The wallet must hold the whole bounty, but only the
+ * settlement cost counts as spent. The report's own stake counts toward the same exposure and wallet limits as principal.
  */
 export function securityPoolReportPlan(observation: SecurityPoolObservation, reported: ReportedPoolState, funding: ReportFunding, settings: OperatorSettings, totalPrincipal: bigint | undefined, ledgerAllowance: bigint): { reason: string; plan?: undefined } | { plan: SecurityPoolReportPlan } {
 	const policy = settings.securityPoolPolicy
@@ -81,8 +94,8 @@ export function securityPoolReportPlan(observation: SecurityPoolObservation, rep
 		walletAttoEth: observation.walletAttoEth - funding.bountyAttoEth,
 	}
 	const candidates = new Set(reportCandidates(observation, reported.price).map(position => position.id))
-	// The planner deducts gas for the takeover itself. A report must also pay its bounty and missing approvals.
-	const reportCost = funding.bountyAttoEth + funding.missingApprovals * settings.strategy.maximumGasCostAttoEth
+	// The planner deducts gas for the takeover itself. A report must also pay for its settlement and missing approvals.
+	const reportCost = funding.settlementCostAttoEth + funding.missingApprovals * settings.strategy.maximumGasCostAttoEth
 	const reportSettings = { ...settings, securityPoolPolicy: { ...policy, minimumNetRewardAttoEth: policy.minimumNetRewardAttoEth + reportCost } }
 	const total = totalPrincipal === undefined ? undefined : totalPrincipal + stake
 	// Funding the full repair takes up to two more transactions, so it must beat a smaller prefunded one by their cost.

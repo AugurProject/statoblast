@@ -3,7 +3,7 @@ import * as pageCopy from '../../../copy/securityPoolPage.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useId } from 'preact/hooks'
 import { formatCurrencyBalanceWithUnit, formatDuration, formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
-import { minimumSecurityPoolHealthFactorBps, securityPoolStartingRewardBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolReporterFeeBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { MetricGrid } from '@zoltar/ui-core-shared/components/MetricGrid.js'
@@ -65,8 +65,8 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const gaugeMax = Math.max(200, target)
 	const liquidation = snapshot === undefined || snapshot.conservativePrice === 0n ? undefined : Number((snapshot.liquidationPrice * 10_000n) / snapshot.conservativePrice) / 100
 	const liquidationDuration = snapshot?.liquidationDuration === undefined ? undefined : formatDuration(snapshot.liquidationDuration)
-	const startingShare = String(Number(securityPoolStartingRewardBps) / 100)
-	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(startingShare, liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), startingShare, liquidationDuration)
+	const reporterShare = String(Number(securityPoolReporterFeeBps) / 100)
+	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(reporterShare, liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), reporterShare, liquidationDuration)
 	const priceCurrent = snapshot?.priceValid === true && !priceDeadlineChecking
 	const disabled = priceDeadlineChecking || actions.busy !== undefined || fieldsLoading || model.showingPreviousSnapshot
 	const disabledReason = actions.busy !== undefined ? copy.actionPending : copy.readUnavailable

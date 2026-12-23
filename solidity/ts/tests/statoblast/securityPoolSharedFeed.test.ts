@@ -764,7 +764,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await mock.setBalance(canonicalFeed, unit)
 		const epoch = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'acceptedEpoch' })
 		const uncertainty = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'targetPriceErrorForDispute' })
-		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty] }))
+		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty, zeroAddress, 0n] }))
 		// A purchase pays its fee to the underwriter ledger before services asks the ledger to vest it.
 		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [fixture.underwriterLedger, unit] }))
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })

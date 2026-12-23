@@ -61,6 +61,9 @@ function readStoredOracleFixture(functionName: string, preimage: OpenOracleState
 			return [100n, 10n, 0n, 1n]
 		case 'oracleGame':
 			return hashOpenOracleStatePreimage(preimage)
+		case 'reportCandidates':
+		case 'settlementPayment':
+			throw new Error('execution reverted')
 		default:
 			throw new Error(`Unexpected read: ${functionName}`)
 	}
@@ -416,7 +419,7 @@ describe('openOracle protocol client', () => {
 							return [{ status: 'success', result: [vaultAddress, 0n, 0n] }]
 						case 'reportCandidates':
 							return [
-								{ status: 'success', result: [initialReporter, 0n] },
+								{ status: 'success', result: [initialReporter, 0n, 0n] },
 								{ status: 'success', result: reportRelayAddress },
 								{ status: 'success', result: alternateQuestionLedgerAddress },
 								{ status: 'success', result: 0n },
@@ -448,7 +451,7 @@ describe('openOracle protocol client', () => {
 					case 'reportCallback':
 						return success(preimage.game.callbackContract)
 					case 'reportCandidates':
-						return success([initialReporter, 0n])
+						return success([initialReporter, 0n, 0n])
 					case 'securityPool':
 						return success(alternateQuestionLedgerAddress)
 					case 'universeId':
@@ -643,10 +646,24 @@ describe('openOracle protocol client', () => {
 	})
 })
 
-for (const change of ['settlement preimage', 'settled report', 'withdraw balance', 'create ETH', 'settlement unchanged', 'settlement price expiry', 'settlement stale unchanged', 'withdraw unchanged', 'create unchanged', 'create expired time', 'create expired block'] as const) {
+for (const change of [
+	'settlement preimage',
+	'settled report',
+	'withdraw balance',
+	'create ETH',
+	'settlement unchanged',
+	'settlement price expiry',
+	'settlement stale unchanged',
+	'settlement base fee',
+	'settlement base fee unchanged',
+	'withdraw unchanged',
+	'create unchanged',
+	'create expired time',
+	'create expired block',
+] as const) {
 	test(`refreshes OpenOracle ${change} after application review`, async () => {
 		const preimage = createOpenOraclePreimage()
-		const coordinatorReport = change === 'settlement price expiry' || change === 'settlement stale unchanged'
+		const coordinatorReport = change === 'settlement price expiry' || change === 'settlement stale unchanged' || change.startsWith('settlement base fee')
 		if (coordinatorReport) preimage.game.callbackContract = vaultAddress
 		let changed = false
 		let submitted = 0
@@ -661,6 +678,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 1000n
 				if (request.functionName === 'symbol') return 'REP'
 				if (request.functionName === 'decimals') return 18
+				if (request.functionName === 'reportCandidates') return [initialReporter, 5n, 0n]
 				return readStoredOracleFixture(request.functionName, preimage)
 			},
 		)
@@ -678,7 +696,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 						const name = getContractFunctionName(contract)
 						if (name === 'sharedPriceFeeds' || name === 'reportCallback') return success(vaultAddress)
 						if (name === 'storedHelper') return success([vaultAddress, 0n, 0n])
-						if (name === 'reportCandidates') return success([initialReporter, 0n])
+						if (name === 'reportCandidates') return success([initialReporter, 0n, 0n])
 						if (name === 'securityPool') return success(alternateQuestionLedgerAddress)
 						if (name === 'universeId') return success(0n)
 						if (name === 'openOracle') return success(getOpenOracleAddress())
@@ -691,6 +709,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				getBlock: async () => {
 					if (change === 'settlement stale unchanged' || (changed && change === 'settlement price expiry')) return createBlockWithTimestamp(3611n)
 					if (!changed) return { ...createBlockWithTimestamp(1000n), number: 10n }
+					if (change.startsWith('settlement base fee')) return { ...createBlockWithTimestamp(1012n), baseFeePerGas: change === 'settlement base fee' ? 6n : 5n, number: 11n }
 					return { ...createBlockWithTimestamp(change === 'create expired time' ? 2200n : 1012n), number: change === 'create expired block' ? 110n : 11n }
 				},
 				getBalance: async () => (changed && change === 'create ETH' ? 0n : 1000n),
@@ -746,6 +765,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				expect(submitted).toBe(0)
 				if (change.startsWith('create expired')) expect(result.message).toContain('Changed since you reviewed')
 				if (change === 'settlement price expiry') expect(result.message).toContain('Price expired while reviewing')
+				if (change === 'settlement base fee') expect(result.message).toContain('Wait for the block base fee to fall')
 			}
 		} finally {
 			scope.abort()
@@ -976,6 +996,24 @@ describe('settlement gas for feed-authenticated callbacks', () => {
 	}
 	const tokens = { [token1Address]: { decimals: 18n, symbol: 'ONE' }, [token2Address]: { decimals: 18n, symbol: 'TWO' } }
 	const transactionGasCap = 16_777_216n
+
+	test('a shared feed report carries the bounty its feed holds, and an unreadable bounty is absent rather than zero', async () => {
+		const preimage = createFeedPreimage(4_000_000n)
+		const multicall = createOpenOracleMulticall({ tokens, feed: { registered: true, sponsor: initialReporter } })
+		const client = (bounty: bigint | undefined, baseFeePerGas = 1n) =>
+			createMockLoaderClient({
+				getBlock: async () => ({ baseFeePerGas, number: 2n, timestamp: 200n }),
+				multicall,
+				readContract: async request => {
+					if (bounty !== undefined && request.functionName === 'reportCandidates') return [initialReporter, 1n, bounty]
+					if (bounty !== undefined && request.functionName === 'settlementPayment') return bounty / 4n
+					return readStoredOracleFixture(request.functionName, preimage)
+				},
+			})
+		expect((await loadOpenOracleReportDetails(client(8n), getOpenOracleAddress(), 1n)).feedSettlement).toEqual({ bountyAttoEth: 8n, paymentAttoEth: 2n })
+		expect((await loadOpenOracleReportDetails(client(8n, 2n), getOpenOracleAddress(), 1n)).feedSettlement).toEqual({ bountyAttoEth: 8n, paymentAttoEth: undefined })
+		expect((await loadOpenOracleReportDetails(client(undefined), getOpenOracleAddress(), 1n)).feedSettlement).toBeUndefined()
+	})
 
 	test('a registered feed with a 10M callback is disputable while an untrusted 9M callback is not', async () => {
 		const trusted = await loadOpenOracleReportDetails(createReportClient(createFeedPreimage(10_000_000n), createOpenOracleMulticall({ tokens, feed: { registered: true, sponsor: initialReporter } })), getOpenOracleAddress(), 1n)

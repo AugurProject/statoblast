@@ -69,6 +69,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 
 	entry('SharedPoolPriceFeed', 'requestSecurityPoolPrice', 'excluded-dangerous', undefined, 'Direct security pool sponsorship requires authenticated branch selection and explicit report funding outside the question-level random workflow.'),
 	entry('SharedPoolPriceFeed', 'requestSecurityPoolPriceWithOperations', 'excluded-dangerous', undefined, 'Owner-operation batches require explicit sponsor intent, authenticated capital targets and individual gas/funding bounds outside randomized question reporting.'),
+	entry('SharedPoolPriceFeed', 'settle', 'excluded-dangerous', undefined, 'Due reports are settled through OpenOracle.settle, which completes them the same way and refunds the bounty to the sponsor.'),
 	entry('SharedPoolPriceFeed', 'settleReport', 'role-restricted', undefined, 'Only the feed implementation’s settlement callback relay can deliver a report this feed created.'),
 	entry('SharedPoolReportCallback', 'openOracleCallback', 'role-restricted', undefined, 'Only OpenOracle can deliver a settlement, which the relay routes to the feed that created the report.'),
 	entry('SharedPoolPriceFeed', 'recoverSettledPendingReport', 'excluded-dangerous', undefined, 'Recovery is routed through the selected question coordinator to retain operation queue recovery.'),

@@ -1,5 +1,5 @@
 import type { Configuration } from '#config/configuration'
-import { openOracleAbi } from '#contracts/abi'
+import { openOracleAbi, sharedPoolPriceFeedAbi } from '#contracts/abi'
 import type { ReadClient, WriteClient } from '#core/operator-types'
 import { rewardWithdrawalGasPlan, signedSettlementGasLimit } from '#core/settlement-strategy'
 import { ATTEMPT_FINALITY_BLOCKS, attemptHasFinality, isExecutionPausedError, receiptGasExpendituresWithQuorum, transactionHashBySenderNonceWithQuorum, transactionReceiptsOrMissingWithQuorum, transactionReceiptsWithQuorum } from '#execution/execution-orchestration'
@@ -37,6 +37,8 @@ export type SettlementPlan = {
 	projectedGasCostAttoEth: bigint
 	report: OpenOracleStatePreimage
 	rewardAttoEth: bigint
+	/** The shared feed that holds the bounty, or OpenOracle for other coordinators. Both take the same `settle` call. */
+	target: Address
 	token: Address
 	tokenSymbol: string
 }
@@ -55,6 +57,29 @@ export async function unclaimedSettlementReward(readClients: readonly ReadClient
 	return balance > 1n ? balance - 1n : 0n
 }
 
+/**
+ * Quorum-reads what each shared-feed report would pay its settler at this block. The payment only grows until the report
+ * settles. Above the report's base-fee ceiling the feed refuses to settle, so nothing is on offer.
+ */
+export async function feedSettlementPayments(readClients: readonly ReadClient[], config: Pick<Configuration, 'connectivity' | 'quorumRpcUrls' | 'rpcQuorum'>, reports: readonly OpenOracleStatePreimage[], block: { baseFeePerGas: bigint; number: bigint }) {
+	const endpoints = [config.connectivity.readRpcUrl, ...config.quorumRpcUrls]
+	const payments = await Promise.all(
+		reports.map(async ({ helper }) => {
+			const payment = await settledQuorumValue(
+				`settlement payment for report ${helper.reportId}`,
+				readClients.map(async (client, index) => {
+					const feed = { address: helper.creator, abi: sharedPoolPriceFeedAbi, args: [helper.reportId], blockNumber: block.number } as const
+					const [payment, [, maxSettlementBaseFee]] = await Promise.all([client.readContract({ ...feed, functionName: 'settlementPayment' }), client.readContract({ ...feed, functionName: 'reportCandidates' })])
+					return { endpoint: endpointLabel(endpoints[index] ?? ''), value: block.baseFeePerGas > maxSettlementBaseFee ? 0n : payment }
+				}),
+				config.rpcQuorum,
+			)
+			return [helper.reportId.toString(), payment] as const
+		}),
+	)
+	return new Map(payments)
+}
+
 function settleCalldata(report: OpenOracleStatePreimage) {
 	return encodeFunctionData({ abi: openOracleAbi, functionName: 'settle', args: [report.helper.reportId, getOpenOracleGameTuple(report.game), getOpenOracleHelperTuple(report.helper)] })
 }
@@ -66,6 +91,7 @@ type SettlementCall = {
 	/** The ETH the call earns before gas: the settler reward for `settle`, nothing for a withdrawal of a reward already earned. */
 	profitBeforeGasAttoEth: bigint
 	reportId: string | undefined
+	to: Address
 	token: Address | undefined
 	tokenSymbol: string | undefined
 }
@@ -90,7 +116,7 @@ async function signAndSubmit(context: SettlementExecutionContext, call: Settleme
 		maxFeePerGasCap: context.config.settlement.maxGasPriceAttoEthPerGas,
 		nonce,
 		signTransaction,
-		to: context.config.openOracle,
+		to: call.to,
 	})
 	if (signed.transaction.maxFeePerGas !== context.maxFeePerGas) throw new Error(`Settlement signed a fee ceiling of ${signed.transaction.maxFeePerGas?.toString() ?? 'none'} but was evaluated at ${context.maxFeePerGas.toString()}`)
 	if (signed.transaction.gas !== signedSettlementGasLimit(call.gas)) throw new Error(`Settlement signed a gas limit of ${signed.transaction.gas.toString()} but was evaluated at ${signedSettlementGasLimit(call.gas).toString()}`)
@@ -195,7 +221,7 @@ export async function executeSettlement(context: SettlementExecutionContext, pla
 	await context.client.simulateContract({
 		abi: openOracleAbi,
 		account: account.address,
-		address: context.config.openOracle,
+		address: plan.target,
 		args: [plan.report.helper.reportId, getOpenOracleGameTuple(plan.report.game), getOpenOracleHelperTuple(plan.report.helper)],
 		blockNumber: context.blockNumber,
 		functionName: 'settle',
@@ -204,7 +230,7 @@ export async function executeSettlement(context: SettlementExecutionContext, pla
 	const reportId = plan.report.helper.reportId.toString()
 	return signAndSubmit(
 		context,
-		{ data: settleCalldata(plan.report), gas: plan.gas, kind: 'settle', profitBeforeGasAttoEth: plan.rewardAttoEth, reportId, token: plan.token, tokenSymbol: plan.tokenSymbol },
+		{ data: settleCalldata(plan.report), gas: plan.gas, kind: 'settle', profitBeforeGasAttoEth: plan.rewardAttoEth, reportId, to: plan.target, token: plan.token, tokenSymbol: plan.tokenSymbol },
 		{
 			account: account.address,
 			coordinator: plan.coordinator,
@@ -223,7 +249,7 @@ export async function executeRewardWithdrawal(context: SettlementExecutionContex
 	const projectedGasCostAttoEth = signedSettlementGasLimit(gas) * context.maxFeePerGas
 	return signAndSubmit(
 		context,
-		{ data: encodeFunctionData({ abi: openOracleAbi, functionName: 'withdraw', args: [ETH_SENTINEL, amountAttoEth] }), gas, kind: 'withdraw-reward', profitBeforeGasAttoEth: 0n, reportId: undefined, token: undefined, tokenSymbol: undefined },
+		{ data: encodeFunctionData({ abi: openOracleAbi, functionName: 'withdraw', args: [ETH_SENTINEL, amountAttoEth] }), gas, kind: 'withdraw-reward', profitBeforeGasAttoEth: 0n, reportId: undefined, to: context.config.openOracle, token: undefined, tokenSymbol: undefined },
 		{
 			account: account.address,
 			coordinator: undefined,

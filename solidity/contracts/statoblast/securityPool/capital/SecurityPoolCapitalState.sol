@@ -45,6 +45,8 @@ abstract contract SecurityPoolCapitalState {
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
+	/// @dev Not emitted when the reporter is the receiver: takeoverRewardAttoRep then includes the fee.
+	event ReporterFeePaid(uint96 indexed sourceId, address indexed reporter, uint256 amountAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { createPublicClient, createWalletClient, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
+import { securityPoolReporterBudgetAttoRep } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
@@ -50,7 +51,7 @@ describe('liquidator price report integration', () => {
 		settings.securityPoolPolicy.maximumPrincipalAttoRep = 20_000n * unit
 		settings.securityPoolPolicy.maximumTotalPrincipalAttoRep = 30_000n * unit
 		settings.securityPoolPolicy.maximumReportRawCollateral = 10n * unit
-		settings.strategy.maximumGasCostAttoEth = unit / 10n
+		settings.strategy.maximumGasCostAttoEth = unit / 100n
 		/** `acceptedPriceAgrees` is the market check that ordinary takeovers need; `timeOverrides` lets the RPC simulate a later time. */
 		const conditions = { acceptedPriceAgrees: true, timeOverrides: true }
 		const request = async (call: { method: string; params?: unknown }) => {
@@ -111,8 +112,12 @@ describe('liquidator price report integration', () => {
 			expect(after.snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 			const reward = after.snapshot.ownerPrincipalAttoRep - deposited
 			expect(reward).toBeGreaterThan(0n)
-			// At this price the whole pledge is the maximum reward, and a tenth of it is paid at the start.
-			expect(reward).toBe(target.rep / 10n)
+			// The clock has just started, so the wallet earns only its reporter fee, which stops at a tenth of the minimum report.
+			const minimumReport = await reader.readContract({ abi: sharedPoolPriceFeedAbi, address: after.snapshot.priceFeed, functionName: 'minimumToken1ReportRawCollateral' })
+			const fee = securityPoolReporterBudgetAttoRep(minimumReport, after.snapshot.acceptedPrice)
+			// Accepting the price released a little demand, which lowers the minimum read afterwards.
+			expect(reward).toBeGreaterThanOrEqual(fee)
+			expect(reward - fee).toBeLessThan(fee / 10_000n)
 			expect(after.pendingOperationReport).toBeUndefined()
 
 			expect(await bot.cycle()).toBe(true)
@@ -128,7 +133,7 @@ describe('liquidator price report integration', () => {
 		}
 	}, 120_000)
 
-	test('a failed attached takeover costs one bounty and returns the deposit instead of reporting again', async () => {
+	test('a failed attached takeover returns the deposit and bounty instead of reporting again', async () => {
 		const bot = await reportingBot()
 		const { state } = bot
 		try {
@@ -141,9 +146,12 @@ describe('liquidator price report integration', () => {
 			await openOracleSettle(fixture.owner(), report.id)
 			expect((await bot.observe()).snapshot.ownerCommitmentRawCollateral).toBe(0n)
 			state.activities = []
-			for (let step = 0; step < 3; step++) expect(await bot.cycle()).toBe(true)
+			// Keep the ordinary path from taking the position as its reward grows.
+			bot.conditions.acceptedPriceAgrees = false
+			for (let step = 0; step < 4; step++) expect(await bot.cycle()).toBe(true)
 			expect(await bot.cycle()).toBe(false)
-			expect(labels(state).reverse()).toEqual(['Withdraw returned price report WETH', 'Withdraw returned price report REP', 'Return unused takeover funding to operator wallet'])
+			// The other account settled in OpenOracle directly, so the whole bounty came back too.
+			expect(labels(state).reverse()).toEqual(['Withdraw returned price report WETH', 'Withdraw returned price report REP', 'Withdraw returned price report ETH', 'Return unused takeover funding to operator wallet'])
 			const observation = await bot.observe()
 			expect(observation.snapshot.ownerPrincipalAttoRep).toBe(0n)
 

@@ -10,7 +10,7 @@ import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.j
 import { weth } from '../../../copy/collateral.js'
 import { changedSinceReview } from '../../../copy/app.js'
 import { readTimeout } from '../../../copy/securityPoolPrice.js'
-import { enterTarget, rewardFloorError } from '../../../copy/securityPoolTakeover.js'
+import { enterTarget } from '../../../copy/securityPoolTakeover.js'
 import * as copy from '../../../copy/securityPoolReportTakeover.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { quoteReportTakeover, reportTakeoverStillFits, type ReportTakeoverPreview } from '../lib/reportTakeover.js'
@@ -87,7 +87,7 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	const fieldErrors = {
 		position: positionInput.trim() !== '' && positionId === undefined ? enterTarget : undefined,
 		commitment: commitmentInput.trim() !== '' && (requested === undefined || requested === 0n) ? copy.commitmentInvalid : undefined,
-		reward: (rewardInput.trim() !== '' && (floor === undefined || floor === 0n)) || quoted?.reason === rewardFloorError ? rewardFloorError : undefined,
+		reward: (rewardInput.trim() !== '' && (floor === undefined || floor === 0n)) || quoted?.reason === copy.minimumRewardError ? copy.minimumRewardError : undefined,
 	}
 	const fieldError = fieldErrors.position ?? fieldErrors.commitment ?? fieldErrors.reward
 	const loading = attached && fieldError === undefined && positionId !== undefined && ((snapshot === undefined && !readFailed) || (funding !== undefined && current === undefined))
@@ -101,7 +101,7 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	if (attached && quoted?.preview !== undefined && funding !== undefined && fieldErrors.commitment === undefined) {
 		// The bounty is ETH, so only a WETH pool's report price converts the reward to the same unit.
 		const rewardBelowBounty = collateral.symbol === weth && (quoted.preview.reward * funding.amountRawCollateral) / funding.rep < funding.bounty
-		lastEstimate.current = { inputs, estimate: { preview: quoted.preview, rewardBelowBounty, rewardTooHigh: quoted.reason === rewardFloorError } }
+		lastEstimate.current = { inputs, estimate: { preview: quoted.preview, rewardBelowBounty, rewardTooHigh: quoted.reason === copy.minimumRewardError } }
 	} else if (!loading || lastEstimate.current?.inputs !== inputs) lastEstimate.current = undefined
 	/** Quote again at the latest block and reject a change the signed limits do not cover. */
 	const revalidate = async (signed: ReportTakeoverPreview, latest: SecurityPoolPriceSnapshot, client: ReadClient) => {
@@ -112,7 +112,7 @@ export function useReportTakeoverQuote(draft: ReturnType<typeof useReportTakeove
 	return {
 		reason: attached ? reason : undefined,
 		loading,
-		fieldErrors: { ...fieldErrors, reward: fieldErrors.reward ?? (lastEstimate.current?.estimate.rewardTooHigh ? rewardFloorError : undefined) },
+		fieldErrors: { ...fieldErrors, reward: fieldErrors.reward ?? (lastEstimate.current?.estimate.rewardTooHigh ? copy.minimumRewardError : undefined) },
 		/** Shown estimate, which can be one block old while a new one loads. Only `preview` may be signed. */
 		estimate: lastEstimate.current?.estimate,
 		preview: attached && reason === undefined ? quoted?.preview : undefined,

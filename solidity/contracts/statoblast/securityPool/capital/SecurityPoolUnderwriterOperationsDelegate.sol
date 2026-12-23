@@ -33,7 +33,11 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 cut;
 		uint256 commitment;
 		uint256 debit;
+		/// @dev REP leaving the source: the receiver's reward and the reporter's fee.
+		uint256 payout;
 		uint256 reward;
+		address reporter;
+		uint256 reporterFee;
 		uint256 freePrincipal;
 		uint256 receiverPrincipalAttoRep;
 		uint256 receiverCommitment;
@@ -56,7 +60,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
 	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyDelegateCall {
+	/// `reporter` funded the report. The index keeps its fee budget only if the pool is short at this price.
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
@@ -64,7 +69,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		priceValidUntil = validUntil;
 		// Child reports can fund the fork auction before capital activation.
 		// Imported positions have no operating health history until imports seal.
-		if (!importing) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
+		if (!importing) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, reporter, reporterBudgetAttoRep);
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
@@ -157,7 +162,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev Quote the transfer at the post-cut size after checkpointing fees.
-	/// A funded fill takes the same fraction of the cut and the reward.
+	/// A funded fill takes the same fraction of the cut, the reward and the reporter fee.
 	/// A failed receiver bound reverts the entire operation.
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, TakeoverRequest calldata request) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
@@ -171,6 +176,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		_reconcilePrincipal(receiver, plan.sourceOwner, plan);
 		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
+		if (plan.reporterFee != 0 && plan.reporter != receiverOwner) emit ReporterFeePaid(id, plan.reporter, plan.reporterFee);
 	}
 
 	function _prepareTakeover(uint96 id, address receiverOwner, TakeoverRequest calldata request, uint256 minimumCommitment, uint256 multiplier) private returns (TakeoverPlan memory plan) {
@@ -180,7 +186,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
 		plan = _planTakeover(source, receiverOwner, request.commitment, minimumCommitment, multiplier);
 		require(plan.reward >= request.minimumReward, 'Takeover reward below minimum');
-		plan.batch = commitmentIndex.recordTakeover(id, source.epoch, plan.cut, plan.remainingMaxPrice, plan.reward);
+		plan.batch = commitmentIndex.recordTakeover(id, source.epoch, plan.cut, plan.remainingMaxPrice, plan.payout, plan.reporterFee);
 		if (plan.cut != 0) emit UnbackedCommitmentRemoved(id, plan.cut);
 		plan.sourceOwner = source.owner;
 	}
@@ -195,10 +201,15 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		plan.cut = CapitalMath.takeoverCut(source.commitment, source.rep, source.supported, minimum, source.spare);
 		// A size floor may reduce the cut, but must never increase the reward.
 		uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
-		uint256 unpaid = CapitalMath.vestedRewardRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall);
+		// An owner who funded the report cannot use the fee to free its own pledge.
+		(uint256 fullPayout, uint256 fullReporterFee) = CapitalMath.payoutRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall, source.reporter == source.owner ? 0 : source.reporterBudgetAttoRep);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
 		uint256 fullCommitment;
-		(plan.commitment, plan.reward, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, source.commitment - plan.cut, requested, unpaid, terms);
+		(plan.commitment, plan.payout, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, source.commitment - plan.cut, requested, fullPayout, terms);
+		plan.reporter = source.reporter;
+		plan.reporterFee = Math.mulDiv(fullReporterFee, plan.commitment, fullCommitment);
+		// A reporter that takes over the position itself keeps the fee pledged with its reward.
+		plan.reward = receiver == source.reporter ? plan.payout : plan.payout - plan.reporterFee;
 		plan.cut = Math.mulDiv(plan.cut, plan.commitment, fullCommitment);
 		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.cut - plan.commitment, multiplier);
 	}
@@ -217,14 +228,17 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		plan.receiverMaxPrice = CapitalMath.maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitment, multiplier);
 	}
 
-	/// @dev The source debit funds the reward. A full exit returns the excess
-	/// to the source owner. Only idle principal enters or leaves totalFreeAttoRep.
+	/// @dev The source debit funds the payout. A full exit returns the excess
+	/// to the source owner. Another reporter's fee becomes its withdrawable principal.
+	/// Only idle principal enters or leaves totalFreeAttoRep.
 	function _reconcilePrincipal(Owner storage receiver, address sourceOwner, TakeoverPlan memory plan) private {
 		receiver.freeAttoRep -= plan.freePrincipal;
 		totalFreeAttoRep -= plan.freePrincipal;
-		uint256 returnedPrincipalAttoRep = plan.debit - plan.reward;
+		uint256 returnedPrincipalAttoRep = plan.debit - plan.payout;
 		owners[sourceOwner].account.freeAttoRep += returnedPrincipalAttoRep;
-		totalFreeAttoRep += returnedPrincipalAttoRep;
+		uint256 separateFee = plan.payout - plan.reward;
+		if (separateFee != 0) owners[plan.reporter].account.freeAttoRep += separateFee;
+		totalFreeAttoRep += returnedPrincipalAttoRep + separateFee;
 	}
 
 	/// @dev Check the signed assumptions against the settled receiver and the

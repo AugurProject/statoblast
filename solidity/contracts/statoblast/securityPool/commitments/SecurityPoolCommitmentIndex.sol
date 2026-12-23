@@ -6,6 +6,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolPriceHistory } from './SecurityPoolPriceHistory.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
+import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 
 interface IUnderwriterDemand {
@@ -44,6 +45,16 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	// Keyed by the observation that started the reward clock. A later breach or a restarted
 	// clock uses a later observation, so neither inherits past payments.
 	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private rewardsPaid;
+	// The reporter's part of those payments, so repeated partial fills cannot pay its share twice.
+	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private reporterFeesPaid;
+
+	struct ReporterBudget {
+		address reporter;
+		uint96 remainingAttoRep;
+	}
+	// The sponsor of a report accepted during a shortage earns a fee from the positions whose clock
+	// that observation started. One budget covers all of them.
+	mapping(uint64 clockEpoch => ReporterBudget) private reporterBudgets;
 
 	struct Reduction {
 		uint256 rep;
@@ -228,13 +239,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Record the price and the start of a new shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
-	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral) external onlyUnderwriterLedger operational {
+	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
 		uint64 epoch = ++latestObservationEpoch;
 		observedAt[epoch] = CheckedCast.toUint48(block.timestamp);
 		liquidationPrices.record(epoch, liquidationPrice, conservativePrice);
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
-		if (healthyCommitment(conservativePrice) < demandRawCollateral && healthyCommitment(liquidationPrices.repairPrice(epoch - 1)) >= demandRawCollateral) shortageStart = epoch;
+		if (healthyCommitment(conservativePrice) >= demandRawCollateral) return;
+		if (healthyCommitment(liquidationPrices.repairPrice(epoch - 1)) >= demandRawCollateral) shortageStart = epoch;
+		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
 	}
 
 	function _pin(uint96 id, uint64 epoch) private {
@@ -292,13 +305,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 spare;
 		uint256 elapsed;
 		uint256 paidAttoRep;
+		address reporter;
+		uint256 reporterBudgetAttoRep;
 	}
 
-	/// @notice Price, relief, clock and past payments for one quote.
-	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep) {
+	/// @notice Price, relief, clock, past payments and the most this position can still pay the reporter, for one quote.
+	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep) {
 		RepairSource memory source = repairSource(id);
-		if (source.epoch == 0) return (0, 0, 0, 0, 0);
-		return (liquidationPrices.triggerPrice(source.epoch), source.price, source.spare, source.elapsed, source.paidAttoRep);
+		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0);
+		return (liquidationPrices.triggerPrice(source.epoch), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep);
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes.
@@ -315,8 +330,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		(uint256 lots, uint256 supported) = _lotBacking(id, leaf, source.price);
 		source.supported = supported * lots;
 		source.spare = _allowance(Math.saturatingSub(leaf.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
-		source.elapsed = block.timestamp - _started(source.epoch);
-		source.paidAttoRep = rewardsPaid[id][_clockEpoch(source.epoch)];
+		uint64 clockEpoch = _clockEpoch(source.epoch);
+		source.elapsed = block.timestamp - observedAt[clockEpoch];
+		source.paidAttoRep = rewardsPaid[id][clockEpoch];
+		ReporterBudget storage budget = reporterBudgets[clockEpoch];
+		source.reporter = budget.reporter;
+		source.reporterBudgetAttoRep = Math.min(budget.remainingAttoRep, Math.saturatingSub(Math.mulDiv(source.rep + source.paidAttoRep, CapitalMath.REPORTER_FEE_BPS, SecurityPoolUtils.BPS_DENOMINATOR), reporterFeesPaid[id][clockEpoch]));
 	}
 
 	/// Once backing covers demand every unsupported unit can be removed.
@@ -421,11 +440,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Only the bound ledger can commit its immediately preceding repair quote.
 	/// The threshold describes the source after both the cut and transfer.
 	/// A failed receiver check reverts this entire operation.
-	function recordTakeover(uint96 id, uint64 epoch, uint256 cut, uint256 threshold, uint256 reward) external onlyUnderwriterLedger operational returns (uint96) {
+	function recordTakeover(uint96 id, uint64 epoch, uint256 cut, uint256 threshold, uint256 payout, uint256 reporterFee) external onlyUnderwriterLedger operational returns (uint96) {
 		Position storage position = positions[id];
+		uint64 clockEpoch = _clockEpoch(epoch);
+		// The quote bounds the fee by the remaining uint96 budget.
+		if (reporterFee != 0) reporterBudgets[clockEpoch].remainingAttoRep -= uint96(reporterFee);
 		if (threshold < liquidationPrices.repairPrice(latestObservationEpoch)) {
 			_pin(id, epoch);
-			rewardsPaid[id][_clockEpoch(epoch)] += reward;
+			rewardsPaid[id][clockEpoch] += payout;
+			if (reporterFee != 0) reporterFeesPaid[id][clockEpoch] += reporterFee;
 		} else {
 			_resolveAt(id);
 		}

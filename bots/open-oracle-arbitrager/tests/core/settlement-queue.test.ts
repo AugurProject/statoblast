@@ -51,6 +51,7 @@ function input(overrides: Partial<SettlementQueueInput> = {}): SettlementQueueIn
 		coordinatorPolicies: [policy],
 		dailyGas: { limitAttoWeth: 5n * 10n ** 16n, spentAttoWeth: 0n },
 		executionReady: true,
+		feedPaymentsAttoEth: new Map(),
 		gasPrice: 2n * NANO_ETH,
 		maxFeePerGas: 2n * NANO_ETH,
 		paused: false,
@@ -146,6 +147,22 @@ describe('settlement queue', () => {
 		expect(settlementQueue(input({ gasPrice: 2n * NANO_ETH, maxFeePerGas: 2n * NANO_ETH, reports: [report(11n)] })).queue[0]?.decision).toBe('eligible')
 		expect(settlementQueue(input({ gasPrice: 2n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, reports: [report(11n)] })).queue[0]?.decision).toBe('unprofitable')
 		expect(settlementQueue(input({ dailyGas: { limitAttoWeth: 2n * 10n ** 16n, spentAttoWeth: 3n * 10n ** 15n }, gasPrice: 2n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, reports: [report(11n, { settlerRewardAttoEth: 3n * 10n ** 16n })] })).queue[0]?.decision).toBe('risk-limit')
+	})
+
+	test('prices a shared-feed report at what the feed pays now and settles it through the feed', () => {
+		const coordinatorPolicies = [{ ...policy, reportSponsors: { 11: wallet, 12: wallet } }]
+		// The feed creates its reports without an OpenOracle reward, because it holds the bounty itself.
+		const reports = [report(11n, { settlerRewardAttoEth: 0n }), report(12n, { settlerRewardAttoEth: 0n })]
+		const queueWith = (paymentAttoEth: bigint, records: readonly SettlementRecord[] = []) => settlementQueue(input({ coordinatorPolicies, feedPaymentsAttoEth: new Map([['11', paymentAttoEth]]), records, reports }))
+		const early = queueWith(10n ** 15n)
+		expect(early.queue.map(candidate => [candidate.reportId, candidate.decision, candidate.rewardEth])).toEqual([
+			['12', 'unprofitable', '0'],
+			['11', 'unprofitable', '0.001'],
+		])
+		const due = queueWith(2n * 10n ** 16n)
+		expect(due.queue.map(candidate => candidate.decision)).toEqual(['unprofitable', 'eligible'])
+		expect(due.plans.get('11')).toMatchObject({ rewardAttoEth: 2n * 10n ** 16n, target: coordinator })
+		expect(settlementQueue(input({ reports: [report(11n)] })).plans.get('11')?.target).toBe(openOracle)
 	})
 
 	test('selects the plan with the highest projected net', () => {

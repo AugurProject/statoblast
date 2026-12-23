@@ -1,7 +1,7 @@
 import { decodeEventLog, getAddress, toEventSelector, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import { minimumSecurityPoolHealthFactorBps, securityPoolReportCanSettleFirst, securityPoolReportedPosition, securityPoolReportedPrices, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolReportCanSettleFirst, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReporterBudgetAttoRep, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
@@ -16,7 +16,7 @@ import { priceErrors } from '../copy/protocolErrors.js'
  */
 export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'readContract' | 'multicall' | 'getBlock'>, snapshot: SecurityPoolPriceSnapshot, underwriterLedger: Address, positionId: bigint, funding: { amountRawCollateral: bigint; rep: bigint }) {
 	const { blockNumber, owner, observation } = snapshot
-	if (observation === undefined) throw new Error(priceErrors.branchPriceUnavailable)
+	if (observation?.minimumRawCollateral === undefined) throw new Error(priceErrors.branchPriceUnavailable)
 	const ledger = { abi: ledgerArtifact.abi, address: underwriterLedger }
 	const pinned: Pick<ReadClient, 'readContract'> = { readContract: parameters => client.readContract({ ...parameters, blockNumber }) }
 	const [pendingReport, commitmentIndex, uncertainty] = await Promise.all([
@@ -55,7 +55,7 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 	const block = await client.getBlock({ blockNumber })
 	if (block.hash !== snapshot.blockHash) throw new Error(priceErrors.reportStateChanged)
 	const pool = { securityMultiplierBps, totalCommitmentRawCollateral }
-	const reported = { ...prices, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp: snapshot.timestamp + observation.settlementSeconds }
+	const reported = { ...prices, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp: snapshot.timestamp + observation.settlementSeconds, reporterBudget: { reporter: owner, attoRep: securityPoolReporterBudgetAttoRep(observation.minimumRawCollateral, prices.price) } }
 	return {
 		positionId,
 		uncertainty,

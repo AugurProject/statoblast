@@ -6,6 +6,7 @@ import { quoteReportTakeover, reportTakeoverStillFits } from '@zoltar/ui-statobl
 import { owner, unit } from './capitalFixture.js'
 
 type SecurityPoolReportTakeover = Parameters<typeof quoteReportTakeover>[0]
+const reporterBudget = { reporter: owner, attoRep: 1_000n * unit }
 const other = getAddress('0x00000000000000000000000000000000000000aa')
 /** 100 of commitment pledged by 400 REP, reported at 4 REP with a 2x requirement: 800 REP needed, nothing covered. */
 const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoolReportTakeover => ({
@@ -15,18 +16,33 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 	alreadyOpen: false,
 	aggregateAuction: false,
 	sourceOwner: other,
-	position: { owner: other, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 100n * unit, rep: 400n * unit, commitment: 100n * unit, batch: 0n, maxHealthyPrice: 2n * unit, liquidationStarted: 1_000n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, liquidationTerms: [4n * unit, 4n * unit, 50n * unit] },
+	position: {
+		owner: other,
+		releasedRep: 0n,
+		feesRawCollateral: 0n,
+		targetCommitment: 100n * unit,
+		rep: 400n * unit,
+		commitment: 100n * unit,
+		batch: 0n,
+		maxHealthyPrice: 2n * unit,
+		liquidationStarted: 1_000n,
+		liquidationElapsed: 0n,
+		takeoverRewardPaidAttoRep: 0n,
+		reporterBudget,
+		liquidationTerms: [4n * unit, 4n * unit, 50n * unit],
+	},
 	pool: { securityMultiplierBps: 20_000n, totalCommitmentRawCollateral: 100n * unit, conservativePrice: 4n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } },
 	funder: { address: owner, freeAttoRep: 3_000n * unit, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps, rep: 0n, commitment: 0n, batch: 0n, liquidating: false },
 	...overrides,
 })
 
-test('a report takeover quote starts at a tenth of the maximum reward with a floor just below it', () => {
+test('a report takeover quote earns the capped reporter fee with a floor just below it', () => {
 	const { reason, preview } = quoteReportTakeover(state(), undefined, undefined)
 	expect(reason).toBeUndefined()
-	expect(preview?.reward).toBe(40n * unit)
-	expect(preview?.minimumReward).toBe((40n * unit * 99n) / 100n)
+	expect(preview?.reward).toBe(8n * unit)
+	expect(preview?.minimumReward).toBe((8n * unit * 99n) / 100n)
 	expect(preview?.maximumOwnAttoRep).toBe(3_000n * unit)
+	expect(quoteReportTakeover(state({ position: { ...state().position, reporterBudget: { reporter: owner, attoRep: 3n * unit } } }), undefined, undefined).preview?.reward).toBe(3n * unit)
 })
 
 test.each([
@@ -42,7 +58,7 @@ test.each([
 })
 
 test('a reward floor above the estimate is refused and a newer quote must stay inside the signed limits', () => {
-	expect(quoteReportTakeover(state(), undefined, 41n * unit).reason).toBe('The minimum must be positive and cannot be above the quoted reward.')
+	expect(quoteReportTakeover(state(), undefined, 9n * unit).reason).toBe('The minimum must be positive and cannot be above the quoted reporter fee.')
 	const signed = quoteReportTakeover(state(), undefined, undefined).preview
 	const richer = quoteReportTakeover(state({ funder: { ...state().funder, freeAttoRep: 3_001n * unit } }), undefined, undefined).preview
 	if (signed === undefined || richer === undefined) throw new Error('Missing preview')

@@ -19,7 +19,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	if (state.reportPending) return blocked(copy.reportPending)
 	if (state.alreadyOpen) return blocked(copy.alreadyLiquidating)
 	if (position.liquidationStarted === 0n) return blocked(copy.noLiquidation)
-	const source = securityPoolTakeoverSource(pool, position)
+	const source = securityPoolTakeoverSource(pool, position, funder.address)
 	if (source.healthy || source.minimumBlocked) return blocked(copy.poolCovered)
 	const minimum = pool.economics.minimumCommitmentRawCollateral
 	const fill = securityPoolTakeoverFill(source, requested ?? source.maximumTakeoverCommitment, minimum)
@@ -29,7 +29,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	const required = requiredSecurityPoolCollateral({ ownerConservativePrice: pool.conservativePrice, securityMultiplierBps: pool.securityMultiplierBps, ownerAccount: funder }, commitment)
 	const minimumReward = rewardFloor ?? securityPoolReportedRewardFloor(fill.takeoverReward)
 	let reason: string | undefined
-	if (minimumReward === 0n || minimumReward > fill.takeoverReward) reason = takeoverCopy.rewardFloorError
+	if (minimumReward === 0n || minimumReward > fill.takeoverReward) reason = copy.minimumRewardError
 	else if (funder.liquidating) reason = takeoverCopy.receiverLiquidating
 	else if (funder.batch !== 0n && funder.batch !== fill.batch) reason = takeoverCopy.receiverBatch
 	else if (commitment < minimum) reason = takeoverCopy.receiverMinimum

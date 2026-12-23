@@ -67,7 +67,7 @@ export async function loadReportAccount(client: ReadClient, { priceFeed, blockNu
 		const balance = await client.readContract({ abi: openOracleAbi, address: oracle, functionName: 'tokenHolder', args: [owner, token], blockNumber })
 		return balance > 1n ? balance - 1n : 0n
 	}
-	// OpenOracle holds ETH under the zero address. A signer that settles its own report collects the bounty there.
+	// OpenOracle holds ETH under the zero address. Settlement payments and bounty refunds arrive there.
 	const [attoEth, rawWeth, attoRep] = await Promise.all([zeroAddress, weth, repToken].map(withdrawable))
 	if (attoEth === undefined || rawWeth === undefined || attoRep === undefined) throw new Error('Missing OpenOracle balance')
 	const lastReportId = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, functionName: 'sponsorOperationReport', args: [owner], blockNumber })

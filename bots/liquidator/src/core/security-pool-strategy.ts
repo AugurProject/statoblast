@@ -149,7 +149,7 @@ function projectedFeeIncome({ snapshot, holdingFees }: SecurityPoolObservation, 
 		return support < commitment ? support : commitment
 	}
 	const previous = backed(position.rep, position.commitment)
-	const retained = backed(position.rep - fill.takeoverReward, fill.remainingCommitment)
+	const retained = backed(position.rep - fill.payout, fill.remainingCommitment)
 	const after = snapshot.healthyCommitmentRawCollateral - previous + retained + fill.commitment
 	const ceiling = (demand * snapshot.economics.annualFeeBps * BigInt(seconds)) / (BPS * 31_536_000n)
 	const fees = schedule.scheduledRawCollateral < ceiling ? schedule.scheduledRawCollateral : ceiling

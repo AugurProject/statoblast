@@ -42,7 +42,7 @@ export function ReportTakeoverFields({ takeover, collateral, disabled }: { takeo
 							<dl>
 								{[
 									{ label: copy.takenOver, value: preview.commitment, suffix: collateral.symbol, units: collateral.decimals },
-									{ label: copy.startingReward, value: preview.reward, suffix: common.rep, units: 18 },
+									{ label: copy.reporterFee, value: preview.reward, suffix: common.rep, units: 18 },
 									{ label: copy.resultingCommitment, value: preview.resultingCommitment, suffix: collateral.symbol, units: collateral.decimals },
 									{ label: copy.resultingPledge, value: preview.resultingPledge, suffix: common.rep, units: 18 },
 									{ label: copy.requiredPledge, value: preview.requiredPledge, suffix: common.rep, units: 18 },

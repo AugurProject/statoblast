@@ -8,7 +8,7 @@ import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolSelection } from '#config/security-pool-policy'
 import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, parseAbiItem, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
-import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot, type SecurityPoolReporterBudget } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from './read-client.ts'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 
@@ -37,7 +37,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function getRepToken(uint256 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
-	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
 	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
@@ -56,6 +56,8 @@ export type SecurityPoolPosition = {
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
 	liquidationElapsed?: bigint
+	/** Fee still owed to the sponsor of the report that started this position's reward clock. */
+	reporterBudget?: SecurityPoolReporterBudget
 	reductionStatus: string
 	stalledReduction: boolean
 }
@@ -110,7 +112,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
-	if (!Array.isArray(terms) || terms.length !== 5) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 7) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const owner = address(account['owner'])
 	let reductionStatus = 'No pending reduction'
@@ -137,6 +139,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		liquidationStarted: uint(started),
 		takeoverRewardPaidAttoRep: uint(terms[4]),
 		liquidationElapsed: uint(terms[3]),
+		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
 	}
 }
 

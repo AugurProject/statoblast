@@ -25,7 +25,7 @@ for (const mismatch of [undefined, 'feed', 'collateralToken', 'rep', 'report', '
 				if (request.functionName === 'reportCandidates') {
 					expect(request.address).toBe(feed)
 					expect(request.args).toEqual([7n])
-					return { status: 'success', result: [mismatch === 'report' ? zeroAddress : sponsor, 0n] }
+					return { status: 'success', result: [mismatch === 'report' ? zeroAddress : sponsor, 0n, 0n] }
 				}
 				if (request.functionName === 'openOracle') return { status: 'success', result: otherCoordinator }
 				if (request.functionName === 'securityPool') return { status: 'success', result: coordinator }

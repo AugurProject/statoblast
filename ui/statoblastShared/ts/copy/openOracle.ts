@@ -18,6 +18,8 @@ export const reportId = 'Report ID'
 export const settlementDelay = 'Settlement delay'
 export const settlementDelaySeconds = 'Settlement delay (seconds)'
 export const settlerReward = 'Settler reward'
+export const formatFeedSettlerReward = <Amount>(now: Amount, bounty: Amount) => [now, ' now, up to ', bounty]
+export const formatFeedSettlerBounty = <Amount>(bounty: Amount) => ['Up to ', bounty]
 export const tokenPair = 'Token pair'
 export const baseToken = 'Base token'
 export const quoteToken = 'Quote token'

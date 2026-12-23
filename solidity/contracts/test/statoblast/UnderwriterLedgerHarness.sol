@@ -65,6 +65,8 @@ contract UnderwriterLedgerTestComponents {
 contract UnderwriterLedgerHarness {
 	WETH9 public collateralToken;
 	uint256 public targetPriceErrorForDispute;
+	address private reporter;
+	uint256 private reporterBudgetAttoRep;
 	uint256 public acceptedEpoch;
 	SecurityPoolUnderwriterLedger public immutable ledger;
 	UnderwriterLedgerZoltarMock public immutable zoltar;
@@ -118,6 +120,11 @@ contract UnderwriterLedgerHarness {
 		return address(this);
 	}
 	function validateExposure() external pure {}
+	/// @dev Later accepted prices credit this sponsor. The default earns no fee.
+	function setReporter(address sponsor, uint256 budgetAttoRep) external {
+		reporter = sponsor;
+		reporterBudgetAttoRep = budgetAttoRep;
+	}
 	function setPriceError(uint256 priceError) external {
 		targetPriceErrorForDispute = priceError;
 	}
@@ -137,7 +144,7 @@ contract UnderwriterLedgerHarness {
 		++acceptedEpoch;
 		require(zoltar.forkTime() == 0, 'Fork price already frozen');
 		require(price > 0 && until > block.timestamp, 'Invalid capital price');
-		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
+		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute, reporter, reporterBudgetAttoRep);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {
