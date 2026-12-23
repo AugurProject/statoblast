@@ -30,9 +30,9 @@ test('a position supporting zero commitment may still be removed entirely', () =
 test('half-hour quotes account for the takeover reward from the provider before sizing the commitment transfer', () => {
 	const state = { ...snapshot, timestamp: 2800n, conservativePrice: unit, securityMultiplierBps: 20_000n, totalCommitmentRawCollateral: 100n * unit }
 	const target = { ...position, rep: 150n * unit, commitment: 100n * unit, liquidationStarted: 1000n, takeoverRewardPaidAttoRep: 0n }
-	expect(securityPoolTakeoverSource(state, target)).toMatchObject({ maximumTakeoverReward: 25n * unit, maximumTakeoverCommitment: (375n * unit) / 10n })
+	expect(securityPoolTakeoverSource(state, target)).toMatchObject({ maximumTakeoverReward: (325n * unit) / 10n, maximumTakeoverCommitment: (4125n * unit) / 100n })
 	const remainder = { ...target, rep: 140n * unit, commitment: 85n * unit, takeoverRewardPaidAttoRep: 10n * unit, liquidationTerms: [unit, unit, 0n] as const }
-	expect(securityPoolTakeoverSource(state, remainder)).toMatchObject({ maximumTakeoverReward: 15n * unit, maximumTakeoverCommitment: (225n * unit) / 10n })
+	expect(securityPoolTakeoverSource(state, remainder)).toMatchObject({ maximumTakeoverReward: (195n * unit) / 10n, maximumTakeoverCommitment: (2475n * unit) / 100n })
 })
 
 test('#1571 removing unbacked commitment measures health at the conservative repair price, not the liquidation price', () => {
@@ -55,7 +55,7 @@ test('a partial fill between the liquidation and conservative price keeps its pr
 	// 5% uncertainty at P = 4.2: liquidation 4.0, conservative 4.421; 400 REP backs 100 with no nominal spare.
 	const band = { ...snapshot, timestamp: 1900n, conservativePrice: 4421052631578947369n, totalCommitmentRawCollateral: 200n * unit, demandRawCollateral: 200n * unit }
 	const source = securityPoolTakeoverSource(band, { rep: 400n * unit, commitment: 100n * unit, batch: 0n, targetCommitment: 0n, liquidationStarted: 1000n })
-	expect(source).toMatchObject({ removed: 0n, maximumTakeoverReward: (band.conservativePrice * 105n - 400n * unit) / 4n })
+	expect(source).toMatchObject({ removed: 0n, maximumTakeoverReward: ((band.conservativePrice * 105n - 400n * unit) * 17n) / 40n })
 	for (const requested of [4n * unit, 10n * unit, 15n * unit]) {
 		expect(requested).toBeLessThan(source.maximumTakeoverCommitment)
 		expect(securityPoolTakeoverFill(source, requested, unit)).toMatchObject({ commitment: requested, takeoverReward: (source.maximumTakeoverReward * requested) / source.maximumTakeoverCommitment })
@@ -73,39 +73,42 @@ test('a later report and spare cannot reprice or erase an active takeover previe
 	const target = { ...position, commitment: 100n * unit, rep: 105n * unit, liquidationTerms: [2n * unit, 2n * unit, 10n * unit] as const, liquidationElapsed: 1800n }
 	for (const price of [unit, 3n * unit]) {
 		const quote = securityPoolTakeoverSource({ ...snapshot, conservativePrice: price, demandRawCollateral: 0n }, target)
-		expect(quote).toMatchObject({ removed: 10n * unit, healthy: false, maximumTakeoverCommitment: (525n * unit) / 10n, maximumTakeoverReward: (105n * unit) / 4n })
+		expect(quote).toMatchObject({ removed: 10n * unit, healthy: false, maximumTakeoverCommitment: (5625n * unit) / 100n, maximumTakeoverReward: (105n * unit * 13n) / 40n })
 	}
 })
 
 test('the reward vests linearly against the remaining shortfall after a partial fill', () => {
 	const pool = { ...snapshot, conservativePrice: 2n * unit, totalCommitmentRawCollateral: 100n * unit, demandRawCollateral: 51n * unit }
 	const source = { ...position, commitment: 100n * unit, rep: 105n * unit, batch: 3n, targetCommitment: 80n * unit }
+	// Vesting starts at a tenth, so half the maximum is available after 3,200 seconds and three quarters after 5,200.
 	const budget = (21n * unit) / 10n
 	const quote = (liquidationElapsed: bigint) => securityPoolTakeoverSource(pool, { ...source, liquidationElapsed })
-	expect(quote(3600n)).toMatchObject({ removed: 49n * unit, maximumTakeoverReward: budget, maximumTakeoverCommitment: 2n * unit })
-	expect(quote(5400n).maximumTakeoverReward).toBe((3n * budget) / 2n)
+	expect(quote(0n).maximumTakeoverReward).toBe(budget / 5n)
+	expect(quote(3200n)).toMatchObject({ removed: 49n * unit, maximumTakeoverReward: budget, maximumTakeoverCommitment: 2n * unit })
+	expect(quote(5200n).maximumTakeoverReward).toBe((3n * budget) / 2n)
 	expect(quote(7200n).maximumTakeoverReward).toBe(2n * budget)
-	const fill = securityPoolTakeoverFill(quote(3600n), unit, unit)
+	const fill = securityPoolTakeoverFill(quote(3200n), unit, unit)
 	expect(fill).toMatchObject({ takeoverReward: budget / 2n, removed: (49n * unit) / 2n, remainingCommitment: (149n * unit) / 2n, batch: 0n, targetCommitment: 0n })
-	expect(securityPoolTakeoverFill(quote(3600n), 2n * unit, unit)).toMatchObject({ takeoverReward: budget, removed: 49n * unit, remainingCommitment: 49n * unit, batch: 0n, targetCommitment: 0n })
-	const queued = securityPoolTakeoverSource(pool, { ...source, liquidationElapsed: 3600n, targetCommitment: 75n * unit })
+	expect(securityPoolTakeoverFill(quote(3200n), 2n * unit, unit)).toMatchObject({ takeoverReward: budget, removed: 49n * unit, remainingCommitment: 49n * unit, batch: 0n, targetCommitment: 0n })
+	const queued = securityPoolTakeoverSource(pool, { ...source, liquidationElapsed: 3200n, targetCommitment: 75n * unit })
 	expect(securityPoolTakeoverFill(queued, unit, unit)).toMatchObject({ batch: 3n, targetCommitment: 75n * unit })
 	const remainder = { ...source, rep: source.rep - fill.takeoverReward, commitment: fill.remainingCommitment, liquidationTerms: [2n * unit, 2n * unit, (49n * unit) / 2n] as const, takeoverRewardPaidAttoRep: fill.takeoverReward }
-	for (const elapsed of [3600n, 3601n, 5400n, 7199n, 7200n, 7201n]) {
+	for (const elapsed of [3200n, 3201n, 5200n, 7199n, 7200n, 7201n]) {
 		// The remaining shortfall of 1.05 REP vests up to 2.1 REP without a second payout deduction.
-		const unpaid = (budget * (elapsed < 7200n ? elapsed : 7200n)) / 7200n
+		const unpaid = (budget * (7200n + 9n * (elapsed < 7200n ? elapsed : 7200n))) / 72_000n
 		expect(securityPoolTakeoverSource({ ...pool, totalCommitmentRawCollateral: pool.totalCommitmentRawCollateral - fill.removed }, { ...remainder, liquidationElapsed: elapsed }).maximumTakeoverReward).toBe(unpaid)
 	}
 })
 
-test('a deep shortage vests the original pledge linearly and deducts prior payouts once', () => {
+test('a deep shortage starts at a tenth of the original pledge and deducts prior payouts once', () => {
 	const pool = { ...snapshot, conservativePrice: 2n * unit, totalCommitmentRawCollateral: 100n * unit }
-	const target = { ...position, commitment: 90n * unit, rep: 70n * unit, takeoverRewardPaidAttoRep: 10n * unit }
-	for (const elapsed of [0n, 900n, 1800n, 3600n, 5400n, 7200n, 9000n]) {
-		const vested = (80n * unit * (elapsed < 7200n ? elapsed : 7200n)) / 7200n
-		const quote = securityPoolTakeoverSource(pool, { ...target, liquidationElapsed: elapsed })
-		expect(quote.maximumTakeoverReward).toBe(vested > 10n * unit ? vested - 10n * unit : 0n)
-	}
+	const target = { ...position, commitment: 90n * unit, rep: 70n * unit }
+	for (const paid of [0n, 8n * unit, 10n * unit])
+		for (const elapsed of [0n, 900n, 1800n, 3600n, 5400n, 7200n, 9000n]) {
+			const vested = (80n * unit * (7200n + 9n * (elapsed < 7200n ? elapsed : 7200n))) / 72_000n
+			const quote = securityPoolTakeoverSource(pool, { ...target, rep: 80n * unit - paid, takeoverRewardPaidAttoRep: paid, liquidationElapsed: elapsed })
+			expect(quote.maximumTakeoverReward).toBe(vested > paid ? vested - paid : 0n)
+		}
 })
 
 test('a fully covered allowance cannot pay a receiver just to satisfy the position minimum', () => {

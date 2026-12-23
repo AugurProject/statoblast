@@ -37,7 +37,9 @@ export function loadStrategyForm(elements: DashboardElements, configuration: Con
 /** Names the automatic actions the saved strategy enables: what the running bot does, not what the form currently shows. */
 export function enabledAutomaticActions(configuration: Configuration | undefined) {
 	if (configuration === undefined) return undefined
-	return configuration.securityPoolPolicy['allowFundedTakeovers'] === true ? ['funded takeovers', 'earnings claims'] : []
+	if (configuration.securityPoolPolicy['allowFundedTakeovers'] !== true) return []
+	const opensReports = Number(configuration.securityPoolPolicy['maximumReportCollateral'] ?? 0) > 0
+	return ['funded takeovers', 'earnings claims', ...(opensReports ? ['price reports'] : [])]
 }
 
 function healthPercent(value: string) {

@@ -16,6 +16,7 @@ const amountFields = [
 	['maximumTotalPrincipalRep', 'Total managed principal (REP)', 'REP'],
 	['maximumCommitmentCollateral', 'Commitment per security pool (WETH)', 'WETH'],
 	['maximumOwnFundingRep', 'Own funding per takeover (REP)', 'REP'],
+	['maximumReportCollateral', 'Price report limit (WETH)', 'WETH'],
 	['minimumNetRewardEth', 'Minimum net reward (ETH)', 'ETH'],
 	['walletReserveEth', 'Wallet ETH reserve', 'ETH'],
 ] as const

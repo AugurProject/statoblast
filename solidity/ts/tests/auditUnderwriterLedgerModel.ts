@@ -548,9 +548,11 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	// A minimum-sized residual can enlarge the transfer but cannot enlarge the reward.
 	const shortfall = min(source.rep, requiredRep(source.k - allowance(m, source), m.cons, BPS) - source.rep)
 	const age = min(elapsed, 2n * HOUR)
-	const vestedPledge = (pledge * age) / (2n * HOUR)
+	// A tenth is available at once and the rest vests linearly.
+	const [weight, scale] = [2n * HOUR + 9n * age, 20n * HOUR]
+	const vestedPledge = (pledge * weight) / scale
 	// The outstanding gap is already net of the work done by previous fills.
-	const unpaidTakeoverReward = min((shortfall * age) / HOUR, max(0n, vestedPledge - takeoverRewardPaidAttoRep))
+	const unpaidTakeoverReward = min((2n * shortfall * weight) / scale, max(0n, vestedPledge - takeoverRewardPaidAttoRep))
 	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / m.cons
 	let fullK = quoted - min(quoted, supported)
 	if (quoted - fullK < MINC) fullK = quoted

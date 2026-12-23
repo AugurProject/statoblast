@@ -10,6 +10,8 @@ export type SecurityPoolPolicy = {
 	maximumTotalPrincipalAttoRep: bigint
 	maximumCommitmentRawCollateral: bigint
 	maximumOwnFundingAttoRep: bigint
+	/** Largest WETH side of a price report the bot may fund; zero never opens one. */
+	maximumReportRawCollateral: bigint
 	minimumNetRewardAttoEth: bigint
 	walletReserveAttoEth: bigint
 	targetHealthFactorBps: bigint
@@ -42,6 +44,7 @@ export function parseSecurityPoolPolicy(value: unknown): SecurityPoolPolicy {
 		maximumTotalPrincipalAttoRep: amount('maximumTotalPrincipalRep', '0'),
 		maximumCommitmentRawCollateral: amount('maximumCommitmentCollateral', '0'),
 		maximumOwnFundingAttoRep: amount('maximumOwnFundingRep', '0'),
+		maximumReportRawCollateral: amount('maximumReportCollateral', '0'),
 		minimumNetRewardAttoEth: amount('minimumNetRewardEth', '0.001'),
 		walletReserveAttoEth: amount('walletReserveEth', '0.01'),
 		targetHealthFactorBps: BigInt(integer(policy['targetHealthFactorBps'] ?? 15_000, 'securityPoolPolicy.targetHealthFactorBps', 10_000, 1_000_000)),
@@ -61,6 +64,7 @@ export function serializeSecurityPoolPolicy(policy: SecurityPoolPolicy) {
 		maximumTotalPrincipalRep: formatDecimalAmount(policy.maximumTotalPrincipalAttoRep),
 		maximumCommitmentCollateral: formatDecimalAmount(policy.maximumCommitmentRawCollateral),
 		maximumOwnFundingRep: formatDecimalAmount(policy.maximumOwnFundingAttoRep),
+		maximumReportCollateral: formatDecimalAmount(policy.maximumReportRawCollateral),
 		minimumNetRewardEth: formatDecimalAmount(policy.minimumNetRewardAttoEth),
 		walletReserveEth: formatDecimalAmount(policy.walletReserveAttoEth),
 		targetHealthFactorBps: Number(policy.targetHealthFactorBps),

@@ -73,6 +73,10 @@ export async function submitCall(wallet: WriteClient, settings: OperatorSettings
 	// Match the EIP-1559 envelope used by prepareSignedTransaction so contracts
 	// that reimburse tx.gasprice see the same effective fee during preflight.
 	const validityBlocks = transactionMaxBlockNumber(block.number, call.lastValidBlockNumber) - block.number
+	if (validityBlocks <= 0n) {
+		call.gasBudgetExceeded?.()
+		throw new Error(`${call.label} inclusion window ended before signing`)
+	}
 	const initialMaxFee = call.maxFeePerGasCap === undefined ? maximumFeePerGas(block.baseFeePerGas, validityBlocks) : cappedMaximumFeePerGas(block.baseFeePerGas, call.maxFeePerGasCap, validityBlocks)
 	if (initialMaxFee < block.baseFeePerGas) {
 		call.gasBudgetExceeded?.()

@@ -610,7 +610,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await takeover()
 		}
 		const elapsed = (await alice.getBlock()).timestamp - started
-		const reward = amount === 0n ? 0n : (105n * E * elapsed) / 7200n
+		const reward = amount === 0n ? 0n : (105n * E * (7200n + 9n * elapsed)) / 72_000n
 		const repaired = await position(id)
 		expect(repaired.commitment).toBeLessThan(100n * E)
 		expect(repaired.commitment).toBeGreaterThan(0n)

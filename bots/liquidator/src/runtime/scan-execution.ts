@@ -1,4 +1,6 @@
 import { executePendingSecurityPoolReport } from '#execution/security-pool-report'
+import { executeSecurityPoolReport, previewSecurityPoolReport } from '#execution/security-pool-report-opening'
+import { executeReturnedReportFunding } from '#execution/security-pool-returned-funding'
 import { totalManagedPrincipalAttoRep } from '#core/security-pool-exposure'
 import { executeUnusedSecurityPoolFunding, unusedSecurityPoolFunding } from '#execution/security-pool-unused-funding'
 import { executeSecurityPoolInstruction } from '#execution/security-pool-instructions'
@@ -34,21 +36,45 @@ export async function runLiveExecutionStep(runtime: LiquidatorRuntime, deps: Liq
 		await saveDurableState(runtime.settings.runtime.stateFile, state)
 		return true
 	}
-	const canonicalHash = (blockNumber: bigint) => canonicalBlockHash(runtime.settings, blockNumber, runtime.readPool)
-	const requireDexEvidence: Parameters<typeof canonicalMarketPriceAllowsExecution>[4] = (configuration, estimate) => requireCurrentDexEvidence(runtime, configuration, estimate)
+	const { canonicalHash, requireDexEvidence, independentPrice } = marketEvidenceReaders(runtime, state)
 	const instructionExecuted = await executeQueuedSecurityPoolInstructions(state, runtime.settings.securityPoolInstructions ?? [], instruction =>
 		executeSecurityPoolInstruction(activeWallet, runtime.settings, state, runtime.readPool, instruction, current => canonicalMarketPriceAllowsExecution({ repToken: current.snapshot.repToken, lastPrice: current.snapshot.acceptedPrice }, runtime.settings, state, canonicalHash, requireDexEvidence)),
 	)
 	if (instructionExecuted) return shouldStopAfterSuccessfulCycle(runtime.settings.runtime.once)
 	if (
-		await executeSecurityPoolAutomation(runtime, state, current =>
-			canonicalMarketPriceAllowsExecution({ repToken: current.snapshot.repToken, lastPrice: current.snapshot.acceptedPrice }, runtime.settings, state, canonicalHash, requireDexEvidence, !current.snapshot.priceValid || current.snapshot.timestamp >= current.snapshot.priceValidUntil),
+		await executeSecurityPoolAutomation(
+			runtime,
+			state,
+			current => canonicalMarketPriceAllowsExecution({ repToken: current.snapshot.repToken, lastPrice: current.snapshot.acceptedPrice }, runtime.settings, state, canonicalHash, requireDexEvidence, !current.snapshot.priceValid || current.snapshot.timestamp >= current.snapshot.priceValidUntil),
+			undefined,
+			undefined,
+			{
+				collect: securityPool => executeReturnedReportFunding(activeWallet, runtime.settings, state, runtime.readPool, securityPool),
+				open: securityPool => executeSecurityPoolReport(activeWallet, runtime.settings, state, runtime.readPool, securityPool, independentPrice),
+			},
 		)
 	) {
 		await saveDurableState(runtime.settings.runtime.stateFile, state)
 		return shouldStopAfterSuccessfulCycle(runtime.settings.runtime.once)
 	}
 	return undefined
+}
+
+function marketEvidenceReaders(runtime: LiquidatorRuntime, state: RuntimeState) {
+	const canonicalHash = (blockNumber: bigint) => canonicalBlockHash(runtime.settings, blockNumber, runtime.readPool)
+	const requireDexEvidence: Parameters<typeof canonicalMarketPriceAllowsExecution>[4] = (configuration, estimate) => requireCurrentDexEvidence(runtime, configuration, estimate)
+	/** The market consensus a report may propose. It must pass the checks that an accepted price passes without a fresh report. */
+	const independentPrice = async ({ snapshot: { repToken } }: SecurityPoolObservation) => {
+		const price = state.marketConsensusByAsset.get(repToken.toLowerCase())?.priceRepPerEth
+		if (price === undefined) return undefined
+		return (await canonicalMarketPriceAllowsExecution({ repToken, lastPrice: price }, runtime.settings, state, canonicalHash, requireDexEvidence, true)) ? price : undefined
+	}
+	return { canonicalHash, requireDexEvidence, independentPrice }
+}
+
+type ReportActions = {
+	collect: (securityPool: SecurityPoolObservation) => Promise<boolean>
+	open: (securityPool: SecurityPoolObservation) => Promise<'none' | 'waiting' | 'submitted'>
 }
 
 /**
@@ -74,6 +100,7 @@ export async function executeSecurityPoolAutomation(
 	priceAllowsExecution: (observation: SecurityPoolObservation) => Promise<boolean>,
 	execution = { pendingReport: executePendingSecurityPoolReport, earnings: executeSecurityPoolEarnings, takeover: executeSecurityPoolTakeover, unusedFunding: executeUnusedSecurityPoolFunding },
 	executeBatch = executeSecurityPoolBatch,
+	reports?: ReportActions,
 ) {
 	const activeWallet = runtime.wallet
 	if (activeWallet === undefined) throw new Error('Live execution requires an active signer')
@@ -90,6 +117,12 @@ export async function executeSecurityPoolAutomation(
 			if (pending === 'waiting') {
 				waiting.add(securityPool)
 				continue
+			}
+			try {
+				if ((await reports?.collect(securityPool)) === true) return true
+			} catch (error) {
+				if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error
+				recordActivity(state, { kind: 'withdrawal', status: 'info', message: error.message })
 			}
 			const price = { repToken: securityPool.snapshot.repToken, lastPrice: securityPool.snapshot.acceptedPrice }
 			const priceAllowed = priceAllowsExecution
@@ -132,18 +165,27 @@ export async function executeSecurityPoolAutomation(
 					recordActivity(state, { kind: 'liquidation', status: 'info', message: error.message })
 				}
 			}
+			// A takeover at the accepted price always comes first. A report pays its bounty only when none is available.
+			const opened = await reports?.open(securityPool)
+			if (opened === 'submitted') return true
+			// Funding deposited for a report stays in place for a limited time.
+			if (opened === 'waiting') waiting.add(securityPool)
 		}
 	}
 	for (const securityPool of state.securityPools) {
 		if (waiting.has(securityPool) || unusedSecurityPoolFunding(state, securityPool).amount === 0n) continue
-		const executed = await execution.unusedFunding(activeWallet, runtime.settings, state, runtime.readPool, securityPool, priceAllowsExecution)
-		if (executed) return true
+		try {
+			if (await execution.unusedFunding(activeWallet, runtime.settings, state, runtime.readPool, securityPool, priceAllowsExecution)) return true
+		} catch (error) {
+			if (!(error instanceof SecurityPoolOpportunityExpired) || state.pendingTransactions.length !== 0) throw error
+			recordActivity(state, { kind: 'withdrawal', status: 'info', message: 'Unused takeover funding kept for now', details: error.message })
+		}
 	}
 	return false
 }
 
 /** Records the best dry-run candidate once per distinct pool, target, debt, and price. */
-export function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) {
+export async function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) {
 	const { state } = deps
 	const totalPrincipal = totalManagedPrincipalAttoRep(state.securityPools)
 	for (const securityPool of state.securityPools) {
@@ -171,5 +213,23 @@ export function runDryRunStep(runtime: LiquidatorRuntime, deps: LiquidatorDeps) 
 			runtime.lastDryRunKey = key
 			return
 		}
+	}
+	const { wallet } = runtime
+	if (wallet === undefined) return
+	const { independentPrice } = marketEvidenceReaders(runtime, state)
+	for (const securityPool of state.securityPools) {
+		const candidate = await previewSecurityPoolReport(wallet, runtime.settings, state, runtime.readPool, securityPool, independentPrice)
+		if (candidate === undefined) continue
+		const { plan, funding, price } = candidate
+		const key = `report:${securityPool.snapshot.underwriterLedger}:${plan.position.id}:${price}`
+		if (runtime.lastDryRunKey !== key)
+			recordActivity(state, {
+				kind: 'liquidation',
+				status: 'dry-run',
+				message: 'Price report with takeover candidate',
+				details: `${securityPool.selection.address} universe=${securityPool.selection.universeId} position=${plan.position.id} price=${price} reportWETH=${funding.amountRawCollateral} reportREP=${funding.rep} bountyAttoEth=${funding.bounty} ownREP=${plan.takeover.ownFunding} netAttoEth=${plan.netRewardAttoEth}`,
+			})
+		runtime.lastDryRunKey = key
+		return
 	}
 }

@@ -64,7 +64,7 @@ const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auctio
 const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, use Claim bid to check whether you can claim them again. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
 const liquidationDefence = 'Each takeover quote is capped at twice the current REP shortfall. A severe shortage can still cost your entire pledge. Only the backed part earns fees. Liquidation ends if a new price or a REP deposit restores full backing.'
-export const liquidationHint = (duration?: string) => `The liquidation penalty grows${duration === undefined ? '' : ` for ${duration}`} after liquidation starts. ${liquidationDefence}`
+export const liquidationHint = (startingShare: string, duration?: string) => `The liquidation penalty starts at ${startingShare}% of its maximum and grows${duration === undefined ? '' : ` for ${duration}`}. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
 export const reduceCommitment = 'Reduce commitment'
 export const reducingCommitment = 'Reducing commitment…'
@@ -134,7 +134,8 @@ export const queueFreeNow = (amount: string, total: string | undefined) => (tota
 export const releaseKeeping = (amount: string) => `Release reduction (keep ${amount})`
 export const walletBalanceHint = (amount: string) => `${amount} in your wallet`
 export const maximumWithdrawalHint = (amount: string) => `${amount} available to withdraw`
-export const takeoverThresholdNotice = (threshold: string, duration: string) => `Below ${threshold}% health, liquidation starts. If the security pool covers demand, you may be able to remove unbacked commitment. Otherwise, someone else can take over. The takeover reward can grow for ${duration}. ${liquidationDefence}`
+export const takeoverThresholdNotice = (threshold: string, startingShare: string, duration: string) =>
+	`Below ${threshold}% health, liquidation starts. If the security pool covers demand, you may be able to remove unbacked commitment. Otherwise, someone else can take over. The takeover reward starts at ${startingShare}% of its maximum and can grow for ${duration}. ${liquidationDefence}`
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'

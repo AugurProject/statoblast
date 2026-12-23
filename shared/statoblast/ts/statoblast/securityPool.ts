@@ -1,6 +1,6 @@
 export { loadSecurityPoolStress, securityPoolPreventiveOpportunity, type SecurityPoolStress } from './securityPoolStress.js'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolFillRestoresSource, securityPoolRestorativeFill } from './securityPoolTakeover.js'
+export { securityPoolStartingRewardBps, securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolFillRestoresSource, securityPoolRestorativeFill } from './securityPoolTakeover.js'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
@@ -163,7 +163,7 @@ export {
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
-	/** @public Price-report sponsorship with attached owner operations, for external clients. */
+	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	buildSecurityPoolPriceOperationsRequest,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,

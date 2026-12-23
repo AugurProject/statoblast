@@ -9,7 +9,16 @@ import { requiredSecurityPoolCollateral } from '../lib/capital.js'
 import * as collateralCopy from '../../../copy/collateral.js'
 import { useSignal } from '@preact/signals'
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks'
-import { minimumSecurityPoolHealthFactorBps, buildSecurityPoolCapitalSettleFreeCutRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource, securityPoolTakeoverFill, securityPoolFillRestoresSource, securityPoolRestorativeFill } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import {
+	minimumSecurityPoolHealthFactorBps,
+	securityPoolStartingRewardBps,
+	buildSecurityPoolCapitalSettleFreeCutRequest,
+	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
+	securityPoolTakeoverSource,
+	securityPoolTakeoverFill,
+	securityPoolFillRestoresSource,
+	securityPoolRestorativeFill,
+} from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
@@ -445,7 +454,7 @@ export function SecurityPoolTakeover({
 			{distressed && preview !== undefined && (
 				<div className='statoblast-liquidation-reward'>
 					<strong>{copy.takeoverReward}</strong>
-					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration))}</p>}
+					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(String(Number(securityPoolStartingRewardBps) / 100), formatDuration(duration))}</p>}
 					<div className='statoblast-liquidation-timeline'>
 						<div>
 							<span>{copy.startedPoint}</span>

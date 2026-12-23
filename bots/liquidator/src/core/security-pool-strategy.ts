@@ -119,6 +119,11 @@ export function securityPoolTakeoverPlan(
 	return result.plan === undefined ? { reason: result.reason } : { reason: result.reason, plan: result.plan }
 }
 
+/** The full repair, funded with whatever principal it still needs, even if existing principal could pay for a smaller one. */
+export function fullyFundedTakeoverPlan(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, allowance: bigint) {
+	return evaluateTakeover(observation, position, settings, totalPrincipal, true, { mode: 'single', allowance, size: 'full', acceptPartial: false })
+}
+
 /** A batch leg must be fully prefunded, earn a positive reward and need no auction claim.
  * Profitability and cumulative exposure are checked on the whole batch. */
 export function prefundedBatchLegs(observation: SecurityPoolObservation, position: SecurityPoolPosition, settings: OperatorSettings, totalPrincipal: bigint | undefined, marketAllowed: boolean, pinnedRepair?: SecurityPoolTakeover) {
@@ -161,7 +166,7 @@ function evaluateTakeover(
 	settings: OperatorSettings,
 	totalPrincipal: bigint | undefined,
 	marketAllowed: boolean,
-	{ mode, requestedCommitment, allowance, size, pinnedReward }: { mode: 'single' | 'batch'; requestedCommitment?: bigint | undefined; allowance?: bigint | undefined; size?: 'full' | 'restore'; pinnedReward?: bigint | undefined },
+	{ mode, requestedCommitment, allowance, size, pinnedReward, acceptPartial = true }: { mode: 'single' | 'batch'; requestedCommitment?: bigint | undefined; allowance?: bigint | undefined; size?: 'full' | 'restore'; pinnedReward?: bigint | undefined; acceptPartial?: boolean },
 ): { reason: string; plan?: undefined } | { reason: string; plan: SecurityPoolTakeover; reservedReward: bigint; partial: boolean } {
 	const { snapshot } = observation
 	const policy = settings.securityPoolPolicy
@@ -223,7 +228,7 @@ function evaluateTakeover(
 	if ((mode === 'batch' || size === 'restore') && funding.ownFunding !== 0n) return reject('Transfer requires prefunded principal')
 	// After funding, accept the part this capital supports instead of chasing
 	// an ever-growing full-repair quote through repeated approval/deposit cycles.
-	if (requestedCommitment === undefined && snapshot.ownerPrincipalAttoRep > 0n && funding.ownFunding > 0n) {
+	if (acceptPartial && requestedCommitment === undefined && snapshot.ownerPrincipalAttoRep > 0n && funding.ownFunding > 0n) {
 		let low = 0n
 		let high = fill.commitment > 0n ? fill.commitment - 1n : 0n
 		while (low < high) {

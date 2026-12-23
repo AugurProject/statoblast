@@ -49,7 +49,8 @@ function repairs(mode: 'full' | 'split' | 'deferred') {
 				batch: 0n,
 				targetCommitment: 0n,
 				liquidationTerms: [price, price, allowance],
-				liquidationElapsed: 3600n,
+				// Half of each reward has vested.
+				liquidationElapsed: 3200n,
 				takeoverRewardPaidAttoRep: paid,
 			})
 			const fill = securityPoolTakeoverFill(quote, partial ? quote.maximumTakeoverCommitment / 2n : outstanding, minimum)
@@ -116,7 +117,7 @@ describe('Statoblast: economic scenarios with 2,048 providers', () => {
 		}
 	})
 
-	test('applying proportional cuts removes the first provider’s extra loss on a split repair at one hour', () => {
+	test('applying proportional cuts removes the first provider’s extra loss on a split repair at half the maximum reward', () => {
 		const full = repairs('full')
 		const split = repairs('split')
 		const deferred = repairs('deferred')

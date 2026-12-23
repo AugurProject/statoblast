@@ -1,5 +1,5 @@
 import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
-import { loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
+import { loadReportAccount, loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
 import { loadSecurityPoolCheckpoint, projectHoldingFees, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
@@ -62,6 +62,8 @@ export type SecurityPoolPosition = {
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
 	pendingOperationReport?: Awaited<ReturnType<typeof loadSponsoredOperationReport>>
+	/** Read once the signer has sponsored an operations report. */
+	reportAccount?: Awaited<ReturnType<typeof loadReportAccount>>
 	selected: boolean
 	managedPrincipalAttoRep?: bigint
 	pendingAuction?: { address: Address; principal: bigint } | undefined
@@ -221,10 +223,12 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
 	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
 	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)
-	if (reportCursor.blockHash !== undefined) page.nextScope.sponsoredReports = reportCursor
+	const sponsored = reportCursor.blockHash !== undefined
+	if (sponsored) page.nextScope.sponsoredReports = reportCursor
 	return {
 		...(chosenChildUniverseId === undefined ? {} : { chosenChildUniverseId }),
 		pendingOperationReport,
+		...(sponsored ? { reportAccount: await loadReportAccount(client, snapshot, settings.deployment.weth) } : {}),
 		pendingAuction: pending.pendingAuction,
 		managedPrincipalAttoRep: (pendingOperationReport?.reservedRep ?? 0n) + snapshot.ownerPrincipalAttoRep + pending.pendingPrincipal,
 		managedCommitmentRawCollateral: snapshot.ownerCommitmentRawCollateral + pending.pendingCommitment,
