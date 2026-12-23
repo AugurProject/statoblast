@@ -11,12 +11,12 @@ import random
 GAS_REPORT, GAS_SETTLE, GAS_WITHDRAW, GAS_WORST_SETTLE = 600_000, 510_000, 150_000, 780_000   # first three are the reporter's
 MARGIN, SHARE, CAP, WAIT = .25, .10, .001, 12          # CAP: largest pot as a share of claims
 USABLE = 24 + 780/3600                                 # hours a price serves sales and the leak after eligibility
-GWEI = 1e-9
+NANO_ETH = 1e-9
 
 
-def bounty_now(base): return ((4_000_000*(1 + 1/63) + 310_000)*1.2 + 20_000)*3*(base + 10)*GWEI
-def bounty_lean(base): return 2*GAS_WORST_SETTLE*(base + 1)*GWEI
-def cost(base, bounty): return (GAS_REPORT + GAS_SETTLE + GAS_WITHDRAW)*(base + .1)*GWEI + bounty(base)
+def bounty_now(base): return ((4_000_000*(1 + 1/63) + 310_000)*1.2 + 20_000)*3*(base + 10)*NANO_ETH
+def bounty_lean(base): return 2*GAS_WORST_SETTLE*(base + 1)*NANO_ETH
+def cost(base, bounty): return (GAS_REPORT + GAS_SETTLE + GAS_WITHDRAW)*(base + .1)*NANO_ETH + bounty(base)
 
 
 def run(claims, fee, level, bounty, seed, rule='pot/1024', share=SHARE, watching=.8, days=365, step=1/12):
@@ -45,7 +45,7 @@ def mean(rows): return [sum(c)/len(rows) for c in zip(*rows)]
 
 if __name__ == '__main__':
     seeds = range(10)
-    print('Cost of one report in ETH, by base fee in gwei: gas, bounty today, bounty proposed')
+    print('Cost of one report in ETH, by base fee in nanoETH: gas, bounty today, bounty proposed')
     for b in (.2, 1, 5, 20): print(f'  {b:5}: {cost(b, lambda _: 0):.4f}  {bounty_now(b):.3f}  {bounty_lean(b):.4f}')
     for name, bounty in (('today', bounty_now), ('proposed', bounty_lean)):
         print(f'\nBounty {name}. Holding fee 10% a year, {SHARE:.0%} of it for prices, a reporter watches 80% of the time\n  claims ETH  base fee   reports/year  time with a usable price  longest gap, days  share of fees spent  reward/cost')
@@ -53,7 +53,7 @@ if __name__ == '__main__':
             for level in (1, 10):
                 n, u, g, s, q = mean([run(claims, .10, level, bounty, seed) for seed in seeds])
                 print(f'  {claims:10} {level:9} {n:14.0f} {u:25.0%} {g:18.1f} {s:20.1%} {q:12.1f}')
-    print('\nHow the offer starts, by share of time a reporter watches (bounty proposed, 1 gwei): usable time, share of fees spent, reward/cost')
+    print('\nHow the offer starts, by share of time a reporter watches (bounty proposed, 1 nanoETH): usable time, share of fees spent, reward/cost')
     for claims in (500, 5_000, 50_000):
         for rule in ('pot/1024', 'half of last', 'whole pot'):
             row = []
@@ -68,8 +68,8 @@ if __name__ == '__main__':
                 claims = 5
                 while mean([run(claims, fee, level, bounty_lean, seed, share=share, days=120) for seed in range(6)])[1] < .95: claims *= 1.25
                 out.append(f'{claims:7.0f}')
-        print(f'  fee {fee:4.0%}: base fee 1 gwei, share 5/10/20%: ' + ' '.join(out[:3]) + '   10 gwei: ' + ' '.join(out[3:]))
-    print('\nSmaller step (1 minute) instead of 5, 5,000 ETH at 1 gwei: usable, share of fees spent, reward/cost')
+        print(f'  fee {fee:4.0%}: base fee 1 nanoETH, share 5/10/20%: ' + ' '.join(out[:3]) + '   10 nanoETH: ' + ' '.join(out[3:]))
+    print('\nSmaller step (1 minute) instead of 5, 5,000 ETH at 1 nanoETH: usable, share of fees spent, reward/cost')
     for step in (1/12, 1/60): _, u, _, s, q = mean([run(5_000, .10, 1, bounty_lean, seed, step=step) for seed in range(4)]); print(f'  {step*60:.0f} min: {u:.0%} {s:.2%} {q:.1f}x')
     print('\nTaking over a round by keeping the first report open with same-price disputes for one hour, share of claims')
     stake = .01; total = sum((.011 if i == 0 else .010)*stake*1.15**i for i in range(7)); print(f'  7 disputes: {total:.3%} (largest pot {CAP:.3%})')

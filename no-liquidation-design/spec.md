@@ -1,6 +1,6 @@
 # Statoblast without liquidation: design specification
 
-Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found. Section 10 proposes a slow leak of short positions, and section 11 a way to pay for prices. Both are simulated, not implemented.
+Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found. Section 10 proposes a slow leak of short positions, section 11 a way to pay for prices, and section 12 a use for the fees that are burned today. All three are simulated, not implemented.
 
 ## 1. Summary
 
@@ -69,7 +69,7 @@ unearned = F − paid                        burned through the existing path
 - At full coverage nothing changes.
 - When coverage falls, each covered unit earns up to 1.5 times the normal rate. That attracts top-ups and new providers.
 - Total provider income still rises with coverage: 62.5% of `F` at κ = 0.5, 94.5% at κ = 0.9. Providers never receive more by letting coverage fall. Whether topping up beats other uses of the REP depends on the pool's fee rate.
-- Traders pay the same fee as today.
+- Traders pay the same fee as today. Section 12 proposes to return the unearned part of the holding fee to them instead of burning it.
 
 Rules for the implementation:
 
@@ -192,7 +192,7 @@ The split and the auction are unchanged by this design. What changes is how ofte
 ## 9. Open problems
 
 1. **A fork after a REP crash** (6.3, risk 1) is the accepted limit. Letting holders redeem complete sets while owners choose would reduce the collateral at risk without judging branches. Redemption stops at the fork today.
-2. **Healthy owners can be stuck** while coverage is below demand. The higher rate per covered unit is the only pull for new backing. Handing a position to a newcomer, or redeeming complete sets to lower one's own commitment, would let them leave without lowering coverage relative to demand. The leak of section 10 does not solve this: it stops at `E = D`, where a healthy owner still has no room to leave.
+2. **Healthy owners can be stuck** while coverage is below demand. The higher rate per covered unit is the only pull for new backing. Section 12 looked for a stronger one and found none worth adopting. Handing a position to a newcomer, or redeeming complete sets to lower one's own commitment, would let them leave without lowering coverage relative to demand. The leak of section 10 does not solve this: it stops at `E = D`, where a healthy owner still has no room to leave.
 3. **Nobody is paid to report a fall in REP.** Providers lose income when they do. Newcomers gain, and sales stop without a price, but between those a pool can look better backed than it is.
 4. **A keeper for prices** does not exist. The liquidator bot was removed, not replaced. Section 11 proposes how fees could pay for items 3 and 4.
 
@@ -269,34 +269,37 @@ What the contracts would need:
 
 ### 10.3 Simulated rates
 
-100 random pools of 20 owners with claims at 95% of commitment, and an absorber floor of 150%. Owners start with 105%, 120%, 150%, 200% or 300% of the REP they need. 30% of these owners opt in as absorbers. Half never act. The others top up when that saves or earns at least 20% a year. Outsiders join as absorbers for a one-off gain of at least 5%, and bring at most 2% of the missing REP per day. A current price is accepted every day at no cost, unless stated otherwise. **These are assumptions, and the results depend on them.**
+100 random pools of 20 owners with claims at 95% of commitment, a holding fee of 10% a year, the fee rule of 3.4 and an absorber floor of 125%. Owners start with 105%, 120%, 150%, 200% or 300% of the REP they need. 30% of these owners opt in as absorbers. Half never act. Everybody else, including outsiders, has a required yearly return between 5% and 35%, spread evenly. Owners top up when the extra fees of a year plus the REP saved from the leak within that year reach it. Outsiders join with their own healthy commitment or as absorbers, whichever pays more, and bring at most 2% of the missing REP per day. An owner that tops up adds a tenth of what it still lacks per day. The price pot's 10% is not deducted from provider income, so coverage is slightly overstated. A current price is accepted every day at no cost, unless stated otherwise. **These are assumptions, and the results depend on them.**
 
 | `k` per month | `g` | REP ÷2: coverage day 30 / 90 | Mean loss of passive short owners by day 180 | REP ÷3: coverage day 30 / 90 | Mean loss of passive short owners by day 180 |
 | --- | --- | --- | --- | --- | --- |
-| none | | 81% / 81% | 0% | 61% / 61% | 0% |
-| 5% | 10% | 82% / 84% | 1.8% | 62% / 67% | 3.5% |
-| 10% | 10% | 83% / 87% | 3.2% | 64% / 72% | 6.2% |
-| **20%** | **10%** | **94% / 98%** | **3.6%** | **84% / 93%** | **9.3%** |
-| 20% | 5% | 81% / 81% | 0% | 61% / 61% | 0% |
-| 20% | 20% | 94% / 98% | 7.8% | 85% / 93% | 21.0% |
-| 20% | 30% | 94% / 98% | 13.0% | 85% / 93% | 35.9% |
-| 50% | 10% | 95% / 98% | 3.3% | 88% / 95% | 9.0% |
+| none | | 81% / 81% | 0% | 62% / 62% | 0% |
+| 5% | 10% | 84% / 86% | 1.8% | 67% / 71% | 3.5% |
+| 10% | 10% | 85% / 89% | 3.2% | 70% / 77% | 6.2% |
+| **20%** | **10%** | **87% / 91%** | **3.3%** | **73% / 81%** | **7.2%** |
+| 20% | 5% | 85% / 87% | 1.0% | 67% / 72% | 2.0% |
+| 20% | 20% | 92% / 97% | 9.4% | 81% / 91% | 21.9% |
+| 20% | 30% | 94% / 98% | 13.9% | 85% / 93% | 36.0% |
+| 50% | 10% | 88% / 91% | 3.3% | 73% / 81% | 7.1% |
 
-- **The jump at 20% a month is the assumed 20% yearly return.** At full speed, topping up saves 14% a year at 10% a month and 30% at 20% a month (`g` = 10%).
-- **At `g` = 5% nobody absorbs,** because the gain is below the assumed 5%. A higher `g` than needed costs owners more without restoring coverage faster.
+- **The leak helps, but it is slow.** With 20% and 10% most pools are still short after 180 days, at 95% coverage on average after REP halves and 88% after it falls to a third.
+- **The bounty limits the reason to act, not the rate.** An owner can lose at most `g / (1 − g)` of its missing REP, so topping up never saves more than 11% at `g` = 10%. At 20% a month it saves 10.4% within a year, at 10% a month 8.0%. That is why 50% a month is hardly better than 20%.
+- **A higher `g` works faster and costs passive owners much more.**
 - **A short dip is cheap.** If REP halves for 7 days and recovers, no owner loses more than 0.4% at any tested rate.
-- **After a fall to a tenth,** coverage reaches 82% by day 90 at 20% and 10%, but passive owners lose 45% of their REP on average.
+- **After a fall to a tenth,** coverage reaches 61% by day 90 at 20% and 10%, and passive owners lose 36% of their REP on average.
+
+An earlier version of this section reported 94% / 98% for 20% and 10%. It treated the leak as a loss that repeats every year and gave everybody the same required return, which made coverage jump at 20% a month. Both are corrected.
 
 **Without regular prices the leak barely works.** At 20% a month and `g` = 10%, after REP halves:
 
 | A price is current | Coverage day 30 | Day 90 | Day 180 |
 | --- | --- | --- | --- |
-| every day | 94% | 98% | 100% |
-| every 2nd day | 82% | 87% | 92% |
-| every 4th day | 81% | 83% | 87% |
-| every 7th day | 81% | 82% | 84% |
+| every day | 87% | 91% | 95% |
+| every 2nd day | 84% | 88% | 91% |
+| every 4th day | 81% | 85% | 88% |
+| every 7th day | 81% | 82% | 85% |
 
-Pausing slows the leak, and the smaller saving also stops owners from topping up.
+Pausing slows the leak, and the smaller saving also stops some owners from topping up.
 
 **Without new REP the leak depends on spare REP in the pool.** The next test has no top-ups and no outsiders, at 20% a month and `g` = 10%. REP halves, and halves again on day 90. In the first group the richest owners start with 300% of the REP they need, in the second with 600%:
 
@@ -341,10 +344,10 @@ However false the price, an owner loses at most the share that the leak moves in
 
 | Fork on day | No leak | 10% a month, `g` = 10% | 20% a month, `g` = 10% | 50% a month, `g` = 20% |
 | --- | --- | --- | --- | --- |
-| 0 | 89% (81%) | 89% (81%) | 89% (81%) | 89% (81%) |
-| 7 | 89% (81%) | 89% (81%) | 89% (81%) | 91% (59%) |
-| 30 | 89% (81%) | 90% (81%) | 95% (40%) | 96% (40%) |
-| 90 | 89% (81%) | 92% (81%) | 97% (31%) | 98% (31%) |
+| 0 | 90% (80%) | 90% (80%) | 90% (80%) | 90% (80%) |
+| 7 | 90% (79%) | 90% (77%) | 90% (76%) | 91% (60%) |
+| 30 | 90% (79%) | 91% (69%) | 92% (66%) | 95% (46%) |
+| 90 | 90% (79%) | 93% (68%) | 94% (49%) | 97% (35%) |
 
 A crash just before a fork is not solved. The new REP that the leak attracts makes a later fork safer.
 
@@ -354,7 +357,7 @@ A crash just before a fork is not solved. The new REP that the leak attracts mak
 - **Joining just before a step** gains nothing, because joining first settles the leak up to that moment.
 - **Reporting a false low price** pays absorbers, who also take on the commitment. The loss grows with the error and with time, so the rate is the main limit. The grace only helps a pool that was not short before.
 - **Reporting is no longer against everyone's interest.** Absorbers gain from reporting a fall, and short owners from reporting a recovery. Short owners also gain when nobody reports, because the leak pauses. Whether the bounty covers the cost of daily reports was not tested.
-- **Stopping the clock** needs real backing, or an accepted price that is too high. After a real fall to a half, a false recovery accepted every third day lowers coverage on day 30 from 94% to 82%. Accepted every second day, it stops the leak completely. Preventing that relies on report disputes. Letting the age fall more slowly than it rises should help, but was not tested.
+- **Stopping the clock** needs real backing, or an accepted price that is too high. After a real fall to a half, a false recovery accepted every third day lowers coverage on day 30 from 87% to 84%. Accepted every second day, it stops the leak completely and coverage stays at 81%. Preventing that relies on report disputes. Letting the age fall more slowly than it rises should help, but was not tested.
 - **Buying sets to cause a shortage** cannot do so alone, because sales stop at `E = D`. It can make a small price fall enough to start the leak. The leak then stops as soon as that small gap is closed.
 - **Absorbers can become short** if REP keeps falling, and then leak themselves. In the 600% test, 89% of owners ended short with the leak and 81% without it. A higher floor should leave absorbers more room but moves less REP.
 
@@ -362,7 +365,7 @@ A crash just before a fork is not solved. The new REP that the leak attracts mak
 
 Start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a floor of 125%. All of them should be fixed when a pool is created. A pool that wants no leak sets `k` to zero.
 
-125% was tested only without outsiders. The rate, false-price and fork tables use 150%.
+50% a month restores hardly more and triples what a false price can take. `g` = 10% is a compromise: 5% costs passive owners about a third as much but closes less of the gap, and 20% costs them about three times as much. No tested bonus replaces the bounty, except in pools with high fees (12.3).
 
 The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building; section 11 proposes one.
 
@@ -376,8 +379,9 @@ Not implemented. Prices still come only from OpenOracle, which stays unchanged. 
 
 | Payer | Verdict |
 | --- | --- |
-| **Fees that would be burned** | First choice. They exist when coverage is short or the price is old, which is when a price is needed. |
-| **A share of provider fees** | Second. All providers and buyers use the price, so all providers share the cost. |
+| **A share of all fees** | Chosen. All providers and buyers use the price, so all of them share the cost. |
+| **Fees burned because the price is old** | Chosen as well. They exist exactly when a price is needed. |
+| Only fees burned for low coverage, before provider income | Rejected. With a 10% share, providers would earn the same at any coverage from 83% to 100%, so nothing would reward closing a gap of that size. |
 | The owner who needs a price | Stays possible, but nobody reports a fall that way. |
 | Absorbers of section 10 | They gain from a fall, but only when they expect one, and not in a healthy pool. |
 | Buyers | A sale already needs a recent price. Charging the buyer who finds an old one punishes the first buyer. |
@@ -385,7 +389,7 @@ Not implemented. Prices still come only from OpenOracle, which stays unchanged. 
 
 ### 11.2 Rules
 
-1. **Pot.** Each fee checkpoint puts 10% of the eligible fees into a price pot, in collateral. It takes fees that would be burned for low coverage first, and provider income only for the rest. Fees burned because the price is too old go into the pot completely. The pot holds at most 0.1% of claims. What does not fit is paid or burned as today.
+1. **Pot.** Each fee checkpoint puts 10% of the eligible fees into a price pot, in collateral. It takes them before providers are paid, and the rest is split as in 3.4. Fees left unearned because the price is too old go into the pot completely. The pot holds at most 0.1% of claims. What does not fit is treated as if there were no pot.
 2. **When.** A paid report can be requested once the last accepted price is 12 hours past its eligibility. Without any accepted price the 12 hours start at pool creation or child activation.
 3. **How much.** The offer starts at 1/1024 of the pot and doubles every hour, so it reaches the whole pot after 22 hours. A price serves sales and the leak for about 24 hours. Reporters compete for the offer, which pulls it towards their real cost, including gas, without a gas or ETH price in the contract. Each paid report fixes its own offer at its request, and the winner of the round is paid that amount.
 4. **Who gets it.** Paid reports of a round rank by request time, and only one of them is paid.
@@ -403,47 +407,47 @@ For example, A requests at 12:00 and B at 12:08, after A's report was disputed. 
 
 ### 11.3 The settlement bounty must shrink first
 
-Each report also carries an ETH bounty for whoever settles it. It assumes 5.3 million gas at three times (base fee + 10 gwei). Measured on the contracts, settlement used 0.42 to 0.78 million gas. Issue #1826 already found bounties of 25 to 230 times the gas.
+Each report also carries an ETH bounty for whoever settles it. It assumes 5.3 million gas at three times (base fee + 10 nanoETH). Measured on the contracts, settlement used 0.42 to 0.78 million gas. Issue #1826 already found bounties of 25 to 230 times the gas.
 
 | Base fee | Gas of the whole report | Bounty today | Proposed bounty |
 | --- | --- | --- | --- |
-| 1 gwei | 0.0014 ETH | 0.174 ETH | 0.0031 ETH |
-| 5 gwei | 0.0064 ETH | 0.237 ETH | 0.0094 ETH |
-| 20 gwei | 0.0253 ETH | 0.474 ETH | 0.0328 ETH |
+| 1 nanoETH | 0.0014 ETH | 0.174 ETH | 0.0031 ETH |
+| 5 nanoETH | 0.0064 ETH | 0.237 ETH | 0.0094 ETH |
+| 20 nanoETH | 0.0253 ETH | 0.474 ETH | 0.0328 ETH |
 
 A sponsor gets the bounty back only by settling first, and rivals compete for it. The model therefore counts all of it as cost.
 
-Proposal for paid reports: `2 × 780,000 gas × (base fee + 1 gwei)`. The bounty must stay above the settler's gas, because otherwise only the sponsor settles and can choose whether its price still suits it (#1252). If the base fee roughly doubles or more within the 8 minutes, outside settlers may wait. The sponsor then still wants to settle, since it is paid only if the report is accepted in time. The separate limit on the settlement base fee stays as it is. The gas figure must be measured again once the pot and the leak are in the callback.
+Proposal for paid reports: `2 × 780,000 gas × (base fee + 1 nanoETH)`. The bounty must stay above the settler's gas, because otherwise only the sponsor settles and can choose whether its price still suits it (#1252). If the base fee roughly doubles or more within the 8 minutes, outside settlers may wait. The sponsor then still wants to settle, since it is paid only if the report is accepted in time. The separate limit on the settlement base fee stays as it is. The gas figure must be measured again once the pot and the leak are in the callback.
 
 Settlers must still send more than 4 million gas, although they pay only for what is used. The settler in `bots/open-oracle-arbitrager` currently assumes that the whole callback limit is spent and would skip these bounties as unprofitable. It has to estimate the real gas instead.
 
 ### 11.4 Results
 
-Holding fee 10% a year, 10% of it for prices, and reporters add 25% to their cost. A reporter is watching 80% of the time, in stretches of two hours on average. The base fee moves around the level shown. Purchase fees and otherwise burned fees are left out, so a real pot is larger. "Usable" means recent enough for sales and the leak.
+Holding fee 10% a year, 10% of it for prices, and reporters add 25% to their cost. A reporter is watching 80% of the time, in stretches of two hours on average. The base fee moves around the level shown. Purchase fees and unearned fees are left out, so a real pot is larger. "Usable" means recent enough for sales and the leak.
 
 | Claims | Base fee | Time with a usable price: bounty today | Proposed bounty | Holding fees spent, proposed |
 | --- | --- | --- | --- | --- |
-| 10 ETH | 1 gwei | 0% | 8% | 9.8% |
-| 50 ETH | 1 gwei | 0% | 31% | 9.9% |
-| 150 ETH | 1 gwei | 0% | 78% | 10.0% |
-| 500 ETH | 1 gwei | 7% | 100% | 7.9% |
-| 500 ETH | 10 gwei | 5% | 54% | 10.0% |
-| 5,000 ETH | 1 gwei | 62% | 100% | 1.1% |
-| 5,000 ETH | 10 gwei | 38% | 100% | 5.9% |
-| 50,000 ETH | 1 gwei | 100% | 100% | 0.7% |
+| 10 ETH | 1 nanoETH | 0% | 8% | 9.8% |
+| 50 ETH | 1 nanoETH | 0% | 31% | 9.9% |
+| 150 ETH | 1 nanoETH | 0% | 78% | 10.0% |
+| 500 ETH | 1 nanoETH | 7% | 100% | 7.9% |
+| 500 ETH | 10 nanoETH | 5% | 54% | 10.0% |
+| 5,000 ETH | 1 nanoETH | 62% | 100% | 1.1% |
+| 5,000 ETH | 10 nanoETH | 38% | 100% | 5.9% |
+| 50,000 ETH | 1 nanoETH | 100% | 100% | 0.7% |
 
 **The bounty decides whether this works.** With today's bounty even 5,000 ETH of claims cannot pay for daily prices.
 
 **Small pools cannot afford daily prices.** Reports become rarer instead of stopping. Claims needed for a usable price 95% of the time, searched in steps of 25%:
 
-| Holding fee | Share for prices | Base fee 1 gwei | 10 gwei |
+| Holding fee | Share for prices | Base fee 1 nanoETH | 10 nanoETH |
 | --- | --- | --- | --- |
 | 10% | 10% | about 280 ETH | about 1,700 ETH |
 | 10% | 20% | about 140 ETH | about 850 ETH |
 | 5% | 10% | about 540 ETH | about 4,000 ETH |
 | 2% | 10% | about 1,300 ETH | about 9,900 ETH |
 
-**Prices stay cheap only if somebody watches most of the time.** The offer keeps doubling while nobody does. At 5,000 ETH of claims and 1 gwei:
+**Prices stay cheap only if somebody watches most of the time.** The offer keeps doubling while nobody does. At 5,000 ETH of claims and 1 nanoETH:
 
 | A reporter watches | Time with a usable price | Holding fees spent | Reward compared with cost |
 | --- | --- | --- | --- |
@@ -465,7 +469,7 @@ The model assumes that reporters already hold the stake: at least 1% of claims i
 - **Voiding the first report** by raising the pool's size no longer works for paid reports, because of rule 7. The cost is that a price can be accepted with a stake below 1% of a pool that grew after the request. New commitment still needs an accepted report that covers it. Extra pledged REP has no limit, but it only adds backing.
 - **Choosing when to settle.** A sponsor could wait to see whether its price still suits it. The bounty pays outsiders to settle at once, and a report that is completed too late earns nothing, even if an old price would otherwise rank first.
 - **Providers who stop reporting** lose their fees after 31 days as today, now partly to the pot. They could win that part back by reporting, but anybody else can take it first, and it is capped at 0.1% of claims.
-- **Lower coverage never pays.** The pot takes 10% of eligible fees at any coverage. Provider income after the pot stays flat until burned fees fill that 10%, and then falls.
+- **Lower coverage never pays.** The pot takes the same 10% at any coverage, so provider income falls with coverage as in 3.4.
 - **Delaying by disputes** (#2132) stays possible for 1.1% of the stake per dispute. It delays that report by one settlement period and lets another reporter join the round at the current offer. That reporter is paid only if the first one fails, so the main defence against a stalled price is still an unpaid report.
 
 ### 11.6 What changes
@@ -474,7 +478,7 @@ The model assumes that reporters already hold the stake: at least 1% of claims i
 - **Price feed:** a paid request with its recorded pool size, the offer, the ranking within a round and the smaller bounty for paid reports.
 - **Bot:** a reporter mode in `bots/open-oracle-arbitrager`. It already reads markets, holds both tokens, settles and withdraws. Its settler needs the gas estimate from 11.3. No new bot is needed.
 - **Contract tests for the ranking:** a first report that is overtaken while fresh, overtaken and stale, deferred and recovered in time, deferred and recovered too late, and disputed until the hour has passed.
-- **Fork:** no reward is paid while a child prepares. At the fork the rest of the parent's pot is burned, at most 0.1% of claims. Returning it would give providers fees they had lost to low coverage or an old price. Each child starts with an empty pot.
+- **Fork:** no reward is paid while a child prepares. At the fork the rest of the parent's pot is burned, at most 0.1% of claims. Each child starts with an empty pot.
 
 ### 11.7 Small pools
 
@@ -488,3 +492,105 @@ Until then a small pool still works as it does today: owners and buyers who need
 ### 11.8 Recommendation
 
 Build it in this order: the smaller bounty, the pot with the rising offer, the bot's reporter mode, and only then the leak of section 10. Start with a 10% share as a pool setting fixed at creation. A pool that wants no paid prices sets it to zero, and should then not use the leak either.
+
+## 12. Proposal: stop burning unearned fees
+
+Not implemented. `leak_model.py` compares the rules.
+
+### 12.1 Result
+
+Section 3.4 burns the fees that nobody earned. The idea was to pay them to healthy owners, those with `r ≥ N × c`. **It does not work well: owners can get such a payment by splitting their position, and that lowers coverage.** The proposal is therefore:
+
+1. **Providers earn as in 3.4.** The bonus goes to every covered unit.
+2. **The price pot takes its share first,** as rule 1 of 11.2 describes: 10% of the eligible fees, and all fees that accrued while the price was too old, until the pot is full.
+3. **Holding fees that are still left over go back to the traders who paid them,** instead of being burned.
+4. **Unearned purchase and resolution fees are still burned** if the pot does not take them. The claims that paid them may be gone, and one tiny claim could then collect them all (12.4).
+
+Healthy positions in *other* pools get nothing. Their REP does not back this pool's claims, so the payment would buy no safety here. Anybody could also open a small healthy pool to collect it.
+
+### 12.2 Why not pay healthy owners
+
+Three alternatives were compared with today's rule. **Double** pays every covered unit up to 2 times the normal rate instead of 1.5. **Healthy only** pays short owners the normal rate and gives today's bonus to healthy positions, at most 3 times the normal rate per unit. **Everything** gives all unearned fees to healthy positions.
+
+Example: claims of 300 and yearly fees of 300. Short owners cover 200. A newcomer covers part of the rest and earns:
+
+| Newcomer covers | Today | Double | Healthy only | Everything |
+| --- | --- | --- | --- | --- |
+| 5 | 6 | 7 | 15 | 100 |
+| 20 | 23 | 25 | 49 | 100 |
+| 50 | 54 | 58 | 71 | 100 |
+| 100 | 100 | 100 | 100 | 100 |
+
+**Everything** fails at once. The newcomer earns 100 whether it covers 5 or 100, so nothing rewards adding backing. Healthy owners would also keep all fees that a false low price takes from others.
+
+**Healthy only** looks better, but one owner can hold several positions. It can put much of its REP behind a small part of its commitment. After a fall that part is still healthy and collects the bonus. Change in the income of an owner that starts with 200% of the REP it needs, and puts half of it behind a quarter of its commitment, while the others do not split:
+
+| REP falls to | 1/1.25 | 1/1.5 | 1/2 | 1/2.5 | 1/3 | 1/4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Healthy only | 0% | −11% | −32% | +3% | +16% | +100% |
+
+Under today's rule and under **Double**, no tested split gained anything. Splitting also hurts the pool, because spare REP in one position does not cover the other. If every owner puts 80% of its REP behind half of its commitment, or as near to that as a fully backed start allows:
+
+| REP falls to | 1/1.25 | 1/1.5 | 1/2 | 1/2.5 | 1/3 | 1/4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Coverage without splitting | 100% | 95% | 81% | 69% | 61% | 46% |
+| Coverage with splitting | 95% | 86% | 72% | 62% | 55% | 44% |
+
+That loss is as large as anything the rule gains in 12.3.
+
+**This holds for every rule that treats all positions with `r ≥ N × c` alike.** If their units count as 1, a position that backs a share `q` of its commitment must count for at least `q` per unit. Otherwise its owner would do better with a fully backed part and an empty one. Owners cannot rearrange a position after a fall, but they can prepare for one, as above. Among these rules, today's already gives short owners the least, because it counts exactly `q`.
+
+**A margin rule is safe against splitting.** The same bonus could be shared by `min(c, r / (m × N))`, for example with `m` = 1.5. A position then needs 150% of the required REP to count fully, one with 100% counts two thirds, and one with 50% counts a third. Two positions never count more than one with the same totals. This favours well-backed owners more than today's rule does. It was not simulated, but its effect is limited: with `m` = 1.5 no unit gets more than 1.5 times today's bonus, and with `m` = 2 no more than **Double** pays. It also needs more REP for the same income. It is an option if rewarding well-backed owners is a goal in itself.
+
+### 12.3 Results
+
+Same model as 10.3. It does not include splitting, so it flatters **Healthy only** and **Everything**. Coverage on day 180, and in brackets the mean REP that passive short owners lose. The leak runs at 20% a month:
+
+| REP falls to | Holding fee | Leak | Today | Double | Healthy only | Everything |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1/2 | 10% | none | 81% | 81% | 82% | 85% |
+| 1/2 | 10% | `g` = 5% | 90% (1.0%) | 90% (1.0%) | 90% (1.0%) | 92% (1.1%) |
+| 1/2 | 10% | `g` = 10% | 95% (3.4%) | 95% (3.5%) | 95% (3.4%) | 96% (3.5%) |
+| 1/3 | 5% | none | 61% | 61% | 61% | 68% |
+| 1/3 | 5% | `g` = 5% | 69% (0.9%) | 70% (1.1%) | 73% (1.2%) | 78% (1.8%) |
+| 1/3 | 5% | `g` = 10% | 84% (5.9%) | 84% (6.0%) | 85% (6.1%) | 87% (6.5%) |
+| 1/3 | 10% | none | 62% | 64% | 69% | 80% |
+| 1/3 | 10% | `g` = 5% | 78% (2.0%) | 79% (2.2%) | 81% (2.3%) | 87% (2.7%) |
+| 1/3 | 10% | `g` = 10% | 88% (7.2%) | 89% (7.3%) | 90% (7.4%) | 93% (7.6%) |
+| 1/3 | 20% | none | 79% | 82% | 86% | 92% |
+| 1/3 | 20% | `g` = 5% | 88% (3.3%) | 89% (3.5%) | 91% (3.5%) | 95% (3.5%) |
+| 1/3 | 20% | `g` = 10% | 94% (8.7%) | 95% (8.9%) | 96% (8.9%) | 98% (8.7%) |
+
+- **Even without splitting, "Healthy only" adds at most 7 points,** and at most 4 next to a leak.
+- **"Double" is safe against splitting but adds at most 3 points.** Traders get less back, and near full coverage one more unit of backing can earn its owner as little as 0.02 of the normal rate, compared with 0.51 today.
+- **No bonus replaces the leak's bounty.** At a 10% fee, "Healthy only" with `g` = 5% restores less than today's bonus with `g` = 10%.
+- **The fee level matters more than who gets the bonus.** A pool with a 20% fee and `g` = 5% does about as well as one with a 10% fee and `g` = 10%, and its passive owners lose less than half as much.
+
+### 12.4 Returning fees to traders
+
+Holding fees are taken from the pool's active collateral, and every claim is a share of that collateral. Leaving the unearned part there works like a lower holding fee. No list of traders is needed.
+
+- **Order.** A checkpoint takes the fees, fills the pot, credits providers and returns the rest, all before demand or weights change.
+- **The claims that paid get it back.** A question stops paying holding fees once its end is scheduled. Final questions are set aside first, as today, and the return goes to the claims that stay active. All payers of the interval are among them.
+- **Demand** never rises. It only falls more slowly than today.
+- **Value.** Together, claims never get back more than the holding fees just taken from them. The return is split by claim, so a claim whose own holding fee has ended can gain a little from the others.
+- **Why not purchase and resolution fees.** They vest over time, while claims come and go. If only one tiny claim is left, it would collect them, and its value per unit could rise so far that new sales fail on rounding. They would also raise demand and may already have been moved between contracts.
+
+### 12.5 Gaming
+
+- **Backing less never paid.** In 200,000 random pools, one more unit of healthy backing earned its owner at least half of the normal rate, or 0.46 after the pot. The same holds for a short owner that adds REP but stays short.
+- **An owner that also holds claims** gets part of the unearned fees back. Even with all claims in one hand, backing less did not pay. In that extreme case it also costs nothing, because the owner pays the fees to itself.
+- **Claim holders gain from low coverage and old prices,** up to the holding fee they pay. At a 10% fee that is 0.027% of claims a day. Blocking prices by disputes costs about 0.011% of claims for each period of about 8 minutes, so it does not pay. A false low price risks a stake of at least 1% of claims.
+- **Buying claims just before a return** gains nothing. A sale settles all fees first, and sales stop while the pool is short or the price is old.
+
+### 12.6 What changes
+
+The fee formula and the commitment index stay as they are. Only the unearned part of holding fees moves:
+
+- **Settlement:** a new operation puts unearned holding fees back into the active state without creating claim units, and lowers `owedCapitalFees` by the same amount. It must run in the checkpoint that took the fees, before anything withdraws them.
+- **Capital ledger:** it reports the unearned holding fees to settlement and uses the demand after the return. It keeps `pendingBurnCash` for unearned purchase and resolution fees.
+- **Tests:** a short pool, a price that is too old, a large question that becomes final during the interval while a small one keeps paying, and an earnings claim in the same transaction. Redeem afterwards and check that custody adds up.
+
+### 12.7 Recommendation
+
+Keep the fee rule of 3.4 and return unearned holding fees to traders. That ends most of the burning and makes a short pool cheaper to hold. It does not restore coverage. The leak still does that, with its bounty at 10%. Pools with fees near 20% can use 5%.
