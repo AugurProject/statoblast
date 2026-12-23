@@ -80,10 +80,8 @@ function fixture(
 							case 'questionData':
 								if (options.failDates) throw new Error('Question unavailable')
 								return address
-							case 'questionCreatedTimestamp':
-								return options.missingQuestion ? 0n : 1789387200n
-							case 'questions':
-								return ['Question', '', 1789473600n, 1792065600n, 0n, 0n, 0n, '']
+							case 'getQuestionsByIds':
+								return [{ exists: !options.missingQuestion, createdAt: 0n, question: { startTime: 1789473600, endTime: 1792065600 } }]
 							default:
 								throw new Error(`Unexpected read ${parameters.functionName}`)
 						}
@@ -95,7 +93,7 @@ function fixture(
 	return { client, reads }
 }
 
-test('browses unselected factory deployments with bounded ranges at a canonical block', async () => {
+test('browses bounded factory ranges at a canonical block and keeps dates for questions created at timestamp zero', async () => {
 	const { client, reads } = fixture(25n)
 	const result = await loadPoolCatalog(client, address, 1, 2)
 	expect(result).toMatchObject({
@@ -107,7 +105,8 @@ test('browses unselected factory deployments with bounded ranges at a canonical 
 	expect(reads.find(read => read.functionName === 'questionLedgerDeploymentsRange')?.args).toEqual([24n, 1n])
 	expect(reads.every(read => read.blockNumber === 42n)).toBe(true)
 	expect(result).not.toHaveProperty('block')
-	expect(reads.filter(read => read.functionName === 'questions').map(read => read.args)).toEqual([[42n]])
+	expect(reads.filter(read => read.functionName === 'getQuestionsByIds').map(read => read.args)).toEqual([[[42n]]])
+	expect(reads.some(read => read.functionName === 'questions' || read.functionName === 'questionCreatedTimestamp')).toBe(false)
 })
 
 test('handles empty and out-of-range pages without reading pool details', async () => {

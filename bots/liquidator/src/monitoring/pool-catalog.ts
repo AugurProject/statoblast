@@ -93,11 +93,8 @@ export async function loadPoolCatalog(client: ReadClient, factory: Address, chai
 			}
 			try {
 				const questionData = await client.readContract({ abi: questionLedgerAbi, address: deployment.questionLedger, functionName: 'questionData', args: [], blockNumber })
-				const [createdAt, question] = await Promise.all([
-					client.readContract({ abi: zoltarQuestionDataAbi, address: questionData, functionName: 'questionCreatedTimestamp', args: [deployment.questionId], blockNumber }),
-					client.readContract({ abi: zoltarQuestionDataAbi, address: questionData, functionName: 'questions', args: [deployment.questionId], blockNumber }),
-				])
-				if (createdAt > 0n) pool.questionDates = { startTime: question[2].toString(), endTime: question[3].toString() }
+				const [result] = await client.readContract({ abi: zoltarQuestionDataAbi, address: questionData, functionName: 'getQuestionsByIds', args: [[deployment.questionId]], blockNumber })
+				if (result?.exists) pool.questionDates = { startTime: result.question.startTime.toString(), endTime: result.question.endTime.toString() }
 			} catch (error) {
 				console.warn(`Pool catalog question dates unavailable for ${pool.address}: ${errorMessage(error)}`)
 			}
