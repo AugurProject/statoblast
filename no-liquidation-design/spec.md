@@ -1,6 +1,6 @@
 # Statoblast without liquidation: design specification
 
-Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found.
+Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found. Section 10 proposes a slow leak of short positions. It is simulated, not implemented.
 
 ## 1. Summary
 
@@ -192,6 +192,178 @@ The split and the auction are unchanged by this design. What changes is how ofte
 ## 9. Open problems
 
 1. **A fork after a REP crash** (6.3, risk 1) is the accepted limit. Letting holders redeem complete sets while owners choose would reduce the collateral at risk without judging branches. Redemption stops at the fork today.
-2. **Healthy owners can be stuck** while coverage is below demand. The higher rate per covered unit is the only pull for new backing. Handing a position to a newcomer, or redeeming complete sets to lower one's own commitment, would let them leave without lowering coverage relative to demand.
+2. **Healthy owners can be stuck** while coverage is below demand. The higher rate per covered unit is the only pull for new backing. Handing a position to a newcomer, or redeeming complete sets to lower one's own commitment, would let them leave without lowering coverage relative to demand. The leak of section 10 does not solve this: it stops at `E = D`, where a healthy owner still has no room to leave.
 3. **Nobody is paid to report a fall in REP.** Providers lose income when they do. Newcomers gain, and sales stop without a price, but between those a pool can look better backed than it is.
 4. **A keeper for prices** does not exist. The liquidator bot was removed, not replaced.
+
+## 10. Proposal: shortfall leak
+
+Not implemented. `leak_tree.py` is a prototype of the data structure and `leak_model.py` simulates the rates.
+
+### 10.1 Rule
+
+A **short** position has `r < N × c`, where `N = M × P` is the REP one unit of commitment needs. Today its owner loses only fee income. With the leak, part of what the position cannot back moves over time, with some REP, to owners who opted in as **absorbers**.
+
+- **When:** only while `E < D`, after 3 days of shortage, rising to full speed over the next 14 days. The age of the shortage falls again at the same speed once the pool is covered. The leak and this clock pause when the last price expired more than 1 day ago, and paused time is never charged later.
+- **How much:** the pool's uncovered commitment shrinks by a rate `k`, for example 20% a month, and never beyond what restores `E = D`.
+- **What moves:** commitment, plus the bounty `g`, for example 10%, of the REP that this commitment needs. The owner keeps the rest of the REP, so the position becomes healthier while it shrinks.
+- **Who receives:** absorbers whose REP exceeds a floor `h`, for example 125% of what they need, in proportion to that excess. Absorbing never takes them below the floor.
+- **How it ends for an owner:** by topping up, or when the pool is covered. A position with at least `g` of the REP it needs loses at most `g / (1 − g)` of its *missing* REP while the price stays the same. One with less keeps its ratio and can shrink to nothing.
+
+No REP is burned. Ethereum can burn stake because finality needs a share of the remaining stake. Coverage needs an amount of REP.
+
+Example: two owners with 400 REP and 200 commitment each, demand 300, and REP halves. The leak ends when each owner has lost 22 REP and 56 commitment. Absorbers must supply 400 REP of backing. Moving equal slices of REP and commitment instead would cost each owner 200 REP for the same result.
+
+This is a slow liquidation. It has no auction, no per-position clock and no liquidator, but owners can lose REP because the price fell.
+
+### 10.2 Data structure
+
+The leak must update every short owner and every absorber without visiting them.
+
+| Structure | How it works | Fit |
+| --- | --- | --- |
+| Uniswap v3 ticks | Liquidity changes and fee growth are stored at price ticks. A price move handles every initialized tick it crosses. | Ratios must be rounded to ticks, and one large price change can cross many ticks in a single call. |
+| Fluid vaults | Groups positions by debt ratio in ticks and liquidates in a loop over ticks. Branches record how liquidated ticks merged. Owners settle later. | The closest precedent. It has the same loop, plus branch bookkeeping. |
+| Liquity stability pool | A running product and sum give each depositor's share of every liquidation in constant time. | Works for absorbers only, and their REP must sit in a separate pool. |
+| Liquity redistribution | A running sum per unit of stake. | One fixed group. Here the groups change with every price. |
+| **Lazy linear maps on the existing tree** | One pending update on each side of the price split. | No rounding to ticks, no loop over ticks or owners. **Chosen.** |
+
+The commitment tree already orders positions by `r / c` and splits them at a price in `O(log n)`. It already leaves fee credits pending on inner nodes. The leak adds a pending 2×2 matrix to those nodes. For a step that shrinks uncovered commitment by the factor `s`, with `x = (1 − s) / (1 − g)`:
+
+| Group | Update |
+| --- | --- |
+| Short, `r > g × N × c` | `r −= g × x × (N × c − r)` and `c −= x × (N × c − r) / N` |
+| Short, `r ≤ g × N × c` | `r ×= s` and `c ×= s` |
+| Absorbers above the floor | with `z = r − h × N × c` and `Z` its sum: `r += ΔR × z / Z` and `c += ΔC × z / Z` |
+
+Why this works:
+
+- **Sums need no owner loop.** The updates are linear in `(r, c)`, so a subtree's total changes by the same matrix as each member.
+- **Order is preserved.** Each map keeps the order of `r / c` in its group. The boundaries at `g × N`, `N` and `h × N` are fixed lines of the maps, so no position crosses one during a step and nothing moves between nodes.
+- **Steps can be merged.** At a constant rate and price, one long step equals many short ones. The limits (`E = D`, spare REP of absorbers) are linear in `1 − s` and are solved directly.
+- **Pending maps combine** by matrix multiplication and settle when an owner is touched.
+
+Results of the prototype, with integer arithmetic against a 60-digit reference:
+
+| Owners at the start | Leak steps tested | Largest error in one position's REP or commitment | Tree nodes visited by a step, most | Owners that one price change moved across the line, most |
+| --- | --- | --- | --- | --- |
+| 10 | 942 | 48 raw units | 50 | 18 |
+| 100 | 452 | 103 raw units | 67 | 80 |
+| 1,000 | 126 | 129 raw units | 99 | 644 |
+| 10,000 | 113 | 24 raw units | 133 | 7,499 |
+
+About 20 more owners join during each run, and a fifth of the absorbers start without commitment. A raw unit is 10⁻¹⁸ of a token. No position was out of order by more than one part in 10¹². The last column is the work that a design which handles each crossing owner would face.
+
+What the contracts would need:
+
+- **Fees.** Pending fees are amounts today, shared by the weights at the time they are pushed. A leak changes those weights, so fees must become rates per unit of REP and commitment that combine with the matrix. The prototype does this.
+- **A separate tree for absorbers**, because the two kinds of owner get different maps. A queued owner can leak but not absorb.
+- **Queued reductions.** Commitment that leaks from a queued position can lower its target by the same amount, which keeps the requested reduction and the queue's reserved sums unchanged. A full exit already has target zero, so targets and their sums must become signed or full exits need their own rule. For full exits, and where the target would fall below zero, the reservation stays too high and holds back later requests until the position is settled. The prototype does not cover this.
+- **Newcomers without commitment.** The index rejects a position without commitment and keeps such REP outside the tree. Absorbers must be allowed to start with none, or must join with the minimum commitment.
+- **Very small positions.** A leak can shrink a position below the minimum commitment, or round its commitment to zero while REP remains. That REP must go back to the owner instead of being stranded. The prototype does not cover this.
+- **Unclaimed repair auction lots.** They sit in the tree as one position, and each claim must match its REP and commitment exactly in proportion. A leak would break those claims. Either this position is exempt, or claims become shares of what it still holds. The prototype does not cover this.
+- **Node bounds.** Each node stores the lowest and highest price threshold below it. Those must follow the maps too, for example by storing the REP and commitment of the outermost positions.
+- **Rounding.** Totals and positions can differ by raw units. Payouts must round against the owner and must never rely on exact equality. An error at a boundary is harmless because the formulas meet there.
+- **Order of work.** Every checkpoint credits fees, then leaks, then changes the price, demand or a position. A fork applies the last step before positions are chosen.
+- **Not measured:** gas and bytecode size. Each settled node writes more storage than today.
+
+### 10.3 Simulated rates
+
+100 random pools of 20 owners with claims at 95% of commitment, and an absorber floor of 150%. Owners start with 105%, 120%, 150%, 200% or 300% of the REP they need. 30% of these owners opt in as absorbers. Half never act. The others top up when that saves or earns at least 20% a year. Outsiders join as absorbers for a one-off gain of at least 5%, and bring at most 2% of the missing REP per day. A current price is accepted every day at no cost, unless stated otherwise. **These are assumptions, and the results depend on them.**
+
+| `k` per month | `g` | REP ÷2: coverage day 30 / 90 | Mean loss of passive short owners by day 180 | REP ÷3: coverage day 30 / 90 | Mean loss of passive short owners by day 180 |
+| --- | --- | --- | --- | --- | --- |
+| none | | 81% / 81% | 0% | 61% / 61% | 0% |
+| 5% | 10% | 82% / 84% | 1.8% | 62% / 67% | 3.5% |
+| 10% | 10% | 83% / 87% | 3.2% | 64% / 72% | 6.2% |
+| **20%** | **10%** | **94% / 98%** | **3.6%** | **84% / 93%** | **9.3%** |
+| 20% | 5% | 81% / 81% | 0% | 61% / 61% | 0% |
+| 20% | 20% | 94% / 98% | 7.8% | 85% / 93% | 21.0% |
+| 20% | 30% | 94% / 98% | 13.0% | 85% / 93% | 35.9% |
+| 50% | 10% | 95% / 98% | 3.3% | 88% / 95% | 9.0% |
+
+- **The jump at 20% a month is the assumed 20% yearly return.** At full speed, topping up saves 14% a year at 10% a month and 30% at 20% a month (`g` = 10%).
+- **At `g` = 5% nobody absorbs,** because the gain is below the assumed 5%. A higher `g` than needed costs owners more without restoring coverage faster.
+- **A short dip is cheap.** If REP halves for 7 days and recovers, no owner loses more than 0.4% at any tested rate.
+- **After a fall to a tenth,** coverage reaches 82% by day 90 at 20% and 10%, but passive owners lose 45% of their REP on average.
+
+**Without regular prices the leak barely works.** At 20% a month and `g` = 10%, after REP halves:
+
+| A price is current | Coverage day 30 | Day 90 | Day 180 |
+| --- | --- | --- | --- |
+| every day | 94% | 98% | 100% |
+| every 2nd day | 82% | 87% | 92% |
+| every 4th day | 81% | 83% | 87% |
+| every 7th day | 81% | 82% | 84% |
+
+Pausing slows the leak, and the smaller saving also stops owners from topping up.
+
+**Without new REP the leak depends on spare REP in the pool.** The next test has no top-ups and no outsiders, at 20% a month and `g` = 10%. REP halves, and halves again on day 90. In the first group the richest owners start with 300% of the REP they need, in the second with 600%:
+
+| Richest owners start with | Absorber floor | Owners opted in | Coverage before the second fall | 90 days after it | Owners short at the end |
+| --- | --- | --- | --- | --- | --- |
+| 300% | no leak | none | 81% | 46% | 100% |
+| 300% | 150% | all | 81% | 46% | 100% |
+| 300% | 125% | all | 85% | 46% | 100% |
+| 300% | 110% | all | 88% | 46% | 100% |
+| 600% | no leak | none | 81% | 51% | 81% |
+| 600% | 150% | all | 91% | 59% | 89% |
+| 600% | 125% | all | 92% | 59% | 89% |
+| 600% | 110% | all | 92% | 60% | 89% |
+
+With 300%, no owner has spare REP above the 150% floor after the first fall, or any at all after the second, so those rows cannot move. With 600% the leak adds up to 11 points, but in neither group does it restore full coverage. For that, new REP must come in.
+
+**False prices.** REP is reported below its true value for some days in a healthy pool where no owner tops up. Largest loss of any single owner at 20% a month and `g` = 10%:
+
+| Reported value | Shortage clock | 1 day | 3 days | 7 days | 14 days |
+| --- | --- | --- | --- | --- | --- |
+| a half | at zero | 0 | 0 | 0.05% | 0.35% |
+| a fifth | at zero | 0 | 0 | 0.22% | 1.4% |
+| a tenth | at zero | 0 | 0 | 0.50% | 3.3% |
+| a half | already run | 0.07% | 0.22% | 0.51% | 0.99% |
+| a fifth | already run | 0.31% | 0.92% | 2.1% | 4.1% |
+| a tenth | already run | 0.70% | 2.1% | 4.8% | 9.4% |
+
+However false the price, an owner loses at most the share that the leak moves in that time: about 0.7% a day at 20% a month. At 50% a month it is about 2.3% a day, or 28% over 14 days. The test includes an absorber with ample REP, which an attacker could supply, and comes close to both limits after 14 days: 9.4% of 9.9%, and 27.6% of 27.6%.
+
+**Absorbing one's own leak.** Owners A and B hold 400 REP and 200 commitment each, demand is 300, and REP halves. A has 400 more REP. Floor 125%, after 180 days:
+
+| A uses its 400 REP for | Other absorbers | A's REP | A's commitment | Covered part | Pool coverage |
+| --- | --- | --- | --- | --- | --- |
+| nothing | none | 800 | 200 | 100 | 67% |
+| a top-up | none | 800 | 200 | 200 | 100% |
+| absorbing | none | 817 | 244 | 183 | 93% |
+| nothing | one with 2,000 REP | 778 | 144 | 94 | 100% |
+| a top-up | one with 2,000 REP | 800 | 200 | 200 | 100% |
+| absorbing | one with 2,000 REP | 785 | 163 | 113 | 100% |
+
+**Forks.** Six owners, one of whom chooses the false branch, after REP has fallen to a fifth. Everybody who joined later chooses the true branch. The table shows holders' share of their claims, and in brackets how often the false choice pays:
+
+| Fork on day | No leak | 10% a month, `g` = 10% | 20% a month, `g` = 10% | 50% a month, `g` = 20% |
+| --- | --- | --- | --- | --- |
+| 0 | 89% (81%) | 89% (81%) | 89% (81%) | 89% (81%) |
+| 7 | 89% (81%) | 89% (81%) | 89% (81%) | 91% (59%) |
+| 30 | 89% (81%) | 90% (81%) | 95% (40%) | 96% (40%) |
+| 90 | 89% (81%) | 92% (81%) | 97% (31%) | 98% (31%) |
+
+A crash just before a fork is not solved. The new REP that the leak attracts makes a later fork safer.
+
+### 10.4 Gaming
+
+- **An owner absorbing its own leak** cannot take REP out of the pool, and it adds real backing. Alone, it gains 17 REP from the other short owner but takes on 44 commitment. With a larger rival it does worse than by topping up.
+- **Joining just before a step** gains nothing, because joining first settles the leak up to that moment.
+- **Reporting a false low price** pays absorbers, who also take on the commitment. The loss grows with the error and with time, so the rate is the main limit. The grace only helps a pool that was not short before.
+- **Reporting is no longer against everyone's interest.** Absorbers gain from reporting a fall, and short owners from reporting a recovery. Short owners also gain when nobody reports, because the leak pauses. Whether the bounty covers the cost of daily reports was not tested.
+- **Stopping the clock** needs real backing, or an accepted price that is too high. After a real fall to a half, a false recovery accepted every third day lowers coverage on day 30 from 94% to 82%. Accepted every second day, it stops the leak completely. Preventing that relies on report disputes. Letting the age fall more slowly than it rises should help, but was not tested.
+- **Buying sets to cause a shortage** cannot do so alone, because sales stop at `E = D`. It can make a small price fall enough to start the leak. The leak then stops as soon as that small gap is closed.
+- **Absorbers can become short** if REP keeps falling, and then leak themselves. In the 600% test, 89% of owners ended short with the leak and 81% without it. A higher floor should leave absorbers more room but moves less REP.
+
+### 10.5 Recommendation
+
+Start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a floor of 125%. All of them should be fixed when a pool is created. A pool that wants no leak sets `k` to zero.
+
+125% was tested only without outsiders. The rate, false-price and fork tables use 150%.
+
+The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building.
+
+Before implementing, measure gas for the matrix updates in the real tree, and decide whether owners accept losing REP slowly in return for coverage that recovers.
