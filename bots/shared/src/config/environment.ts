@@ -7,10 +7,10 @@ import type { RpcQuorumRequirement } from '../monitoring/rpc-quorum-policy.ts'
  * The process environment variables every bot shares, each read once into a typed value.
  *
  * Deployments set these names, so they are never renamed. The per-bot operator-file variables are read by each bot's
- * own settings loader and do not share a prefix: the liquidator reads `ZOLTAR_LIQUIDATOR_CONFIG` and the chaos bot
- * `ZOLTAR_CHAOS_CONFIG`, while the arbitrager reads `OPEN_ORACLE_ARBITRAGER_CONFIG` (named after its package rather than
- * the `ZOLTAR_*_CONFIG` pattern). `SCAN_BLOCK_TIME_MS` likewise predates the `ZOLTAR_BOT_*` prefix. The Docker entrypoint
- * (`bots/shared/scripts/docker-entrypoint.sh`) depends on both operator-file names.
+ * own settings loader and do not share a prefix: the chaos bot reads `ZOLTAR_CHAOS_CONFIG`, while the arbitrager reads
+ * `OPEN_ORACLE_ARBITRAGER_CONFIG` (named after its package rather than the `ZOLTAR_*_CONFIG` pattern).
+ * `SCAN_BLOCK_TIME_MS` likewise predates the `ZOLTAR_BOT_*` prefix. The Docker entrypoint
+ * (`bots/shared/scripts/docker-entrypoint.sh`) depends on the arbitrager's operator-file name.
  */
 export type ProcessEnvironment = Readonly<Record<string, string | undefined>>
 

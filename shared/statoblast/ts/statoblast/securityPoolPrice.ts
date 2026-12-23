@@ -170,7 +170,6 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	if (observation.minimumRawCollateral === undefined || observation.minimumRepAttoRep === undefined) throw new Error('The branch price reporting window is closed.')
 	const price = decodeUint(proposedRepPerCollateral, 'REP per collateral price')
 	if (price === 0n) throw new Error('Enter a positive REP per collateral price.')
-	if (price === 1n) throw new Error('Oracle liquidation price would be zero.')
 	decodeUint(requestedRawCollateral, 'Collateral for the report', 128)
 	const inventoryRawCollateral = (observation.minimumRepAttoRep * 10n ** 18n + price - 1n) / price
 	const required = inventoryRawCollateral > observation.minimumRawCollateral ? inventoryRawCollateral : observation.minimumRawCollateral
@@ -241,9 +240,7 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 			'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 			'function tryExecuteReduction(uint96 id)',
 			'function claimEarnings(address recipient)',
-			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
 			'function claimRepairAuctionBids(uint256[] bidIds)',
-			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 		]).map(item => toFunctionSelector(item)),
 	)
 	let requiredGas = 0n

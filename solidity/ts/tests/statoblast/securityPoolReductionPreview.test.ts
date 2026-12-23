@@ -48,7 +48,7 @@ describe('Statoblast: targeted reduction preview', () => {
 		await create(100n, 10n, 20n)
 		const id = await create(60n, 6n, 20n)
 		await request(id, 2n)
-		expect(await preview(id, 10n, 12n)).toEqual({ status: 5n, effectiveCurrentBatch: 1n, healthyCommitment: 16n, spareCommitment: 4n, queuedAheadCommitment: 0n, commitmentReduction: 4n, releasedRep: 0n })
+		expect(await preview(id, 10n, 12n)).toEqual({ status: 5n, effectiveCurrentBatch: 1n, coveredCommitment: 16n, spareCommitment: 4n, queuedAheadCommitment: 0n, commitmentReduction: 4n, coverageReduction: 4n, releasedRep: 0n })
 		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'currentBatch' })).toBe(0n)
 		await tryExecuteReduction(id, 10n, 12n)
 		expect(await account(id)).toMatchObject({ batch: 0n, rep: 60n, commitment: 2n })
@@ -70,16 +70,21 @@ describe('Statoblast: targeted reduction preview', () => {
 		expect((await account(later)).commitment).toBe(3n)
 	})
 
-	test('unhealthy targets preserve healthy earlier reductions but need no own healthy spare', async () => {
-		const unhealthy = await create(50n, 5n, 5n)
-		const healthy = await create(70n, 7n, 20n)
-		await request(healthy, 4n)
-		await request(unhealthy, 0n)
-		expect(await preview(unhealthy, 10n, 5n)).toMatchObject({ status: 3n, queuedAheadCommitment: 3n, commitmentReduction: 5n, releasedRep: 50n })
-		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 5n, spareCommitment: 3n })
-		await tryExecuteReduction(unhealthy, 10n, 4n)
-		expect((await account(unhealthy)).releasedRep).toBe(50n)
-		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 0n, commitmentReduction: 0n, releasedRep: 0n })
+	test('a partly covered target needs spare only for the covered commitment it takes away', async () => {
+		const unit = 10n ** 18n
+		// At ten REP per unit and a 1.05 multiplier the first position covers 3 of 5, the second all 7.
+		const partly = await create((315n * unit) / 10n, 5n * unit, 6n * unit)
+		const full = await create((735n * unit) / 10n, 7n * unit, 10n * unit)
+		const price = 10n * unit
+		await request(full, 4n * unit)
+		await request(partly, 0n)
+		expect(await preview(partly, price, 10n * unit + 1n)).toMatchObject({ status: 2n, coveredCommitment: 10n * unit })
+		expect(await preview(partly, price, 8n * unit)).toMatchObject({ status: 3n, queuedAheadCommitment: 3n * unit, commitmentReduction: 5n * unit, coverageReduction: 3n * unit, releasedRep: (315n * unit) / 10n })
+		expect(await preview(partly, price, 5n * unit)).toMatchObject({ status: 4n })
+		expect(await preview(partly, price, 4n * unit)).toMatchObject({ status: 5n, spareCommitment: 6n * unit })
+		await tryExecuteReduction(partly, price, 4n * unit)
+		expect((await account(partly)).releasedRep).toBe((315n * unit) / 10n)
+		expect(await preview(partly, price, 4n * unit)).toMatchObject({ status: 0n, commitmentReduction: 0n, releasedRep: 0n })
 	})
 
 	test('recognizes individually completed requests and unknown or active positions without a mutating claim', async () => {

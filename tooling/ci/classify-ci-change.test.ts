@@ -12,7 +12,7 @@ const routingCases: readonly (readonly [readonly string[], readonly CiScope[]])[
 	[['docs/how-to/trading-deploy-contracts.html', 'docs/assets/css/docs.css', 'docs/data/notes.md'], ['docs']],
 	[['ui/AGENTS.md', 'ui/trading/AGENTS.md'], ['docs']],
 	[['solidity/contracts/README.md', 'docs/how-to/trading-deploy-contracts.html'], ['docs']],
-	[['bots/chaos/README.md', 'bots/liquidator/README.md', 'bots/open-oracle-arbitrager/docs/notes.md'], ['docs']],
+	[['bots/chaos/README.md', 'bots/open-oracle-arbitrager/docs/notes.md'], ['docs']],
 	// Documentation data read only by the documentation checks stays in the documentation scope.
 	[['docs/manifest.json'], ['docs']],
 	[['docs/assets/screenshots/fingerprints.json'], ['docs']],
@@ -50,20 +50,19 @@ const routingCases: readonly (readonly [readonly string[], readonly CiScope[]])[
 		['.agents/skills/babysit/SKILL.md', 'ui/trading/ts/index.ts'],
 		['core', 'docs'],
 	],
-	[['shared/trading/ts/trading/math.ts'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan', 'docs']],
+	[['shared/trading/ts/trading/math.ts'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'augur-scan', 'docs']],
 	[['ui/trading/ts/index.ts'], ['core']],
 	[['bots/open-oracle-arbitrager/src/run.ts'], ['arbitrager']],
-	[['bots/liquidator/src/run.ts'], ['liquidator']],
 	[['bots/chaos/src/run.ts'], ['chaos']],
-	[['bots/shared/src/ethereum.ts'], ['bot-shared', 'chaos', 'arbitrager', 'liquidator']],
+	[['bots/shared/src/ethereum.ts'], ['bot-shared', 'chaos', 'arbitrager']],
 	[['augurScan/src/server.ts'], ['augur-scan']],
-	[['shared/core/ts/evm/ethereum.ts'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan', 'docs']],
+	[['shared/core/ts/evm/ethereum.ts'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'augur-scan', 'docs']],
 	[['ui/zoltar/ts/index.ts'], ['core']],
-	[['solidity/contracts/Zoltar.sol'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan', 'docs']],
+	[['solidity/contracts/Zoltar.sol'], ['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'augur-scan', 'docs']],
 	[['reth/compose.yaml'], ['infrastructure']],
 	[
-		['solidity/contracts/trading/TwoWayConstantProductPair.sol', 'bots/liquidator/src/run.ts'],
-		['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan', 'docs'],
+		['solidity/contracts/trading/TwoWayConstantProductPair.sol', 'bots/open-oracle-arbitrager/src/run.ts'],
+		['core', 'infrastructure', 'bot-shared', 'chaos', 'arbitrager', 'augur-scan', 'docs'],
 	],
 ]
 for (const [paths, expected] of routingCases) test(`routes ${paths.join(', ')}`, () => expect(scopes(paths)).toEqual(expected))
@@ -113,15 +112,15 @@ test('matrices are valid, deterministic JSON for empty and non-empty selections'
 	const docs = classifyCiChange(['docs/how-to/trading-deploy-contracts.html'])
 	expect(JSON.parse(docs.packageMatrixJson)).toEqual({ include: [] })
 	expect(docs.hasPackages).toBe(false)
-	const mixed = classifyCiChange(['bots/liquidator/src/run.ts', 'shared/trading/ts/trading/math.ts', 'bots/shared/src/ethereum.ts'])
+	const mixed = classifyCiChange(['bots/open-oracle-arbitrager/src/run.ts', 'shared/trading/ts/trading/math.ts', 'bots/shared/src/ethereum.ts'])
 	expect(JSON.parse(mixed.packageMatrixJson)).toEqual({ include: [...mixed.packageMatrix] })
-	expect(mixed.packageMatrix.map(entry => entry.package)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan'])
-	expect(classifyCiChange(['shared/trading/ts/trading/math.ts', 'bots/shared/src/ethereum.ts', 'bots/liquidator/src/run.ts']).packageMatrixJson).toBe(mixed.packageMatrixJson)
+	expect(mixed.packageMatrix.map(entry => entry.package)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'augur-scan'])
+	expect(classifyCiChange(['shared/trading/ts/trading/math.ts', 'bots/shared/src/ethereum.ts', 'bots/open-oracle-arbitrager/src/run.ts']).packageMatrixJson).toBe(mixed.packageMatrixJson)
 })
 
 test('shared changes select every verified package consumer', () => {
 	const shared = classifyCiChange(['shared/core/ts/evm/ethereum.ts'])
-	expect(shared.packageMatrix.map(entry => entry.package)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan'])
+	expect(shared.packageMatrix.map(entry => entry.package)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'augur-scan'])
 	expect(JSON.parse(shared.packageMatrixJson)).toEqual({ include: [...shared.packageMatrix] })
 })
 

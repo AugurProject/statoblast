@@ -12,7 +12,7 @@ test('shows the known owner and dashboard recovery actions without exposing prot
 	expect(message).not.toContain('/protected')
 	expect(publicOperatorFailure(message)).toBe(message)
 	expect(publicPollFailure(message)).toBe(message)
-	const response = publicDashboardError('liquidator', error, 400, 'execution-update', 'Failed')
+	const response = publicDashboardError('chaos', error, 400, 'execution-update', 'Failed')
 	expect(await response.json()).toEqual({ error: message })
 	expect(response.status).toBe(400)
 })

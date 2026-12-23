@@ -10,8 +10,12 @@ import { createWriteClient, writeContractAndWait, type WriteClient } from '../..
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
+import { seededBelow } from '../auditFuzzBudget'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
+const WAD = 10n ** 18n
+// The harness binds this multiplier.
+const MULTIPLIER = 10_500n
 const owner = (id: number) => addressString(BigInt(id) + 0x1000n)
 
 describe('Statoblast: exact shared commitment and reduction index', () => {
@@ -20,7 +24,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	let address: Address
 	let harness: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
-	const eligible = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitment', args: [price] })
+	const covered = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'coveredCommitment', args: [price] })
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
 	const create = async (rep: bigint, commitment: bigint, price: bigint, holder = owner(1)) => {
@@ -30,9 +34,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	const replace = (id: bigint, rep: bigint, commitment: bigint, price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [id, rep, commitment, price] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'request', args: [id] }))
 	const requestPartial = (id: bigint, targetCommitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [id, targetCommitment] }))
-	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
-	const liquidationStarted = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [eth] }))
+	const credit = (eth: bigint, demand = 0n, price = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [eth, demand, price] }))
 	// Simulate each owner's independent claim in this accounting-only harness.
 	// The custody-ledger tests separately enforce real owner authorization.
 	const tryExecuteReduction = async (price: bigint, demand: bigint) => {
@@ -57,10 +59,10 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	}
 	const tryExecutePositionReduction = (id: bigint, price: bigint, demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [id, price, demand] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'claim', args: [id] }))
-	const split = async (id: bigint, rep: bigint, commitment: bigint, oldPrice: bigint, newPrice: bigint) => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToNewPosition', args: [id, owner(2), rep, commitment, oldPrice, newPrice, 0n] }))
-		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
-	}
+	const saleCoverage = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'coveredCommitmentForNewDemand', args: [price] })
+	/** The key the ledger gives a position: the highest price at which its REP backs its whole commitment. */
+	const keyOf = (rep: bigint, commitment: bigint) => (((rep * 10_000n) / MULTIPLIER) * WAD) / commitment
+	const createBacked = (rep: bigint, commitment: bigint) => create(rep, commitment, keyOf(rep, commitment))
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
 		await setupTestAccounts(ethereum)
@@ -71,23 +73,26 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await setBaselineSnapshot()
 	})
 
-	test('exact boundary prices, identical thresholds and full-width keys select only healthy commitments', async () => {
+	test('a position is covered in full up to its boundary price and in proportion to its REP above it', async () => {
 		const maximum = 2n ** 256n - 1n
-		await create(5n, 5n, 0n)
-		await create(11n, 11n, 10n)
-		await create(17n, 17n, 10n)
-		await create(23n, 23n, maximum)
-		expect(await totals()).toEqual([56n, 56n])
-		expect(await eligible(0n)).toBe(56n)
-		expect(await eligible(1n)).toBe(51n)
-		expect(await eligible(10n)).toBe(51n)
-		expect(await eligible(11n)).toBe(23n)
-		expect(await eligible(maximum)).toBe(23n)
-		await replace(2n, 11n, 11n, maximum)
-		await replace(3n, 0n, 0n, 0n)
-		expect(await eligible(10n)).toBe(34n)
-		expect(await eligible(maximum)).toBe(34n)
-		expect(await totals()).toEqual([39n, 39n])
+		await createBacked(105n * WAD, 100n * WAD)
+		await createBacked(210n * WAD, 100n * WAD)
+		await createBacked(210n * WAD, 100n * WAD)
+		// REP without a finite boundary and commitment without REP.
+		await create(23n * WAD, 23n * WAD, maximum)
+		await create(0n, 7n * WAD, 0n)
+		expect(await totals()).toEqual([548n * WAD, 330n * WAD])
+		expect(await covered(0n)).toBe(330n * WAD)
+		expect(await covered(1n)).toBe(323n * WAD)
+		expect(await covered(WAD)).toBe(323n * WAD)
+		// Two REP per unit back half of the first position.
+		expect(await covered(2n * WAD)).toBe(273n * WAD)
+		expect(await covered(4n * WAD)).toBe((25n + 50n + 50n + 23n) * WAD)
+		// One unit above a boundary loses at most a rounding unit.
+		expect(await covered(WAD + 1n)).toBe(323n * WAD - 100n)
+		await replace(2n, 0n, 0n, 0n)
+		expect(await covered(4n * WAD)).toBe((25n + 50n + 23n) * WAD)
+		expect(await totals()).toEqual([338n * WAD, 230n * WAD])
 	})
 
 	test('non-dividing fees round down on the left both before and after the tree is touched', async () => {
@@ -100,57 +105,20 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await fees()).toEqual([1n, 4n])
 	})
 
-	test.each([2n, 3n, 4n])('a new receiver inherits a residual target of %s against minimum 3', async residual => {
-		const source = await create(100n, 10n, 20n)
-		await requestPartial(source, 3n + residual)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToNewPosition', args: [source, owner(2), 70n, 7n, 20n, 20n, 3n] }))
-		expect((await account(2n)).targetCommitment).toBe(residual < 3n ? 0n : residual)
-	})
-
-	test('an existing receiver keeps a combined reduction target at the economic minimum', async () => {
-		const source = await create(100n, 10n, 20n)
-		const receiver = await create(100n, 10n, 20n, owner(2))
-		await requestPartial(source, 6n)
-		await request(receiver)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [source, receiver, 70n, 7n, 20n, 20n, 3n] }))
-		expect((await account(receiver)).targetCommitment).toBe(3n)
-	})
-
-	test('historical underwriting fees never enter new positions or move to takeover receivers', async () => {
-		await create(100n, 10n, 20n)
-		await create(200n, 20n, 10n)
-		await credit(90n)
-		await create(400n, 40n, 20n)
-		await credit(210n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 60n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 120n })
-		expect(await account(3n)).toMatchObject({ feesRawCollateral: 120n })
-		const receiver = await split(1n, 50n, 5n, 20n, 20n)
-		expect(await account(1n)).toMatchObject({ rep: 50n, commitment: 5n, feesRawCollateral: 60n })
-		expect(await account(receiver)).toMatchObject({ rep: 50n, commitment: 5n, feesRawCollateral: 0n })
-		await credit(140n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 70n })
-		expect(await account(receiver)).toMatchObject({ feesRawCollateral: 10n })
-		await claim(1n)
-		expect(await account(1n)).toMatchObject({ rep: 50n, commitment: 5n, feesRawCollateral: 0n })
-		await claim(1n)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [1n] })).toBe(70n)
-	})
-
 	test('owner claims retain deferred fees and release only fully reserved healthy reductions, retains deferred fees and releases only healthy spare capacity', async () => {
 		await create(100n, 10n, 30n)
 		await create(200n, 20n, 20n)
 		await create(300n, 30n, 5n)
 		for (const id of [1n, 2n, 3n]) await request(id)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(0n)
-		expect(await eligible(10n)).toBe(30n)
+		expect(await saleCoverage(10n)).toBe(0n)
+		expect(await covered(10n)).toBe(60n)
 		await credit(120n)
-		await tryExecuteReduction(10n, 25n)
+		await tryExecuteReduction(10n, 55n)
 		expect(await totals()).toEqual([600n, 60n])
-		expect(await eligible(10n)).toBe(30n)
+		expect(await covered(10n)).toBe(60n)
 		expect(await account(1n)).toMatchObject({ rep: 100n, commitment: 10n, releasedRep: 0n, feesRawCollateral: 20n })
 		await validate()
-		await tryExecuteReduction(10n, 26n)
+		await tryExecuteReduction(10n, 61n)
 		expect(await totals()).toEqual([600n, 60n])
 		await tryExecuteReduction(10n, 0n)
 		expect(await totals()).toEqual([0n, 0n])
@@ -175,11 +143,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(id)).toMatchObject({ rep: 99n, commitment: 5n, releasedRep: 0n, feesRawCollateral: 9n })
 		expect(await totals()).toEqual([99n, 5n])
 		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(0n)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'positionIdToReprice' })).toBe(id)
-		// The ledger rekeys just this boundary owner after its commitment falls.
-		await replace(id, 99n, 5n, 19n)
-		expect(await eligible(19n)).toBe(5n)
-		expect(await eligible(20n)).toBe(0n)
+		// The retained REP now backs a smaller commitment.
+		expect((await account(id)).maxHealthyPrice).toBe(keyOf(99n, 5n))
 		await credit(10n)
 		await claim(id)
 		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidRep', args: [id] })).toBe(0n)
@@ -198,7 +163,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const id = await create(100n, 10n, 20n)
 		await credit(10n)
 		await requestPartial(id, 6n)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [20n] })).toBe(6n)
+		expect(await saleCoverage(20n)).toBe(6n)
 		await tryExecuteReduction(20n, 8n)
 		expect(await account(id)).toMatchObject({ rep: 100n, commitment: 10n, feesRawCollateral: 10n })
 		expect((await account(id)).batch).not.toBe(0n)
@@ -206,7 +171,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(id)).toMatchObject({ rep: 100n, commitment: 6n, batch: 0n, releasedRep: 0n })
 		await tryExecuteReduction(20n, 0n)
 		expect(await totals()).toEqual([100n, 6n])
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [20n] })).toBe(6n)
+		expect(await saleCoverage(20n)).toBe(6n)
 		await credit(6n)
 		expect(await account(id)).toMatchObject({ feesRawCollateral: 16n })
 		await validate()
@@ -248,17 +213,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('an unhealthy partial frontier can reduce without consuming any healthy backing', async () => {
-		await create(100n, 10n, 20n)
-		await create(100n, 10n, 5n)
-		await requestPartial(2n, 4n)
-		await tryExecuteReduction(10n, 10n)
-		expect(await account(2n)).toMatchObject({ batch: 0n, commitment: 4n, rep: 100n, releasedRep: 0n })
-		expect(await eligible(10n)).toBe(10n)
-		expect(await totals()).toEqual([200n, 14n])
-		await validate()
-	})
-
 	test('partial request validation never leaves a reduction frontier on active backing', async () => {
 		const id = await create(100n, 10n, 20n)
 		await expect(requestPartial(id, 10n)).rejects.toThrow('Reduction must lower commitment')
@@ -288,99 +242,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await tryExecuteReduction(20n, 0n)
 		expect(await account(dust)).toMatchObject({ commitment: 0n, releasedRep: 10n })
 		await validate()
-	})
-
-	test('forced commitment reductions reactivate a partial position only after its residual goal is reached', async () => {
-		const id = await create(100n, 10n, 20n)
-		await requestPartial(id, 6n)
-		await tryExecuteReduction(20n, 10n)
-		const batch = (await account(id)).batch
-		await replace(id, 100n, 8n, 25n)
-		expect(await account(id)).toMatchObject({ batch, commitment: 8n, targetCommitment: 6n })
-		await replace(id, 100n, 5n, 40n)
-		expect(await account(id)).toMatchObject({ batch: 0n, commitment: 5n, targetCommitment: 0n })
-		await tryExecuteReduction(20n, 0n)
-		expect(await totals()).toEqual([100n, 5n])
-		await validate()
-	})
-
-	test('takeover merges transfer queued exits first and conserve both residual goals and old fees', async () => {
-		await create(100n, 10n, 20n)
-		await create(100n, 10n, 20n, owner(2))
-		await credit(200n)
-		await requestPartial(1n, 6n)
-		await requestPartial(2n, 7n)
-		await tryExecuteReduction(20n, 20n)
-		const batch = (await account(1n)).batch
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, 2n, 50n, 5n, 20n, 20n, 0n] }))
-		expect(await account(1n)).toMatchObject({ batch: 0n, rep: 50n, commitment: 5n, targetCommitment: 0n, feesRawCollateral: 100n })
-		expect(await account(2n)).toMatchObject({ batch, rep: 150n, commitment: 15n, targetCommitment: 8n, feesRawCollateral: 100n })
-		expect(await totals()).toEqual([200n, 20n])
-		await tryExecuteReduction(20n, 0n)
-		expect(await account(2n)).toMatchObject({ batch: 0n, rep: 150n, commitment: 8n, targetCommitment: 0n })
-		expect(await totals()).toEqual([200n, 13n])
-		await credit(13n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 105n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 108n })
-		await validate()
-	})
-
-	test('takeover splits preserve inherited residual dust and the source batch without enlarging its exit request', async () => {
-		const source = await create(100n, 10n, 20n)
-		await credit(100n)
-		await requestPartial(source, 6n)
-		await tryExecuteReduction(20n, 10n)
-		const batch = (await account(source)).batch
-		const fullExit = await split(source, 20n, 2n, 20n, 20n)
-		expect(await account(source)).toMatchObject({ batch, commitment: 8n, targetCommitment: 6n })
-		expect(await account(fullExit)).toMatchObject({ batch, commitment: 2n, targetCommitment: 0n })
-		const partialExit = await split(source, 30n, 3n, 20n, 20n)
-		expect(await account(source)).toMatchObject({ batch: 0n, commitment: 5n, targetCommitment: 0n, feesRawCollateral: 100n })
-		expect(await account(partialExit)).toMatchObject({ batch, commitment: 3n, targetCommitment: 1n, feesRawCollateral: 0n })
-		await tryExecutePositionReduction(partialExit, 20n, 0n)
-		expect(await account(partialExit)).toMatchObject({ batch: 0n, commitment: 1n, targetCommitment: 0n })
-		expect(await account(fullExit)).toMatchObject({ batch, commitment: 2n })
-		await tryExecutePositionReduction(fullExit, 20n, 0n)
-		expect(await account(fullExit)).toMatchObject({ commitment: 0n, releasedRep: 20n })
-		expect(await totals()).toEqual([80n, 6n])
-		await validate()
-	})
-
-	test.each([64n, 512n])('servicing %s partial requests changes one boundary with bounded gas', async count => {
-		for (let i = 0n; i < count; i += 8n) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'createPartial', args: [8n, 100n, 20n, 10n, 10n] }))
-		await credit(count * 20n)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(count * 10n)
-		const hash = await tryExecutePositionReduction(count, 10n, 0n)
-		const gas = (await client.waitForTransactionReceipt({ hash })).gasUsed
-		expect(gas).toBeLessThan(1_500_000n)
-		expect(await totals()).toEqual([count * 100n, count * 20n - 10n])
-		expect(await account(count)).toMatchObject({ batch: 0n, commitment: 10n, rep: 100n, targetCommitment: 0n, feesRawCollateral: 20n })
-		expect(await account(count - 1n)).toMatchObject({ commitment: 20n, targetCommitment: 10n, feesRawCollateral: 20n })
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(count * 10n)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(0n)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'positionIdToReprice' })).toBe(count)
-		await validate()
-		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ partialOwners: count, partialServiceGas: gas })
-	})
-
-	test.each([64n, 512n])('a targeted exit completes without processing %s earlier partial requests when their reductions remain reserved', async count => {
-		for (let i = 0n; i < count; i += 8n) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'createPartial', args: [8n, 100n, 20n, 10n, 10n] }))
-		await tryExecuteReduction(10n, count * 20n)
-		const target = await create(100n, 20n, 20n)
-		await request(target)
-		await credit((count + 1n) * 20n)
-		const hash = await tryExecutePositionReduction(target, 10n, count * 10n)
-		expect(await account(target)).toMatchObject({ commitment: 0n, releasedRep: 100n, feesRawCollateral: 20n })
-		expect(await account(count)).toMatchObject({ commitment: 20n, targetCommitment: 10n })
-		expect(await totals()).toEqual([count * 100n, count * 20n])
-		const gas = (await client.waitForTransactionReceipt({ hash })).gasUsed
-		expect(gas).toBeLessThan(750_000n)
-		await claim(target)
-		await claim(target)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidRep', args: [target] })).toBe(100n)
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [target] })).toBe(20n)
-		await validate()
-		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ targetedPartialPredecessors: count, targetedServiceGas: gas })
 	})
 
 	test('targeted execution reserves earlier same-batch exits and completes a residual goal only in full', async () => {
@@ -426,21 +287,37 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('an unhealthy targeted residual finishes only when earlier healthy reductions remain fully reserved', async () => {
-		await create(50n, 5n, 30n)
-		await create(100n, 10n, 20n)
-		await create(100n, 10n, 5n)
+	test('a partly covered reduction needs spare only for its covered part, behind earlier requests', async () => {
+		await createBacked(525n * WAD, 50n * WAD)
+		await createBacked(1_050n * WAD, 100n * WAD)
+		// At ten REP per unit this backs only 50 of 100.
+		await createBacked(525n * WAD, 100n * WAD)
+		const price = 10n * WAD
+		expect(await covered(price)).toBe(200n * WAD)
 		await request(2n)
-		await requestPartial(3n, 4n)
-		await tryExecutePositionReduction(3n, 10n, 7n)
-		expect(await account(3n)).toMatchObject({ commitment: 10n, targetCommitment: 4n })
-		await tryExecutePositionReduction(3n, 10n, 5n)
-		expect(await account(3n)).toMatchObject({ batch: 0n, commitment: 4n, rep: 100n, targetCommitment: 0n, releasedRep: 0n })
-		expect(await account(2n)).toMatchObject({ commitment: 10n })
-		expect(await eligible(10n)).toBe(15n)
-		await tryExecuteReduction(10n, 5n)
-		expect(await account(2n)).toMatchObject({ commitment: 0n, releasedRep: 100n })
-		expect(await totals()).toEqual([150n, 9n])
+		await requestPartial(3n, 40n * WAD)
+		// The earlier request reserves 100 of the spare and this one needs 10.
+		await tryExecutePositionReduction(3n, price, 90n * WAD + 1n)
+		expect(await account(3n)).toMatchObject({ commitment: 100n * WAD, targetCommitment: 40n * WAD })
+		await tryExecutePositionReduction(3n, price, 90n * WAD)
+		expect(await account(3n)).toMatchObject({ batch: 0n, commitment: 40n * WAD, rep: 525n * WAD, targetCommitment: 0n, releasedRep: 0n })
+		expect(await covered(price)).toBe(190n * WAD)
+		await tryExecuteReduction(price, 90n * WAD)
+		expect(await account(2n)).toMatchObject({ commitment: 0n, releasedRep: 1_050n * WAD })
+		await validate()
+	})
+
+	test('a reduction of only uncovered commitment skips the queue but waits while demand exceeds coverage', async () => {
+		await createBacked(1_050n * WAD, 100n * WAD)
+		await createBacked(525n * WAD, 100n * WAD)
+		const price = 10n * WAD
+		await request(1n)
+		await requestPartial(2n, 60n * WAD)
+		await tryExecutePositionReduction(2n, price, 150n * WAD + 1n)
+		expect(await account(2n)).toMatchObject({ commitment: 100n * WAD })
+		await tryExecutePositionReduction(2n, price, 150n * WAD)
+		expect(await account(2n)).toMatchObject({ commitment: 60n * WAD, batch: 0n })
+		expect(await covered(price)).toBe(150n * WAD)
 		await validate()
 	})
 
@@ -458,51 +335,47 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('new-demand capacity includes healthy retained commitments from both batches without borrowing their queued reductions', async () => {
-		await create(50n, 5n, 15n)
-		await create(100n, 10n, 10n)
-		await create(200n, 20n, 20n)
-		await create(300n, 30n, 30n)
-		await requestPartial(2n, 3n)
-		await requestPartial(3n, 7n)
-		await request(4n)
-		await tryExecuteReduction(0n, 65n)
-		await create(400n, 40n, 40n)
-		await requestPartial(5n, 11n)
-		expect((await account(5n)).batch).not.toBe((await account(2n)).batch)
-		for (const [price, expected] of [
-			[0n, 26n],
-			[11n, 23n],
-			[16n, 18n],
-			[21n, 11n],
-			[41n, 0n],
-		]) {
-			if (price === undefined || expected === undefined) throw new Error('Missing retained-capacity expectation')
-			expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(expected)
-		}
-		expect(await totals()).toEqual([1_050n, 105n])
-		expect(await eligible(0n)).toBe(105n)
+	test('new demand counts only what each owner keeps, and at most the covered part', async () => {
+		await createBacked(525n * WAD, 50n * WAD)
+		await createBacked(1_050n * WAD, 100n * WAD)
+		await createBacked(525n * WAD, 100n * WAD)
+		const price = 10n * WAD
+		expect(await saleCoverage(price)).toBe(200n * WAD)
+		await requestPartial(2n, 30n * WAD)
+		// Promote the first batch so the next request joins a later one.
+		await tryExecuteReduction(0n, 250n * WAD)
+		await requestPartial(3n, 80n * WAD)
+		expect((await account(3n)).batch).not.toBe((await account(2n)).batch)
+		// The partly covered owner is assumed to take its whole reduction of 20 from the covered 50.
+		expect(await saleCoverage(price)).toBe((50n + 30n + 30n) * WAD)
+		expect(await saleCoverage(0n)).toBe((50n + 30n + 80n) * WAD)
+		expect(await covered(price)).toBe(200n * WAD)
 		await validate()
 	})
 
-	test('only fees without outstanding underwriting are unassigned, even with no price or all positions distressed', async () => {
+	test('fees go to covered commitment, pay up to half more per unit below full coverage, and return the rest', async () => {
+		const paid = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })
 		await credit(2n)
-		await create(100n, 2n, 20n)
-		await create(100n, 1n, 5n)
-		await credit(3n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 2n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 1n })
-		await observe(10n)
-		expect(await eligible(10n)).toBe(2n)
-		await credit(12n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 10n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 5n })
-		await observe(30n)
-		expect(await eligible(30n)).toBe(0n)
-		await credit(6n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 14n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 7n })
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(2n)
+		expect(await paid()).toBe(2n)
+		await createBacked(2_100n * WAD, 100n * WAD)
+		await createBacked(525n * WAD, 100n * WAD)
+		const price = 10n * WAD
+		await credit(3n * WAD, 200n * WAD, WAD)
+		expect(await account(1n)).toMatchObject({ feesRawCollateral: (3n * WAD) / 2n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: (3n * WAD) / 2n })
+		// Coverage of 150 for a demand of 100 pays everything, by covered commitment.
+		await credit(3n * WAD, 100n * WAD, price)
+		expect(await account(1n)).toMatchObject({ feesRawCollateral: (7n * WAD) / 2n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: (5n * WAD) / 2n })
+		// Half coverage pays 1/2 * 5/4 of the fees.
+		await credit(48n * WAD, 300n * WAD, price)
+		expect(await account(1n)).toMatchObject({ feesRawCollateral: (7n * WAD) / 2n + 20n * WAD })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: (5n * WAD) / 2n + 10n * WAD })
+		expect(await paid()).toBe(18n * WAD + 2n)
+		// Both balances of a partly covered position are paid out.
+		await claim(2n)
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [2n] })).toBe((5n * WAD) / 2n + 10n * WAD)
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: 0n })
 	})
 
 	test('active and both retiring batches earn on full outstanding commitments until exit', async () => {
@@ -512,17 +385,16 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await create(100n, 20n, 5n)
 		await request(2n)
 		await create(100n, 30n, 15n)
-		await observe(10n)
 		expect((await account(1n)).batch).toBe(1n)
 		expect((await account(2n)).batch).toBe(2n)
 		expect((await account(3n)).batch).toBe(0n)
-		expect(await eligible(10n)).toBe(40n)
+		expect(await covered(10n)).toBe(60n)
 		await credit(120n)
 		expect(await account(1n)).toMatchObject({ feesRawCollateral: 20n })
 		expect(await account(2n)).toMatchObject({ feesRawCollateral: 40n })
 		expect(await account(3n)).toMatchObject({ feesRawCollateral: 60n })
 		await tryExecutePositionReduction(1n, 10n, 0n)
-		await tryExecutePositionReduction(2n, 10n, 0n)
+		await tryExecutePositionReduction(2n, 10n, 40n)
 		await credit(54n)
 		expect(await account(1n)).toMatchObject({ commitment: 4n, feesRawCollateral: 24n })
 		expect(await account(2n)).toMatchObject({ commitment: 20n, feesRawCollateral: 60n })
@@ -544,12 +416,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(1n)).toMatchObject({ commitment: 0n, releasedRep: 100n })
 		expect(await account(2n)).toMatchObject({ commitment: 10n })
 		expect(await account(3n)).toMatchObject({ commitment: 5n })
-		const receiver = await split(2n, 50n, 5n, 20n, 90n)
-		expect((await account(receiver)).batch).toBe(originalBatch)
 		await create(500n, 5n, 100n)
-		await tryExecuteReduction(10n, 15n)
-		expect(await account(receiver)).toMatchObject({ commitment: 5n })
-		expect(await account(2n)).toMatchObject({ commitment: 0n, releasedRep: 50n })
+		await tryExecuteReduction(10n, 10n)
+		expect(await account(2n)).toMatchObject({ commitment: 0n, releasedRep: 100n })
 		expect(await account(3n)).toMatchObject({ commitment: 5n })
 	})
 
@@ -585,55 +454,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('#1255 active takeover receivers accept a queued source without inheriting its reduction', async () => {
-		await create(100n, 10n, 20n)
-		await create(200n, 20n, 20n, owner(2))
-		await request(1n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, 2n, 50n, 5n, 20n, 20n, 0n] }))
-		expect(await account(1n)).toMatchObject({ rep: 50n, commitment: 5n })
-		expect(await account(2n)).toMatchObject({ rep: 250n, commitment: 25n, batch: 0n, targetCommitment: 0n })
-		expect(await totals()).toEqual([300n, 30n])
-	})
-
-	test('a queued transfer moves only the excess target and requeues the receiver behind intervening requests', async () => {
-		const source = await create(1_000n, 100n, 20n)
-		const receiver = await create(500n, 50n, 20n, owner(2))
-		const waiting = await create(100n, 10n, 20n, owner(3))
-		await requestPartial(source, 70n)
-		await requestPartial(receiver, 20n)
-		await request(waiting)
-		const preview = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, 20n, 0n] })
-		expect((await preview(waiting)).queuedAheadCommitment).toBe(60n)
-
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [source, receiver, 600n, 60n, 20n, 20n, 0n] }))
-
-		// The source keeps all 40 remaining. Its other 30 retained units follow the transfer.
-		expect(await account(source)).toMatchObject({ batch: 0n, commitment: 40n })
-		expect(await account(receiver)).toMatchObject({ commitment: 110n, targetCommitment: 50n })
-		expect((await preview(waiting)).queuedAheadCommitment).toBe(0n)
-		expect(await preview(receiver)).toMatchObject({ commitmentReduction: 60n, queuedAheadCommitment: 10n })
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [20n] })).toBe(90n)
-	})
-
-	test('existing takeover recipients retain batch and each original fee entitlement', async () => {
-		await create(100n, 10n, 20n)
-		await create(200n, 20n, 20n, owner(2))
-		await request(1n)
-		await request(2n)
-		await tryExecuteReduction(20n, 30n)
-		await credit(300n)
-		const batch = (await account(1n)).batch
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, 2n, 50n, 5n, 20n, 20n, 0n] }))
-		expect(await totals()).toEqual([300n, 30n])
-		expect(await account(1n)).toMatchObject({ rep: 50n, commitment: 5n, feesRawCollateral: 100n, batch })
-		expect(await account(2n)).toMatchObject({ rep: 250n, commitment: 25n, feesRawCollateral: 200n, batch })
-		await create(100n, 10n, 20n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, 3n, 50n, 5n, 20n, 20n, 0n] }))
-		expect(await account(3n)).toMatchObject({ rep: 150n, commitment: 15n, batch: 0n, targetCommitment: 0n, feesRawCollateral: 0n })
-		// Active commitment may never gain priority by entering a closed receiver batch.
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [3n, 2n, 50n, 5n, 20n, 20n, 0n] }))).rejects.toThrow('Commitment batches differ')
-	})
-
 	test('fee budget conservation survives point changes, rekeys and reduction with one-base-unit rounding', async () => {
 		for (let i = 1; i <= 12; i++) await create(BigInt(i * 10), BigInt(i), BigInt(i))
 		let fundedEth = 0n
@@ -657,7 +477,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 
 	test('equal-health positions retain exact claims with bounded individual reduction gas', async () => {
 		for (let i = 0; i < 8; i++) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'createIdentical', args: [8n, 3n, 2n, 10n, true] }))
-		expect(await eligible(10n)).toBe(128n)
+		expect(await covered(10n)).toBe(128n)
 		await credit(127n)
 		const hash = await tryExecuteReduction(10n, 0n)
 		expect((await client.waitForTransactionReceipt({ hash })).gasUsed).toBeLessThan(1_500_000n)
@@ -671,52 +491,73 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect([rep, eth]).toEqual([192n, 127n])
 	})
 
-	test('mixed full-width rekeys and exact fee funding agree with a naive live ledger', async () => {
-		type Entry = { id: bigint; rep: bigint; commitment: bigint; price: bigint; createdAfter: number }
+	test('large mixed trees agree with a scan of every position on coverage, sale capacity and each fee', async () => {
+		type Entry = { id: bigint; rep: bigint; commitment: bigint; target: bigint; queued: boolean; feesScaled: bigint }
+		const SCALE = 1n << 128n
 		const entries: Entry[] = []
-		const observations: { price: bigint; timestamp: bigint }[] = []
-		// The first later price above the current threshold, found by scanning the whole history.
-		const expectedStart = (entry: Entry) => observations.slice(entry.createdAfter).find(observation => observation.price > entry.price)?.timestamp ?? 0n
-		let seed = 19n
-		let fundedEth = 0n
-		for (let step = 0; step < 80; step++) {
-			seed = (seed * 6364136223846793005n + 1442695040888963407n) % (1n << 64n)
-			const price = (seed % 101n) << BigInt(step % 192)
-			const commitment = (seed % 97n) + 1n
-			const rep = commitment * 7n
-			if (step < 20 || step % 5 === 0) {
-				const id = await create(rep, commitment, price)
-				entries.push({ id, rep, commitment, price, createdAfter: observations.length })
+		const below = seededBelow(19)
+		let fundedRawCollateral = 0n
+		let credits = 0n
+		const coveredBy = (entry: Entry, price: bigint) => {
+			const backed = (((entry.rep * 10_000n) / MULTIPLIER) * WAD) / price
+			return backed < entry.commitment ? backed : entry.commitment
+		}
+		const near = (actual: bigint, expected: bigint, tolerance: bigint) => expect(actual > expected ? actual - expected : expected - actual).toBeLessThanOrEqual(tolerance)
+		for (let step = 0; step < 140; step++) {
+			// Every order of magnitude of backing, with repeated keys.
+			const commitment = (1n + below(50n)) * WAD
+			const rep = below(12n) === 0n ? 0n : (commitment * (1n + below(40n))) / (1n + below(9n)) / 10n ** below(4n)
+			if (entries.length < 60 || step % 5 === 0) {
+				const id = await createBacked(rep, commitment)
+				entries.push({ id, rep, commitment, target: 0n, queued: false, feesScaled: 0n })
 			} else {
-				const entry = entries[Number(seed % BigInt(entries.length))]
+				const entry = entries[Number(below(BigInt(entries.length)))]
 				if (entry === undefined) throw new Error('Missing commitment model entry')
-				await replace(entry.id, rep, commitment, price)
-				Object.assign(entry, { rep, commitment, price })
+				if (!entry.queued && below(2n) === 0n) {
+					const target = entry.commitment > 2n * WAD ? entry.commitment / 2n : 0n
+					await requestPartial(entry.id, target)
+					Object.assign(entry, { queued: true, target })
+				} else {
+					await replace(entry.id, rep, entry.commitment, keyOf(rep, entry.commitment))
+					entry.rep = rep
+				}
 			}
-			const cutoff = step % 2 === 0 ? price : 0n
-			expect(await eligible(cutoff)).toBe(entries.reduce((sum, entry) => sum + (entry.price >= cutoff ? entry.commitment : 0n), 0n))
+			// Promotion splits later requests into another batch.
+			if (step % 23 === 0) await tryExecuteReduction(0n, 10n ** 30n)
+			const price = ((1n + below(300n)) * WAD) / 60n
+			const total = entries.reduce((sum, entry) => sum + coveredBy(entry, price), 0n)
+			const actual = await covered(price)
+			// One REP unit rounds to at most 60 commitment units at the lowest price here.
+			const rounding = 60n * BigInt(entries.length)
+			near(actual, total, rounding)
+			const kept = entries.reduce((sum, entry) => {
+				const supported = coveredBy(entry, price)
+				const leaving = entry.queued ? entry.commitment - entry.target : 0n
+				return sum + (supported > leaving ? supported - leaving : 0n)
+			}, 0n)
+			expect((await saleCoverage(price)) <= kept + rounding).toBe(true)
 			expect(await totals()).toEqual([entries.reduce((sum, entry) => sum + entry.rep, 0n), entries.reduce((sum, entry) => sum + entry.commitment, 0n)])
 			await validate()
-			for (const entry of entries) expect(await liquidationStarted(entry.id)).toBe(expectedStart(entry))
 			if (step % 3 === 0) {
-				await getAnvilWindowEthereum().advanceTime(1n)
-				await observe(cutoff)
-				observations.push({ price: cutoff, timestamp: (await client.getBlock()).timestamp })
-			}
-			if (step % 7 === 0) {
-				const eth = (seed % 101n) + 1n
-				await credit(eth)
-				fundedEth += eth
+				const fees = 1n + below(WAD)
+				const demand = (actual * (1n + below(30n))) / 10n
+				await credit(fees, demand, price)
+				fundedRawCollateral += fees
+				credits += 1n
+				const paidScaled = actual >= demand ? fees * SCALE : (fees * SCALE * actual * (3n * demand - actual)) / (2n * demand * demand)
+				if (total !== 0n) for (const entry of entries) entry.feesScaled += (paidScaled * coveredBy(entry, price)) / total
 			}
 		}
-		let actualEth = 0n
+		let actualFees = await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })
 		for (const entry of entries) {
 			const state = await account(entry.id)
-			expect(await liquidationStarted(entry.id)).toBe(expectedStart(entry))
-			expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, maxHealthyPrice: entry.price })
-			actualEth += state.feesRawCollateral
+			expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, targetCommitment: entry.target })
+			near(state.feesRawCollateral, entry.feesScaled / SCALE, 40n * credits)
+			await claim(entry.id)
+			expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [entry.id] })).toBe(state.feesRawCollateral)
+			actualFees += state.feesRawCollateral
 		}
-		expect(actualEth).toBe(fundedEth)
+		expect(actualFees).toBe(fundedRawCollateral)
 	})
 
 	test('adversarial full-width health prefixes have bounded point and fee gas', async () => {
@@ -740,10 +581,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			for (let i = 0; i < 256; i += 8) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'createSparse', args: [BigInt(i), 8n, group < 2] }))
 			if (group === 0) await tryExecuteReduction(0n, 256n)
 		}
-		expect(await eligible(2n)).toBe(765n)
+		expect(await covered(2n)).toBe(768n)
 		await credit(768n)
-		await observe(1n)
-		const hash = await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditAndClaim', args: [765n, [1n, 257n, 513n]] }))
+		const hash = await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'creditAndClaim', args: [765n, 768n, WAD, [1n, 257n, 513n]] }))
 		const gas = (await client.waitForTransactionReceipt({ hash })).gasUsed
 		expect(gas).toBeLessThan(2_000_000n)
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ composedThreeRegistryGas: gas })
@@ -771,196 +611,14 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect([feesEth, releasedRep]).toEqual([129n, 1270n])
 	})
 
-	test('liquidation starts survive batch moves, splitting, merging and detached reduction claims', async () => {
-		await create(100n, 10n, 20n)
-		await create(100n, 10n, 10n)
-		await create(100n, 10n, 30n)
-		await observe(0n)
-		await observe(20n)
-		const first = (await client.getBlock()).timestamp
-		expect(await Promise.all([1n, 2n, 3n].map(liquidationStarted))).toEqual([0n, first, 0n])
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await request(1n)
-		await request(2n)
-		await tryExecuteReduction(0n, 30n)
-		await request(3n)
-		await observe(25n)
-		const second = (await client.getBlock()).timestamp
-		const receiver = await split(2n, 50n, 5n, 10n, 10n)
-		expect(await liquidationStarted(receiver)).toBe(0n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [1n, receiver, 50n, 5n, 20n, 10n, 0n] }))
-		expect(await Promise.all([1n, 2n, 3n, receiver].map(liquidationStarted))).toEqual([second, first, 0n, 0n])
-		await credit(90n)
-		await tryExecuteReduction(0n, 0n)
-		await create(100n, 10n, 30n)
-		await observe(0n)
-		for (const [id, expected] of [
-			[1n, second],
-			[2n, first],
-			[3n, 0n],
-			[receiver, 0n],
-		]) {
-			if (id === undefined || expected === undefined) throw new Error('Missing start expectation')
-			expect(await liquidationStarted(id)).toBe(expected)
-			await claim(id)
-			expect(await liquidationStarted(id)).toBe(expected)
-		}
-		expect(await liquidationStarted(5n)).toBe(0n)
-		await validate()
-	})
-
-	test('same-block observations start only the positions below the higher price', async () => {
-		await create(10n, 1n, 10n)
-		await create(10n, 1n, 20n)
-		await create(10n, 1n, 30n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationTwice', args: [0n, 20n] }))
-		const start = (await client.getBlock()).timestamp
-		expect(await Promise.all([1n, 2n, 3n].map(liquidationStarted))).toEqual([start, 0n, 0n])
-		await replace(1n, 10n, 1n, 40n)
-		await create(10n, 1n, 25n)
-		expect(await Promise.all([1n, 2n, 3n, 4n].map(liquidationStarted))).toEqual([0n, 0n, 0n, 0n])
-		await validate()
-	})
-
-	test('an adverse oracle observation starts liquidation without a keeper transaction', async () => {
-		const id = await create(100n, 10n, 10n)
-		await observe(10n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(11n)
-		const adverseTime = (await client.getBlock()).timestamp
-		expect(await liquidationStarted(id)).toBe(adverseTime)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(12n)
-		expect(await liquidationStarted(id)).toBe(adverseTime)
-		await observe(10n)
-		expect(await liquidationStarted(id)).toBe(adverseTime)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(11n)
-		expect(await liquidationStarted(id)).toBe(adverseTime)
-	})
-
-	test('same-block recovery and relapse preserve the first adverse epoch', async () => {
-		const id = await create(100n, 10n, 10n)
-		await observe(11n)
-		const previous = await liquidationStarted(id)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationTwice', args: [10n, 11n] }))
-		expect(await liquidationStarted(id)).toBe(previous)
-	})
-
-	test('new positions do not inherit old distress and healthy mutations reset only their own clock', async () => {
-		const first = await create(100n, 10n, 10n)
-		await observe(11n)
-		const oldStart = await liquidationStarted(first)
-		const second = await create(120n, 10n, 12n)
-		expect(await liquidationStarted(second)).toBe(0n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(13n)
-		const later = (await client.getBlock()).timestamp
-		expect(await liquidationStarted(first)).toBe(oldStart)
-		expect(await liquidationStarted(second)).toBe(later)
-		// Only a controller-certified repair advances the position boundary.
-		await observe(15n)
-		expect(await liquidationStarted(first)).toBe(oldStart)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recover', args: [first, 160n, 10n, 16n] }))
-		expect(await liquidationStarted(first)).toBe(0n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(17n)
-		expect(await liquidationStarted(first)).toBe((await client.getBlock()).timestamp)
-		expect(await liquidationStarted(second)).toBe(later)
-	})
-
-	test('partial removal of unbacked commitment preserves distress until enough unused commitment is removed', async () => {
-		const unit = 10n ** 18n
-		const id = await create(105n * unit, 100n * unit, unit)
-		await observe(unit)
-		await observe(2n * unit)
-		const started = await liquidationStarted(id)
-		const removeUnbacked = (demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args: [id, 2n * unit, 10_500n, 10n * unit, demand, 0n, false] }))
-		await removeUnbacked(75n * unit)
-		expect((await account(id)).commitment).toBe(75n * unit)
-		expect(await liquidationStarted(id)).toBe(started)
-		await removeUnbacked(50n * unit)
-		expect((await account(id)).commitment).toBe(50n * unit)
-		expect(await liquidationStarted(id)).toBe(0n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await observe(3n * unit)
-		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
-	})
-
-	test('a removal never cuts below its target or past the deficit, and lifts a sub-minimum partial rest to the minimum', async () => {
-		const unit = 10n ** 18n
-		const removeUnbacked = (id: bigint, target: bigint, demand = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args: [id, 2n * unit, 10_500n, 10n * unit, demand, target, false] }))
-		// At this price 105 REP backs 50 ETH, a 50 ETH deficit.
-		const bounded = await create(105n * unit, 100n * unit, unit)
-		await removeUnbacked(bounded, 70n * unit)
-		expect((await account(bounded)).commitment).toBe(70n * unit)
-		// A 5 ETH rest is below the 10 ETH minimum; even ample spare stops the cut where the rest is the minimum.
-		const lifted = await create(105n * unit, 100n * unit, unit)
-		await removeUnbacked(lifted, 45n * unit)
-		expect((await account(lifted)).commitment).toBe(55n * unit)
-		// Spare of 52 ETH, just above the deficit, gives the same result.
-		const limited = await create(105n * unit, 100n * unit, unit)
-		await removeUnbacked(limited, 45n * unit, 215n * unit - 52n * unit)
-		expect((await account(limited)).commitment).toBe(55n * unit)
-		const exit = await create(105n * unit, 100n * unit, unit)
-		await removeUnbacked(exit, 0n)
-		expect((await account(exit)).commitment).toBe(50n * unit)
-		await expect(removeUnbacked(exit, 50n * unit)).rejects.toThrow('Position is not live')
-	})
-
-	test('removing unbacked commitment clears a position with no REP backing entirely and frees no REP', async () => {
-		const unit = 10n ** 18n
-		const unbacked = await create(0n, 40n * unit, unit)
-		const backed = await create(105n * unit, 100n * unit, unit)
-		const args = [unbacked, 2n * unit, 10_500n, 10n * unit, 0n, 0n, false] as const
-		const { result } = await client.simulateContract({ abi: artifact.abi, address, functionName: 'removeUnbackedCommitment', args, account: harness })
-		expect(result).toMatchObject({ removed: 40n * unit, freedRep: 0n })
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'removeUnbackedCommitment', args }))
-		expect(await account(unbacked)).toMatchObject({ rep: 0n, commitment: 0n })
-		expect(await account(backed)).toMatchObject({ rep: 105n * unit, commitment: 100n * unit })
-		expect(await totals()).toEqual([105n * unit, 100n * unit])
-		await validate()
-	})
-
-	test('batch moves and partial takeovers retain source distress and block queued release', async () => {
-		const source = await create(100n, 10n, 10n)
-		await observe(11n)
-		const started = await liquidationStarted(source)
-		const receiver = await split(source, 50n, 5n, 10n, 12n)
-		expect(await liquidationStarted(source)).toBe(started)
-		expect(await liquidationStarted(receiver)).toBe(0n)
-		await request(source)
-		expect(await liquidationStarted(source)).toBe(started)
-		await tryExecuteReduction(0n, 5n)
-		expect(await liquidationStarted(source)).toBe(started)
-		await claim(source)
-		expect(await liquidationStarted(source)).toBe(started)
-	})
-
-	test('imported positions start distress at their first adverse child oracle observation', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'initBatches', args: [1n, 2n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 1n, 0n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(2), 100n, 10n, 10n, 0n, 0n] }))
-		expect(await liquidationStarted(1n)).toBe(0n)
-		expect(await liquidationStarted(2n)).toBe(0n)
-		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
-		await observe(11n)
-		const started = (await client.getBlock()).timestamp
-		expect(await liquidationStarted(1n)).toBe(started)
-		expect(await liquidationStarted(2n)).toBe(started)
-	})
-
 	test('only the owning underwriter ledger can mutate or collect the index', async () => {
 		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'underwriterLedger' })).toBe(harness)
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await create(10n, 10n, 10n)
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'clearLiquidation', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initialize' }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditFees', args: [1n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 	})
 
 	test('fork imports preserve batches and cannot refill a sealed child reduction group', async () => {
@@ -971,7 +629,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(create(100n, 10n, 20n)).rejects.toThrow('Commitment imports are open')
 		await expect(tryExecuteReduction(20n, 20n)).rejects.toThrow('Commitment imports are open')
 		await expect(credit(10n)).rejects.toThrow('Commitment imports are open')
-		await expect(observe(20n)).rejects.toThrow('Commitment imports are open')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 20n, 3n, 0n] }))).rejects.toThrow('Unknown imported batch')
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 20n, 1n, 0n] }))).rejects.toThrow('Commitment imports are sealed')
@@ -1002,24 +659,6 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('an imported active position can transfer commitment without transferring old fees', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'initBatches', args: [1n, 2n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n, 0n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
-		await credit(50n)
-		const receiver = await split(1n, 50n, 5n, 10n, 20n)
-		expect(await account(1n)).toMatchObject({ rep: 50n, commitment: 5n, feesRawCollateral: 50n })
-		expect(await account(receiver)).toMatchObject({ batch: 0n, rep: 50n, commitment: 5n, feesRawCollateral: 0n })
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [20n] })).toBe(5n)
-		await request(receiver)
-		await tryExecuteReduction(10n, 5n)
-		expect(await account(receiver)).toMatchObject({ commitment: 0n, releasedRep: 50n })
-		expect(await account(1n)).toMatchObject({ commitment: 5n, releasedRep: 0n })
-		await request(1n)
-		await tryExecuteReduction(20n, 0n)
-		expect(await account(1n)).toMatchObject({ commitment: 0n, releasedRep: 50n, feesRawCollateral: 50n })
-		await validate()
-	})
 	test('the last healthy price is the inverse of rounded required backing at each owner target', async () => {
 		const maximumPrice = (rep: bigint, commitment: bigint, multiplier: bigint) => client.readContract({ abi: inspectableArtifact.abi, address, functionName: 'maximumHealthyPrice', args: [rep, commitment, multiplier] })
 		for (const multiplier of [10000n, 10001n, 13750n, 17500n]) {

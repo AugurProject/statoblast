@@ -104,7 +104,7 @@ test('automatically reveals a signer conflict once and respects dismissal during
 		const disclosure = window.document.querySelector('details')
 		const notice = window.document.getElementById('conflict')
 		if (disclosure === null || notice === null) throw new Error('Missing signer conflict fixture')
-		notice.textContent = signerConflictCopy('liquidator')
+		notice.textContent = signerConflictCopy('chaos-bot')
 		await window.happyDOM.waitUntilComplete()
 		expect(disclosure.open).toBe(true)
 		window.document.body.click()

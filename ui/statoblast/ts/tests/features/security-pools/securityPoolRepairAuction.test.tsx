@@ -178,17 +178,6 @@ test('auction funding controls and bid rows stay in place through reload and fai
 	expect(view.container.textContent).toContain('Bid 1')
 })
 
-test('#1999 blocked winning claims show the price requirement and keep the bid visible', async () => {
-	const fixture = await auctionFixture()
-	Object.assign(fixture.values, { finalized: true, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n })
-	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
-	lifecycle.trackRendered(view)
-	await waitFor(() => expect(view.container.textContent).toContain('liquidation ends'))
-	expect(button(view.container, 'Claim bid').disabled).toBe(true)
-	expect(button(view.container, 'Claim all bids').disabled).toBe(true)
-	expect(metric(view.container, 'REP pledged by this bid')).toContain('100.00')
-})
-
 test('funded winners show live fees until their bid is claimed, then the claim shows as done', async () => {
 	const fixture = await auctionFixture()
 	fixture.values['finalized'] = true
@@ -204,7 +193,7 @@ test('funded winners show live fees until their bid is claimed, then the claim s
 	expect(claim.disabled).toBe(false)
 	expect(button(view.container, 'Claim all bids').disabled).toBe(false)
 	fixture.values['bids'] = [owner, false, true, 2n, 60n * unit]
-	fixture.values['repairAuctionPositions'] = [[owner, 100n * unit, unit, 0n, true, 0n]]
+	fixture.values['repairAuctionPositions'] = [[owner, 100n * unit, unit, true, 0n]]
 	fixture.values['unclaimedRepairAuctionBids'] = 0n
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('This bid is claimed.'))
@@ -227,7 +216,7 @@ test('every closed bid, winning or not, gets its own claim and one claim-all act
 	const lost = await auctionFixture()
 	lost.values['finalized'] = true
 	lost.values['previewBid'] = [owner, 0n, 0n, 0n, 2n * unit]
-	lost.values['repairAuctionPositions'] = [[owner, 0n, 0n, 0n, false, 0n]]
+	lost.values['repairAuctionPositions'] = [[owner, 0n, 0n, false, 0n]]
 	const losing = await renderIntoDocument(<SecurityPoolRepairAuction fork={lost.fork} bidder={owner} actions={actions} />)
 	// The open auction's saved page shows first; wait for the finalized read.
 	await waitFor(() => expect(claimButtons(losing.container).map(node => node.disabled)).toEqual([false]))
@@ -237,8 +226,8 @@ test('every closed bid, winning or not, gets its own claim and one claim-all act
 	won.values['bidderBidCount'] = 2n
 	won.values['unclaimedRepairAuctionBids'] = 2n
 	won.values['repairAuctionPositions'] = [
-		[owner, 100n * unit, unit, 0n, false, 7n * unit],
-		[owner, 100n * unit, unit, 0n, false, 7n * unit],
+		[owner, 100n * unit, unit, false, 7n * unit],
+		[owner, 100n * unit, unit, false, 7n * unit],
 	]
 	const winning = await renderIntoDocument(<SecurityPoolRepairAuction fork={won.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(winning)

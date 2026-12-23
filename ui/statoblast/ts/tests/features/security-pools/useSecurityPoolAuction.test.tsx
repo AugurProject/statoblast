@@ -229,34 +229,18 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	expect(last(state.requests).reviewDescription).toContain('Its winning lots join this wallet’s position')
 	await last(state.requests).validateBeforeSubmit?.()
 	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
-	state.values['repairAuctionPositions'] = [[owner, 100n * unit, unit, 0n, true, 0n]]
+	state.values['repairAuctionPositions'] = [[owner, 100n * unit, unit, true, 0n]]
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('This bid is claimed.')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().snapshot?.auction?.bids[0]?.claimed).toBe(true))
 	expect(state.hook.state().bidClaimReason(firstBid(state, 'claimed bid'))).toBe('This bid is claimed.')
 })
 
-test('#1999 rechecks the reviewed claim batch when liquidation blocks a winning merge', async () => {
-	const state = await setup(({ values }) => {
-		values['finalized'] = true
-		values['isPriceValid'] = true
-		values['ownerAccount'] = [0n, 0n, 12_000n, 9n]
-		values['liquidationStarted'] = 0n
-	})
-	await act(() => state.hook.state().claimAllBids())
-	state.values['liquidationStarted'] = 30n
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('liquidation ends')
-	await act(() => state.hook.state().refresh())
-	await waitFor(() => expect(state.hook.state().claimableBidIds).toEqual([]))
-	await waitFor(() => expect(state.hook.state().claimAllReason).toContain('liquidation ends'))
-	expect(state.hook.state().bidClaimReason(firstBid(state, 'winning bid'))).toContain('liquidation ends')
-})
-
 test('claiming all bids sends every claimable bid in one transaction, losing bids included', async () => {
 	const state = await setup(fixture => {
 		fixture.values['finalized'] = true
 		fixture.values['previewBid'] = [owner, 0n, 0n, 0n, 2n * unit]
-		fixture.values['repairAuctionPositions'] = [[owner, 0n, 0n, 0n, false, 0n]]
+		fixture.values['repairAuctionPositions'] = [[owner, 0n, 0n, false, 0n]]
 	})
 	expect(firstBid(state, 'losing bid')).toMatchObject({ claimable: true, claimed: false, position: undefined })
 	expect(state.hook.state().claimableBidIds).toEqual([1n])
@@ -267,7 +251,7 @@ test('claiming all bids sends every claimable bid in one transaction, losing bid
 	await last(state.requests).validateBeforeSubmit?.()
 	// Someone else claimed it meanwhile: nothing is left to send.
 	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
-	state.values['repairAuctionPositions'] = [[owner, 0n, 0n, 0n, true, 0n]]
+	state.values['repairAuctionPositions'] = [[owner, 0n, 0n, true, 0n]]
 	state.values['unclaimedRepairAuctionBids'] = 0n
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('No bids')
 	await act(() => state.hook.state().refresh())

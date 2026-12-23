@@ -38,7 +38,7 @@ export const domainCatalogResponse = async (sql: SQL, url: URL, domain: 'reports
 		const limit = Math.min(Math.max(requestedLimit, 1), 250)
 		const poolCursor = parseRiskCursor(url.searchParams.get('poolCursor'), chainId)
 		const asOf = await operationsAsOfForContinuations(sql, chainId, poolCursor === undefined ? [] : [poolCursor.snapshot], postgresBigint(url.searchParams.get('atBlock'), 'atBlock'))
-		// The pool cursor pages pools only; the capital positions and liquidations are the bounded head of their own catalogs.
+		// The pool cursor pages pools only; the capital positions and report operations are the bounded head of their own catalogs.
 		const [data, capital, fees] = await Promise.all([riskCatalogData(sql, chainId, { limit, poolAfter: poolCursor?.poolAddress, snapshotBlock: String(asOf['blockNumber']) }), capitalRiskOverview(sql, chainId, String(asOf['blockNumber'])), feeEconomicsOverview(sql, chainId, String(asOf['blockNumber']))])
 		const pagination = jsonRecord(data.pagination)
 		return json({

@@ -339,7 +339,7 @@
 							<summary>Lineage retention · Estimate · Lean 4</summary>
 							<p><code>def «A-ACCESS-VALUE» (accessLoss lowerBound : Int) : Prop := lowerBound ≤ accessLoss</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-capacity-liquidations">Statoblast security boundary</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/zoltar.html#non-guarantees">fork security</a>, <a href="../explanation/statoblast.html#forks-migration">fork migration</a>, and <a href="../explanation/statoblast.html#fees-and-capacity">Statoblast security boundary</a>.</p>
 					</li>
 					<li id="a-truth-preference">
 						<h3><span class="assumption-id">A-TRUTH-PREFERENCE</span> A user values a branch they judge truthful</h3>
@@ -359,7 +359,7 @@
 							<summary>REP valuation · Estimate · Lean 4</summary>
 							<p><code>def «A-REP-VALUATION» (income incomeLow incomeHigh rateBps rateLow rateHigh : Int) : Prop := incomeLow ≤ income ∧ income ≤ incomeHigh ∧ -10000 &lt; rateLow ∧ rateLow ≤ rateBps ∧ rateBps ≤ rateHigh</code></p>
 						</details>
-						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-capacity-liquidations">security pool underwriting</a>, <a href="../explanation/liquidations.html#rule">liquidation backing</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
+						<p class="assumption-links">Mechanics: <a href="../explanation/statoblast.html#fees-and-capacity">security pool underwriting</a>, <a href="../explanation/coverage.html#covered-commitment">REP coverage</a>, and <a href="./open-oracle.html#security-guarantee">oracle exposure analysis</a>.</p>
 					</li>
 				</ul>
 				<details id="best-response-proof">
@@ -411,7 +411,7 @@
 					</li>
 					<li id="excluded-guarantee-eg07">
 						<strong>EG07.</strong>
-						Shared security pools do not reserve spare commitment for distressed positions. <a href="../explanation/liquidations.html#demand-before-price">Purchases ahead of an adverse price, and provider exits before or after it,</a> can use it up, so a takeover can take pledged REP from a provider whose position would otherwise be restored to full backing for free.
+						A security pool does not guarantee that REP covers its obligations. After a large REP fall, or while nobody reports one, it can stay undercollateralized until owners add REP. Nothing forces them to, and the higher fee rate for covered commitment may not be enough. <a href="../explanation/coverage.html#residual-risk">Share holders bear the resulting risk at a fork.</a> Meanwhile providers with enough REP can be unable to reduce their commitments.
 					</li>
 					<li id="excluded-guarantee-eg08">
 						<strong>EG08.</strong>
@@ -419,7 +419,11 @@
 					</li>
 					<li id="excluded-guarantee-eg09">
 						<strong>EG09.</strong>
-						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them.
+						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral that <a href="../explanation/collateral-repair-auctions.html#carried-collateral">no branch carries</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them.
+					</li>
+					<li id="excluded-guarantee-eg10">
+						<strong>EG10.</strong>
+						A fork does not reveal which branch is true to a security pool. Collateral follows the owners’ choices, and only a <a href="../explanation/collateral-repair-auctions.html">repair auction</a> can raise what a branch lacks. After a large fall in REP, an owner can <a href="../explanation/coverage.html#residual-risk">profit from choosing a false branch</a>, and the auction may be unable to make holders whole.
 					</li>
 				</ul>
 			</section>

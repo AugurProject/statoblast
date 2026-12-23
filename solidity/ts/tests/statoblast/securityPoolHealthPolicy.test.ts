@@ -1,5 +1,4 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
-import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
@@ -138,19 +137,6 @@ describe('Statoblast: owner health policy', () => {
 		expect((await position(id)).batch).not.toBe(0n)
 	})
 
-	test('breaching the chosen buffer alone does not permit liquidation or keeper rewards', async () => {
-		await target(alice, 12_000n)
-		await deposit(alice, 126n * E)
-		const id = await authorize(alice, 100n * E)
-		await demand(100n * E)
-		await price((E * 11n) / 10n)
-		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 0n)))).rejects.toThrow('Adverse observation missing')
-		expect((await position(id)).commitment).toBe(100n * E)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
-		expect((await account(keeper)).feesRawCollateral).toBe(0n)
-		await expect(authorize(alice, 101n * E)).rejects.toThrow('Chosen health target unmet')
-	})
-
 	test('an atomic deposit and target raise requires the exact rounded backing and rolls back failed deposits', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
@@ -232,7 +218,7 @@ describe('Statoblast: owner health policy', () => {
 		// Keeping the current commitment is not a reduction and queues nothing.
 		await request(100n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, batch: 0n })
-		await expect(request(10n ** 15n - 1n)).rejects.toThrow('Commitment below minimum')
+		await expect(request(10n ** 15n - 1n)).rejects.toThrow('Reduction below economic minimum')
 		await expect(request(100n * E - 10n ** 15n + 1n)).rejects.toThrow('Reduction below economic minimum')
 		await request(100n * E - 10n ** 15n)
 		expect((await position(id)).targetCommitment).toBe(100n * E - 10n ** 15n)
@@ -250,7 +236,7 @@ describe('Statoblast: owner health policy', () => {
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [second] }))
 		expect(await position(first)).toMatchObject({ rep: 126n * E, commitment: 100n * E, targetCommitment: 80n * E })
 		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n })
-		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [E] })).toBe(200n * E)
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'coveredCommitmentForNewDemand', args: [E] })).toBe(200n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [first] }))
 		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, batch: 0n })
 	})

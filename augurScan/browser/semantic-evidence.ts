@@ -5,7 +5,7 @@ import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 
 const outcomes = ['INVALID', 'YES', 'NO', 'None']
-const capitalPriceKeys: ReadonlySet<string> = new Set(['canonicalPrice', 'candidatePrice', 'acceptedPrice', 'conservativePrice', 'liquidationPrice', 'ownerConservativePrice', 'maxHealthyPrice'])
+const capitalPriceKeys: ReadonlySet<string> = new Set(['canonicalPrice', 'candidatePrice', 'acceptedPrice', 'conservativePrice', 'ownerConservativePrice', 'maxHealthyPrice'])
 const MAX_UINT256 = 2n ** 256n - 1n
 const label = (key: string): string => {
 	if (key === 'repPerCollateralScaled') return 'Price'
@@ -36,8 +36,8 @@ const valueText = (key: string, value: unknown, nativeSymbol: string, collateral
 	if (/^(questionResolution|finalQuestionResolution)$/.test(key)) return outcomes[Number(text)] ?? `Unknown outcome (${text})`
 	if (/^-?\d+$/.test(text)) {
 		if (/^(endTimestamp|observationTimestamp|priceValidUntil|lastSettlementTimestamp|closesAt)$/.test(key) && BigInt(text) >= 0n && BigInt(text) <= 8_640_000_000_000n) return utcDateTime(Number(text) * 1000)
-		// The ledger reports zero until an adverse price observation starts a position's take-over clock.
-		if (key === 'liquidationStartedAt' || key === 'repairAuctionPendingLiquidationStartedAt') return text === '0' ? 'Not started' : utcDateTime(Number(text) * 1000)
+		// Zero until the ledger accepts its first price.
+		if (key === 'feesEarnedUntil') return text === '0' ? 'No accepted price' : utcDateTime(Number(text) * 1000)
 		// Underwriter-ledger prices are attoREP per atomic unit of collateral scaled by 1e18; a position without commitment has no price limit.
 		if (capitalPriceKeys.has(key)) {
 			if (BigInt(text) === MAX_UINT256) return 'No limit'

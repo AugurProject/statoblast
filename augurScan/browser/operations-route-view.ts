@@ -1,7 +1,7 @@
 import type { CollateralUnit } from '../src/collateral.ts'
 import { semanticSummary } from './semantic-evidence.ts'
 import type { OperationsCatalogSection, OperationsDetailRoute, OperationsRenderContext } from './browser-types.ts'
-import { capitalEventPresentation, liquidationSummary, liquidationTitle } from './capital-presentation.ts'
+import { capitalEventPresentation, reportOperationSummary } from './capital-presentation.ts'
 import { operationsDetailRecordKey } from './operations-presentation.ts'
 import { operationRecords, type JsonRecord } from './api-validation.ts'
 import { exactUnit } from './format.ts'
@@ -190,12 +190,12 @@ export const createOperationsRouteView = (deps: OperationsRouteViewDeps) => {
 			return row
 		})
 
-	// Take-overs, removals of unbacked commitment and report operations carry the owners the API resolved; other capital events are shown as decoded.
+	// Other capital events are shown as decoded.
 	const capitalEvidenceRows = (items: readonly JsonRecord[]) =>
 		items.map(item => {
 			const owned = capitalEventPresentation(item)
-			if (owned === undefined && !['CommitmentTakenOver', 'UnbackedCommitmentRemoved', 'ReportOperationAttempted'].includes(String(item['event_name']))) return detailEvidenceRows([item])[0] ?? operationRow('Capital event', 'Evidence unavailable', undefined, item['block_number'])
-			const row = operationRow(owned?.title ?? liquidationTitle(item), owned?.summary ?? liquidationSummary(item, { universe: false }), String(item['tx_hash'] ?? ''), item['block_number'])
+			if (owned === undefined && item['event_name'] !== 'ReportOperationAttempted') return detailEvidenceRows([item])[0] ?? operationRow('Capital event', 'Evidence unavailable', undefined, item['block_number'])
+			const row = operationRow(owned?.title ?? 'Report operation', owned?.summary ?? reportOperationSummary(item, { universe: false }), String(item['tx_hash'] ?? ''), item['block_number'])
 			row.append(rawEvidence(item))
 			return row
 		})

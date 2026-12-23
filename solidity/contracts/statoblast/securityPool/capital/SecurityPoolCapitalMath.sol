@@ -31,56 +31,11 @@ library SecurityPoolCapitalMath {
 		return Math.mulDiv(base, healthBps, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
 	}
 
-	/// @dev Called for an underbacked position with the reduction target below its commitment.
-	/// The removal spends only spare capacity and, while any REP is pledged, never exceeds the
-	/// deficit: a larger cut would free supported REP ahead of the reduction queue.
-	/// Any remaining owner reduction enters that queue.
-	function removableUnbackedCommitment(uint256 commitment, uint256 amountAttoRep, uint256 supported, uint256 targetCommitment, uint256 minimumCommitment, uint256 spare, bool ownerExit) internal pure returns (uint256 removed) {
-		uint256 requested = commitment - targetCommitment;
-		// `supported` rounds down, so the deficit rounds up and removing it leaves
-		// a residual that the remaining REP fully backs.
-		uint256 reduction = commitment - supported;
-		// Preserve supported commitment when an owner's reduction queues (#1364, #1449).
-		if ((ownerExit || targetCommitment != 0) && reduction < minimumCommitment) return 0;
-		removed = Math.min(requested, Math.min(reduction, spare));
-		// A cut below the minimum is allowed only when it covers the exact deficit,
-		// as a takeover may for a position slightly underwater (#2053).
-		if (removed < minimumCommitment && removed != reduction) removed = 0;
-		// A rest above the target must be at least the minimum: it is either queued
-		// as a partial reduction request or, on a takeover with a zero target, left
-		// as the owner's live commitment. An owner's full exit may queue any rest.
-		// Cut less so the rest is the minimum, or nothing if that cut is below the minimum.
-		uint256 residual = requested - removed;
-		if (!ownerExit && residual != 0 && residual < minimumCommitment) {
-			uint256 shortfall = minimumCommitment - residual;
-			removed = removed >= minimumCommitment + shortfall ? removed - shortfall : 0;
-		}
-		// Removing the whole commitment would release all pledged REP outside the
-		// queue, even when that REP supports none of it.
-		if (amountAttoRep != 0 && removed == commitment) removed = 0;
-	}
-
-	struct TakeoverTerms {
-		uint256 minimumCommitment;
-		uint256 multiplierBps;
-		uint256 conservativePrice;
-	}
-
-	/// @dev Price the requested share of the deficit left after removing unbacked
-	/// commitment. A partial takeover pays only its pro-rata reward. Closing the
-	/// position also releases the source owner's remaining REP, so the debit can
-	/// exceed the reward.
-	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 unpaidTakeoverReward, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 takeoverReward, uint256 debit) {
-		uint256 supported = repBackedAmount(principalAttoRep - unpaidTakeoverReward, terms.multiplierBps, terms.conservativePrice);
-		uint256 fullCommitment = outstanding - Math.min(outstanding, supported);
-		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
-		require(fullCommitment != 0, 'Position does not need takeover');
-
-		commitment = Math.min(requested, fullCommitment);
-		if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment) commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);
-		require(commitment != 0, 'Takeover commitment below minimum');
-		takeoverReward = Math.mulDiv(unpaidTakeoverReward, commitment, fullCommitment);
-
-		debit = commitment == outstanding ? principalAttoRep : takeoverReward;
+	/// @dev Fees that `covered` commitment earns out of `amount` charged on `demand`. With coverage k = covered / demand
+	/// below one it is amount * k * (1 + (1 - k) / 2), rounded down. It grows with k, so providers never receive more
+	/// in total by letting coverage fall.
+	function earnedFees(uint256 amount, uint256 covered, uint256 demand) internal pure returns (uint256) {
+		if (covered >= demand) return amount;
+		return Math.mulDiv(Math.mulDiv(amount, covered, demand), 3 * demand - covered, 2 * demand);
 	}
 }

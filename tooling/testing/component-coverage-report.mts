@@ -9,7 +9,7 @@ import { hasRuntimeStatement } from './runtime-source.mts'
 import { mergeLcovRecords, parseLcov, type LcovRecord } from './lcov.mts'
 import { parseJunitTestCaseSeconds, validateJunitDocument } from './test-timings.mts'
 
-const owners = new Set(['bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan'])
+const owners = new Set(['bot-shared', 'chaos', 'arbitrager', 'augur-scan'])
 export function assertComponentCoverageOwners(registry: readonly Project[] = projects) {
 	for (const project of registry.filter(project => project.path.startsWith('bots/') || project.path === 'augurScan')) {
 		if (!owners.has(project.ci?.componentName ?? '')) throw new Error(`Executable component ${project.id} has no declared coverage owner`)

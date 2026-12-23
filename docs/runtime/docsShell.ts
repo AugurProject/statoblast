@@ -428,10 +428,10 @@ import { appendLandingSectionIndexes, docsSectionPages, docsTopicGroups } from '
 			.replace(/[^\p{L}\p{N}]+/gu, ' ')
 			.trim()
 	}
-	// Filler words in a natural question ("how do I liquidate a vault") must not have to appear in the page.
+	// Filler words in a natural question ("how do I migrate a vault") must not have to appear in the page.
 	const searchStopWords = new Set(['a', 'an', 'and', 'are', 'by', 'can', 'do', 'does', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'which', 'who', 'why', 'with'])
 	const searchSuffixes = ['ions', 'ion', 'ings', 'ing', 'ers', 'er', 'ed', 'es', 'e', 's']
-	// A light stem lets singular, plural, and verb forms meet: liquidate, liquidates, and liquidations all search for "liquidat".
+	// A light stem lets singular, plural, and verb forms meet: migrate, migrates, and migrations all search for "migrat".
 	function searchStem(term: string): string {
 		if (/\d/.test(term)) return term
 		for (const suffix of searchSuffixes) {

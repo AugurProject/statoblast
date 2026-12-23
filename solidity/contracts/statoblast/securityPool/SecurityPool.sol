@@ -50,10 +50,6 @@ interface ISecurityPoolReporterIdentity {
 /// demand. Capital credits old weights, releases demand and vests both schedules
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
 ///
-/// Takeover: UnderwriterLedger checkpoints -> UnderwriterOperationsDelegate runs in ledger storage
-/// -> CommitmentIndex removes unbacked source commitment. If risk remains, the
-/// delegate checks bounds, moves commitment and reconciles REP. The index never has token custody.
-///
 /// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
 /// a position, not tokens. Starting a child splits REP and auctions or burns excess.
 /// Activation funds the child collateral state and finishes capital imports before marking it ready.
@@ -417,7 +413,7 @@ contract SecurityPool is ISecurityPool {
 		config.settlement = address(collateralCustody);
 		config.forkAuthority = address(forkController);
 		capital = SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
-		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));
+		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital), config.securityMultiplierBps)));
 		ICapitalFeeStreams streams = ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())));
 		capital.initialize(index, streams);
 		underwriterLedger[universeId] = capital;

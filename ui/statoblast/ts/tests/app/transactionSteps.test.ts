@@ -470,9 +470,6 @@ for (const missing of ['balanceOf', 'allowance'] as const)
 		expect(transactionSteps.value?.steps[0]?.failure?.message).toContain('Funding requirements changed')
 	})
 
-for (const _operation of ['requestPrice', 'setVaultUnderwritingLimit', 'withdrawRep', 'liquidation'] as const) {
-}
-
 for (const _change of ['minimum', 'fee', 'lower-minimum', 'sufficient-allowance'] as const)
 	test('an aborted preparation cannot replace or cancel an independent review', async () => {
 		const { client, sendTransaction } = setup()

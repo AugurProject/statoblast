@@ -6,7 +6,7 @@ import { shortIdentifier } from './identifier-format.ts'
 import type { NetworkRecord, OperationsCatalogSection, OperationsRenderContext, PagedOperationsCatalogSection } from './browser-types.ts'
 import { operationRecords, operationsCatalogRecords, operationsRiskPagination, operationsRiskRecords, type JsonRecord, type OperationsResponse } from './api-validation.ts'
 import { evidenceStatusLabel, historyInvalidationEvidencePresentation, historyInvalidationReasonLabel, timelineEntityTypeLabel, timelineOccurrenceFields } from './history-evidence.ts'
-import { underwriterLedgerSummary, capitalPositionListLabel, capitalPositionPath, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionSummary, liquidationSummary, liquidationTitle } from './capital-presentation.ts'
+import { underwriterLedgerSummary, capitalPositionListLabel, capitalPositionPath, feeEconomicsSummary, questionFeeStreamSummary, capitalPositionSummary, reportOperationSummary } from './capital-presentation.ts'
 import { isConcludedEscalation, operationsForkChildCount, operationsRiskPresentation, operationsRouteFreshness } from './operations-presentation.ts'
 import { exactUnit, utcDateTime } from './format.ts'
 import { nativeSymbolFor } from './network-freshness.ts'
@@ -65,7 +65,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 	const pools = operationsRiskRecords(risk['pools'])
 	const capitalPositions = operationRecords(risk['capitalPositions'])
 	const underwriterLedgers = operationRecords(risk['underwriterLedgers'])
-	const recentLiquidations = operationRecords(risk['recentLiquidations'])
+	const recentReportOperations = operationRecords(risk['recentReportOperations'])
 	const freshness = element('div', 'operations-freshness')
 	freshness.append(
 		operationCard('Latest block', `#${number(typeof asOf['blockNumber'] === 'string' ? asOf['blockNumber'] : undefined)}`, shortIdentifier(String(asOf['blockHash'] ?? 'Unavailable'))),
@@ -153,14 +153,11 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 		const state = isPlainRecord(item['read_result']) ? item['read_result'] : undefined
 		return operationRow(`Universe ${shortUniverseId(String(item['universe_id'] ?? 'unread'))}`, state === undefined ? 'Awaiting the first tagged ledger read' : underwriterLedgerSummary(state, item['owner_count']), String(item['ledger_address'] ?? ''), item['block_number'])
 	})
-	const liquidationRows = recentLiquidations.map(item => {
+	const reportOperationRows = recentReportOperations.map(item => {
 		const eventData = isPlainRecord(item['event_data']) ? item['event_data'] : {}
-		// A take-over or removal of unbacked commitment opens the source owner's position. A report operation opens its sponsor's address, since a sponsor need not hold a position.
+		// The row opens the sponsor's address, since a sponsor need not hold a position.
 		const sponsor = eventData['sponsor']
-		let href: string | undefined
-		if (typeof item['source_owner'] === 'string' && typeof item['ledger_address'] === 'string') href = operationsHref(capitalPositionPath(item['ledger_address'], item['source_owner']))
-		else if (item['event_name'] === 'ReportOperationAttempted' && typeof sponsor === 'string') href = operationsHref(`/address/${encodeURIComponent(sponsor.toLowerCase())}`)
-		return operationRow(liquidationTitle(item), liquidationSummary(item), String(item['tx_hash'] ?? ''), item['block_number'], href)
+		return operationRow('Report operation', reportOperationSummary(item), String(item['tx_hash'] ?? ''), item['block_number'], typeof sponsor === 'string' ? operationsHref(`/address/${encodeURIComponent(sponsor.toLowerCase())}`) : undefined)
 	})
 	// Fees are accounted per universe: the claim ledger accrues the annual fee, purchases fund the owners' vesting stream.
 	const feeRows = operationRecords(risk['feeEconomics'] ?? data['feeEconomics']).flatMap(item => {
@@ -269,7 +266,7 @@ export const renderOperationsOverview = (deps: OperationsOverviewDeps, response:
 					label: capitalPositionListLabel(capitalPositions.length, Number(risk['capitalPositionTotal'] ?? capitalPositions.length)),
 				}),
 				operationsPanel('Underwriter ledgers', underwriterLedgerRows, 'No underwriter ledger is indexed.'),
-				operationsPanel('Liquidation feed', liquidationRows, 'No take-over, removal of unbacked commitment or report operation matches this view.', { label: 'Latest 25 · attributed to universe and owner, not to a question pool' }),
+				operationsPanel('Report operations', reportOperationRows, 'No report operation matches this view.', { label: 'Latest 25 · attributed to universe and sponsor, not to a question pool' }),
 				operationsPanel('Fee economics', feeRows, 'No underwriter ledger has been read yet.'),
 				operationsPanel('Question fee streams', feeStreamRows, 'No question fee stream has been set.', { label: 'Latest 25 changes' }),
 				riskPoolPanel,

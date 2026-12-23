@@ -56,7 +56,6 @@ export {
 	createContextualPublicClient,
 	createWalletClient,
 	defineChain,
-	http,
 	readContractAtBlock,
 	RpcError,
 } from './ethereum/client'

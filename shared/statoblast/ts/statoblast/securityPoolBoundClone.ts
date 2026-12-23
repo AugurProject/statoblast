@@ -1,4 +1,4 @@
-import { concatHex, encodeAbiParameters, getAddress, parseAbiParameters, toHex, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { concatHex, encodeAbiParameters, parseAbiParameters, toHex, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 
 export function boundCloneRuntimeCode(implementation: Address, bindings: Hex): Hex {
 	return `0x363d3d373d3d3d363d73${implementation.slice(2)}5af43d82803e903d91602b57fd5bf3${bindings.slice(2)}`
@@ -21,17 +21,9 @@ export function verifyBoundCloneOf(code: Hex | undefined, implementation: Addres
 	verifyBoundCloneCode(code, boundCloneRuntimeCode(implementation, `0x${code.slice(92)}`), label)
 }
 
-/** Extract the implementation from a verified forwarder. Authenticate its runtime separately. */
-export function boundCloneImplementation(code: Hex | undefined, bindings: Hex, label: string): Address {
-	if (code === undefined || code.length < 92) throw new Error(`Could not verify the code or linked addresses for the ${label}.`)
-	const implementation = getAddress(`0x${code.slice(22, 62)}`)
-	verifyBoundCloneCode(code, boundCloneRuntimeCode(implementation, bindings), label)
-	return implementation
-}
-
-/** Bindings of a module clone bound to one address, such as an underwriter ledger's commitment index and fee streams. */
-export function addressCloneBindings(binding: Address): Hex {
-	return encodeAbiParameters(parseAbiParameters('address'), [binding])
+/** A commitment index binds its underwriter ledger and the security pool's multiplier. */
+export function commitmentIndexCloneBindings(index: { underwriterLedger: Address; securityMultiplierBps: bigint }): Hex {
+	return encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [index.underwriterLedger, index.securityMultiplierBps])
 }
 
 /** Bindings of a security pool underwriter ledger clone, as `SecurityPool` appends them. */

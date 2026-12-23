@@ -53,9 +53,9 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const health = priceDeadlineChecking || currentPosition === undefined || backing === 0n || snapshot?.priceValid !== true ? undefined : Number((currentPosition.rep * 10_000n) / backing) / 100
 	const target = Number(snapshot?.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) / 100
 	const gaugeMax = Math.max(200, target)
-	const liquidation = snapshot === undefined || snapshot.conservativePrice === 0n ? undefined : Number((snapshot.liquidationPrice * 10_000n) / snapshot.conservativePrice) / 100
-	const liquidationDuration = snapshot?.liquidationDuration === undefined ? undefined : formatDuration(snapshot.liquidationDuration)
-	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), liquidationDuration)
+	// Without an accepted price no commitment is covered yet, which is a missing price and not missing REP.
+	const coverageKnown = snapshot !== undefined && snapshot.acceptedPrice !== 0n
+	const uncoveredCommitment = coverageKnown && currentPosition !== undefined ? currentPosition.commitment - currentPosition.coveredCommitment : 0n
 	const priceCurrent = snapshot?.priceValid === true && !priceDeadlineChecking
 	const disabled = priceDeadlineChecking || actions.busy !== undefined || fieldsLoading || model.showingPreviousSnapshot
 	const disabledReason = actions.busy !== undefined ? copy.actionPending : copy.readUnavailable
@@ -168,19 +168,18 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</nav>
 			<SectionBlock className='statoblast-capital-position' title={positionTitle}>
 				{snapshot !== undefined && snapshot.unclaimedRepairAuctionBids > 0n && <UserMessage tone='warning' detail={copy.unclaimedAuctionBidsDetail(snapshot.unclaimedRepairAuctionBids)} />}
-				{currentPosition !== undefined && currentPosition.liquidationStarted !== 0n && <UserMessage tone='warning' detail={copy.auctionInProgress} />}
+				{uncoveredCommitment > 0n && snapshot?.forkTime === 0n && <UserMessage tone='warning' detail={copy.uncoveredCommitment(formatCurrencyBalanceWithUnit(uncoveredCommitment, snapshot.collateral.symbol, snapshot.collateral.decimals))} />}
 				<div className='statoblast-health-gauge'>
 					<strong>{health === undefined ? pageCopy.healthUnavailable : pageCopy.formatHealth(health.toLocaleString('en-US', { maximumFractionDigits: 1 }))}</strong>
 					{health !== undefined && (
 						<div className='statoblast-marked-meter'>
-							<meter min={0} max={gaugeMax} low={liquidation} high={fullBacking} optimum={target} value={Math.min(health, gaugeMax)} aria-label={pageCopy.positionHealth} />
-							{[liquidation, fullBacking, target].map((point, index) => (point === undefined ? undefined : <span key={index} aria-hidden='true' style={{ insetInlineStart: `${Math.min(99, (point * 100) / gaugeMax)}%` }} />))}
+							<meter min={0} max={gaugeMax} low={fullBacking} optimum={target} value={Math.min(health, gaugeMax)} aria-label={pageCopy.positionHealth} />
+							{[fullBacking, target].map((point, index) => (
+								<span key={index} aria-hidden='true' style={{ insetInlineStart: `${Math.min(99, (point * 100) / gaugeMax)}%` }} />
+							))}
 						</div>
 					)}
-					<p>
-						{liquidation === undefined ? pageCopy.liquidationThresholdUnavailable : pageCopy.formatLiquidation(liquidation)}
-						{pageCopy.backingAndTargetTail(fullBacking, target)}
-					</p>
+					<p>{pageCopy.backingAndTarget(fullBacking, target)}</p>
 				</div>
 
 				<MetricGrid>
@@ -192,6 +191,9 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 					</MetricField>
 					<MetricField label={copy.commitment} loading={fieldsLoading}>
 						<CurrencyValue value={snapshot?.ownerCommitmentRawCollateral} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
+					</MetricField>
+					<MetricField label={copy.coveredCommitment} loading={fieldsLoading}>
+						{currentPosition !== undefined && !coverageKnown ? copy.coverageNeedsPrice : collateral(currentPosition?.coveredCommitment ?? 0n)}
 					</MetricField>
 					<MetricField label={copy.savedHealth} loading={fieldsLoading}>
 						{snapshot === undefined ? undefined : `${formatUnits(snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, 2)}%`}
@@ -209,7 +211,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 				{snapshot !== undefined && queuedReduction !== undefined && (
 					<div>
 						<SecurityPoolReductionPreview snapshot={snapshot} position={queuedReduction} />
-						<UserMessage detail={copy.reductionLiquidationRisk} />
+						<UserMessage detail={copy.reductionPending} />
 						{waitingReasonId !== undefined && (
 							<span className='visually-hidden' id={waitingReasonId}>
 								{copy.waitingForFreeCapacity}
@@ -218,7 +220,6 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						<SecurityPoolButton model={actions} action='serveSecurityPoolReduction' label={releaseLabel} pendingLabel={copy.serving} reason={model.serveReason} sharedReasonId={actions.busy === undefined ? waitingReasonId : undefined} onClick={model.serve} />
 					</div>
 				)}
-				{!queued && !reducing && <UserMessage tone='warning' detail={liquidationNotice} />}
 				{!reducing && (
 					<details>
 						<summary>{copy.howTargetWorks}</summary>
@@ -271,8 +272,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						</table>
 					)}
 				</div>
-				{snapshot !== undefined && previewCommitment !== undefined && previewCommitment >= snapshot.economics.minimumCommitmentRawCollateral && previewCommitment < 2n * snapshot.economics.minimumCommitmentRawCollateral && <UserMessage tone='warning' detail={copy.smallCommitmentRisk} />}
-				{reducing && <UserMessage detail={copy.reductionHint} />}
+				{reducing && model.reductionHint !== undefined && <UserMessage detail={model.reductionHint} />}
 				{(addRep || targetChanged || increasing || reducing) && (
 					<ol className='statoblast-capital-actions'>
 						{addRep && (model.healthDepositAttoRep === undefined || snapshot === undefined || snapshot.allowanceAttoRep < model.healthDepositAttoRep) && <li>{healthApproval}</li>}

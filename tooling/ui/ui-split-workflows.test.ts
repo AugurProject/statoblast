@@ -709,7 +709,7 @@ ${command}`,
 			taskProjects('setup')
 				.filter(project => project.path.startsWith('shared/') || project.path.startsWith('bots/'))
 				.map(project => project.path),
-		).toEqual(['shared/core', 'shared/zoltar', 'shared/openOracle', 'shared/statoblast', 'shared/trading', 'bots/shared', 'bots/chaos', 'bots/open-oracle-arbitrager', 'bots/liquidator'])
+		).toEqual(['shared/core', 'shared/zoltar', 'shared/openOracle', 'shared/statoblast', 'shared/trading', 'bots/shared', 'bots/chaos', 'bots/open-oracle-arbitrager'])
 	})
 
 	test('every TEVM workspace pins the compatible release-candidate dependency cohort', async () => {

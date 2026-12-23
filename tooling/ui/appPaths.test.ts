@@ -57,7 +57,7 @@ for (const appId of UI_APP_IDS) {
 }
 
 test('applications and bots own distinct favicons', () => {
-	const faviconPaths = [...UI_APP_IDS.map(appId => getUiAppPaths(appId).faviconSvg), ...['chaos', 'liquidator', 'open-oracle-arbitrager'].map(botId => path.join(repositoryRoot, 'bots', botId, 'src', 'dashboard', 'favicon.svg'))]
+	const faviconPaths = [...UI_APP_IDS.map(appId => getUiAppPaths(appId).faviconSvg), ...['chaos', 'open-oracle-arbitrager'].map(botId => path.join(repositoryRoot, 'bots', botId, 'src', 'dashboard', 'favicon.svg'))]
 	const favicons = faviconPaths.map(faviconPath => fs.readFileSync(faviconPath, 'utf8'))
 	expect(new Set(favicons).size).toBe(faviconPaths.length)
 })

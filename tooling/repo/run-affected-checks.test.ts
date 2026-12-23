@@ -32,7 +32,6 @@ test.each([
 	['bots/shared/src/index.ts', 'bot-shared'],
 	['bots/chaos/src/run.ts', 'chaos'],
 	['bots/open-oracle-arbitrager/src/run.ts', 'arbitrager'],
-	['bots/liquidator/src/run.ts', 'liquidator'],
 ] as const)('runs the %s composite check exactly once', (path, projectId) => {
 	expect(commandsFor(path, projectId)).toEqual(['bun run check'])
 })
@@ -53,7 +52,7 @@ for (const path of [
 	'docs/assets/screenshots/fingerprints.json',
 	'docs/data/open-oracle-coordinator.json',
 	'shared/core/README.md',
-	'bots/liquidator/README.md',
+	'bots/chaos/README.md',
 	'augurScan/src/ARCHITECTURE.md',
 	'ui/AGENTS.md',
 	'.codex/agents/reviewer.toml',
@@ -95,7 +94,7 @@ test('repository-wide documentation data selects the complete registry without r
 })
 
 test('mixed documentation and runtime changes preserve each distinct owner', () => {
-	const paths = ['bots/liquidator/README.md', 'bots/chaos/src/run.ts']
+	const paths = ['shared/core/README.md', 'bots/chaos/src/run.ts']
 	expect(affectedCheckSelection(paths).map(project => project.id)).toEqual(['chaos', 'docs'])
 	expect(affectedCheckPlan(paths).map(entry => entry.projectId)).toEqual(['chaos', 'docs'])
 })

@@ -262,8 +262,8 @@ test('#1682 operation deadline includes the first eligible settlement second', a
 	expect(() => buildSecurityPoolPriceOperationsRequest(snapshot, unit, 2n * unit, { ...batch, deadline: snapshot.timestamp + 300n })).not.toThrow()
 })
 
-test('#1624 funding rejects a positive price with an unpublishable liquidation bound', async () => {
+test('#1624 the smallest positive price can be funded and a zero price cannot', async () => {
 	const snapshot = await load(fixture().client)
-	expect(() => quoteSecurityPoolPriceFunding(snapshot, 1n)).toThrow('liquidation price')
-	expect(quoteSecurityPoolPriceFunding(snapshot, 2n).price).toBe(2n)
+	expect(() => quoteSecurityPoolPriceFunding(snapshot, 0n)).toThrow()
+	expect(quoteSecurityPoolPriceFunding(snapshot, 1n).price).toBe(1n)
 })

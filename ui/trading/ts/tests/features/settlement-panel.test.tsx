@@ -89,7 +89,7 @@ describe('settlement panel', () => {
 
 	test('projects redemption holding fees from current chain time without a quote read', async () => {
 		const collateral = 10n * 10n ** 18n
-		const feeAccounting = { settlementRawCollateral: collateral, totalUnderwritingLimitRawCollateral: collateral, healthyUnderwritingLimitRawCollateral: collateral, lastFeeCheckpointNativeTime: 100n, linearFee: { rateRawCollateralPerSecond: collateral / 100_000n, endTime: 10000n } }
+		const feeAccounting = { settlementRawCollateral: collateral, totalUnderwritingLimitRawCollateral: collateral, coveredUnderwritingLimitRawCollateral: collateral, lastFeeCheckpointNativeTime: 100n, linearFee: { rateRawCollateralPerSecond: collateral / 100_000n, endTime: 10000n } }
 		const market = { ...closedMarket, valuation: { timestamp: 100n, feeEndTime: 10000n, projectedRawCollateral: collateral, feeAccounting } }
 		const rendered = await renderPanel(market, { invalid: 2n * 10n ** 18n, yes: 2n * 10n ** 18n, no: 2n * 10n ** 18n }, 2000n, { ...DEFAULT_TRADE_SETTINGS, validityMinutes: 1n })
 		try {

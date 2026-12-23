@@ -7,7 +7,7 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
-import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { SecurityPoolUnderwriterOperationsDelegate } from './SecurityPoolUnderwriterOperationsDelegate.sol';
 
@@ -17,10 +17,11 @@ import { DelegateCall } from '../../libraries/DelegateCall.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 import { Constants } from '../../../Constants.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @notice Exact REP custody and individually authorized underwriting.
-/// @dev Each owner controls one primary position. Distressed auction bids
-/// stay separate until their original liquidation is resolved.
+/// @dev Each owner controls one position. Nobody else can change it: a position that REP no longer fully backs keeps
+/// its commitment, but only the covered part earns fees, supports sales and lets others leave.
 /// Index paths, not the number of owners or questions, bound work.
 contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
@@ -82,6 +83,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
+		holdingFeesCreditedAt = uint48(block.timestamp);
 		if (universeId() == 0) repToken().safeApprove(address(zoltar()), type(uint256).max);
 	}
 
@@ -89,23 +91,28 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return owners[owner].account;
 	}
 
-	/// @notice Healthy commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
-	function totals() external view returns (uint256 rep, uint256 commitment, uint256 healthy) {
+	/// @notice Covered commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
+	function totals() external view returns (uint256 rep, uint256 commitment, uint256 covered) {
 		(rep, commitment) = commitmentIndex.totals();
-		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
+		covered = _hasAcceptedPrice() ? commitmentIndex.coveredCommitment(conservativePrice) : 0;
 	}
 
-	/// @notice Unused active commitment at the last accepted conservative price.
+	/// @notice Covered commitment that purchases can still use at the last accepted conservative price.
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
-		if (importing || !_hasAcceptedPrice() || zoltar().getForkTime(universeId()) != 0) return 0;
+		if (importing || !_isSalePriceCurrent() || zoltar().getForkTime(universeId()) != 0) return 0;
 		return _remainingActiveCapacity();
 	}
 
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(conservativePrice);
+		uint256 active = commitmentIndex.coveredCommitmentForNewDemand(conservativePrice);
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
+	}
+
+	/// @dev Nobody is paid to report a fall, so an old price must not keep supporting sales.
+	function _isSalePriceCurrent() private view returns (bool) {
+		return _hasAcceptedPrice() && block.timestamp < priceValidUntil + SALE_PRICE_GRACE;
 	}
 
 	function requiredRep(uint256 commitment, uint256 health) public view returns (uint256) {
@@ -138,7 +145,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
 		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 		_creditOwner(owner);
 		Owner storage account = owners[owner].account;
 		if (account.positionId == 0) {
@@ -157,7 +164,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
@@ -178,10 +185,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_creditOwner(owner);
 	}
 
-	/// @dev Also used before takeovers can materialize bids or change weights.
 	function _prepareOpenOperation() private {
 		_requireOpen();
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.
@@ -192,10 +198,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	// Commitments and reduction
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
 	/// @dev Raising or keeping it applies at once and must meet the owner's health
-	/// target at a fresh price. Lowering can remove unbacked commitment immediately
-	/// when it meets the economic minimum and capacity permits; a smaller deficit
-	/// queues the whole reduction for partial and full exits alike. A pending
-	/// request accepts only its saved value, which may remove unbacked commitment in place.
+	/// target at a fresh price. Lowering queues a request and executes it at once if it is ready. A pending
+	/// request accepts only its saved value, which retries it.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
 		return _setCommitment(msg.sender, commitment, 0, USE_ACCEPTED_PRICE);
 	}
@@ -212,27 +216,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		bool pending = position.batch != 0;
 		require(!pending || commitment == position.targetCommitment, 'Reduction pending');
 		if (commitment >= position.commitment) {
-			require(liquidationStarted(id) == 0, 'Liquidation active');
 			_requireFreshPrice();
 			return _authorizeCommitment(owner, commitment, reportId, useReport, position);
 		}
 		require(!useReport, 'Reports price growth only');
-		_reduceCommitment(id, position.commitment, commitment, pending);
-	}
-
-	/// @dev Remove the unbacked portion first. Queue only the remaining reduction
-	/// and preserve an existing request's place when its owner retries.
-	function _reduceCommitment(uint96 id, uint256 current, uint256 targetCommitment, bool pending) private {
-		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
-		if (isPriceValid()) current -= _removeUnbackedCommitment(id, targetCommitment, targetCommitment == 0);
-		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment, minimumCommitmentRawCollateral());
+		if (!pending) commitmentIndex.requestReduction(id, commitment, minimumCommitmentRawCollateral());
 		_tryExecuteReduction(id);
-	}
-
-	/// @dev Remove unbacked commitment toward `targetCommitment`. Only the owner's own
-	/// `setCommitment` and a takeover, which needs an adverse observation, do this.
-	function _removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) private returns (uint256) {
-		return abi.decode(_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.removeUnbackedCommitment, (id, targetCommitment, ownerExit))), (uint256));
 	}
 
 	/// @dev Authorization binds the new commitment to the position read after settlement.
@@ -261,16 +250,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (id == 0 || !isPriceValid()) return;
 		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id);
 		pendingCreditAttoRep += result.rep;
-		// Partial reduction retains all REP. Reprice the smaller commitment immediately.
-		if (result.positionIdToReprice != 0) _repriceAfterReduction(id);
 		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
-	}
-
-	/// @dev The index changed this leaf's commitment without its health key.
-	/// Finish the update before any other operation can use aggregate capacity.
-	function _repriceAfterReduction(uint96 id) private {
-		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		_replace(id, position.rep, position.commitment);
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
@@ -279,8 +259,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();
 		if (newDemandRawCollateral > demandRawCollateral) {
-			require(_hasAcceptedPrice() && newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Healthy commitment insufficient');
-			commitmentIndex.consumeSpare(newDemandRawCollateral - demandRawCollateral);
+			require(_isSalePriceCurrent(), 'Sale price too old');
+			require(newDemandRawCollateral - demandRawCollateral <= _remainingActiveCapacity(), 'Covered commitment insufficient');
 		}
 		demandRawCollateral = newDemandRawCollateral;
 	}
@@ -296,17 +276,17 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
-	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
+	/// has required open reporting, a fresh report and a nonzero price, outside any
 	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
-	/// @dev Reserve claims already final before the observation fixes the takeover allowance; see `MaturedClaims`.
+	/// @dev Fees up to now use the old price.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
-		_checkpoint(MaturedClaims.Reserve);
+		_checkpoint();
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
 	}
 
 	// Settlement checkpoints and fees
 	function checkpoint() external nonReentrant {
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 	}
 
 	/// @dev The bound settlement has already reserved the collateral state income. Apply
@@ -316,24 +296,49 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_applyCheckpoint(result);
 	}
 
-	function _checkpoint(MaturedClaims maturedClaims) private {
+	function _checkpoint() private {
 		if (importing || checkpointing) return;
 		checkpointing = true;
-		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId(), maturedClaims));
+		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId()));
 		checkpointing = false;
 	}
 
 	/// @dev Sealing stops holding fees and preserves demand. Both independent
 	/// schedules still vest through forks and price lapses at the old weights.
 	function _applyCheckpoint(HoldingFeeCheckpoint memory result) private {
+		_creditVestedFees();
 		if (result.active) _applySettlement(result.earnedFees, result.demand);
-		_creditEarnings(feeStreams.checkpoint());
 	}
 
-	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
-	function _creditEarnings(uint256 collateralFees) private {
+	function _creditVestedFees() private {
+		(uint256 eligible, uint256 late) = feeStreams.checkpoint(_feesEarnedThrough());
+		_creditEarnings(eligible, late);
+	}
+
+	/// @dev Holding fees stop at the native fork. They accrue evenly between checkpoints, so the part after the price
+	/// grace is proportional to time.
+	function _creditHoldingFees(uint256 collateralFees) private {
+		uint256 start = holdingFeesCreditedAt;
+		holdingFeesCreditedAt = uint48(block.timestamp);
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees);
+		uint256 forkTime = zoltar().getForkTime(universeId());
+		uint256 end = forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp);
+		uint256 through = _feesEarnedThrough();
+		uint256 eligible = collateralFees;
+		if (end > through) eligible = through <= start ? 0 : Math.mulDiv(collateralFees, through - start, end - start);
+		_creditEarnings(eligible, collateralFees - eligible);
+	}
+
+	/// @dev Every caller credits before it changes demand, weights or the price. Uncovered and late income burns.
+	function _creditEarnings(uint256 eligible, uint256 late) private {
+		uint256 unearned = eligible == 0 ? 0 : commitmentIndex.creditFees(eligible, demandRawCollateral, conservativePrice);
+		if (late + unearned != 0) pendingBurnCash += late + unearned;
+	}
+
+	/// @dev A native fork stops price reports, so a price that was still current at the fork stays current.
+	function _feesEarnedThrough() private view returns (uint256) {
+		uint256 forkTime = zoltar().getForkTime(universeId());
+		return forkTime != 0 && forkTime <= feesEarnedUntil ? type(uint256).max : feesEarnedUntil;
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.
@@ -357,7 +362,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Always credit the old weights before releasing demand, even on a full exit.
 	function _applySettlement(uint256 earnedFees, uint256 activeCash) private {
 		_requireInitialized();
-		_creditEarnings(earnedFees);
+		_creditHoldingFees(earnedFees);
 		_reduceDemandTo(activeCash);
 	}
 
@@ -377,7 +382,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(!importing, 'Capital imports are not complete');
 		// Settlement has applied the collateral state snapshot. Only the two independent
 		// vesting schedules must be current before starting a new stream.
-		_creditEarnings(feeStreams.checkpoint());
+		_creditVestedFees();
 		feeStreams.addStream(kind, cash);
 	}
 
@@ -386,37 +391,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimEarnings(address owner, address recipient) private {
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimEarnings, (owner, recipient)));
 	}
 
-	enum EpochPolicy {
-		Exact,
-		AllowUnspecified
-	}
-
-	// The three amounts and exposure bounds have the same static ABI layout
-	// after either a uint96 position ID or a full-width auction bid ID.
-	struct TakeoverRequest {
-		uint256 commitment;
-		uint256 minimumReward;
-		uint256 maximumOwnAttoRep;
-		TakeoverBounds bounds;
-	}
-
-	// Takeovers and report operations
-	/// @notice Keeper-owned acquisition with signed owner exposure and quote bounds.
-	function takeOverWithBounds(uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
-		_prepareOpenOperation();
-		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
-	}
-
-	function takeOverRepairAuctionBid(uint256 bidId, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
-		_prepareOpenOperation();
-		uint96 id = _claimRepairAuctionBid(bidId);
-		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
-	}
-
+	// Report operations
 	/// @notice Execute one listed operation as its funding sponsor, authenticated by the feed.
 	/// @dev The feed isolates each attempt. Shared operations receive the owner explicitly.
 	function executeReportOperation(address sponsor, bytes calldata data) external onlyPriceFeed nonReentrant {
@@ -445,36 +424,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			_tryExecuteOwnerReduction(abi.decode(arguments, (uint96)));
 		} else if (selector == this.claimRepairAuctionBids.selector) {
 			_claimRepairAuctionBids(abi.decode(arguments, (uint256[])));
-		} else if (selector == this.takeOverWithBounds.selector || selector == this.takeOverRepairAuctionBid.selector) {
-			_executeReportTakeover(sponsor, selector, arguments);
 		} else {
 			revert('Not a report operation');
 		}
-	}
-
-	/// @dev Only a feed-authenticated sponsor can omit the epoch. Claim auction
-	/// lots before the takeover so the source is an individual owner position.
-	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
-	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
-		_prepareOpenOperation();
-		uint96 id;
-		TakeoverRequest memory request;
-		if (selector == this.takeOverRepairAuctionBid.selector) {
-			uint256 bidId;
-			(bidId, request) = abi.decode(arguments, (uint256, TakeoverRequest));
-			id = _claimRepairAuctionBid(bidId);
-		} else {
-			(id, request) = abi.decode(arguments, (uint96, TakeoverRequest));
-		}
-		_takeOver(sponsor, EpochPolicy.AllowUnspecified, id, request);
-	}
-
-	/// @dev The caller has required an open universe and checkpointed fees. The
-	/// index requires an adverse observation before it removes unbacked commitment.
-	/// The source retains trigger prices through expiry. Receiver backing uses current terms.
-	function _takeOver(address owner, EpochPolicy epochPolicy, uint96 id, TakeoverRequest memory request) private returns (uint96) {
-		bytes memory operation = abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.takeOver, (owner, epochPolicy == EpochPolicy.AllowUnspecified, id, request.commitment, request.minimumReward, request.maximumOwnAttoRep, request.bounds));
-		return abi.decode(_invokeOperations(operation), (uint96));
 	}
 
 	// Fork freeze, position migration and backing release
@@ -483,7 +435,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral) {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
 		frozen = true;
 	}
@@ -528,40 +480,15 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports();
 		importing = false;
 		demandRawCollateral = fundedDemand;
-	}
-
-	/// @notice Record a price accepted while the branch prepared as its first observation.
-	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
-	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers, so it
-	/// leaves matured claims for its fork seal to reserve. It still records the observation, so its liquidation state
-	/// matches a child that forked after activation.
-	function recordActivationPrice() external onlyForkAuthority {
-		if (!isPriceValid()) return;
-		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
-		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
+		// The child's REP may have no price yet. Providers get one grace period to report it.
+		holdingFeesCreditedAt = uint48(block.timestamp);
+		if (feesEarnedUntil < block.timestamp + FEE_PRICE_GRACE) feesEarnedUntil = uint48(block.timestamp) + FEE_PRICE_GRACE;
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
 	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
 		require(frozen, 'Fork backing release unavailable');
 		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
-	}
-
-	function liquidationElapsed(uint96 id) external view returns (uint256) {
-		return commitmentIndex.liquidationElapsed(id);
-	}
-
-	function takeoverRewardPaidAttoRep(uint96 id) external view returns (uint256) {
-		return commitmentIndex.takeoverRewardPaidAttoRep(id);
-	}
-
-	function liquidationStarted(uint96 id) public view returns (uint48 started) {
-		return commitmentIndex.liquidationStarted(id);
-	}
-
-	function _replace(uint96 id, uint256 rep, uint256 commitment) private {
-		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, commitment, securityMultiplierBps());
-		_replaceAndClear(id, rep, commitment, maxPrice);
 	}
 
 	// Unclaimed auction position installation and bid claims
@@ -589,7 +516,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint();
 		positionIds = new uint96[](bidIds.length);
 		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
 	}

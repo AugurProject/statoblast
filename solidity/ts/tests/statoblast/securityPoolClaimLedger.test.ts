@@ -245,11 +245,11 @@ describe('Statoblast: central internal settlement units', () => {
 		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [1n] }))
 		// A slow holding stream leaves lazily charged units on question 1 when the collateral state forks.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1_000n * 1_000_000_000n, nativeTime + 100_000, start] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, start + 50] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [1n, start + 50] }))
 		await seal(1n, start + 100)
 		await child(1n, await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [1n] }))
 		const later = start + 300
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, later] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [2n, later] }))
 		const unitsBefore = (await question(2n, 1n))[0].wholeUnits
 		const otherBefore = (await question(2n, 2n))[0].wholeUnits
 		const collateralStateUnitsBefore = (await collateralState(2n))[1]
@@ -300,7 +300,7 @@ describe('Statoblast: central internal settlement units', () => {
 		// Another question's holding stream earns the other half a raw unit, and that collection escrows the whole unit.
 		const nativeTime = Number(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 2n, half, nativeTime + 100, start] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, start + 1] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [1n, start + 1] }))
 		expect((await collateralState(1n))[2]).toBe(shares / 10n + 1n)
 	})
 
@@ -887,7 +887,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const cutoff = 3 * 86_400 + 2
 		await schedule(2n, 1n, cutoff - 1)
 		for (const timestamp of [cutoff - 1, cutoff]) {
-			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, timestamp] }))
+			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [2n, timestamp] }))
 			for (const shares of [1n, 2n, 3n]) {
 				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })

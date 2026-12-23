@@ -4,7 +4,6 @@ import {
 	discardDexMarketObservations,
 	estimateMarketConsensus,
 	marketConsensusAllowsExecution,
-	marketObservationsForAsset,
 	mergeMarketObservations,
 	requireCanonicalBlock,
 	requireCanonicalDexEvidence,
@@ -83,13 +82,6 @@ describe('cross-venue market consensus', () => {
 		expect(evidence.marketObservations).toEqual([cex])
 	})
 
-	test('partitions mixed root and child evidence before exact-asset estimation', () => {
-		const root = observation('cex', 'root', 200n)
-		const child = { ...observation('dex', 'child', 300n), assetId: 'child-rep' }
-		const wrongChain = { ...observation('cex', 'wrong-chain', 400n), chainId: 2 }
-		expect(marketObservationsForAsset([root, child, wrongChain], 'rep', 1)).toEqual([root])
-		expect(marketObservationsForAsset([root, child, wrongChain], 'CHILD-REP', 1)).toEqual([child])
-	})
 	test('revalidates every canonical DEX evidence block at the final boundary', async () => {
 		const hash = `0x${'1'.repeat(64)}` as const
 		const dex = { ...observation('dex', 'one', 200n), blockHash: hash, blockNumber: 100n }

@@ -6,6 +6,7 @@ import { Collateral } from '../../../Collateral.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ICapitalFeeStreams } from '../../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
@@ -17,14 +18,6 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// Under delegatecall the delegates read their bindings from the clone's code; only the
 /// ledger holds assets or authorizes calls. Keep all mutable ledger state here.
 abstract contract SecurityPoolCapitalState {
-	struct TakeoverBounds {
-		uint256 maximumOwnerPrincipal;
-		uint256 maximumOwnerCommitment;
-		uint256 expectedTargetHealthFactorBps;
-		uint256 expectedAcceptedPriceEpoch;
-		uint96 expectedSourceBatch;
-	}
-
 	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
@@ -34,16 +27,23 @@ abstract contract SecurityPoolCapitalState {
 	/// @dev Claiming a winning auction bid pledged the owner's free REP. Anyone can claim, so the owner may not have called.
 	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
-	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
-	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
+	/// @notice Purchases need a price that expired no longer ago than this.
+	uint48 public constant SALE_PRICE_GRACE = 1 days;
+	/// @notice Fees that accrue later than this after the last price expired are burned. A child gets the same time to
+	/// report its first price.
+	/// @dev The longest fee period, 30 days, after the last sale a price supports. A purchase fee therefore always vests in full.
+	uint48 public constant FEE_PRICE_GRACE = 31 days;
+
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
 	uint256 public acceptedPrice;
 	uint256 public conservativePrice;
-	uint256 public liquidationPrice;
 	uint256 public acceptedPriceEpoch;
 	uint48 public priceValidUntil;
+	/// @dev Fees that accrue after this time are burned, so providers must keep the price current.
+	uint48 public feesEarnedUntil;
+	uint48 internal holdingFeesCreditedAt;
 	uint256 public demandRawCollateral;
 	uint256 public pendingBurnCash;
 	uint256 public totalFreeAttoRep;
@@ -157,17 +157,10 @@ abstract contract SecurityPoolCapitalState {
 
 	UnclaimedAuctionPosition public unclaimedAuctionPosition;
 
-	/// A distressed bid cannot merge with unrelated principal. It remains
-	/// outstanding for fork export until a repeat claim settles its own leaf.
-	mapping(uint256 bidId => uint96 positionId) public isolatedBidPosition;
-	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
 
-	/// @dev Owner changes must check the old threshold before replacing it.
-	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
-		require(commitmentIndex.liquidationStarted(id) == 0, 'Liquidation active');
-		commitmentIndex.updatePosition(id, rep, commitment, maxPrice);
-		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
+	function _replace(uint96 id, uint256 rep, uint256 commitment) internal {
+		commitmentIndex.updatePosition(id, rep, commitment, CapitalMath.maximumHealthyPriceOf(rep, commitment, securityMultiplierBps()));
 	}
 
 	function _creditOwner(address owner) internal {

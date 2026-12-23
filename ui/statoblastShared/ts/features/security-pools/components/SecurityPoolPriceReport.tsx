@@ -44,7 +44,7 @@ export function SecurityPoolPriceReport({
 	autoRefresh?: boolean
 	registerPageRefresh?: RegisterStatoblastPageRefresh | undefined
 	onReadStatus?: ReportStatoblastReadStatus | undefined
-	priceBand?: { accepted: bigint; health: bigint; liquidation: bigint; validUntil: bigint; timestamp: bigint; decimals: number; symbol?: string | undefined; readAt?: number | undefined } | undefined
+	priceBand?: { accepted: bigint; health: bigint; validUntil: bigint; timestamp: bigint; decimals: number; symbol?: string | undefined; readAt?: number | undefined } | undefined
 	openOracleHref?: string | undefined
 	onPriceAccepted?: ((universeId: bigint) => void) | undefined
 }) {
@@ -322,7 +322,7 @@ export function SecurityPoolPriceReport({
 				{notice}
 				<div className='statoblast-price-summary'>
 					{branch ? summary : priceSummary}
-					{priceBand !== undefined && accepted !== undefined && priceBand.health > 0n && <PriceBand accepted={accepted} health={priceBand.health} liquidation={priceBand.liquidation} units={priceUnits} />}
+					{priceBand !== undefined && accepted !== undefined && priceBand.health > 0n && <PriceBand accepted={accepted} health={priceBand.health} units={priceUnits} />}
 				</div>
 			</SectionBlock>
 			<div className='statoblast-price-layout' data-funding={!branch && !returnFundsOnly}>
@@ -445,26 +445,19 @@ function PriceCoverage({ exposure, coverage, headroom, collateral }: { exposure:
 	)
 }
 
-function PriceBand({ accepted, health, liquidation, units }: { accepted: bigint; health: bigint; liquidation: bigint; units: number }) {
-	const scaleStart = (liquidation * 9n) / 10n
+function PriceBand({ accepted, health, units }: { accepted: bigint; health: bigint; units: number }) {
+	const scaleStart = (accepted * 9n) / 10n
 	const scaleEnd = (health * 11n) / 10n
 	const point = (value: bigint) => (getVisualRatio({ value: value - scaleStart, maxValue: scaleEnd - scaleStart }) ?? 0) * 100
-	const lower = point(liquidation)
+	const lower = point(accepted)
 	return (
 		<div className='statoblast-price-band'>
 			<div className='statoblast-price-band-track' aria-hidden='true'>
 				<span style={{ insetInlineStart: `${lower}%`, inlineSize: `${Math.max(0, point(health) - lower)}%` }} />
-				<i className='statoblast-price-liquidation-pin' style={{ insetInlineStart: `${lower}%` }} />
-				<i style={{ insetInlineStart: `${point(accepted)}%` }} />
+				<i style={{ insetInlineStart: `${lower}%` }} />
 				<i className='statoblast-price-health-pin' style={{ insetInlineStart: `${point(health)}%` }} />
 			</div>
 			<dl>
-				<div>
-					<dt>{copy.liquidationsUse}</dt>
-					<dd>
-						<CurrencyValue value={liquidation} units={units} />
-					</dd>
-				</div>
 				<div>
 					<dt>{copy.acceptedStep}</dt>
 					<dd>

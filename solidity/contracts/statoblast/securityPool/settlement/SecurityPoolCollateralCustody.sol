@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolSettlementPolicy } from './SecurityPoolSettlementPolicy.sol';
-import { HoldingFeeCheckpoint, MaturedClaims } from '../../interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint } from '../../interfaces/ICapitalAccounting.sol';
 import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger, QuestionSnapshot } from '../../interfaces/IQuestionLedger.sol';
@@ -143,7 +143,7 @@ contract SecurityPoolCollateralCustody {
 
 	/// @notice Collect collateral and the purchase fee before issuing complete sets.
 	/// @dev Checkpoint the old underwriting weights before pricing. Reserve the full
-	/// purchase against healthy capacity, then reconcile demand to actual collateral state cash.
+	/// purchase against covered capacity, then reconcile demand to actual collateral state cash.
 	function mintCompleteSets(address trader, IQuestionLedger questionLedger, uint256 cash, address recipient, uint256 minimumShares, uint256 maximumFee) external onlySecurityPool operationLock returns (uint256 minted, uint256 fee) {
 		(QuestionSource memory source, ) = _question(address(questionLedger));
 		uint256 universeId = source.universeId;
@@ -183,7 +183,7 @@ contract SecurityPoolCollateralCustody {
 	}
 
 	function _reserveCapacity(uint256 universeId, SecurityPoolUnderwriterLedger capital, uint256 cash, address recipient) private {
-		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
+		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds covered capacity');
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
 		// Reserve capacity before minting because applySettlement cannot increase demand.
 		capital.setDemandForPurchase(capital.demandRawCollateral() + cash);
@@ -340,29 +340,24 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev Owner operations enter through capital. Settlement operations instead
 	/// push the same result directly, with no round trip through capital.
-	/// The ledger chooses whether matured claims are reserved first; see `MaturedClaims`.
-	function checkpointCapitalFees(uint256 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory) {
+	function checkpointCapitalFees(uint256 universeId) external returns (HoldingFeeCheckpoint memory) {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		require(msg.sender == address(capital), 'Only universe underwriter ledger');
-		return _checkpointCollateralState(universeId, maturedClaims);
+		return _checkpointCollateralState(universeId);
 	}
 
 	function _checkpointCapital(uint256 universeId, SecurityPoolUnderwriterLedger capital) private {
 		// An importing child has no live weights or accrual yet.
 		if (capital.importing()) return;
-		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId, MaturedClaims.KeepPending);
+		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId);
 		capital.checkpointFromSettlement(result);
 	}
 
-	function _checkpointCollateralState(uint256 universeId, MaturedClaims maturedClaims) private custodyLock returns (HoldingFeeCheckpoint memory result) {
+	function _checkpointCollateralState(uint256 universeId) private custodyLock returns (HoldingFeeCheckpoint memory result) {
 		uint64 collateralStateId = _collateralStateId(universeId);
 		if (_collateralStatus(collateralStateId).isSealed) return result;
 		uint48 timestamp = _clock().securityPoolTime(universeId);
-		if (maturedClaims == MaturedClaims.Reserve) {
-			claimLedger.freezeMatured(collateralStateId, timestamp);
-		} else {
-			claimLedger.checkpointFees(collateralStateId, timestamp);
-		}
+		claimLedger.freezeMatured(collateralStateId, timestamp);
 		result.active = true;
 		(result.earnedFees, result.demand, ) = _reserveCapitalFees(universeId, collateralStateId);
 	}

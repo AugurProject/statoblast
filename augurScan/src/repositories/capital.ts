@@ -5,21 +5,6 @@ import type { SQL } from 'bun'
 
 type PageBoundary = { readonly block: string; readonly log: number; readonly tx: string; readonly limit: number }
 
-/**
- * `LEFT JOIN LATERAL` body resolving the owner of one position id of a ledger from its one-time
- * `capital-position` read. A position keeps its owner for life, so a read taken after the snapshot block still
- * identifies an earlier event's position. `alias` names the joined row; the lookup is one seek on the
- * snapshot identity index. `idColumn` is a trusted column expression of the calling query, never request input.
- */
-const positionOwnerJoin = (sql: SQL, chainId: number, alias: 'source' | 'receiver', idColumn: string) =>
-	sql.unsafe(`LEFT JOIN LATERAL (
-		SELECT resolved.read_result->>'owner' AS owner_address FROM entity_state_snapshots resolved
-		JOIN blocks resolved_block ON resolved_block.chain_id = resolved.chain_id AND resolved_block.hash = resolved.block_hash AND resolved_block.canonical
-		WHERE resolved.chain_id = ${chainId} AND resolved.entity_type = 'capital-position' AND resolved.canonical AND resolved.read_status = 'success'
-			AND resolved.entity_identity = entry.source_contract || ':' || (${idColumn})
-		ORDER BY resolved.block_number DESC LIMIT 1
-	) ${alias} ON true`)
-
 /** `ledgers`: the latest successful read of every underwriter ledger at the snapshot block. */
 export const latestLedgers = (sql: SQL, chainId: number, snapshotBlock: string) => sql`
 	ledgers AS (
@@ -148,7 +133,7 @@ export const capitalPositionHistoryRows = async (sql: SQL, query: { readonly cha
 		ORDER BY state.block_number DESC, state.observed_at DESC LIMIT ${query.limit}
 	`
 
-export type LiquidationFilter = {
+export type ReportOperationFilter = {
 	readonly chainId: number
 	readonly snapshotBlock: string
 	readonly ledger?: string | undefined
@@ -157,32 +142,24 @@ export type LiquidationFilter = {
 }
 
 /**
- * Take-overs, removals of unbacked commitment and report operations, newest first. A take-over or removal is attributed to its ledger
- * (security pool and universe) and to the owners of the positions it names; a report operation to the ledger of
- * the feed that emitted it and to its sponsor. The chain does not tie any of them to a question pool.
+ * Report operations, newest first. Each is attributed to the ledger (security pool and universe) of the feed that
+ * emitted it and to its sponsor. The chain does not tie one to a question pool.
  */
-export const liquidationRows = async (sql: SQL, filter: LiquidationFilter) => {
+export const reportOperationRows = async (sql: SQL, filter: ReportOperationFilter) => {
 	const { chainId, snapshotBlock, ledger, owner, page } = filter
 	return await sql`
 		WITH ${latestLedgers(sql, chainId, snapshotBlock)}
 		SELECT entry.block_number::text AS block_number, entry.block_hash, entry.tx_hash, entry.log_index,
 			entry.semantic_event_kind AS event_name, entry.source_contract, entry.summary_data AS event_data, block.timestamp AS block_timestamp,
 			ledger.ledger_address, ledger.read_result->>'securityPool' AS "securityPool", ledger.read_result->>'universeId' AS universe_id,
-			ledger.read_result->'collateral' AS collateral,
-			source.owner_address AS source_owner, receiver.owner_address AS receiver_owner
+			ledger.read_result->'collateral' AS collateral
 		FROM protocol_timeline_entries entry
 		JOIN blocks block ON block.chain_id = entry.chain_id AND block.hash = entry.block_hash AND block.canonical
-		LEFT JOIN ledgers ledger ON ledger.ledger_address = entry.source_contract
-			OR (entry.semantic_event_kind = 'ReportOperationAttempted' AND ledger.read_result->>'priceFeed' = entry.source_contract)
-		${positionOwnerJoin(sql, chainId, 'source', "COALESCE(entry.summary_data->>'sourceId', entry.summary_data->>'positionId')")}
-		${positionOwnerJoin(sql, chainId, 'receiver', "entry.summary_data->>'receiverId'")}
-		-- Take-overs and removals of unbacked commitment are timeline entries of a capital position; report operations of a price feed.
+		LEFT JOIN ledgers ledger ON ledger.read_result->>'priceFeed' = entry.source_contract
 		WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock}
-			AND entry.entity_type IN ('capital-position', 'price-feed')
-			AND entry.semantic_event_kind IN ('CommitmentTakenOver', 'UnbackedCommitmentRemoved', 'ReportOperationAttempted')
-			AND (${ledger ?? null}::text IS NULL OR entry.source_contract = ${ledger ?? null} OR ledger.ledger_address = ${ledger ?? null})
-			AND (${owner ?? null}::text IS NULL OR source.owner_address = ${owner ?? null} OR receiver.owner_address = ${owner ?? null}
-				OR lower(entry.summary_data->>'sponsor') = ${owner ?? null})
+			AND entry.entity_type = 'price-feed' AND entry.semantic_event_kind = 'ReportOperationAttempted'
+			AND (${ledger ?? null}::text IS NULL OR ledger.ledger_address = ${ledger ?? null})
+			AND (${owner ?? null}::text IS NULL OR lower(entry.summary_data->>'sponsor') = ${owner ?? null})
 			AND (entry.block_number, entry.log_index, entry.tx_hash) < (${page.block}::bigint, ${page.log}::integer, ${page.tx})
 		ORDER BY entry.block_number DESC, entry.log_index DESC, entry.tx_hash DESC LIMIT ${page.limit}
 	`
@@ -190,7 +167,7 @@ export const liquidationRows = async (sql: SQL, filter: LiquidationFilter) => {
 
 /**
  * One owner's capital history in a ledger, newest first: the ledger events that name the owner, and the
- * take-overs, removals of unbacked commitment and report operations attributed to it.
+ * report operations it sponsored.
  */
 export const capitalOwnerEventRows = async (sql: SQL, query: { readonly chainId: number; readonly ledger: string; readonly owner: string; readonly snapshotBlock: string; readonly page: PageBoundary }) => {
 	const { chainId, ledger, owner, snapshotBlock, page } = query
@@ -198,19 +175,13 @@ export const capitalOwnerEventRows = async (sql: SQL, query: { readonly chainId:
 		WITH ${latestLedgers(sql, chainId, snapshotBlock)}
 		SELECT entry.block_number::text AS block_number, entry.block_hash, entry.tx_hash, entry.log_index,
 			entry.semantic_event_kind AS event_name, entry.source_contract, entry.summary_data AS event_data, block.timestamp AS block_timestamp,
-			source.owner_address AS source_owner, receiver.owner_address AS receiver_owner,
 			own_ledger.read_result->>'universeId' AS universe_id, own_ledger.read_result->'collateral' AS collateral
 		FROM protocol_timeline_entries entry
 		JOIN blocks block ON block.chain_id = entry.chain_id AND block.hash = entry.block_hash AND block.canonical
 		LEFT JOIN ledgers own_ledger ON own_ledger.ledger_address = ${ledger}
-		${positionOwnerJoin(sql, chainId, 'source', "COALESCE(entry.summary_data->>'sourceId', entry.summary_data->>'positionId')")}
-		${positionOwnerJoin(sql, chainId, 'receiver', "entry.summary_data->>'receiverId'")}
-		-- Each branch seeks the timeline's entity index: the owner's own entries, the ledger's position entries, the ledger's feed.
+		-- Each branch seeks the timeline's entity index: the owner's own entries, then the ledger's feed.
 		WHERE entry.chain_id = ${chainId} AND entry.canonical AND entry.block_number <= ${snapshotBlock} AND (
 			(entry.entity_type = 'vault' AND entry.entity_identity = ${`${ledger}:${owner}`})
-			OR (entry.entity_type = 'capital-position' AND entry.entity_identity LIKE ${`${ledger}:%`}
-				AND entry.semantic_event_kind IN ('CommitmentTakenOver', 'UnbackedCommitmentRemoved')
-				AND (source.owner_address = ${owner} OR receiver.owner_address = ${owner}))
 			OR (entry.entity_type = 'price-feed' AND entry.entity_identity = own_ledger.read_result->>'priceFeed'
 				AND entry.semantic_event_kind = 'ReportOperationAttempted' AND lower(entry.summary_data->>'sponsor') = ${owner}))
 			AND (entry.block_number, entry.log_index, entry.tx_hash) < (${page.block}::bigint, ${page.log}::integer, ${page.tx})

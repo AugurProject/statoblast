@@ -274,7 +274,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (capital.status !== 'success' || capital.result === zeroAddress) return row
 	const ledger = capital.result
 	// These groups coalesce into one batch. Broad lens snapshots also calculate capacity,
-	// reduction and liquidation fields that this row does not display.
+	// reduction and coverage fields that this row does not display.
 	const [poolReads, ownerReads] = await Promise.all([
 		read([
 			{ abi: capitalAbi, address: ledger, functionName: 'isPriceValid' },

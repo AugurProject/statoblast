@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
-import { array, booleanValue, decode, dictionary, numberValue, object, oneOf, optional, stringValue, union } from '../src/dashboard/response-validation.ts'
+import { array, booleanValue, decode, numberValue, object, oneOf, optional, stringValue, union } from '../src/dashboard/response-validation.ts'
 
 const response = object<{ enabled: boolean; items: { label: string; count?: number }[] }>({ enabled: booleanValue, items: array(object<{ label: string; count?: number }>({ label: stringValue, count: optional(numberValue) })) })
 
@@ -13,10 +13,10 @@ test('validates required and optional fields throughout response arrays', () => 
 	}
 })
 
-test('validates dictionary values and literal alternatives without coercion', () => {
-	const guard = dictionary(union(oneOf('ready', 'pending'), numberValue))
-	expect(guard({ phase: 'ready', count: 1 })).toBe(true)
-	for (const value of [[], null, { phase: 'unknown' }, { count: Infinity }]) expect(guard(value)).toBe(false)
+test('validates literal alternatives without coercion', () => {
+	const guard = union(oneOf('ready', 'pending'), numberValue)
+	for (const value of ['ready', 1]) expect(guard(value)).toBe(true)
+	for (const value of [[], null, 'unknown', Infinity]) expect(guard(value)).toBe(false)
 })
 
 test('exposes response validators through the shared package export map', () => {

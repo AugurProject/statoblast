@@ -142,12 +142,12 @@ describe('TransactionActionButton', () => {
 
 	test('calls onClick immediately when enabled', async () => {
 		let callCount = 0
-		const renderedComponent = await renderIntoDocument(<TransactionActionButton idleLabel='Liquidate vault' onClick={() => callCount++} pendingLabel='Submitting...' />)
+		const renderedComponent = await renderIntoDocument(<TransactionActionButton idleLabel='Release reduction' onClick={() => callCount++} pendingLabel='Submitting...' />)
 		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		await act(() => {
-			fireEvent.click(documentQueries.getByRole('button', { name: 'Liquidate vault' }))
+			fireEvent.click(documentQueries.getByRole('button', { name: 'Release reduction' }))
 		})
 
 		expect(callCount).toBe(1)

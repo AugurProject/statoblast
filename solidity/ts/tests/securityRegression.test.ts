@@ -37,7 +37,7 @@ describe('security pool security regression coverage', () => {
 		await fixture.base.mockWindow.setTime(until)
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
 		expect(capacity).toBeGreaterThan(0n)
-		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds covered capacity')
 		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
 	})
 

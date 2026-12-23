@@ -3,7 +3,7 @@ import { decodeFields, decodeUint } from '../../shared/statoblast/ts/statoblast/
 
 /** Lens responses assembled from the canonical getter values already owned by a protocol fixture. */
 export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>>) {
-	const totals = decodeFields(values['totals'], ['rep', 'commitment', 'healthy'], 'Fixture totals missing')
+	const totals = decodeFields(values['totals'], ['rep', 'commitment', 'covered'], 'Fixture totals missing')
 	return {
 		securityPool: values['securityPool'],
 		universeId: values['universeId'] ?? values['originUniverseId'],
@@ -12,7 +12,6 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		securityMultiplierBps: values['securityMultiplierBps'],
 		acceptedPrice: values['acceptedPrice'],
 		conservativePrice: values['conservativePrice'],
-		liquidationPrice: values['liquidationPrice'],
 		acceptedPriceEpoch: values['acceptedPriceEpoch'] ?? 0n,
 		priceValidUntil: values['priceValidUntil'],
 		priceValid: values['isPriceValid'],
@@ -21,7 +20,8 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		pendingCreditAttoRep: values['pendingCreditAttoRep'] ?? 0n,
 		totalPledgedAttoRep: totals[0],
 		totalCommitmentRawCollateral: totals[1],
-		healthyCommitmentRawCollateral: totals[2],
+		coveredCommitmentRawCollateral: totals[2],
+		feesEarnedUntil: values['feesEarnedUntil'] ?? 0n,
 		currentBatch: values['currentBatch'] ?? 0n,
 		nextBatch: values['nextBatch'] ?? 0n,
 		lastPositionId: values['lastPositionId'] ?? 0n,
@@ -48,9 +48,7 @@ export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown
 		accruedFeesRawCollateral: decodeUint(fees, 'Fixture account fees') + decodeUint(position[6], 'Fixture position fees'),
 		forkChoiceExported: values['forkChoiceExported'],
 		unclaimedRepairAuctionBids: values['unclaimedRepairAuctionBids'] ?? 0n,
-		liquidationStarted: active ? (values['liquidationStarted'] ?? 0n) : 0n,
-		liquidationElapsed: active ? (values['liquidationElapsed'] ?? 0n) : 0n,
-		takeoverRewardPaidAttoRep: active ? (values['takeoverRewardPaidAttoRep'] ?? 0n) : 0n,
-		reduction: active && position[1] !== 0n && position[3] !== 0n ? values['previewReduction'] : [0n, 0n, 0n, 0n, 0n, 0n, 0n],
+		coveredCommitment: active ? (values['coveredCommitment'] ?? position[3]) : 0n,
+		reduction: active && position[1] !== 0n && position[3] !== 0n ? values['previewReduction'] : [0n, 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 	}
 }

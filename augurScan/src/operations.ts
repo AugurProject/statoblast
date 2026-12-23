@@ -362,14 +362,14 @@ export const candlestickBuckets = (observations: readonly ExactPriceObservation[
 const CAPITAL_WARNING_HEALTH_FACTOR_BPS = 12_000n
 
 type CapitalPositionRisk = {
-	readonly protocolState: 'frozen' | 'healthy' | 'takeover-preconditions-met' | 'unavailable' | 'uncommitted' | 'under-collateralized'
+	readonly protocolState: 'frozen' | 'healthy' | 'partly-covered' | 'unavailable' | 'uncommitted'
 	readonly scannerSeverity: 'critical' | 'healthy' | 'unavailable' | 'warning'
 	readonly scannerReason: string
 }
 
 /**
- * A started clock takes priority over current health. The warning band applies only
- * to positions without a pending liquidation and is set by the scanner.
+ * Below full coverage a position keeps its commitment, but the uncovered part earns no fees and supports no
+ * sales. The warning band above that is the scanner's own.
  */
 export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): CapitalPositionRisk => {
 	const unsigned = (key: string): bigint | undefined => {
@@ -382,19 +382,9 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 		return { protocolState: 'frozen', scannerSeverity: 'unavailable', scannerReason: state['importing'] === true ? 'The ledger is importing fork choices and is not open yet' : 'The universe forked; the ledger accepts no owner operation and its positions await a branch choice' }
 	if (commitment === 0n) return { protocolState: 'uncommitted', scannerSeverity: 'healthy', scannerReason: 'No commitment is authorized, so no principal backs open interest' }
 	const stalePrice = state['priceValid'] === true ? '' : ' The accepted price has expired. Health uses the last accepted price.'
-	if (state['takeoverPreconditionsMet'] === true)
-		return {
-			protocolState: 'takeover-preconditions-met',
-			scannerSeverity: 'critical',
-			scannerReason: `The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.${stalePrice}`,
-		}
-	if ((unsigned('repairAuctionPendingLiquidationStartedAt') ?? 0n) > 0n || (state['unclaimedAuctionPosition'] === true && (unsigned('liquidationStartedAt') ?? 0n) > 0n))
-		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `An auction bid has an active liquidation clock. Take-overs proceed per bid even after price recovery.${stalePrice}` }
-	if (state['belowLiquidationPrice'] === true && state['unclaimedAuctionPosition'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `The auction position's pledged REP is below the requirement at the liquidation price; take-overs proceed per bid.${stalePrice}` }
-	if (state['belowLiquidationPrice'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price; a take-over additionally needs an adverse observation that starts the clock.${stalePrice}` }
 	const health = unsigned('healthFactorBps')
-	// A bidder whose only commitment is still unclaimed auction lots has no index position to compare with the liquidation price.
-	if (health !== undefined && health < 10_000n) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price.${stalePrice}` }
+	if (health !== undefined && health < 10_000n)
+		return { protocolState: 'partly-covered', scannerSeverity: 'critical', scannerReason: `Pledged REP covers only part of the commitment at the last accepted conservative price. The uncovered part earns no fees and supports no sales until REP recovers or the owner adds REP.${stalePrice}` }
 	if (health === undefined) return { protocolState: 'unavailable', scannerSeverity: 'unavailable', scannerReason: 'The ledger has not accepted a price, so the commitment has no REP requirement yet' }
 	if (health < CAPITAL_WARNING_HEALTH_FACTOR_BPS) return { protocolState: 'healthy', scannerSeverity: 'warning', scannerReason: `Health factor is below the scanner warning threshold of ${CAPITAL_WARNING_HEALTH_FACTOR_BPS} bps.${stalePrice}` }
 	return { protocolState: 'healthy', scannerSeverity: 'healthy', scannerReason: `Health factor is above the scanner warning threshold.${stalePrice}` }

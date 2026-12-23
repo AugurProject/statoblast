@@ -14,9 +14,9 @@ import {
 	securityPoolAddressFromDeploymentLogs,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolClaimableEarnings,
-	addressCloneBindings,
 	boundCloneRuntimeCode,
 	capitalCloneBindings,
+	commitmentIndexCloneBindings,
 	feeStreamsCloneBindings,
 	verifyBoundCloneCode,
 	verifyBoundCloneOf,
@@ -29,7 +29,7 @@ import type { ReadClient, WriteClient } from '@zoltar/ui-core-shared/wallet/clie
 import { Zoltar_Zoltar } from '@zoltar/ui-core-shared/contractArtifact.js'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { waitForSubmittedTransactionReceipt, type SubmittedTransactionReceiptOptions } from '@zoltar/ui-core-shared/transactions/transactionReceipt.js'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact } from '../contractArtifact.js'
+import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../contractArtifact.js'
 import { getInfraContractAddresses, getSecurityPoolImplementationAddress } from './deploymentHelpers.js'
 import { invalidPool, missingPoolContract } from '../copy/watchlist.js'
 import { positionNeedsConfirmedBlock, transactionOwnerRequired } from '../copy/securityPool.js'
@@ -95,9 +95,9 @@ async function verifyModuleClone(client: Pick<ReadClient, 'getCode'>, address: A
 	verifyBoundCloneCode(await client.getCode({ address, blockNumber }), boundCloneRuntimeCode(implementation, bindings), label)
 }
 
-/** A commitment index clone is bound to its underwriter ledger. */
-export async function verifyCapitalModuleClone(client: Pick<ReadClient, 'getCode'>, address: Address, implementation: Address, ledger: Address, label: string, blockNumber: bigint) {
-	await verifyModuleClone(client, address, implementation, addressCloneBindings(ledger), label, blockNumber)
+/** A commitment index clone is bound to its underwriter ledger and the security pool's multiplier. */
+export async function verifyCommitmentIndexClone(client: Pick<ReadClient, 'getCode'>, address: Address, implementation: Address, underwriterLedger: Address, securityMultiplierBps: bigint, blockNumber: bigint) {
+	await verifyModuleClone(client, address, implementation, commitmentIndexCloneBindings({ underwriterLedger, securityMultiplierBps }), 'pool capacity contract', blockNumber)
 }
 
 /** A fee streams clone binds its underwriter ledger and the security pool's purchase- and resolution-fee periods. */
@@ -214,7 +214,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 	const claimLedger = requireAddressValue(claimLedgerValue, 'payout records')
 	await Promise.all([
 		verifyUnderwriterLedgerClone(client, securityPool, snapshot.underwriterLedger, universeId, snapshot.repToken, blockNumber),
-		verifyCapitalModuleClone(client, snapshot.commitmentIndex, infrastructure.securityPoolCommitmentIndexImplementation, snapshot.underwriterLedger, 'pool capacity contract', blockNumber),
+		verifyCommitmentIndexClone(client, snapshot.commitmentIndex, infrastructure.securityPoolCommitmentIndexImplementation, snapshot.underwriterLedger, snapshot.securityMultiplierBps, blockNumber),
 		verifyFeeStreamsClone(client, securityPool, feeStreams, snapshot.underwriterLedger, blockNumber),
 		verifyModuleClone(client, collateralCustody, infrastructure.securityPoolCollateralCustodyImplementation, encodeAbiParameters(parseAbiParameters('address, address'), [securityPool, collateralToken]), 'payout contract', blockNumber),
 		verifyModuleClone(client, claimLedger, infrastructure.securityPoolClaimLedgerImplementation, encodeAbiParameters(parseAbiParameters('address, uint256'), [collateralCustody, minimumOutcomeRate]), 'payout records', blockNumber),
@@ -226,17 +226,10 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 	const [block, chainId] = await Promise.all([client.getBlock({ blockNumber }), client.getChainId()])
 	if (block.hash !== snapshot.blockHash || chainId !== snapshot.chainId) throw new Error(poolErrors.poolChanged)
 	// The credited amounts stand in when the preview fails: the account stays usable and claiming still pays the full amount.
-	const [claimableEarnings, liquidationDuration] = await Promise.all([
-		owner === undefined ? undefined : loadSecurityPoolClaimableEarnings(snapshot, async (contracts, block) => await readRequiredMulticall(client, contracts, block)).catch(() => undefined),
-		client
-			.readContract({ address: snapshot.commitmentIndex, abi: indexArtifact.abi, functionName: 'LIQUIDATION_AUCTION_DURATION', blockNumber })
-			.then(value => requireBigintValue(value, 'liquidation duration'))
-			.catch(() => undefined),
-	])
+	const claimableEarnings = owner === undefined ? undefined : await loadSecurityPoolClaimableEarnings(snapshot, async (contracts, block) => await readRequiredMulticall(client, contracts, block)).catch(() => undefined)
 	return {
 		...snapshot,
 		...(claimableEarnings === undefined ? {} : { claimableEarnings }),
-		...(liquidationDuration === undefined ? {} : { liquidationDuration }),
 		collateralToken,
 		collateral,
 		walletCollateral,

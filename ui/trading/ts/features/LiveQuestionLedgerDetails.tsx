@@ -138,7 +138,7 @@ export function LiveQuestionLedgerDetails({
 								<DataGrid dense>
 									<MetricField label={liveCopy.securityMultiplier}>{formatMultiplier(market.statoblastSecurityMultiplierBps, 4)}</MetricField>
 									<MetricField label={liveCopy.initialReportPriorityFee}>{formatInitialReportPriorityFee(market.initialReportPriorityFeeAttoEthPerGas)}</MetricField>
-									<MetricField label={market.healthyUnderwritingLimitRawCollateral > 0n ? liveCopy.commitmentAtAcceptedPrice : liveCopy.commitmentLimits}>{formatCollateralAmountPair(market.totalUnderwritingLimitRawCollateral, market.healthyUnderwritingLimitRawCollateral, collateralAsset(market))}</MetricField>
+									<MetricField label={market.coveredUnderwritingLimitRawCollateral > 0n ? liveCopy.commitmentAtAcceptedPrice : liveCopy.commitmentLimits}>{formatCollateralAmountPair(market.totalUnderwritingLimitRawCollateral, market.coveredUnderwritingLimitRawCollateral, collateralAsset(market))}</MetricField>
 								</DataGrid>
 							</ReadOnlyDetailAccordion>
 							<BackingDetails market={market} />

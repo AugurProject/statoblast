@@ -211,7 +211,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		(state?.phase === 'choosing' ? pageCopy.waitForChoiceDeadline : undefined) ??
 		(questionSource?.pool !== zeroAddress ? pageCopy.questionAlreadyPrepared : undefined)
 
-	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? (claims?.auction?.auction?.mergeReason ?? copy.claimAfterClose) : undefined)
+	let claimBidsReason = forkReason ?? (unclaimedBids === 0n ? copy.noBidsToClaim : undefined) ?? claims?.error ?? (claims?.auction === undefined || claims.auction.claimableBidIds.length === 0 ? copy.claimAfterClose : undefined)
 	if (claimBidsReason === undefined && claims?.auction !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(claims.auction, claims.auction.claimableBidIds)

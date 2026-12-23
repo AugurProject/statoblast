@@ -29,7 +29,7 @@ browserTest(
 						inventory: { eth: '1000000000000000000', rep: [], weth: '2000000000000000000' },
 						inventoryAvailable: mode !== 'keyless',
 						signerReady: mode === 'signer' || mode === 'conflict',
-						...(mode === 'conflict' ? { alerts: [{ severity: 'error', message: signerLockConflictMessage(new ExecutionSignerLockHeldError('Signer', '{"bot":"liquidator"}', '/protected/lock')) }] } : {}),
+						...(mode === 'conflict' ? { alerts: [{ severity: 'error', message: signerLockConflictMessage(new ExecutionSignerLockHeldError('Signer', '{"bot":"open-oracle-arbitrager"}', '/protected/lock')) }] } : {}),
 						...(mode === 'keyless' ? {} : { wallet: walletAddress }),
 					})
 					await cdp.command('Page.navigate', { url: `http://127.0.0.1:${dashboard.port}/overview` })

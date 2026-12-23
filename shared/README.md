@@ -7,7 +7,7 @@ Runtime-neutral code lives in independently built packages. UI components and br
 | `core` (`@zoltar/core-shared`) | EVM, serialization, generic address helpers, common deployment configuration | None of the shared packages |
 | `zoltar` (`@zoltar/zoltar-shared`) | REP addresses and allocations, Zoltar deployment addresses, scalar questions | Core |
 | `openOracle` (`@zoltar/open-oracle-shared`) | OpenOracle state encoding and decoding | Core |
-| `statoblast` (`@zoltar/statoblast-shared`) | Pool addresses, liquidation, auctions, `escalationGame/`, `initialReport/` | Core |
+| `statoblast` (`@zoltar/statoblast-shared`) | Pool addresses, capital and coverage, fork branches, auctions, `escalationGame/`, `initialReport/` | Core |
 | `trading` (`@zoltar/trading-shared`) | AMM quotes, positions, transaction requests | Core |
 
 The protocol packages depend only on Core and never on one another. An application combines several of them; the per-application sets are described below.

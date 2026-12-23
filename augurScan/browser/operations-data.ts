@@ -158,7 +158,6 @@ export const createOperationsData = (api: (path: string) => Promise<unknown>, re
 						stateSnapshots: operationRecords(history['stateSnapshots']),
 						accountingSnapshots: operationRecords(history['accountingSnapshots']),
 						lifecycleEvents: operationRecords(history['lifecycleEvents']),
-						liquidations: operationRecords(history['liquidations']),
 					},
 					offset,
 					...(history['truncated'] === true && typeof nextCursor === 'string' ? { nextCursor } : {}),

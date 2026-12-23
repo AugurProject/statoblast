@@ -33,19 +33,7 @@ export const capitalPositionSummary = (state: Readonly<Record<string, unknown>>)
 }
 
 /** Read fields the detail page already shows as metric cards, in its identity, or through the protocol state. */
-export const capitalSummarizedFields: ReadonlySet<string> = new Set([
-	'principalAttoRep',
-	'commitmentRawCollateral',
-	'healthFactorBps',
-	'withdrawableAttoRep',
-	'unclaimedFeesRawCollateral',
-	'ledger',
-	'owner',
-	'belowLiquidationPrice',
-	'takeoverPreconditionsMet',
-	'repairAuctionUnclaimedBids',
-	'repairAuctionPendingPrincipalAttoRep',
-])
+export const capitalSummarizedFields: ReadonlySet<string> = new Set(['principalAttoRep', 'commitmentRawCollateral', 'healthFactorBps', 'coveredCommitmentRawCollateral', 'withdrawableAttoRep', 'unclaimedFeesRawCollateral', 'ledger', 'owner', 'repairAuctionUnclaimedBids', 'repairAuctionPendingPrincipalAttoRep'])
 
 /** The title and summary of an owned position's card, shared by the address profile and the rich list. */
 export const capitalPositionCard = (position: { readonly universeId: string | null; readonly readStatus: string } & Readonly<Record<string, unknown>>): { readonly title: string; readonly summary: string } => ({
@@ -53,11 +41,15 @@ export const capitalPositionCard = (position: { readonly universeId: string | nu
 	summary: position.readStatus === 'success' ? capitalPositionSummary(position) : 'Tagged read unavailable',
 })
 
+/** Before the first price the ledger reports zero coverage although every commitment earns fees, so coverage is shown only after it. */
+const hasAcceptedPrice = (state: Readonly<Record<string, unknown>>): boolean => (integer(state['acceptedPrice']) ?? '0') !== '0'
+
 export const capitalSummaryMetrics = (state: Readonly<Record<string, unknown>>): ReadonlyArray<readonly [string, string]> => {
 	const collateral = collateralUnit(state)
 	return [
 		['Principal', amount(state['principalAttoRep'], 18, 'REP')],
 		['Commitment', amount(state['commitmentRawCollateral'], collateral.decimals, collateral.symbol)],
+		...(state['coveredCommitmentRawCollateral'] === undefined || !hasAcceptedPrice(state) ? [] : [['Covered commitment', amount(state['coveredCommitmentRawCollateral'], collateral.decimals, collateral.symbol)] as const]),
 		['Health factor', capitalHealthText(state['healthFactorBps'])],
 		['Withdrawable', amount(state['withdrawableAttoRep'], 18, 'REP')],
 		['Credited fees awaiting claim', amount(state['unclaimedFeesRawCollateral'], collateral.decimals, collateral.symbol)],
@@ -73,17 +65,16 @@ const unclaimedAuctionBidsMetric = (state: Readonly<Record<string, unknown>>): R
 	return [['Unclaimed auction bids', `${exactNumber(bids)} · ${lots}`]]
 }
 
-/** One universe ledger's aggregate: pledged principal, commitment and the share of it that is healthy. */
+/** One universe ledger's aggregate: pledged principal, commitment and the part of it that REP covers. */
 export const underwriterLedgerSummary = (state: Readonly<Record<string, unknown>>, ownerCount: unknown): string => {
 	const collateral = collateralUnit(state)
 	const owners = integer(String(ownerCount ?? ''))
-	const acceptedPrice = integer(state['acceptedPrice'])
-	const hasAcceptedPrice = acceptedPrice !== undefined && acceptedPrice !== '0'
+	const accepted = hasAcceptedPrice(state)
 	return [
 		`${amount(state['pledgedAttoRep'], 18, 'REP')} pledged`,
 		`${amount(state['commitmentRawCollateral'], collateral.decimals, collateral.symbol)} committed`,
-		`${amount(state['healthyCommitmentRawCollateral'], collateral.decimals, collateral.symbol)} healthy${hasAcceptedPrice ? ' at the last accepted conservative price' : ''}`,
-		!hasAcceptedPrice ? 'No accepted price' : `${exactUnit(acceptedPrice, collateralPriceDecimals(collateral.decimals), `REP/${collateral.symbol}`)} accepted · ${state['priceValid'] === true ? 'price fresh' : 'price expired'}`,
+		...(accepted ? [`${amount(state['coveredCommitmentRawCollateral'], collateral.decimals, collateral.symbol)} covered at the last accepted conservative price`] : []),
+		!accepted ? 'No accepted price' : `${amount(state['acceptedPrice'], collateralPriceDecimals(collateral.decimals), `REP/${collateral.symbol}`)} accepted · ${state['priceValid'] === true ? 'price fresh' : 'price expired'}`,
 		...(owners === undefined ? [] : [`${exactNumber(owners)} ${owners === '1' ? 'owner' : 'owners'}`]),
 	].join(' · ')
 }
@@ -95,7 +86,6 @@ const capitalEventTitles: Readonly<Record<string, string>> = {
 	FreePrincipalPledged: 'Free principal pledged',
 	EarningsClaimed: 'Earnings claim',
 	RepairAuctionBidClaimed: 'Auction bid claimed',
-	RepairAuctionBidIsolated: 'Auction bid isolated',
 }
 
 /** An owner's own ledger event with REP in REP and commitment in the ledger's collateral; undefined for any other event. */
@@ -111,48 +101,18 @@ export const capitalEventPresentation = (item: Readonly<Record<string, unknown>>
 		CommitmentAuthorized: () => `position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])} · target health ${capitalHealthText(data['targetHealthFactorBps'])}`,
 		FreePrincipalPledged: () => `${amount(data['amountAttoRep'], 18, 'REP')} pledged to position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])}`,
 		EarningsClaimed: () => commitment(data['amountRawCollateral']),
-		RepairAuctionBidIsolated: () => `bid ${integer(data['bidId']) ?? '—'} held separately in position ${integer(data['positionId']) ?? '—'} during liquidation`,
 		RepairAuctionBidClaimed: () => `bid ${integer(data['bidId']) ?? '—'} claimed into position ${integer(data['positionId']) ?? '—'} · ${amount(data['principal'], 18, 'REP')} principal · ${commitment(data['commitment'])} commitment`,
 	}
 	return { title, summary: summaries[String(item['event_name'])]?.() ?? title }
 }
 
-const liquidationTitles: Readonly<Record<string, string>> = {
-	CommitmentTakenOver: 'Commitment take-over',
-	UnbackedCommitmentRemoved: 'Unbacked commitment removal',
-	ReportOperationAttempted: 'Report operation',
-}
-
-export const liquidationTitle = (item: Readonly<Record<string, unknown>>): string => liquidationTitles[String(item['event_name'] ?? '')] ?? String(item['event_name'] ?? 'Capital event')
-
-/**
- * A take-over, removal of unbacked commitment or report operation with the attribution the chain supports: the universe of its ledger
- * and the owners of the positions it names. None of them belongs to a single question pool.
- */
-export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { universe: showUniverse = true }: { readonly universe?: boolean } = {}): string => {
+/** A report operation with the attribution the chain supports: its sponsor and the universe of its ledger, never a question pool. */
+export const reportOperationSummary = (item: Readonly<Record<string, unknown>>, { universe: showUniverse = true }: { readonly universe?: boolean } = {}): string => {
 	const data = isPlainRecord(item['event_data']) ? item['event_data'] : {}
-	const collateral = collateralUnit(item)
 	const universe = integer(item['universe_id'])
-	const owner = (id: unknown, address: unknown): string | undefined => {
-		const position = integer(id)
-		if (position === undefined) return undefined
-		return `position ${position} (${account(address) ?? 'owner unresolved'})`
-	}
-	let parts: ReadonlyArray<string | undefined>
-	switch (item['event_name']) {
-		case 'CommitmentTakenOver':
-			parts = [[owner(data['sourceId'], item['source_owner']), owner(data['receiverId'], item['receiver_owner'])].filter(part => part !== undefined).join(' → '), `${amount(data['commitment'], collateral.decimals, collateral.symbol)} commitment`, `${amount(data['takeoverRewardAttoRep'], 18, 'REP')} takeover reward`]
-			break
-		case 'UnbackedCommitmentRemoved':
-			parts = [owner(data['positionId'], item['source_owner']), `${amount(data['removedCommitment'], collateral.decimals, collateral.symbol)} commitment removed`]
-			break
-		case 'ReportOperationAttempted':
-			parts = [`report ${integer(data['reportId']) ?? '—'} operation ${integer(data['operationIndex']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed']
-			break
-		default:
-			parts = []
-	}
-	return [...parts, universe === undefined || !showUniverse ? undefined : `universe ${shortIdentifier(universe, 9, 6)}`].filter((part): part is string => part !== undefined && part !== '').join(' · ') || 'Capital evidence unavailable'
+	return [`report ${integer(data['reportId']) ?? '—'} operation ${integer(data['operationIndex']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed', ...(universe === undefined || !showUniverse ? [] : [`universe ${shortIdentifier(universe, 9, 6)}`])].join(
+		' · ',
+	)
 }
 
 /**

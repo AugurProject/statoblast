@@ -7,7 +7,7 @@ import { decodeStoredValue, isStoredRecord } from '@zoltar/ui-core-shared/lib/st
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { statoblastDisplayCache } from './statoblastPageCache.js'
 import { getInfraContractAddresses } from './deploymentHelpers.js'
-import { requireCanonicalSecurityPool, securityPoolReadClient, verifyUnderwriterLedgerClone, verifyCapitalModuleClone, verifyFeeStreamsClone, verifySecurityPoolClone } from './securityPool.js'
+import { requireCanonicalSecurityPool, securityPoolReadClient, verifyUnderwriterLedgerClone, verifyCommitmentIndexClone, verifyFeeStreamsClone, verifySecurityPoolClone } from './securityPool.js'
 import { requireAddressValue } from './decoders.js'
 
 const custodyAbi = parseAbi([
@@ -43,14 +43,14 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 	verifyBoundCloneCode(await client.getCode({ address: snapshot.controller, blockNumber }), boundCloneRuntimeCode(infrastructure.securityPoolForkCoordinatorImplementation, forkBindings), 'fork contract')
 	const auction = snapshot.auction
 	if (auction !== undefined) {
-		await verifyAuctionCapitalCustody(client, securityPool, snapshot.underwriterLedger, blockNumber)
-		await verifyUnderwriterLedgerClone(client, securityPool, snapshot.underwriterLedger, universeId, snapshot.repToken, blockNumber)
 		// The auction clone binds its fork coordinator, pool, branch, sale terms, underwriter ledger and the pool's lot economics to the shared implementation.
 		const [minimumCommitmentRawCollateral, securityMultiplierBps] = await Promise.all([
 			client.readContract({ abi: custodyAbi, address: securityPool, functionName: 'minimumCommitmentRawCollateral', blockNumber }),
 			client.readContract({ abi: custodyAbi, address: securityPool, functionName: 'statoblastSecurityMultiplierBps', blockNumber }),
 		])
 		if (typeof minimumCommitmentRawCollateral !== 'bigint' || typeof securityMultiplierBps !== 'bigint') throw new Error(auctionErrors.auctionNotVerified)
+		await verifyAuctionCapitalCustody(client, securityPool, snapshot.underwriterLedger, securityMultiplierBps, blockNumber)
+		await verifyUnderwriterLedgerClone(client, securityPool, snapshot.underwriterLedger, universeId, snapshot.repToken, blockNumber)
 		const auctionBindings = repairAuctionCloneBindings({
 			forkAuthority: snapshot.controller,
 			securityPool,
@@ -76,7 +76,7 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 export function validateAuctionClaimBatch(latest: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>>, reviewed: readonly bigint[]) {
 	buildSecurityPoolAuctionClaimAllRequest(latest, latest.claimableBidIds)
 	const eligible = new Set(latest.claimableBidIds)
-	if (securityPoolAuctionClaimBatch(reviewed).bidIds.some(id => !eligible.has(id))) throw new Error(latest.auction?.mergeReason ?? auctionErrors.auctionChanged)
+	if (securityPoolAuctionClaimBatch(reviewed).bidIds.some(id => !eligible.has(id))) throw new Error(auctionErrors.auctionChanged)
 }
 
 function decodeAuctionBid(value: unknown): SecurityPoolAuctionBid | undefined {
@@ -96,7 +96,6 @@ function decodeAuctionBid(value: unknown): SecurityPoolAuctionBid | undefined {
 			position: position && {
 				principalAttoRep: position.bigint('principalAttoRep'),
 				commitmentRawCollateral: position.bigint('commitmentRawCollateral'),
-				liquidationStarted: position.bigint('liquidationStarted'),
 				earnedRawCollateral: position.bigint('earnedRawCollateral'),
 			},
 		}
@@ -143,7 +142,7 @@ export function securityPoolAuctionCache(profile: NetworkProfile, pool: Address,
 }
 
 /** Delegate and accounting contracts can spend or mutate deposited capital. */
-async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Address, underwriterLedger: Address, blockNumber: bigint) {
+async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Address, underwriterLedger: Address, securityMultiplierBps: bigint, blockNumber: bigint) {
 	const read = (address: Address, functionName: string) => client.readContract({ abi: custodyAbi, address, functionName, blockNumber })
 	const [lifecycle, index, fees, capitalSettlement, poolSettlement, auctionImplementation] = await Promise.all([
 		read(underwriterLedger, 'underwriterOperationsDelegate'),
@@ -163,7 +162,7 @@ async function verifyAuctionCapitalCustody(client: ReadClient, securityPool: Add
 	if (getAddress(requireAddressValue(lifecycle, 'pool setup contract')) !== getAddress(infrastructure.securityPoolUnderwriterOperationsDelegate)) throw new Error(auctionErrors.collateralContractMismatch)
 	const collateralToken = requireAddressValue(await read(securityPool, 'collateralToken'), 'collateral token')
 	await Promise.all([
-		verifyCapitalModuleClone(client, requireAddressValue(index, 'pool capacity contract'), infrastructure.securityPoolCommitmentIndexImplementation, underwriterLedger, 'pool capacity contract', blockNumber),
+		verifyCommitmentIndexClone(client, requireAddressValue(index, 'pool capacity contract'), infrastructure.securityPoolCommitmentIndexImplementation, underwriterLedger, securityMultiplierBps, blockNumber),
 		verifyFeeStreamsClone(client, securityPool, requireAddressValue(fees, 'pool fees contract'), underwriterLedger, blockNumber),
 		client
 			.getCode({ address: requireAddressValue(poolSettlement, 'pool operations contract'), blockNumber })

@@ -103,7 +103,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	test('purchases above healthy capacity fail atomically', async () => {
 		await fixture.prepare()
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
-		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds covered capacity')
 		expect((await questionState()).outcomeSupplyAttoShares).toBe(0n)
 		expect(await outstanding('purchase')).toBe(0n)
 	})
@@ -238,6 +238,9 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		await fixture.refreshPrice()
 		const before = await questionState()
+		const burned = () => fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'pendingBurnCash' })
+		// Holding fees of the months without a price were burned.
+		const burnedBefore = await burned()
 		const reportBlock = (await fixture.owner().getBlockNumber()) + 1n
 		const game = await report(fixture.owner(), 1)
 		const after = await questionState()
@@ -256,10 +259,15 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await report(fixture.other(), 2, 200n * unit)
 		expect((await questionState()).resolutionFeeCharged).toBe(true)
 		expect(await outstanding('resolution')).toBeLessThanOrEqual(charged)
-		// Undisputed finality comes before the stream ends; the fee keeps vesting and nothing is burned.
+		// Undisputed finality comes before the stream ends; the fee keeps vesting. A price each month keeps it all earned.
+		const end = await fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
+		while ((await fixture.owner().getBlock()).timestamp + 25n * 86_400n < end) {
+			await fixture.base.mockWindow.advanceTime(25n * 86_400n)
+			await fixture.refreshPrice()
+		}
 		await mature(game)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
-		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'pendingBurnCash' })).toBe(0n)
+		expect(await burned()).toBe(burnedBefore)
 		await fixture.base.mockWindow.advanceTime(securityPoolEconomics.resolutionFeePeriod)
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'checkpoint' }))
 		expect(await outstanding('resolution')).toBe(0n)

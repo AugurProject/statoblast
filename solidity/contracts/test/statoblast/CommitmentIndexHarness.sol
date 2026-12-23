@@ -55,19 +55,17 @@ contract CommitmentIndexHarness {
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
 	uint256 public reducedCommitment;
-	uint96 public positionIdToReprice;
 	uint256 public unassignedRawCollateral;
 	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
-		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
+		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this), uint256(10_500))));
 		index.initialize();
 	}
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
-		uint256 started;
 		uint256 paidRep;
 		uint256 paidEth;
 	}
@@ -75,7 +73,7 @@ contract CommitmentIndexHarness {
 	function positionSnapshots(uint96 count) external view returns (PositionSnapshot[] memory snapshots) {
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
-			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
+			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), paidRep[id], paidFeesRawCollateral[id]);
 		}
 	}
 
@@ -104,12 +102,6 @@ contract CommitmentIndexHarness {
 	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
 		index.updatePosition(id, rep, commitment, price);
 	}
-	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external returns (uint96) {
-		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment);
-	}
-	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external {
-		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, minimumCommitment);
-	}
 	function request(uint96 id) external {
 		index.requestReduction(id, 0, 1);
 	}
@@ -119,22 +111,8 @@ contract CommitmentIndexHarness {
 	function requestWithMinimum(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external {
 		index.requestReduction(id, targetCommitment, minimumCommitment);
 	}
-	function recordObservation(uint256 price) external {
-		index.recordObservation(price, price, 0);
-	}
-	function recordObservationTwice(uint256 first, uint256 second) external {
-		index.recordObservation(first, first, 0);
-		index.recordObservation(second, second, 0);
-	}
-	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.updatePosition(id, rep, commitment, price);
-		index.clearLiquidation(id);
-	}
-	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.removeUnbackedCommitment(id, price, multiplier, minimumCommitment, demand, target, ownerExit);
-	}
-	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+	function credit(uint256 amountRawCollateral, uint256 demand, uint256 price) external {
+		unassignedRawCollateral += index.creditFees(amountRawCollateral, demand, price);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.tryExecuteReduction(price, demand, 0));
@@ -145,15 +123,14 @@ contract CommitmentIndexHarness {
 	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;
 		reducedCommitment += result.commitment;
-		positionIdToReprice = result.positionIdToReprice;
 	}
 	function claim(uint96 id) external {
 		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);
 		paidRep[id] += rep;
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
-	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
+	function creditAndClaim(uint256 amountRawCollateral, uint256 demand, uint256 price, uint96[3] calldata ids) external {
+		unassignedRawCollateral += index.creditFees(amountRawCollateral, demand, price);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

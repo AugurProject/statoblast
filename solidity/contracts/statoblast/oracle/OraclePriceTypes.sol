@@ -33,7 +33,7 @@ enum PriceReportRejectionReason {
 	RepBudgetInsufficient,
 	NotNewer,
 	Stale,
-	ZeroLiquidationPrice
+	ZeroPrice
 }
 
 interface IStoredOpenOracleGame {

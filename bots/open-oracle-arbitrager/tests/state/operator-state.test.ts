@@ -48,7 +48,7 @@ const fixed = {
 } as const
 
 test('presents signer contention as a Settings action even when polling is also failing or deployment is missing', () => {
-	const message = signerLockConflictMessage(new ExecutionSignerLockHeldError('Signer', '{"bot":"liquidator"}', '/protected/lock'))
+	const message = signerLockConflictMessage(new ExecutionSignerLockHeldError('Signer', '{"bot":"chaos-bot"}', '/protected/lock'))
 	const state = operatorStateFixture({ paused: true, lastError: message, lastPollFailureAt: '2026-10-01T00:00:00.000Z', nextRetryAt: '2026-10-01T00:01:00.000Z' })
 	const snapshot = publicOperatorSnapshot({ ...operatorSnapshot(state, strategy(), submission, connectivity, fixed), marketAvailability: { kind: 'missing-deployment', chainId: 1, contracts: [] } })
 	expect(snapshot.lastError).toBe(message)

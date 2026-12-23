@@ -1,5 +1,5 @@
 import { requiredArrayItem } from '../../../browser/api-decoding.ts'
-import { demoUnderwriterLedgers, demoCapitalPositions, demoFeeEconomics, demoLiquidations, demoQuestionFeeStreams } from './capital-fixtures.ts'
+import { demoUnderwriterLedgers, demoCapitalPositions, demoFeeEconomics, demoReportOperations, demoQuestionFeeStreams } from './capital-fixtures.ts'
 import { demoHash } from './chain-fixtures.ts'
 import type { DemoEnvironment } from './environment.ts'
 
@@ -114,7 +114,7 @@ export const demoOperations = (env: DemoEnvironment, chainId: string, atBlock?: 
 		underwriterLedgers: demoUnderwriterLedgers(asOf.blockNumber),
 		capitalPositions: demoCapitalPositions(asOf.blockNumber),
 		capitalPositionTotal: 3,
-		recentLiquidations: demoLiquidations(asOf.blockNumber),
+		recentReportOperations: demoReportOperations(asOf.blockNumber),
 		feeEconomics: demoFeeEconomics(asOf.blockNumber),
 		questionFeeStreams: demoQuestionFeeStreams(asOf.blockNumber),
 		pagination: { poolTotal: 1, poolHasMore: false },

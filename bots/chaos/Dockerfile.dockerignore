@@ -42,8 +42,6 @@ shared/*/ts/**/*.d.ts.map
 !bots/chaos/
 !bots/
 !bots/chaos/package.json
-!bots/liquidator/
-!bots/liquidator/package.json
 !bots/open-oracle-arbitrager/
 !bots/open-oracle-arbitrager/package.json
 !bots/shared/

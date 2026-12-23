@@ -16,7 +16,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 
-/// @notice Runs owner operations, price acceptance and takeovers by delegatecall in the underwriter ledger’s storage.
+/// @notice Runs owner operations, price acceptance and auction claims by delegatecall in the underwriter ledger’s storage.
 /// @dev Direct mutations are rejected; ledger wrappers authorize owners and authenticate accounting callers.
 contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
@@ -25,17 +25,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	modifier onlyDelegateCall() {
 		require(address(this) != implementation, 'Only capital delegatecall');
 		_;
-	}
-
-	struct TakeoverPlan {
-		uint256 commitment;
-		uint256 debit;
-		uint256 reward;
-		uint256 freePrincipal;
-		uint256 receiverPrincipalAttoRep;
-		uint256 receiverCommitment;
-		uint256 receiverMaxPrice;
-		uint256 remainingMaxPrice;
 	}
 
 	/// @dev The ledger checkpoints accrued fees and settles the owner first.
@@ -52,16 +41,13 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
-	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
+	/// reporting and a fresh, nonzero report), and checkpointed accrued fees at the old price.
 	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
-		liquidationPrice = OraclePriceMath.liquidationPrice(price, uncertainty);
 		priceValidUntil = validUntil;
-		// Child reports can fund the fork auction before capital activation.
-		// Imported positions have no operating health history until imports seal.
-		if (!importing) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
+		feesEarnedUntil = validUntil + FEE_PRICE_GRACE;
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
@@ -84,12 +70,11 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		require(rep >= _requiredRep(ownerAddress, commitment, health, multiplier), 'Chosen health target unmet');
 		totalFreeAttoRep -= owner.freeAttoRep;
 		owner.freeAttoRep = 0;
-		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
 		if (id == 0) {
-			id = commitmentIndex.create(ownerAddress, rep, commitment, maxPrice);
+			id = commitmentIndex.create(ownerAddress, rep, commitment, CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier));
 			owner.positionId = id;
 		} else {
-			_replaceAndClear(id, rep, commitment, maxPrice);
+			_replace(id, rep, commitment);
 		}
 		// Keeping the commitment adds no exposure.
 		if (!useReport && commitment > oldCommitment) feed.validateExposure();
@@ -97,18 +82,15 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @notice Move all of an owner's free REP into the position that just received winning auction lots.
-	/// @dev Free REP stays outside an already triggered auction.
 	function _pledgeFreePrincipal(address ownerAddress) private {
 		Owner storage owner = owners[ownerAddress].account;
 		uint96 id = owner.positionId;
-		if (commitmentIndex.liquidationStarted(id) != 0) return;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 free = owner.freeAttoRep;
 		uint256 rep = position.rep + free;
-		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, position.commitment, securityMultiplierBps());
 		owner.freeAttoRep = 0;
 		totalFreeAttoRep -= free;
-		_replaceAndClear(id, rep, position.commitment, maxPrice);
+		_replace(id, rep, position.commitment);
 		emit FreePrincipalPledged(ownerAddress, id, free, rep, position.commitment);
 	}
 
@@ -125,13 +107,11 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			require(owner.positionId != 0 && ownerAddress != forkAuthority(), 'Insufficient owner principal');
 			_requireOpen();
 			require(isPriceValid(), 'Capital price stale');
-			require(commitmentIndex.healthyCommitment(conservativePrice) >= demandRawCollateral, 'Security pool backing insufficient');
+			// The position keeps its whole commitment covered, so pool coverage cannot fall. Another owner's shortfall must not block this one.
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(owner.positionId);
 			uint256 multiplier = securityMultiplierBps();
 			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(ownerAddress, position.commitment, _target(owner), multiplier), 'Owner collateral too low');
-			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
-			// A zero commitment prices at the maximum, so it also clears the liquidation.
-			_replaceAndClear(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
+			_replace(owner.positionId, position.rep - pledged, position.commitment);
 		}
 		repToken().safeTransfer(recipient, amount);
 		emit PrincipalWithdrawn(ownerAddress, recipient, amount);
@@ -149,112 +129,12 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		emit EarningsClaimed(ownerAddress, collateralFees);
 	}
 
-	function removeUnbackedCommitment(uint96 id, uint256 targetCommitment, bool ownerExit) external onlyDelegateCall returns (uint256 removed) {
-		// The ledger passes only the caller's own live position, never the unclaimed auction position.
-		SecurityPoolCommitmentIndex.UnbackedRemoval memory result = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, securityMultiplierBps(), minimumCommitmentRawCollateral(), demandRawCollateral, targetCommitment, ownerExit);
-		removed = result.removed;
-		_recordUnbackedRemoval(id, result);
-	}
-
-	/// @dev The ledger has checkpointed earnings. The index first removes
-	/// unbacked commitment within spare capacity and records the takeover reward before
-	/// returning a quote. Only after checking receiver consent and backing do we
-	/// transfer the position and reconcile free REP. A failed bound
-	/// reverts the removal and reward record with the transfer.
-	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external onlyDelegateCall returns (uint96 receiverId) {
-		uint256 multiplier = securityMultiplierBps();
-		uint256 minimumCommitment = minimumCommitmentRawCollateral();
-		(SecurityPoolCommitmentIndex.UnbackedRemoval memory removal, SecurityPoolCommitmentIndex.Account memory source, uint256 transferredCommitment, uint256 takeoverReward, uint256 sourceDebitAttoRep) = commitmentIndex.takeover({ id: id, auctionPositionId: unclaimedAuctionPosition.positionId, receiver: receiverOwner, requested: commitment, minimumCommitment: minimumCommitment, demand: demandRawCollateral, multiplier: multiplier });
-		require(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum');
-		_recordUnbackedRemoval(id, removal);
-		// A removal that alone repairs the source leaves nothing to take over.
-		if (transferredCommitment == 0) return 0;
-		_creditOwner(receiverOwner);
-		Owner storage receiver = owners[receiverOwner].account;
-		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, source.batch, bounds, allowUnspecifiedEpoch);
-		TakeoverPlan memory plan;
-		plan.commitment = transferredCommitment;
-		plan.debit = sourceDebitAttoRep;
-		plan.reward = takeoverReward;
-		plan.freePrincipal = receiver.freeAttoRep;
-		_checkAndPriceTransfer(plan, source, receiverOwner, existing, maximumOwnAttoRep, multiplier, minimumCommitment, bounds);
-		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
-		_reconcilePrincipal(receiver, source.owner, plan);
-		emit CommitmentTakenOver(id, receiverId, plan.commitment, plan.reward);
-	}
-
-	/// @dev Price both post-transfer positions before the first index write
-	/// that moves commitment. A receiver pledges all idle REP plus the reward.
-	function _checkAndPriceTransfer(TakeoverPlan memory plan, SecurityPoolCommitmentIndex.Account memory source, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, uint256 maximumOwnAttoRep, uint256 multiplier, uint256 minimumCommitment, TakeoverBounds calldata bounds) private view {
-		require(plan.freePrincipal <= maximumOwnAttoRep, 'Receiver consent exceeded');
-		plan.receiverCommitment = existing.commitment + plan.commitment;
-		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
-		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
-		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
-		require(plan.receiverCommitment >= minimumCommitment, 'Receiver commitment below minimum');
-		plan.remainingMaxPrice = CapitalMath.maximumHealthyPriceOf(source.rep - plan.debit, source.commitment - plan.commitment, multiplier);
-		require(plan.receiverPrincipalAttoRep <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit');
-		require(plan.receiverCommitment <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit');
-		plan.receiverMaxPrice = CapitalMath.maximumHealthyPriceOf(plan.receiverPrincipalAttoRep, plan.receiverCommitment, multiplier);
-	}
-
-	/// @dev The source debit funds the reward. A full exit returns the excess
-	/// to the source owner. Only idle principal enters or leaves totalFreeAttoRep.
-	function _reconcilePrincipal(Owner storage receiver, address sourceOwner, TakeoverPlan memory plan) private {
-		receiver.freeAttoRep -= plan.freePrincipal;
-		totalFreeAttoRep -= plan.freePrincipal;
-		uint256 returnedPrincipalAttoRep = plan.debit - plan.reward;
-		owners[sourceOwner].account.freeAttoRep += returnedPrincipalAttoRep;
-		totalFreeAttoRep += returnedPrincipalAttoRep;
-	}
-
-	/// @dev Check the signed assumptions against the settled receiver and the
-	/// source batch after removing unbacked commitment. Only sponsored operations
-	/// can omit the epoch.
-	function _checkedReceiver(Owner storage receiver, uint96 sourceBatch, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
-		require(acceptedPriceEpoch == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
-		require(_target(receiver) == bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed');
-		require(sourceBatch == bounds.expectedSourceBatch, 'Takeover source batch changed');
-		uint96 receiverId = receiver.positionId;
-		if (receiverId != 0) {
-			require(commitmentIndex.liquidationStarted(receiverId) == 0, 'Liquidation active');
-			existing = commitmentIndex.accountOf(receiverId);
-			require(existing.batch == sourceBatch || existing.batch == 0, 'Receiver reduction differs');
-		}
-	}
-
-	/// @dev The split or merge debits the full source amount. Immediately replace
-	/// the receiver's backing with its prior REP, idle principal and reward.
-	/// The caller credits any excess debit back to the source as free principal.
-	function _transferTakeoverPosition(uint96 id, Owner storage receiver, TakeoverPlan memory plan, address receiverOwner, uint256 minimumCommitment) private returns (uint96 receiverId) {
-		receiverId = receiver.positionId;
-		if (receiverId == 0) {
-			receiverId = commitmentIndex.transferToNewPosition(id, receiverOwner, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
-			receiver.positionId = receiverId;
-		} else {
-			commitmentIndex.transferToExistingPosition(id, receiverId, plan.debit, plan.commitment, plan.remainingMaxPrice, plan.receiverMaxPrice, minimumCommitment);
-		}
-		// _checkedReceiver ruled out distress before the merge. The new
-		// threshold applies from now, never to the receiver's earlier history.
-		commitmentIndex.updatePosition(receiverId, plan.receiverPrincipalAttoRep, plan.receiverCommitment, plan.receiverMaxPrice);
-		commitmentIndex.clearLiquidation(receiverId);
-	}
-
-	function _recordUnbackedRemoval(uint96 id, SecurityPoolCommitmentIndex.UnbackedRemoval memory result) private {
-		if (result.removed == 0) return;
-		owners[result.owner].account.freeAttoRep += result.freedRep;
-		totalFreeAttoRep += result.freedRep;
-		emit UnbackedCommitmentRemoved(id, result.removed);
-	}
-
 	function _requiredRep(address ownerAddress, uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {
 		return CapitalMath.requiredRepOf(commitment, ownerConservativePrice(ownerAddress), multiplier, health);
 	}
 
-	/// @dev Permissionless claims must not combine different liquidation prices,
-	/// clocks or rewards. A distressed bid with an existing owner position, or any
-	/// bid whose owner position is liquidating, gets its own active leaf until a
-	/// later claim can safely join the remainder.
+	/// @dev Anyone may claim. A bid's lots join the bidder's position at once: pooled REP covers at least as much
+	/// commitment as two separate positions would.
 	function claimBid(uint256 bidId) external onlyDelegateCall returns (uint96) {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital.BidPosition memory bid = _repairAuction(forkAuthority(), universeId()).claimBid(bidId);
@@ -262,35 +142,13 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		require(bidder != address(0), 'Auction bid missing');
 		OwnerState storage state = owners[bidder];
 		Owner storage account = state.account;
-		uint96 isolated = isolatedBidPosition[bidId];
-		if (bid.claimed && isolated == 0) return account.positionId;
-		if (bid.filledLots == 0) {
-			state.unclaimedRepairAuctionBids -= 1;
-			return account.positionId;
-		}
+		if (bid.claimed) return account.positionId;
+		state.unclaimedRepairAuctionBids -= 1;
+		if (bid.filledLots == 0) return account.positionId;
 		_creditOwner(bidder);
 		require(!state.forkChoiceExported, 'Auction bidder already exported');
-		bool forked = zoltar().getForkTime(universeId()) != 0;
-		uint96 source;
-		uint256 principal;
-		uint256 commitment;
-		// Lots cannot join a liquidating owner position before a fork. They wait in their own
-		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
-		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.liquidationStarted(account.positionId) != 0;
-		if (isolated == 0) {
-			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
-			// Lots wait if the owner is liquidating, or if distressed lots would join an existing position.
-			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
-			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
-		} else {
-			bool mustWait = ownerLiquidating || (!forked && commitmentIndex.liquidationStarted(isolated) != 0);
-			if (mustWait) return isolated;
-			source = isolated;
-			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
-		}
-		state.unclaimedRepairAuctionBids -= 1;
-		// A takeover can have emptied an isolated position, leaving only its fees to claim.
-		if (commitment != 0) _joinOwnerPosition(bidder, source, principal, commitment, forked);
+		(uint96 source, uint256 principal, uint256 commitment) = _claimWinningLots(account, bid.filledLots);
+		_joinOwnerPosition(bidder, source, principal, commitment);
 		emit RepairAuctionBidClaimed(bidId, bidder, account.positionId, principal, commitment);
 		return account.positionId;
 	}
@@ -303,38 +161,14 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		return (auctionPosition.positionId, filledLots * auctionPosition.repPerLot, filledLots * auctionPosition.commitmentPerLot);
 	}
 
-	/// @dev Move distressed lots into their own position. The bid stays unclaimed until that auction ends.
-	function _isolateBid(uint256 bidId, address bidder, uint96 source, uint256 principal, uint256 commitment) private returns (uint96 isolated) {
-		isolated = commitmentIndex.moveRepairAuctionShare(source, bidder, 0, principal, commitment, 0);
-		isolatedBidPosition[bidId] = isolated;
-		emit RepairAuctionBidIsolated(bidId, bidder, isolated);
-	}
-
-	/// @dev Collect an isolated position's fees and return what its auction left there.
-	function _settleIsolatedBid(uint256 bidId, Owner storage account, uint96 isolated) private returns (uint256 principal, uint256 commitment) {
-		SecurityPoolCommitmentIndex.Account memory remainder = commitmentIndex.accountOf(isolated);
-		(, uint256 fees, ) = commitmentIndex.claim(isolated);
-		account.feesRawCollateral += fees;
-		delete isolatedBidPosition[bidId];
-		return (remainder.rep, remainder.commitment);
-	}
-
-	/// @dev Merge a bid's backing into its owner's position. An owner without one adopts an isolated
-	/// position as it stands; lots from the unclaimed auction position open a new position.
-	function _joinOwnerPosition(address bidder, uint96 source, uint256 principal, uint256 commitment, bool forked) private {
+	/// @dev Merge a bid's backing into its owner's position, or open one.
+	function _joinOwnerPosition(address bidder, uint96 source, uint256 principal, uint256 commitment) private {
 		Owner storage account = owners[bidder].account;
 		uint96 existing = account.positionId;
-		// Invariant guard: before a fork, claimBid already parks lots aimed at a liquidating owner
-		// position, so this cannot fail. It keeps a future caller from merging into a live auction.
-		require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
-		if (existing == 0 && source != unclaimedAuctionPosition.positionId) {
-			account.positionId = source;
-		} else {
-			SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existing);
-			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
-			account.positionId = commitmentIndex.moveRepairAuctionShare(source, bidder, existing, principal, commitment, maxPrice);
-		}
-		if (account.freeAttoRep != 0 && !forked) _pledgeFreePrincipal(bidder);
+		SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(existing);
+		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(current.rep + principal, current.commitment + commitment, securityMultiplierBps());
+		account.positionId = commitmentIndex.moveRepairAuctionShare(source, bidder, existing, principal, commitment, maxPrice);
+		if (account.freeAttoRep != 0 && zoltar().getForkTime(universeId()) == 0) _pledgeFreePrincipal(bidder);
 	}
 
 	/// @dev Accrue against the pre-claim lot count, then debit only this bid's share.

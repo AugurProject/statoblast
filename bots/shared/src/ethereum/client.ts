@@ -1,5 +1,5 @@
 import { createPublicClient, type Abi, type AbiValue, type Address, type Chain, type PublicClient } from '@zoltar/core-shared/evm/ethereum'
-import { http, RpcError } from './rpc-transport.ts'
+import { RpcError } from './rpc-transport.ts'
 import type { createRpcEndpointPool } from './rpc-resilience.ts'
 
 export {
@@ -8,7 +8,7 @@ export {
 	defineChain,
 } from '@zoltar/core-shared/evm/ethereum'
 export type { PublicActions, PublicClient, WalletClient } from '@zoltar/core-shared/evm/ethereum'
-export { http, RpcError }
+export { RpcError }
 
 export async function readContractAtBlock(client: Pick<PublicClient, 'readContract'>, parameters: { abi: Abi; address: Address; args?: readonly AbiValue[] | undefined; functionName: string }, blockNumber: bigint): Promise<AbiValue | undefined> {
 	return await client.readContract({ ...parameters, blockNumber })

@@ -69,8 +69,8 @@ test.each([
 test('stalled evaluations retain the caller and safe command context without exposing parameters', async () => {
 	const { command, reply } = fixture(1)
 	reply({ method: 'Page.frameStartedLoading', params: { frameId: 'private-frame-content' } })
-	const evaluateLiquidationVault = () => command('Runtime.evaluate', { awaitPromise: false, expression: 'window.sign("private-wallet-value")' }, 'page-session')
-	const outcome = await Promise.allSettled([evaluateLiquidationVault()])
+	const evaluateSecurityPool = () => command('Runtime.evaluate', { awaitPromise: false, expression: 'window.sign("private-wallet-value")' }, 'page-session')
+	const outcome = await Promise.allSettled([evaluateSecurityPool()])
 	if (outcome[0]?.status !== 'rejected' || !(outcome[0].reason instanceof Error)) throw new Error('Expected a stalled evaluation error')
 	expect(outcome[0].reason.message).toContain('request 1, session page-session, awaitPromise false')
 	expect(outcome[0].reason.stack).toContain('devToolsCommands.test.ts:')

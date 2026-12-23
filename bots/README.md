@@ -1,11 +1,10 @@
 # Zoltar operator bots
 
-This directory holds three independent operator services and the code they share. This page owns the behaviour that is identical across them; each bot's own README covers everything else.
+This directory holds two independent operator services and the code they share. This page owns the behaviour that is identical across them; each bot's own README covers everything else.
 
 | Directory | Service | Dashboard |
 | --- | --- | --- |
 | [`chaos/`](./chaos/README.md) | Randomized transaction operator for Zoltar, Statoblast, OpenOracle, and Trading | `http://127.0.0.1:4193` |
-| [`liquidator/`](./liquidator/README.md) | Statoblast security pool liquidation and REP backing management | `http://127.0.0.1:4183` |
 | [`open-oracle-arbitrager/`](./open-oracle-arbitrager/README.md) | OpenOracle dispute arbitrage and third-party settlement | `http://127.0.0.1:4173` |
 | `shared/` | Ethereum, connectivity, quorum, block synchronization, signer gate, dashboard, and transaction-submission primitives | — |
 
@@ -39,27 +38,26 @@ Compose restarts a container only while Docker and the host remain available. A 
 
 ## Environment variables
 
-Operator settings live in each bot's JSON file. The main operator processes use the variables below. The separate liquidator [one-shot settlement finalizer](./liquidator/README.md#one-shot-settlement-finalizer) documents its eight `SETTLEMENT_*` variables separately.
+Operator settings live in each bot's JSON file. The operator processes also use the variables below.
 
 | Variable | Applies to | Default | Effect |
 | --- | --- | --- | --- |
 | `ZOLTAR_CHAOS_CONFIG` | chaos | `bots/chaos/.state/operator.json` | Path of the operator file. |
-| `ZOLTAR_LIQUIDATOR_CONFIG` | liquidator | `bots/liquidator/.state/operator.json` | Path of the operator file. |
 | `OPEN_ORACLE_ARBITRAGER_CONFIG` | arbitrager | `bots/open-oracle-arbitrager/.state/operator.json` | Path of the operator file. |
-| `ZOLTAR_BOT_SIGNER_LOCK_ROOT` | all | `zoltar-bot-locks` under the system temporary directory | Directory of the chain-and-signer lock. See [signer lock](#signer-lock). |
-| `ZOLTAR_BOT_RPC_QUORUM` | all | `1` | `1` or `2`. Supplies the agreement requirement only when the operator file omits `connectivity.rpcQuorum`. Any other value stops settings parsing. |
-| `SCAN_BLOCK_TIME_MS` | all | `12000` on Mainnet and Sepolia; none on other chains | Positive integer. Block interval, in milliseconds, that the scan status log uses to report a scan as lagging. Without a value on another chain, the log reports lag only from the observed head distance. |
-| `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` | all | unset | `true` asserts that a `0.0.0.0` container listener is published only on host loopback. See [dashboard access](#dashboard-access). |
-| `ZOLTAR_BOT_DASHBOARD_PASSWORD` | liquidator, arbitrager | unset | HTTP Basic password for a network-bound dashboard. Chaos ignores it. |
-| `ZOLTAR_BOT_DASHBOARD_PUBLIC_AUTHORITY` | liquidator, arbitrager | unset | Host and port that browsers use to reach a network-bound dashboard. Chaos ignores it. |
+| `ZOLTAR_BOT_SIGNER_LOCK_ROOT` | both | `zoltar-bot-locks` under the system temporary directory | Directory of the chain-and-signer lock. See [signer lock](#signer-lock). |
+| `ZOLTAR_BOT_RPC_QUORUM` | both | `1` | `1` or `2`. Supplies the agreement requirement only when the operator file omits `connectivity.rpcQuorum`. Any other value stops settings parsing. |
+| `SCAN_BLOCK_TIME_MS` | both | `12000` on Mainnet and Sepolia; none on other chains | Positive integer. Block interval, in milliseconds, that the scan status log uses to report a scan as lagging. Without a value on another chain, the log reports lag only from the observed head distance. |
+| `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` | both | unset | `true` asserts that a `0.0.0.0` container listener is published only on host loopback. See [dashboard access](#dashboard-access). |
+| `ZOLTAR_BOT_DASHBOARD_PASSWORD` | arbitrager | unset | HTTP Basic password for a network-bound dashboard. Chaos ignores it. |
+| `ZOLTAR_BOT_DASHBOARD_PUBLIC_AUTHORITY` | arbitrager | unset | Host and port that browsers use to reach a network-bound dashboard. Chaos ignores it. |
 
-The shipped Compose services set `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` and `ZOLTAR_BOT_SIGNER_LOCK_ROOT`. All three services pass `ZOLTAR_BOT_RPC_QUORUM` through from the host for operator files without a saved quorum. None of them forwards `SCAN_BLOCK_TIME_MS`; add it to the service's `environment` to use it in a container.
+The shipped Compose services set `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` and `ZOLTAR_BOT_SIGNER_LOCK_ROOT`. Both services pass `ZOLTAR_BOT_RPC_QUORUM` through from the host for operator files without a saved quorum. Neither forwards `SCAN_BLOCK_TIME_MS`; add it to the service's `environment` to use it in a container.
 
 ## Signer lock
 
 Every bot takes one chain-and-signer lock before it uses a signer, so two processes cannot sign with the same key on the same chain.
 
-- Compose sets `ZOLTAR_BOT_SIGNER_LOCK_ROOT=.state/process-locks` and mounts the fixed `zoltar-bot-signer-locks` volume there. The chaos, liquidator, and arbitrager containers on one Docker host therefore share one lock, even across Compose project names.
+- Compose sets `ZOLTAR_BOT_SIGNER_LOCK_ROOT=.state/process-locks` and mounts the fixed `zoltar-bot-signer-locks` volume there. The chaos and arbitrager containers on one Docker host therefore share one lock, even across Compose project names.
 - A direct Bun process uses `ZOLTAR_BOT_SIGNER_LOCK_ROOT` when it is set to a non-empty path (an operator-owned directory with mode `0700`), otherwise a `zoltar-bot-locks` directory under the system temporary directory.
 - Processes that share a signer must resolve the same lock root. The lock does not fence another host: use one signer per host or add an external lease.
 - Any manually created container must mount `zoltar-bot-signer-locks` at `.state/process-locks`.
@@ -85,7 +83,7 @@ Each dashboard controls signer and execution settings. Do not publish one on a p
 
 - **Native loopback.** `runtime.uiHost: "127.0.0.1"` needs no password.
 - **Shipped Compose service.** The process listens on the container interface while Docker publishes the port only on host loopback, and `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED=true` asserts that pairing. No password is required. Connect from another machine through a trusted tunnel to the host rather than changing the port binding.
-- **Network-bound listener (liquidator and arbitrager only).** With `runtime.uiHost: "0.0.0.0"` and no loopback assertion, startup requires `ZOLTAR_BOT_DASHBOARD_PASSWORD` of at least 16 characters and `ZOLTAR_BOT_DASHBOARD_PUBLIC_AUTHORITY`. Set the authority to the exact browser authority, including the port when the browser URL includes one, for example `10.0.0.4:4183`. For a custom container, remove `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` and pass both variables explicitly. The browser's HTTP Basic prompt uses username `operator` and that password.
+- **Network-bound listener (arbitrager only).** With `runtime.uiHost: "0.0.0.0"` and no loopback assertion, startup requires `ZOLTAR_BOT_DASHBOARD_PASSWORD` of at least 16 characters and `ZOLTAR_BOT_DASHBOARD_PUBLIC_AUTHORITY`. Set the authority to the exact browser authority, including the port when the browser URL includes one, for example `10.0.0.4:4173`. For a custom container, remove `ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED` and pass both variables explicitly. The browser's HTTP Basic prompt uses username `operator` and that password.
 - **Chaos.** The chaos dashboard has no password. A `0.0.0.0` listener starts only with the loopback assertion; keep it loopback-only or behind an access-controlled encrypted tunnel.
 
 Basic authentication protects access but does not encrypt the private key or settings in transit. Keep a network-bound listener on a trusted network or behind an authenticated TLS proxy. Mutating requests must also be same-origin and arrive on the loopback or configured authority, and JSON request bodies are capped at 1 MiB.
@@ -96,7 +94,7 @@ Loopback RPC URLs refer to the container itself, so use a container-reachable RP
 
 ## Shared configuration sections
 
-All three operator files use these two sections. A key without a default is required.
+Both operator files use these two sections. A key without a default is required.
 
 ### `connectivity`
 
@@ -117,7 +115,7 @@ All three operator files use these two sections. A key without a default is requ
 
 ## Independent market consensus
 
-The liquidator and the arbitrager use the same market observer as an off-chain manipulation guard for the REP/ETH price. The guarded estimate never replaces an on-chain price in protocol arithmetic and never authorizes a transaction by itself.
+The arbitrager uses a market observer as an off-chain manipulation guard for the REP/ETH price. The guarded estimate never replaces an on-chain price in protocol arithmetic and never authorizes a transaction by itself.
 
 ### Centralized exchange sources
 
@@ -136,7 +134,7 @@ The observer uses CCXT's public unified `fetchTicker` and `fetchOrderBook` APIs;
 
 Only configure symbols verified on that venue. The example names illustrate the schema and do not assert that a venue currently lists REP, or that its `REP` book settles the token the bot prices. Operators must also verify that each configured ticker represents the declared REP contract.
 
-The declared REP contract is the selected network's genesis REP. On the Ethereum mainnet deployment that is the Augur fork child token `0xCf6A0A7826fa124B7705d6f3c675eAD76f1e540D` (`REPv2_Yes_1`), not REPv2 `0x221657776846890989a759BA2973e427DfF5C9bB`. Set `ZOLTAR_BOT_VERIFIED_MARKETS` to a comma-separated list of independently checked venue settlements in the form `exchangeId:BASE/QUOTE=chainId:tokenAddress`. Both bots exclude unmapped books and chain or token mismatches before fetching a quote. An empty list excludes all centralized books. Restart the bot after changing a mapping. A venue listing REPv2 cannot supply a price for its fork child.
+The declared REP contract is the selected network's genesis REP. On the Ethereum mainnet deployment that is the Augur fork child token `0xCf6A0A7826fa124B7705d6f3c675eAD76f1e540D` (`REPv2_Yes_1`), not REPv2 `0x221657776846890989a759BA2973e427DfF5C9bB`. Set `ZOLTAR_BOT_VERIFIED_MARKETS` to a comma-separated list of independently checked venue settlements in the form `exchangeId:BASE/QUOTE=chainId:tokenAddress`. The arbitrager excludes unmapped books and chain or token mismatches before fetching a quote. An empty list excludes all centralized books. Restart the bot after changing a mapping. A venue listing REPv2 cannot supply a price for its fork child.
 
 The bot converts each venue into REP per ETH, sums executable bid and ask depth inside `depthBps`, and uses the median of fresh venue prices. An estimate is reliable only with `minimumSourceCount` independent exchanges, the minimum two-sided depth, and no more than `maximumVenueDispersionBps` disagreement.
 
@@ -185,13 +183,13 @@ Evidence is keyed by exact chain and REP token. Fork REP tokens without their ow
 
 ### `centralizedMarkets` keys
 
-In an explicit `centralizedMarkets` block every key except `venueConsensus` is required, and inside `venueConsensus` every key is required. If the arbitrager omits the whole block, it supplies an advisory default with no sources and `minimumSourceCount: 1`; the liquidator requires its block. The Example value column shows the explicit `config/operator.example.json` values. Amounts ending in `Eth` are decimal strings with at most 18 places, and every key ending in `Bps` is a JSON number.
+In an explicit `centralizedMarkets` block every key except `venueConsensus` is required, and inside `venueConsensus` every key is required. If the arbitrager omits the whole block, it supplies an advisory default with no sources and `minimumSourceCount: 1`. The Example value column shows the explicit `config/operator.example.json` values. Amounts ending in `Eth` are decimal strings with at most 18 places, and every key ending in `Bps` is a JSON number.
 
 | Key | Type | Range | Example value | Effect |
 | --- | --- | --- | --- | --- |
 | `assetSymbol` | string | `REP` | `REP` | Base asset of every `repMarket`. The root asset address and chain come from the selected network's deployment manifest and cannot be overridden. |
 | `depthBps` | number | 1–5,000 | `500` | Price band around the order-book midpoint inside which depth counts as executable. |
-| `maximumDexDeviationBps` | number | 1–10,000 | `1000` | Largest accepted distance between the price being checked (the coordinator price or the candidate hedge quote) and the guarded reference. |
+| `maximumDexDeviationBps` | number | 1–10,000 | `1000` | Largest accepted distance between the candidate hedge quote and the guarded reference. |
 | `maximumObservationAgeMilliseconds` | number | 1,000–3,600,000 | `30000` | Age after which an observation is stale. |
 | `maximumVenueDispersionBps` | number | 1–10,000 | `500` | Largest accepted disagreement between venues in one group. |
 | `minimumAskDepthEth`, `minimumBidDepthEth` | decimal string | ≥ 0 | `"2"` | Minimum CEX depth on each side. |

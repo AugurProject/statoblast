@@ -84,8 +84,8 @@ export function estimateMintCheckpoint({
 	return previewLinearFeeCheckpoint({ linearFee, currentTimestamp, feeEndTimestamp, lastFeeCheckpointNativeTime, settlementRawCollateral })
 }
 
-export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, healthyUnderwritingLimitRawCollateral: bigint | undefined) {
-	return (totalPoolHeldAttoRep ?? 0n) > 0n && (healthyUnderwritingLimitRawCollateral ?? 0n) === 0n
+export function hasRepBackedPoolWithNoActiveCapacityOwnership(totalPoolHeldAttoRep: bigint | undefined, coveredUnderwritingLimitRawCollateral: bigint | undefined) {
+	return (totalPoolHeldAttoRep ?? 0n) > 0n && (coveredUnderwritingLimitRawCollateral ?? 0n) === 0n
 }
 
 function getMaxRedeemableCompleteSets(shareBalances: TradingShareBalances | undefined) {

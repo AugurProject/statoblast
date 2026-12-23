@@ -17,11 +17,6 @@ library OraclePriceMath {
 		require(price <= maximumPrice, 'Conservative oracle price exceeds uint256');
 		return Math.mulDiv(price, OPEN_ORACLE_PERCENTAGE_PRECISION, OPEN_ORACLE_PERCENTAGE_PRECISION - uncertainty, Math.Rounding.Ceil);
 	}
-	/// @dev Exact floor bound for every uint256 price and uncertainty below D.
-	function liquidationPrice(uint256 price, uint256 uncertainty) internal pure returns (uint256) {
-		require(uncertainty < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
-		return Math.mulDiv(price, OPEN_ORACLE_PERCENTAGE_PRECISION, OPEN_ORACLE_PERCENTAGE_PRECISION + uncertainty);
-	}
 	function maximumPriorityFee(uint256 uncertainty, uint256 protocolFee, uint256 reporterFee, uint256 haltMultiplierBps, uint256 settlementFeeMultiplierBps) internal pure returns (uint256) {
 		require(uncertainty < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Target price error must be below one hundred percent');
 		require(protocolFee + reporterFee < uncertainty, 'Oracle fees must be below the target price error');

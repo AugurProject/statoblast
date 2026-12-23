@@ -26,7 +26,7 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
-import { capitalDepositReason, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
+import { capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason } from '../lib/capital.js'
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
@@ -46,25 +46,12 @@ const proofAbi = [
 	},
 ] as const
 
-/** Describe what a reduction can remove at once and the portion that can still queue. */
+/** Describe whether a reduction needs free capacity or only drops uncovered commitment. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
-	if (position !== undefined && position.liquidationStarted !== 0n) return capitalCopy.lockedReduction
-	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
-	const minimum = snapshot.economics.minimumCommitmentRawCollateral
-	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
-	// Rounding down keeps "covers only" and the suggested commitment conservative.
-	const display = (amount: bigint) => `${formatRoundedCurrencyBalance(amount, collateral.decimals, 4, 'down')} ${collateral.symbol}`
-	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
-	if (targetCommitment !== 0n && targetCommitment < covered && covered - targetCommitment < minimum) {
-		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
-		// The suggestion is shown rounded down to four decimals, and that number must itself be an allowed commitment.
-		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
-		const safeCommitment = ((covered - minimum) / displayStep) * displayStep
-		// A queued request cannot change its commitment.
-		if (position.batch !== 0n || safeCommitment < minimum) return warning
-		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
-	}
-	return capitalCopy.reductionWithImmediateRemoval(display(covered), targetCommitment >= covered)
+	if (position === undefined || snapshot.acceptedPrice === 0n) return capitalCopy.reductionWaits
+	// The preview, not this projection, decides whether the reduction can complete.
+	if (position.coveredCommitment >= position.commitment || targetCommitment < position.coveredCommitment) return capitalCopy.reductionWaits
+	return capitalCopy.reductionDropsUncovered(`${formatRoundedCurrencyBalance(position.coveredCommitment, collateral.decimals, 4, 'down')} ${collateral.symbol}`)
 }
 
 async function readAuthorizationProof(snapshot: SecurityPoolCapitalSnapshot, reportId: bigint, commitment: bigint) {
@@ -170,8 +157,7 @@ export function useSecurityPoolAggregate(
 		reportInput.value = ''
 	}, [snapshot?.chainId, snapshot?.securityPool, snapshot?.owner, snapshot?.universeId, snapshot?.ownerAccount.targetHealthFactorBps])
 	const positive = (value: bigint | undefined) => (value === undefined || value === 0n ? transactionCopy.positiveAmountRequired : undefined)
-	const fundingReason =
-		ownerReason ?? inactiveReason ?? admissionReason ?? (snapshot === undefined ? undefined : capitalDepositReason(snapshot)) ?? positive(depositAttoRep) ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined)
+	const fundingReason = ownerReason ?? inactiveReason ?? admissionReason ?? positive(depositAttoRep) ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined)
 	const depositReason = fundingReason ?? (snapshot !== undefined && depositAttoRep !== undefined && depositAttoRep > snapshot.allowanceAttoRep ? transactionCopy.approveBeforeDeposit : undefined)
 	const withdrawReason = ownerReason ?? (snapshot === undefined ? undefined : capitalWithdrawalReason(snapshot, withdrawAttoRep))
 	const healthReason = ownerReason ?? (snapshot === undefined ? undefined : capitalHealthReason(snapshot, healthBps))
@@ -179,7 +165,6 @@ export function useSecurityPoolAggregate(
 		ownerReason ??
 		inactiveReason ??
 		admissionReason ??
-		(snapshot === undefined ? undefined : capitalDepositReason(snapshot)) ??
 		positive(healthDepositAttoRep) ??
 		(snapshot !== undefined && healthDepositAttoRep !== undefined && healthDepositAttoRep > snapshot.walletAttoRep ? transactionCopy.insufficientRep : undefined) ??
 		(snapshot === undefined ? undefined : capitalHealthReason(snapshot, healthBps, healthDepositAttoRep))
@@ -236,10 +221,6 @@ export function useSecurityPoolAggregate(
 						const reader = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 						const latest = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
 						if (latest.chainId !== selected.chainId || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(poolChanged)
-						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
-							const reason = capitalDepositReason(latest)
-							if (reason !== undefined) throw new Error(reason)
-						}
 						await validate?.(latest)
 						if ((action === 'authorizeSecurityPoolCommitment' || action.startsWith('reduceSecurityPool-')) && latest.ownerCommitmentRawCollateral !== selected.ownerCommitmentRawCollateral) throw new Error(capitalCopy.commitmentChanged)
 						await request.validateBeforeSubmit?.()
@@ -296,6 +277,7 @@ export function useSecurityPoolAggregate(
 		activePosition,
 		pendingReduction,
 		reducing,
+		reductionHint: reducing && model.snapshot !== undefined && commitmentRawCollateral !== undefined ? capitalCopy.reductionHint(reductionQueueDescription(model.snapshot, activePosition, commitmentRawCollateral, model.snapshot.collateral)) : undefined,
 		targetShortfall,
 		healthDepositAmount: healthDepositAmount.value,
 		setHealthDepositAmount: (value: string) => {

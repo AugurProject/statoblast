@@ -11,7 +11,6 @@ import { useSecurityPoolPriceFunds } from '../hooks/useSecurityPoolPriceFunds.js
 import { useCallback, useEffect } from 'preact/hooks'
 import { isAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { getWrongNetworkReason } from '@zoltar/ui-core-shared/wallet/network.js'
-import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { SkeletonList } from '@zoltar/ui-core-shared/components/Skeleton.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { TransactionScopeProvider } from '@zoltar/ui-core-shared/components/TransactionActionButton.js'
@@ -19,7 +18,6 @@ import type { WriteOperationsParameters } from '../../../types/app.js'
 import { useSecurityPool } from '../hooks/useSecurityPool.js'
 import { useSecurityPoolActions } from '../hooks/useSecurityPoolActions.js'
 import { useSecurityPoolAggregate } from '../hooks/useSecurityPoolAggregate.js'
-import { SecurityPoolTakeover } from './SecurityPoolTakeover.js'
 import { SecurityPoolAggregatePanel } from './SecurityPoolAggregatePanel.js'
 import { SecurityPoolSharedFork, type ForkQuestionRead } from './SecurityPoolSharedFork.js'
 import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
@@ -122,14 +120,6 @@ export function SecurityPoolsSection({
 			{!deploying && page !== undefined && !initialPoolLoading && (
 				<TransactionScopeProvider scope={actions.scope}>
 					{page.tab === 'capital' && <SecurityPoolAggregatePanel positionMode={positionMode} model={capital} priceDeadlineChecking={priceDeadline.status !== undefined} actions={actions} />}
-					{page.tab === 'liquidations' &&
-						((shown?.forkTime ?? 0n) > 0n ? (
-							<SectionBlock title={pageCopy.poolTabLabels.liquidations}>
-								<UserMessage detail={pageCopy.liquidationsUnavailableAfterFork} />
-							</SectionBlock>
-						) : (
-							<SecurityPoolTakeover key={page.positionId?.toString()} positionId={page.positionId} wallet={parameters.accountAddress} model={model} actions={actions} autoRefresh={autoRefresh ?? false} />
-						))}
 					{page.tab === 'questions' && (
 						<SecurityPoolQuestionsPanel
 							pool={page.pool}
@@ -159,11 +149,7 @@ export function SecurityPoolsSection({
 							autoRefresh={autoRefresh ?? false}
 							registerPageRefresh={registerPageRefresh}
 							onReadStatus={reportPriceReadStatus}
-							priceBand={
-								shown === undefined || shown.acceptedPrice === 0n
-									? undefined
-									: { accepted: shown.acceptedPrice, health: shown.conservativePrice, liquidation: shown.liquidationPrice, validUntil: shown.priceValidUntil, timestamp: shown.timestamp, decimals: shown.collateral.decimals, symbol: shown.collateral.symbol, readAt: model.displayedAt }
-							}
+							priceBand={shown === undefined || shown.acceptedPrice === 0n ? undefined : { accepted: shown.acceptedPrice, health: shown.conservativePrice, validUntil: shown.priceValidUntil, timestamp: shown.timestamp, decimals: shown.collateral.decimals, symbol: shown.collateral.symbol, readAt: model.displayedAt }}
 							openOracleHref={openOracleHref}
 						/>
 					)}

@@ -11,7 +11,8 @@ import { createSignerOperationGate } from '../src/execution/signer-operation-gat
 import { isEndpointRejection } from '../src/execution/transaction-rejection.ts'
 import { cappedMaximumFeePerGas, maximumFeePerGas, paddedTransactionGas, prepareSignedTransaction, submissionRejectedEverywhere, submitSignedTransaction, validateSubmissionSettings } from '../src/execution/transaction-submission.ts'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
-import { createContextualPublicClient, createPublicClient, encodeAbiParameters, http, parseTransaction, privateKeyToAccount, readContractAtBlock, RpcError, type Abi, type AbiValue, type Hex } from '../src/ethereum.ts'
+import { createContextualPublicClient, createPublicClient, encodeAbiParameters, parseTransaction, privateKeyToAccount, readContractAtBlock, RpcError, type Abi, type AbiValue, type Hex } from '../src/ethereum.ts'
+import { http } from '../src/ethereum/rpc-transport.ts'
 import { custom } from '../src/ethereum/rpc-transport.ts'
 import { createRpcEndpointPool, rpcFailureWithContext, RpcEndpointPoolFailure } from '../src/ethereum/rpc-resilience.ts'
 import { LOG_RPC_RESPONSE_BYTES } from '../src/infrastructure/bounded-json.ts'
@@ -75,7 +76,6 @@ describe('shared bot primitives', () => {
 				'getAddress',
 				'getCreate2Address',
 				'hexToBytes',
-				'http',
 				'isAddress',
 				'isHex',
 				'keccak256',

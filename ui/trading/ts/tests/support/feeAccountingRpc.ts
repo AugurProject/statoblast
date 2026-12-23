@@ -63,7 +63,7 @@ export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp:
 		// The fixture charges 2% of the purchase at reporting.
 		return preview ? encodeAbiParameters([uint256, uint256, boolean], [fee, cash / 50n, purchaseAvailable]) : encodeAbiParameters([uint256], [fee])
 	}
-	if (signature === selector('totals()')) return encodeAbiParameters([uint256, uint256, uint256], [100n, market.totalUnderwritingLimitRawCollateral, market.healthyUnderwritingLimitRawCollateral])
+	if (signature === selector('totals()')) return encodeAbiParameters([uint256, uint256, uint256], [100n, market.totalUnderwritingLimitRawCollateral, market.coveredUnderwritingLimitRawCollateral])
 	if (signature === selector('snapshotQuestion(address)')) return encodeAbiParameters([{ type: 'tuple', components: Array.from({ length: 3 }, () => uint256) }], [[supply, cash, timestamp]])
 	if (signature === selector('question(uint64,uint256)')) return encodeAbiParameters([{ type: 'tuple', components: Array.from({ length: 8 }, () => uint256) }, uint256], [[cash, supply, 0n, 0n, rate, timestamp, end, market.mintFees?.feePrincipalRawCollateral ?? cash], 0n])
 	if (signature === selector('collateralStates(uint64)')) return encodeAbiParameters([uint256, uint256, uint256, uint256, uint256, uint256, uint256, boolean, uint256, uint256, boolean, uint256, uint256, uint256], [cash, cash * 1_000_000_000n, 0n, 0n, 0n, 0n, timestamp, false, 0n, 0n, true, 0n, 0n, 0n])

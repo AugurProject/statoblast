@@ -103,30 +103,6 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		payouts += cash
 		return cash
 	}
-	// One adverse observation with no spare commitment for removing unbacked commitment. A receiver's
-	// idle deposit joins its active position on the first successful fill.
-	const liquidation = (owner: string, price: bigint, multiplier: bigint, minimumCommitment: bigint) => {
-		const source = required(root.positions.get(owner))
-		const original = source.rep
-		let paid = 0n
-		return (receiver: string, requested: bigint, elapsed: bigint, deposit: bigint) => {
-			const target = root.positions.get(receiver) ?? { rep: 0n, commitment: 0n }
-			const rewardBudget = (original * minimum(elapsed, 3600n)) / 3600n - paid
-			const supported = ((((source.rep - rewardBudget) * 10000n) / multiplier) * 10n ** 18n) / price
-			const full = source.commitment - (supported < minimumCommitment ? 0n : supported)
-			let commitment = minimum(requested, full)
-			if (commitment < source.commitment && source.commitment - commitment < minimumCommitment) commitment = source.commitment - minimumCommitment
-			if (receiver === owner || commitment <= 0n || rewardBudget < 0n) throw new Error('Invalid takeover')
-			const reward = (rewardBudget * commitment) / full
-			const rep = target.rep + deposit + reward
-			if ((((rep * 10000n) / multiplier) * 10n ** 18n) / price < target.commitment + commitment) throw new Error('Insufficient backing')
-			source.rep -= reward
-			source.commitment -= commitment
-			paid += reward
-			root.positions.set(receiver, { rep, commitment: target.commitment + commitment })
-			return { reward, paid, commitment }
-		}
-	}
 	const capital = (id: bigint) => {
 		const positions = [...collateralState(id).positions.values()]
 		return { rep: sum(positions.map(p => p.rep)), commitment: sum(positions.map(p => p.commitment)) }
@@ -198,5 +174,5 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		return { settlement, fees, traderDelta: payouts - purchases - fees }
 	}
 	const position = (id: bigint, owner: string) => collateralState(id).positions.get(owner) ?? { rep: 0n, commitment: 0n }
-	return { unvested, accrue, holdingFees: () => holdingFees, liquidation, position, underwrite, mint, redeem, capital, fork, repair, custody, locked: (id: bigint) => required(locked.get(id)), shares: (id: bigint, q: bigint) => required(collateralState(id).shares.get(q)), cash: (id: bigint) => collateralState(id).cash }
+	return { unvested, accrue, holdingFees: () => holdingFees, position, underwrite, mint, redeem, capital, fork, repair, custody, locked: (id: bigint) => required(locked.get(id)), shares: (id: bigint, q: bigint) => required(collateralState(id).shares.get(q)), cash: (id: bigint) => collateralState(id).cash }
 }

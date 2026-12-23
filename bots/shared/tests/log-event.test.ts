@@ -8,10 +8,10 @@ test('writes one key=value line per event to the stream for its level, quoting v
 	try {
 		logEvent('chaos', 'started')
 		logEvent('arbitrager', 'venuePairSkipped', { reason: '', token: 'a=b' }, 'warning')
-		logEvent('liquidator', 'cycleFailed', { block: 12n, error: 'RPC timed out', live: false, missing: undefined, pool: '0xabc' }, 'error')
+		logEvent('chaos', 'cycleFailed', { block: 12n, error: 'RPC timed out', live: false, missing: undefined, pool: '0xabc' }, 'error')
 		expect(info.mock.calls).toEqual([['bot=chaos event=started']])
 		expect(warning.mock.calls).toEqual([['bot=arbitrager event=venuePairSkipped reason="" token="a=b"']])
-		expect(failure.mock.calls).toEqual([['bot=liquidator event=cycleFailed block=12 error="RPC timed out" live=false pool=0xabc']])
+		expect(failure.mock.calls).toEqual([['bot=chaos event=cycleFailed block=12 error="RPC timed out" live=false pool=0xabc']])
 	} finally {
 		info.mockRestore()
 		warning.mockRestore()

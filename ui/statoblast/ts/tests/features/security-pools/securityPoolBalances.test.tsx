@@ -26,7 +26,7 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 			...position,
 			batch: 1n,
 			targetCommitment: 6n * unit,
-			reductionPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
+			reductionPreview: { status: coversAll ? ('ready' as const) : ('insufficient-spare' as const), effectiveCurrentBatch: 1n, coveredCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, coverageReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
 	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolReduction' } : {}
@@ -35,10 +35,9 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 	const reduction = view.container.querySelector('section:has([id$="-commitment"])')
 	const text = reduction?.textContent ?? ''
 	expect(text).not.toContain('Position 1')
-	expect(text).not.toContain('Liquidation threshold')
 	expect(text.includes('covers all')).toBe(coversAll)
 	expect(text).toContain('Current and queued commitment')
-	expect(text).toContain('Your full current commitment stays active and can be liquidated until the reduction is released.')
+	expect(text).toContain('Your full current commitment stays active until the reduction is released.')
 	expect(text).not.toContain('future fees')
 	const labels = { retry: copy.retryRelease, ready: 'Release reduction (keep 6 WETH)', 'insufficient-spare': copy.waitingForFreeCapacity }
 	const label = labels[state]
@@ -68,15 +67,11 @@ test('Capital starts with the saved target and commitment and lists only the pla
 	await update(copy.newCommitment, '')
 	expect(input(copy.newCommitment)?.value).toBe('')
 	expect(actions()).toEqual([])
-	await update(copy.newCommitment, '1')
-	expect(plan?.textContent).toContain(copy.smallCommitmentRisk)
-	await update(copy.newCommitment, '2')
-	expect(plan?.textContent).not.toContain(copy.smallCommitmentRisk)
 	await update(copy.newCommitment, '0')
 	expect(actions()).toEqual([copy.requestReduction])
 	await update(copy.newCommitment, '6')
 	expect(actions()).toEqual([copy.requestReduction])
-	expect(plan?.textContent).toContain('can be liquidated until the reduction is released')
+	expect(plan?.textContent).toContain('stays active until the reduction is released')
 	expect(plan?.textContent).toContain('future fees')
 	await update(copy.newCommitment, '10')
 	await update(copy.health, '130')
@@ -111,6 +106,8 @@ test('personal capital shows exact principal and keeps distinct approval, deposi
 	expect(amounts(copy.withdrawableRep)).toEqual(['4.8REP'])
 	expect(amounts(copy.principalRep)).toEqual(['30REP'])
 	expect(amounts(copy.commitment)).toEqual(['10WETH'])
+	expect(amounts(copy.coveredCommitment)).toEqual(['10WETH'])
+	expect(text).not.toContain('earns no fees and supports')
 	expect(amounts(copy.ethEarnings)).toEqual(['1WETH'])
 	expect(text).toContain('120%')
 	const labels = Array.from(view.container.querySelectorAll('button')).map(button => button.textContent ?? '')
@@ -148,12 +145,10 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 			...position,
 			batch: 1n,
 			targetCommitment: 5n * unit,
-			liquidationStarted: 900n,
-			reductionPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, coveredCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, coverageReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
-	expect(view.container.textContent).toContain(copy.auctionInProgress)
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	const text = queue?.textContent?.replaceAll('\u00a0', ' ')
 	expect(text).toContain(copy.queueAhead)
@@ -164,9 +159,44 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 	expect(queue?.querySelector('button')?.disabled).toBe(true)
 })
 
+test('uncovered commitment is shown with its consequences, and a missing price is not called uncovered', async () => {
+	const base = capitalSnapshot()
+	const partlyCovered = { ...base, positions: base.positions.map(position => ({ ...position, coveredCommitment: 7n * unit })) }
+	const warning = 'earns no fees and supports no share sales'
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={partlyCovered} />))
+	const position = () => view.container.querySelector('.statoblast-capital-position')?.textContent?.replaceAll('\u00a0', ' ')
+	expect(position()).toContain('7.00 WETH')
+	expect(position()).toContain('Your REP doesn’t cover 3 WETH of your commitment')
+	expect(position()).toContain(warning)
+	await act(() => render(<Harness snapshot={{ ...base, acceptedPrice: 0n, priceValid: false, positions: base.positions.map(item => ({ ...item, coveredCommitment: 0n })) }} />, view.container))
+	expect(position()).toContain(copy.coverageNeedsPrice)
+	expect(position()).not.toContain(warning)
+})
+
+test.each([
+	{ target: 7n, needed: 0n, status: 'ready' as const, shown: copy.readyToRelease },
+	{ target: 5n, needed: 2n, status: 'demand-exceeds-coverage' as const, shown: copy.reductionPreviewStatus['demand-exceeds-coverage'] },
+])('a queued reduction to $target of 7 covered WETH shows only the capacity it needs', async ({ target, needed, status, shown }) => {
+	const base = capitalSnapshot()
+	const reduction = (10n - target) * unit
+	const reductionPreview = { status, effectiveCurrentBatch: 1n, coveredCommitment: 20n * unit, spareCommitment: 0n, queuedAheadCommitment: 4n * unit, commitmentReduction: reduction, coverageReduction: needed * unit, releasedRep: 0n }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: target * unit, coveredCommitment: 7n * unit, reductionPreview })) }
+	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
+	const queue = view.container.querySelector('section:has([id$="-commitment"])')
+	const text = queue?.textContent?.replaceAll('\u00a0', ' ')
+	expect(text).toContain(shown)
+	expect(text).toContain('3.00 WETH of this reduction is uncovered commitment, which needs no free capacity.')
+	expect(queue?.querySelector('.statoblast-reduction-queue') === null).toBe(needed === 0n)
+	expect(queue?.querySelector('button')?.disabled).toBe(status !== 'ready')
+})
+
 test('stale prices and closed universes never present a ready reduction preview', async () => {
 	const base = capitalSnapshot()
-	const positions = base.positions.map(position => ({ ...position, batch: 1n, reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
+	const positions = base.positions.map(position => ({
+		...position,
+		batch: 1n,
+		reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, coveredCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, coverageReduction: position.commitment, releasedRep: position.rep },
+	}))
 	for (const [overrides, expected] of [
 		[{ priceValid: false }, copy.reductionPreviewStale],
 		[{ forkTime: 900n }, copy.reductionPreviewClosed],

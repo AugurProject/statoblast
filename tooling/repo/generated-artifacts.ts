@@ -80,7 +80,7 @@ export const generatedArtifacts: readonly GeneratedArtifact[] = [
 		pattern: 'bots/shared/src/contracts/abi.generated.ts',
 		tracked: true,
 		regenerate: 'cd bots/shared && bun run generate:abi (or bun tooling/contracts/generate-bot-abis.mts)',
-		reason: 'The liquidator and arbitrager container images resolve it without Solidity artifacts; local typecheck and test scripts still ensure the artifacts first.',
+		reason: 'The bot container images resolve it without Solidity artifacts; local typecheck and test scripts still ensure the artifacts first.',
 		check: 'cd bots/shared && bun run check:generated',
 		linguist: 'generated',
 	},

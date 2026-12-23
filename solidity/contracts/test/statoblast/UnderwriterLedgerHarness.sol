@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+import { HoldingFeeCheckpoint } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
 import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/SecurityPoolCapitalState.sol';
@@ -54,7 +54,7 @@ contract UnderwriterLedgerTestComponents {
 		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(universeId, rep, pool, zoltar, multiplier, minimumCommitment, underwriterOperationsDelegate, pool, forkAuthority)));
 	}
 	function createIndex(address authority) external returns (SecurityPoolCommitmentIndex) {
-		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority)));
+		return SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(authority, SecurityPoolUnderwriterLedger(authority).securityMultiplierBps())));
 	}
 	/// @dev Purchase fees vest over one day and resolution fees over three.
 	function createStreams(address authority) external returns (ICapitalFeeStreams) {
@@ -109,7 +109,7 @@ contract UnderwriterLedgerHarness {
 		require(!pendingCheckpoint.active, 'Checkpoint not consumed');
 	}
 
-	function checkpointCapitalFees(uint256, MaturedClaims) external returns (HoldingFeeCheckpoint memory result) {
+	function checkpointCapitalFees(uint256) external returns (HoldingFeeCheckpoint memory result) {
 		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
 		result = pendingCheckpoint;
 		delete pendingCheckpoint;
@@ -138,7 +138,6 @@ contract UnderwriterLedgerHarness {
 		require(zoltar.forkTime() == 0, 'Fork price already frozen');
 		require(price > 0 && until > block.timestamp, 'Invalid capital price');
 		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
-		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {
 		ledger.checkpoint();
@@ -175,7 +174,6 @@ contract UnderwriterLedgerHarness {
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
-		ledger.recordActivationPrice();
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

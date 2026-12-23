@@ -1,5 +1,4 @@
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
@@ -63,12 +62,6 @@ const securityPoolConfigurationParameters = parseAbiParameters(
 
 /** Every security pool is a clone that binds one word per configuration member. */
 export const SECURITY_POOL_BINDING_WORDS = securityPoolConfigurationParameters.reduce((words, parameter) => words + (parameter.components?.length ?? 1), 0)
-
-/** The configuration a security pool clone binds, read from its runtime code. Rejects code with another layout. */
-export function securityPoolCloneConfiguration(code: Hex | undefined): Hex {
-	if (code === undefined || code.length !== 92 + SECURITY_POOL_BINDING_WORDS * 64) throw new Error('Could not verify the code or linked addresses for the security pool.')
-	return `0x${code.slice(92)}`
-}
 
 /**
  * The canonical factory deploys and sets up every security pool in one transaction as a clone of its pinned
@@ -143,9 +136,7 @@ export {
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
-/** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
-export { buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest } from './securityPoolCapital.js'
+
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */
 export { buildSecurityPoolAddQuestionRequest } from './securityPoolMint.js'
@@ -188,4 +179,4 @@ export {
 	buildSecurityPoolAuctionRefundRequest,
 	type SecurityPoolAuctionBid,
 } from './securityPoolRepairAuction.js'
-export { addressCloneBindings, boundCloneImplementation, boundCloneInitCode, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings, repairAuctionCloneBindings, verifyBoundCloneCode, verifyBoundCloneOf } from './securityPoolBoundClone.js'
+export { boundCloneInitCode, boundCloneRuntimeCode, capitalCloneBindings, commitmentIndexCloneBindings, feeStreamsCloneBindings, repairAuctionCloneBindings, verifyBoundCloneCode, verifyBoundCloneOf } from './securityPoolBoundClone.js'

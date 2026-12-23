@@ -44,8 +44,8 @@ export type ReportingFormState = {
 
 export type QuestionLedgerLifecycleState = 'operational' | 'ended' | 'poolForked' | 'forkMigration'
 
-export type PoolTab = 'capital' | 'questions' | 'price' | 'liquidations' | 'fork'
+export type PoolTab = 'capital' | 'questions' | 'price' | 'fork'
 type QuestionTab = 'shares' | 'reporting' | 'claims'
 export type StatoblastQuestionPage = { kind: 'question'; pool: Address; questionId: bigint; tab: QuestionTab; sharesAction?: 'mint' | 'redeem' | undefined }
-export type StatoblastPoolPage = { kind: 'pool'; pool: Address; tab: PoolTab; positionId?: bigint | undefined }
+export type StatoblastPoolPage = { kind: 'pool'; pool: Address; tab: PoolTab }
 export type StatoblastPage = StatoblastPoolPage | StatoblastQuestionPage | { kind: 'choose-universe' | 'watchlist' | 'migrate-rep' | 'deploy-pool' | 'not-found' }

@@ -33,7 +33,7 @@ const lifecycle = installDomTestLifecycle({
 const parameters = { accountAddress: owner, onTransactionRequested: () => undefined, onTransactionSubmitted: () => undefined, onTransactionFinished: () => undefined, onTransactionPresented: () => undefined, refreshState: async () => undefined }
 
 const poolPage = { kind: 'pool', pool: securityPool, tab: 'capital' } as const
-const renderSecurityPools = async (tab: 'capital' | 'price' | 'liquidations' = 'capital') => {
+const renderSecurityPools = async (tab: 'capital' | 'price' = 'capital') => {
 	installStatoblastRouting()
 	window.history.replaceState({}, '', tab === 'capital' ? `#/pool/${securityPool}` : `#/pool/${securityPool}/${tab}`)
 	const view = await renderIntoDocument(<SecurityPoolsSection page={{ ...poolPage, tab }} parameters={parameters} walletConnected enabled environmentKey={0} activeUniverseId={0n} />)
@@ -414,13 +414,6 @@ test('Capital links to REP price and does not mount its form', async () => {
 	expect(view.container.querySelector('a[href$="/price"]')?.textContent).toContain(poolTabLabels.price)
 	expect(view.container.textContent).not.toContain(priceCopy.scopes.universe.request)
 	expect(source.reads.some(read => read.name === 'isPriceReportingOpen')).toBe(false)
-})
-
-test('a direct Liquidations link to a forked pool explains why takeovers are unavailable', async () => {
-	capitalClient(capitalSnapshot({ forkTime: 100n })).install()
-	const view = await renderSecurityPools('liquidations')
-	await waitFor(() => expect(view.container.textContent).toContain('Liquidations are unavailable in a universe that has forked.'))
-	expect(view.container.querySelector('a[href$="/liquidations"]')).toBeNull()
 })
 
 test('the REP price tab preserves its draft through a failed pool refresh', async () => {

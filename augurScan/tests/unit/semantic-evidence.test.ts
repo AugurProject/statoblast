@@ -163,7 +163,7 @@ test('accepted candidate evidence identifies its own price and the unchanged can
 
 test('rejected price reports distinguish enum codes, text and malformed values', () => {
 	const summary = (reason: number | string) => timelineTransitionSummary({ entity_type: 'price-feed', semantic_event_kind: 'PriceReportRejected', event_data: { reason } }, 'ETH')
-	const reasons = ['Security pool reporting window closed', 'Counter saturated', 'Report uneconomic', 'Report REP inventory budget insufficient', 'Report timestamp not newer', 'Report stale', 'Oracle liquidation price is zero']
+	const reasons = ['Security pool reporting window closed', 'Counter saturated', 'Report uneconomic', 'Report REP inventory budget insufficient', 'Report timestamp not newer', 'Report stale', 'Oracle price is zero']
 	for (const [index, label] of reasons.entries()) expect(summary(String(index + 1))).toBe(`Reason: ${label}`)
 	for (const value of [0, '0', '', ' ', 8]) expect(summary(value)).toBe(`Reason: Unknown rejection reason (${value})`)
 	for (const text of ['Report uneconomic', '0x3', '3e0']) expect(summary(text)).toBe(`Reason: ${text}`)

@@ -63,7 +63,6 @@ contract SharedPoolPriceFeed {
 	struct Observation {
 		uint256 price;
 		uint256 conservativePrice;
-		uint256 liquidationPrice;
 		uint256 timestamp;
 		uint256 validUntil;
 		uint256 exposureLimitRawCollateral;
@@ -187,11 +186,6 @@ contract SharedPoolPriceFeed {
 		return OraclePriceMath.conservativePrice(lastPrice, targetPriceErrorForDispute);
 	}
 
-	/// @notice Lower REP/collateral bound for externally rewarded adverse actions.
-	function liquidationPrice() external view returns (uint256) {
-		return OraclePriceMath.liquidationPrice(lastPrice, targetPriceErrorForDispute);
-	}
-
 	/// @notice Report collateral covers aggregate standing commitment or funded demand.
 	/// Unused accepted capacity does not raise renewal funding. Concurrent growth
 	/// may require sponsor headroom: settlement rechecks actual exposure.
@@ -208,7 +202,6 @@ contract SharedPoolPriceFeed {
 	/// @param proposedRepPerCollateralPrice AttoREP per raw collateral unit, scaled by 1e18.
 	function minimumToken1ReportRawCollateralForPrice(uint256 proposedRepPerCollateralPrice) public view returns (uint256) {
 		require(proposedRepPerCollateralPrice != 0, 'Initial oracle price zero');
-		require(OraclePriceMath.liquidationPrice(proposedRepPerCollateralPrice, targetPriceErrorForDispute) != 0, 'Oracle liquidation price is zero');
 		return Math.max(minimumToken1ReportRawCollateral(), Math.mulDiv(minimumToken2ReportAttoRep(), SecurityPoolUtils.PRICE_PRECISION, proposedRepPerCollateralPrice, Math.Rounding.Ceil));
 	}
 
@@ -489,10 +482,9 @@ contract SharedPoolPriceFeed {
 		// Equal-time observations are independently challenged evidence. Ordering
 		// their settlements must not suppress a sponsor's authorized operation.
 		if (!_isFreshPriceTimestamp(priceTimestamp)) return (PriceReportRejectionReason.Stale, 0, 0);
-		// Profitability keeps amount1 above the nonzero collateral floor; a zero
-		// REP amount or price also has a zero liquidation price.
+		// Profitability keeps amount1 above the nonzero collateral floor.
 		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
-		if (OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute) == 0) return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
+		if (price == 0) return (PriceReportRejectionReason.ZeroPrice, 0, 0);
 	}
 
 	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
@@ -503,7 +495,6 @@ contract SharedPoolPriceFeed {
 	function _observation(uint256 price, uint256 timestamp, uint256 exposureLimit, uint256 repLimit) private view returns (Observation memory observation) {
 		observation.price = price;
 		observation.conservativePrice = OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
-		observation.liquidationPrice = OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute);
 		observation.timestamp = timestamp;
 		observation.validUntil = _validUntil(timestamp);
 		observation.exposureLimitRawCollateral = exposureLimit;

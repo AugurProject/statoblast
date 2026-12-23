@@ -31,7 +31,7 @@ test('calculates affected projects through the complete dependent closure', () =
 })
 
 test('registry records every independently checked component, including chaos', () => {
-	expect(componentProjects().map(entry => entry.id)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'liquidator', 'augur-scan'])
+	expect(componentProjects().map(entry => entry.id)).toEqual(['bot-shared', 'chaos', 'arbitrager', 'augur-scan'])
 	expect(() => validateProjectRegistry(projects)).not.toThrow()
 })
 

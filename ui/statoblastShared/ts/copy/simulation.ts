@@ -48,7 +48,7 @@ export const poolSetup = {
 	setHealthTarget: 'Set owner health target',
 	insufficientBacking: 'Seeded capital cannot cover the intended commitment',
 	authorizeCommitment: 'Authorize shared commitment',
-	commitmentAuthorized: 'Authorized individual healthy commitment',
+	commitmentAuthorized: 'Authorized individual covered commitment',
 	mintSets: 'Mint security pool complete sets',
 	mintedQuestion: (index: number, total: number) => `Minted shared security pool question ${index} of ${total}`,
 	ready: 'Shared security pool scenario is ready',

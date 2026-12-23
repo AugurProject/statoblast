@@ -22,11 +22,11 @@ afterEach(async () => {
 
 for (const [name, variable] of [
 	['chaos', 'ZOLTAR_CHAOS_CONFIG'],
-	['liquidator', 'ZOLTAR_LIQUIDATOR_CONFIG'],
 	['open-oracle-arbitrager', 'OPEN_ORACLE_ARBITRAGER_CONFIG'],
 ]) {
 	test(`${name} opens its dashboard paused on signer contention and saves disabled execution`, async () => {
 		if (name === undefined || variable === undefined) throw new Error('Missing bot fixture')
+		const signerOwner = name === 'chaos' ? 'open-oracle-arbitrager' : 'chaos-bot'
 		const directory = await mkdtemp(join(tmpdir(), 'bot-dashboard-conflict-'))
 		directories.push(directory)
 		const privateKey = `0x${'73'.repeat(32)}` as const
@@ -64,11 +64,11 @@ for (const [name, variable] of [
 			privateKey,
 			runtime,
 			connectivity: { readRpcUrl: urls[0], publicRpcUrls: [urls[0]], quorumRpcUrls: urls.slice(1), rpcQuorum: 2 },
-			network: name === 'open-oracle-arbitrager' ? 'sepolia' : { name: 'sepolia', chainId: 11155111, explorerUrl: 'https://sepolia.etherscan.io', ...(name === 'chaos' ? { maximumBlockIntervalSeconds: 60 } : {}) },
+			network: name === 'open-oracle-arbitrager' ? 'sepolia' : { name: 'sepolia', chainId: 11155111, explorerUrl: 'https://sepolia.etherscan.io', maximumBlockIntervalSeconds: 60 },
 		}
 		const path = join(directory, 'operator.json')
 		await writeFile(path, JSON.stringify(configuration), { mode: 0o600 })
-		locks.push(await acquireExecutionSignerLock(11155111, privateKeyToAccount(privateKey).address, 'liquidator', join(directory, 'locks')))
+		locks.push(await acquireExecutionSignerLock(11155111, privateKeyToAccount(privateKey).address, signerOwner, join(directory, 'locks')))
 		if (name === 'chaos') {
 			for (const arguments_ of [
 				['src/cli/deployment-upgrade.ts', 'prepare'],
@@ -78,7 +78,7 @@ for (const [name, variable] of [
 				processes.push(preflight)
 				const [output, errors, exitCode] = await Promise.all([new Response(preflight.stdout).text(), new Response(preflight.stderr).text(), preflight.exited])
 				expect(exitCode).toBe(0)
-				expect(output + errors).toContain('Signer is already in use by liquidator')
+				expect(output + errors).toContain(`Signer is already in use by ${signerOwner}`)
 			}
 		}
 		const child = Bun.spawn([process.execPath, 'src/cli/run.ts'], { cwd: root, env: { ...process.env, [variable]: path, ZOLTAR_BOT_SIGNER_LOCK_ROOT: join(directory, 'locks') }, stderr: 'pipe', stdout: 'pipe' })
@@ -102,7 +102,7 @@ for (const [name, variable] of [
 		expect(snapshot).toBeDefined()
 		expect(snapshot?.['execute']).toBe(false)
 		expect(snapshot?.['paused']).toBe(true)
-		expect(JSON.stringify(snapshot)).toContain('Signer is already in use by liquidator')
+		expect(JSON.stringify(snapshot)).toContain(`Signer is already in use by ${signerOwner}`)
 		expect(JSON.stringify(snapshot)).not.toContain(join(directory, 'locks'))
 		expect((await fetch(url)).status).toBe(200)
 		const saved = JSON.parse(await readFile(path, 'utf8'))

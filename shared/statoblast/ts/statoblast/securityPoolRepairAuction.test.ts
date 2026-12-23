@@ -56,7 +56,6 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		unclaimedRepairAuctionBids: 3n,
 		importing: false,
 		ownerAccount: [0n, 0n, 12_000n, 0n],
-		isolatedBidPosition: 0n,
 		repToken: rep,
 		universeId: 42n,
 		closesAt: 100_000n,
@@ -102,7 +101,7 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 			if (parameters.functionName === 'bids' && typeof id === 'bigint') return [bidder, false, false, 2n, 5n * unit]
 			if (parameters.functionName === 'previewBid' && id === options.losingBid) return [bidder, 0n, 0n, 0n, 2n * unit]
 			if (parameters.functionName === 'previewBid' && typeof id === 'bigint') return [bidder, 1n, unit, 6n * unit, unit]
-			if (parameters.functionName === 'repairAuctionPositions' && Array.isArray(id)) return id.map(bid => (bid === options.losingBid ? [bidder, 0n, 0n, 0n, false, 0n] : (overrides['repairAuctionPosition'] ?? [bidder, 6n * unit, unit, 30n, false, 7n])))
+			if (parameters.functionName === 'repairAuctionPositions' && Array.isArray(id)) return id.map(bid => (bid === options.losingBid ? [bidder, 0n, 0n, false, 0n] : (overrides['repairAuctionPosition'] ?? [bidder, 6n * unit, unit, false, 7n])))
 			if (!(parameters.functionName in values)) throw new Error(`Unexpected auction read ${parameters.functionName}`)
 			return values[parameters.functionName]
 		},
@@ -185,7 +184,7 @@ describe('security pool collateral repair auction SDK', () => {
 		}
 		await expect(load(fixture({ bids: [securityPool, false, false, 2n, 5n * unit] }))).rejects.toThrow('another wallet')
 		await expect(load(fixture({ previewBid: [securityPool, 1n, unit, 6n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill identity')
-		await expect(load(fixture({ repairAuctionPosition: [securityPool, 6n * unit, unit, 30n, false, 7n] }, { finalized: true }))).rejects.toThrow('capital position identity')
+		await expect(load(fixture({ repairAuctionPosition: [securityPool, 6n * unit, unit, false, 7n] }, { finalized: true }))).rejects.toThrow('capital position identity')
 	})
 	test('a native fork of the auction universe neither blocks opening nor bidding', async () => {
 		// The child's own fork phases start at its branch activation, so the sale runs to its fixed close.
@@ -298,23 +297,18 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(snapshot.auction?.bids[0]?.fill).toEqual({ filledLots: 1n, usedRawCollateral: unit, refundRawCollateral: unit, principalAttoRep: 6n * unit })
 		expect(snapshot.auction).toMatchObject({ clearing: { soldAttoRep: 18n * unit } })
 		expect(snapshot.auction?.bids[0]).toMatchObject({ claimed: false })
-		expect(snapshot.auction?.bids[0]?.position).toMatchObject({ principalAttoRep: 6n * unit, commitmentRawCollateral: unit, liquidationStarted: 30n, earnedRawCollateral: 7n })
+		expect(snapshot.auction?.bids[0]?.position).toMatchObject({ principalAttoRep: 6n * unit, commitmentRawCollateral: unit, earnedRawCollateral: 7n })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolAuctionRefundRequest(snapshot, 1n, bidder).data })).toEqual({ functionName: 'refundBid', args: [1n, bidder] })
 		expect(buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n])).toMatchObject({ account: bidder, to: capital, value: 0n })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n]).data })).toEqual({ functionName: 'claimRepairAuctionBids', args: [[1n, 2n]] })
-		const joined = await load(fixture({ bids: [bidder, false, true, 2n, 5n * unit], repairAuctionPosition: [bidder, 6n * unit, unit, 0n, true, 0n] }, { finalized: true }))
+		const joined = await load(fixture({ bids: [bidder, false, true, 2n, 5n * unit], repairAuctionPosition: [bidder, 6n * unit, unit, true, 0n] }, { finalized: true }))
 		expect(joined.auction?.bids[0]).toMatchObject({ claimed: true, position: { principalAttoRep: 6n * unit } })
-		const separate = { bids: [bidder, false, true, 2n, 5n * unit], isolatedBidPosition: 5n }
-		const pending = await load(fixture(separate, { finalized: true }))
-		expect(securityPoolAuctionClaimReason(pending, 1n)).toContain('after its liquidation ends')
-		const settled = await load(fixture({ ...separate, repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 0n] }, { finalized: true }))
-		expect(securityPoolAuctionClaimReason(settled, 1n)).toBeUndefined()
-		// A mismatched claim flag requires a real isolated position.
-		await expect(load(fixture({ bids: [bidder, false, true, 2n, 5n * unit], repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 0n] }, { finalized: true }))).rejects.toThrow('identity mismatch')
+		// The auction and the ledger must agree on the claim flag.
+		await expect(load(fixture({ bids: [bidder, false, true, 2n, 5n * unit], repairAuctionPosition: [bidder, 6n * unit, unit, false, 0n] }, { finalized: true }))).rejects.toThrow('identity mismatch')
 		expect(securityPoolAuctionClaimReason(joined, 1n)).toBe('This bid is claimed.')
 		expect(() => buildSecurityPoolAuctionMaterializeRequest(joined, [1n])).toThrow('This bid is claimed.')
 		// A losing bid still needs a claim before its bidder can choose a fork branch.
-		const lost = await load(fixture({ previewBid: [bidder, 0n, 0n, 0n, 2n * unit], repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 0n] }, { finalized: true }))
+		const lost = await load(fixture({ previewBid: [bidder, 0n, 0n, 0n, 2n * unit], repairAuctionPosition: [bidder, 0n, 0n, false, 0n] }, { finalized: true }))
 		expect(lost.auction?.bids[0]).toMatchObject({ claimable: true, claimed: false, position: undefined })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolAuctionMaterializeRequest(lost, [1n]).data })).toEqual({ functionName: 'claimRepairAuctionBids', args: [[1n]] })
 		expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [])).toThrow('at least one bid')
@@ -334,33 +328,14 @@ describe('security pool collateral repair auction SDK', () => {
 		await expect(load(source)).rejects.toThrow('state changed')
 		await expect(load(fixture({ previewBid: [bidder, 3n, unit, 2n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill')
 	})
-	test('#1999 healthy wins cannot merge into liquidation even with a fresh price', async () => {
-		const stale = { repairAuctionPosition: [bidder, 6n * unit, unit, 0n, false, 7n], isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 9n], liquidationStarted: 30n }
-		const options = { finalized: true, losingBid: 2n }
-		const source = fixture(stale, options)
-		const snapshot = await load(source)
-		expect(securityPoolAuctionClaimReason(snapshot, 1n)).toContain('liquidation ends')
-		expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n])).toThrow('liquidation ends')
-		expect(securityPoolAuctionClaimReason(snapshot, 2n)).toBeUndefined()
-		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([2n])
-		expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 0n, 1))).toEqual([2n])
-		expect(securityPoolAuctionClaimReason(await load(fixture({ ...stale, isPriceValid: true }, options)), 1n)).toContain('liquidation ends')
-		{
-			const allowed = fixture({ ...stale, getForkTime: 50n }, options)
-			const fresh = await load(allowed)
-			expect(securityPoolAuctionClaimReason(fresh, 1n)).toBeUndefined()
-			expect(await loadSecurityPoolAuctionClaimableBidIds(allowed.client, fresh)).toEqual([1n, 2n, 3n])
-		}
-	})
-	test('distressed wins can split separately in the same batch', async () => {
-		for (const positionId of [0n, 9n]) {
-			const source = fixture({ isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, positionId], liquidationStarted: 0n }, { finalized: true, losingBid: 2n })
+	test('winning and losing bids claim together, with an expired price and after a native fork', async () => {
+		for (const overrides of [{ isPriceValid: false }, { isPriceValid: false, getForkTime: 50n }]) {
+			const source = fixture(overrides, { finalized: true, losingBid: 2n })
 			const snapshot = await load(source)
-			expect(securityPoolAuctionClaimReason(snapshot, 3n)).toBeUndefined()
+			for (const id of [1n, 2n, 3n]) expect(securityPoolAuctionClaimReason(snapshot, id)).toBeUndefined()
 			expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n, 3n])).not.toThrow()
-			expect(() => buildSecurityPoolAuctionMaterializeRequest(snapshot, [1n, 2n])).not.toThrow()
-			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([2n, 1n, 3n])
-			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 1n, 1))).toEqual([2n, 1n, 3n])
+			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, snapshot)).toEqual([1n, 2n, 3n])
+			expect(await loadSecurityPoolAuctionClaimableBidIds(source.client, await load(source, 1n, 1))).toEqual([1n, 2n, 3n])
 		}
 	})
 	test('claims read every page bid in one ledger call and only bids that can be claimed now', async () => {
@@ -374,7 +349,7 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(open.calls.some(call => call.functionName === 'repairAuctionPositions')).toBe(false)
 		expect(securityPoolAuctionClaimReason(pending, 1n)).toContain('after the auction closes')
 		expect(() => buildSecurityPoolAuctionMaterializeRequest(pending, [1n])).toThrow('after the auction closes')
-		const excluded = await load(fixture({ bids: [bidder, true, false, 2n, 5n * unit], repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 0n] }))
+		const excluded = await load(fixture({ bids: [bidder, true, false, 2n, 5n * unit], repairAuctionPosition: [bidder, 0n, 0n, false, 0n] }))
 		expect(excluded.auction?.bids.map(bid => [bid.claimable, bid.claimed])).toEqual([
 			[true, false],
 			[true, false],

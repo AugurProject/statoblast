@@ -498,10 +498,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		// No inherited reporting time elapses while the branch is in preparation.
 		universeClocks[child].activatedAt = CheckedCast.toUint48(block.timestamp);
 		_initializeChildSettlement(child, branch, parentCash, raisedCollateral);
-		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral);
+		SecurityPoolUnderwriterLedger childCapital = securityPool().underwriterLedger(child);
+		childCapital.finishForkImport(parentCash + raisedCollateral);
 		universeClocks[child].stage = BranchStage.Active;
 		securityPool().activateForkChild(child);
-		securityPool().underwriterLedger(child).recordActivationPrice();
+		// The fork decided some claims. Reserve them now that the child's clock runs, so they neither use coverage nor hold
+		// providers. The fork seal does this for a child that has itself forked.
+		if (zoltar().getForkTime(child) == 0) childCapital.checkpoint();
 		emit BranchActivated(child, parentCash + raisedCollateral);
 	}
 

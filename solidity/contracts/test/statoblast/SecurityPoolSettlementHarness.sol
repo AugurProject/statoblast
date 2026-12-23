@@ -28,7 +28,7 @@ contract SecurityPoolSettlementHarness is SecurityPoolCollateralCustody {
 	}
 	function checkpointUniverse(uint256 universeId, uint48 timestamp) external onlySecurityPool custodyLock returns (uint256 earnedFeesRawCollateral, uint256 demandRawCollateral) {
 		uint64 collateralStateId = _collateralStateId(universeId);
-		claimLedger.checkpointFees(collateralStateId, timestamp);
+		claimLedger.freezeMatured(collateralStateId, timestamp);
 		(earnedFeesRawCollateral, demandRawCollateral, ) = _reserveCapitalFees(universeId, collateralStateId);
 	}
 	function reserveMatured(uint256 universeId, uint48 timestamp) external onlySecurityPool custodyLock {

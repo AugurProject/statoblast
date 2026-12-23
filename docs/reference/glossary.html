@@ -60,7 +60,7 @@
 					<dt id="settlement-collateral">Settlement collateral</dt>
 					<dd>The question’s backing in the security pool claim ledger. Complete sets and winning shares redeem their proportional value; holding fees reduce backing only above the configured floor.</dd>
 					<dt id="open-interest">Open interest</dt>
-					<dd>The exposure created by outstanding question claims. Security pool settlement demand aggregates the obligations that healthy underwriting commitments must support.</dd>
+					<dd>The exposure created by outstanding question claims. Security pool settlement demand aggregates the obligations that underwriting commitments back.</dd>
 					<dt id="complete-set">Complete set</dt>
 					<dd>One matching unit each of Invalid, Yes, and No shares, minted against security pool collateral and redeemable together while the question ledger is operational.</dd>
 					<dt id="outcome-share">Outcome share</dt>
@@ -68,17 +68,19 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared underwriter ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. Every outstanding commitment earns a proportional share of fees. Only active commitment backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> contributes to purchase capacity, even after that price expires. Losses from a distressed position stay with its owner.</dd>
+					<dd>The amount of collateral obligations an owner agrees to back. Only its <a href="#covered-commitment">covered</a> part earns fees and supports purchases. Only its owner can lower it.</dd>
+					<dt id="covered-commitment">Covered commitment</dt>
+					<dd>The part of an <a href="#underwriting-commitment">underwriting commitment</a> that its owner’s pledged REP supports at the last accepted conservative price. The pool’s covered commitment is the sum over its positions.</dd>
+					<dt id="coverage">Coverage</dt>
+					<dd>Covered commitment divided by settlement demand, at most 100%. See <a href="../explanation/coverage.html">REP coverage</a>.</dd>
 					<dt id="commitment-reduction">Commitment reduction</dt>
-					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Queued requests are grouped into reduction batches: the current batch is closed to new requests, which join the next one. A position with a queued reduction can take over another only when both are in the same batch.</dd>
+					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue and cannot be cancelled. See <a href="../explanation/coverage.html#exits">leaving a pool</a>.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
-					<dt id="vault-health">Vault health</dt>
-					<dd>Whether an owner’s pledged principal covers its commitment at the protocol backing requirement and liquidation REP price. See <a href="../explanation/liquidations.html#capacity-and-health">liquidations</a>.</dd>
 					<dt id="health-factor">Health target</dt>
-					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It constrains commitment changes and surplus withdrawals; falling below that personal buffer alone does not trigger liquidation.</dd>
+					<dd>An owner-selected target of at least 100% relative to the protocol backing requirement. It limits the owner’s commitment increases and surplus withdrawals. Falling below it forces nothing.</dd>
 					<dt id="minting-capacity">Minting capacity</dt>
-					<dd>The amount of additional settlement demand a security pool can support at the last accepted conservative price. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
+					<dd>The amount of additional settlement demand a security pool’s <a href="#covered-commitment">covered commitment</a> can support. See <a href="./contracts/questionledger.html#settlement-accounting">settlement accounting</a> for the purchase limits.</dd>
 					<dt id="utilization">Utilization</dt>
 					<dd>The fraction of shared capacity already supporting settlement demand. The security pool’s configured annual holding-fee rate does not vary with utilization.</dd>
 					<dt id="fee-reserve">Fee reserve</dt>
@@ -125,26 +127,11 @@
 					<dd>A uniform-price auction of a security pool branch’s saleable REP for the selected collateral to repair branch claims. Each winning bid’s lots move into its bidder’s vault when that bid is claimed. It does not select truth.</dd>
 				</dl>
 			</section>
-			<section id="liquidation">
-				<h2>Liquidation</h2>
-				<dl>
-					<dt id="target-vault">Target vault</dt>
-					<dd>The unhealthy vault whose underwriting commitment a liquidation reduces.</dd>
-					<dt id="receiver-vault">Receiver vault</dt>
-					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
-					<dt id="takeover-reward">Takeover reward</dt>
-					<dd>REP a receiver vault gains by taking over distressed commitment. It is taken from the <a href="#target-vault">target vault</a>’s pledged REP, not paid by the protocol, and grows linearly from zero to all of that REP over one hour from the start of liquidation; a partial takeover receives a proportional share.</dd>
-					<dt id="liquidation-penalty">Liquidation penalty</dt>
-					<dd>Pledged REP the <a href="#target-vault">target vault</a> loses to the receiver as the <a href="#takeover-reward">takeover reward</a>.</dd>
-					<dt id="operator">Operator</dt>
-					<dd>An account submitting permissionless maintenance transactions, such as a funded takeover of distressed commitment. A takeover receiver must authorize its own capital and satisfy the transaction bounds.</dd>
-				</dl>
-			</section>
 			<section id="prices">
 				<h2>Prices</h2>
 				<dl>
 					<dt id="open-oracle">OpenOracle</dt>
-					<dd>An economically contestable price-reporting contract used by Statoblast for fresh REP-per-collateral-token prices, not market outcomes.</dd>
+					<dd>An economically contestable price-reporting contract. Statoblast uses it for REP-per-collateral-token prices. It does not report market outcomes.</dd>
 					<dt id="shared-price-feed">Shared price feed</dt>
 					<dd>The canonical REP/collateral price source for every question in one security pool and universe. Sponsors fund OpenOracle reports directly through it; accepted reports may execute their sponsor’s bounded capital operations.</dd>
 				</dl>

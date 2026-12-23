@@ -610,10 +610,10 @@ test('summarizes loaded risk history with exact block boundaries and per-series 
 })
 
 test('orders lifecycle evidence by canonical block, transaction, and log position', () => {
-	const takenOver = { event_name: 'CommitmentTakenOver', block_number: '23184712', transaction_index: 0, log_index: 0 }
-	const removed = { event_name: 'UnbackedCommitmentRemoved', block_number: '23184711', transaction_index: 2, tx_hash: '0x01', log_index: 2 }
+	const claimed = { event_name: 'EarningsClaimed', block_number: '23184712', transaction_index: 0, log_index: 0 }
+	const pledged = { event_name: 'FreePrincipalPledged', block_number: '23184711', transaction_index: 2, tx_hash: '0x01', log_index: 2 }
 	const authorized = { event_name: 'CommitmentAuthorized', block_number: '23184711', transaction_index: 1, tx_hash: '0xff', log_index: 3 }
-	expect([takenOver, removed, authorized].sort(compareCanonicalEventPosition).map(event => event.event_name)).toEqual(['CommitmentAuthorized', 'UnbackedCommitmentRemoved', 'CommitmentTakenOver'])
+	expect([claimed, pledged, authorized].sort(compareCanonicalEventPosition).map(event => event.event_name)).toEqual(['CommitmentAuthorized', 'FreePrincipalPledged', 'EarningsClaimed'])
 })
 
 test('serializes pagination ahead of multiple queued live refreshes', async () => {

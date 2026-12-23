@@ -22,7 +22,6 @@ COPY ./shared/zoltar/ts/ /source/shared/zoltar/ts/
 COPY package.json bun.lock /source/
 COPY augurScan/package.json /source/augurScan/package.json
 COPY bots/chaos/package.json /source/bots/chaos/package.json
-COPY bots/liquidator/package.json /source/bots/liquidator/package.json
 COPY bots/open-oracle-arbitrager/package.json /source/bots/open-oracle-arbitrager/package.json
 COPY bots/shared/package.json /source/bots/shared/package.json
 COPY shared/core/package.json /source/shared/core/package.json

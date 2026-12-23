@@ -158,25 +158,29 @@ test('automatic capital deposits can fund the minimum commitment instead of repe
 	expect(capitalPolicy('commitment').evaluate(snapshot, options).eligible).toBe(true)
 })
 
-for (const priceValid of [true, false]) {
-	test(`liquidating capital rejects new deposits and cleans up confirmed approvals with price valid ${priceValid}`, () => {
-		const { snapshot, capital, options } = fixture()
-		const draft = depositCapital.buildPlan(snapshot, options)
-		if (draft === undefined) throw new Error('Missing initial capital deposit')
-		const token = snapshot.wallet.tokens.find(token => token.address === capital.repToken)
-		if (token === undefined) throw new Error('Missing wallet REP')
-		token.allowances[capital.underwriterLedger] = String(draft.metadata['amountAttoRep'])
-		capital.ownerLiquidating = true
+test('underbacked owners can top up at any price', () => {
+	const { snapshot, capital, options } = fixture()
+	capital.principalAttoRep = '1'
+	capital.pledgedAttoRep = '1'
+	for (const priceValid of [true, false]) {
 		capital.priceValid = priceValid
-		expect(depositCapital.evaluate(snapshot, options).eligible).toBe(false)
-		expect(depositCapital.buildPlan(snapshot, options)).toBeUndefined()
-		const cleanup = depositCapital.buildContinuationPlan?.(snapshot, options, { previousPlan: { ...draft, planningSeed: options.seed }, confirmedStepIds: ['approve-capital-rep'] })
-		expect(cleanup?.continuationDisposition).toBe('cleanup-only')
-		expect(cleanup?.steps.map(step => step.id)).toEqual(['revoke-capital-rep'])
-		capital.ownerLiquidating = false
-		expect(depositCapital.evaluate(snapshot, options).eligible).toBe(true)
-	})
-}
+		expect(depositCapital.buildPlan(snapshot, options)?.steps.at(-1)?.id).toBe('deposit-capital')
+	}
+})
+
+test('capital that closes after the approval confirms rejects the deposit and revokes the allowance', () => {
+	const { snapshot, capital, options } = fixture()
+	const draft = depositCapital.buildPlan(snapshot, options)
+	if (draft === undefined) throw new Error('Missing initial capital deposit')
+	const token = snapshot.wallet.tokens.find(token => token.address === capital.repToken)
+	if (token === undefined) throw new Error('Missing wallet REP')
+	token.allowances[capital.underwriterLedger] = String(draft.metadata['amountAttoRep'])
+	capital.frozen = true
+	expect(depositCapital.buildPlan(snapshot, options)).toBeUndefined()
+	const cleanup = depositCapital.buildContinuationPlan?.(snapshot, options, { previousPlan: { ...draft, planningSeed: options.seed }, confirmedStepIds: ['approve-capital-rep'] })
+	expect(cleanup?.continuationDisposition).toBe('cleanup-only')
+	expect(cleanup?.steps.map(step => step.id)).toEqual(['revoke-capital-rep'])
+})
 
 test('commitment increases reject the exact accepted-price expiry boundary', () => {
 	const { snapshot, capital, options } = fixture()

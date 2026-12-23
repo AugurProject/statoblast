@@ -464,7 +464,7 @@ test('closing the dialog during preparation cancels its captured scope before a 
 
 test('keeps a single-action review by default for other app dialogs', async () => {
 	const rendered = await renderIntoDocument(
-		<OperationModal isOpen title='Queue liquidation' onClose={() => undefined}>
+		<OperationModal isOpen title='Queue withdrawal' onClose={() => undefined}>
 			<span>Form</span>
 		</OperationModal>,
 	)
@@ -473,12 +473,12 @@ test('keeps a single-action review by default for other app dialogs', async () =
 	try {
 		await act(() => {
 			controller = createTransactionStepController()
-			controller.setPlan([{ ...step, title: 'Queue liquidation', amount: '2 REP', tokenFunding: [{ amount: 2n, tokenSymbol: 'REP', tokenUnits: 0 }] }])
+			controller.setPlan([{ ...step, title: 'Queue withdrawal', amount: '2 REP', tokenFunding: [{ amount: 2n, tokenSymbol: 'REP', tokenUnits: 0 }] }])
 			review = controller.review().catch(() => undefined)
 		})
-		const dialog = within(document.body).getByRole('dialog', { name: 'Queue liquidation' })
+		const dialog = within(document.body).getByRole('dialog', { name: 'Queue withdrawal' })
 		expect(transactionSteps.value?.steps[0]?.phase).toBe('review')
-		expect(within(dialog).getByRole('button', { name: /^Queue liquidation/ })).not.toBeNull()
+		expect(within(dialog).getByRole('button', { name: /^Queue withdrawal/ })).not.toBeNull()
 		expect(within(dialog).getByText('2 REP')).not.toBeNull()
 	} finally {
 		transactionSteps.value?.cancel()

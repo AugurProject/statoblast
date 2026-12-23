@@ -49,7 +49,7 @@ describe('state projections', () => {
 	})
 
 	test('ignores accounting and approval events that no current contract emits', () => {
-		for (const name of ['PoolAccountingCheckpoint', 'VaultAccountingCheckpoint', 'PoolForkModeActivated', 'TotalRepBackingUnitsSet', 'LiquidationApprovalSet', 'VaultLiquidated']) expect(projectionsFrom(log(name, { vault, reason: '5' }))).toEqual([])
+		for (const name of ['PoolAccountingCheckpoint', 'VaultAccountingCheckpoint', 'PoolForkModeActivated', 'TotalRepBackingUnitsSet']) expect(projectionsFrom(log(name, { vault, reason: '5' }))).toEqual([])
 	})
 
 	test('captures immutable question metadata', () => {
@@ -351,7 +351,6 @@ describe('state projections', () => {
 
 	test('a materialized auction bid belongs to the bidder whose account received its lots', () => {
 		expect(projectionsFrom(log('RepairAuctionBidClaimed', { bidId: '4', bidder: vault, positionId: '3', principal: '70', commitment: '10' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
-		expect(projectionsFrom(log('RepairAuctionBidIsolated', { bidId: '4', bidder: vault, positionId: '3' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		// The auction position is the auction adapter's aggregate position, identified by its position id.
 		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
 	})

@@ -11,12 +11,6 @@ export function blockAge(blockTimestamp: string | undefined, nowMilliseconds: nu
 	return nowMilliseconds >= timestampMilliseconds ? `seen ${age} ago` : `${age} ahead of local clock`
 }
 
-/** The header's block line: the latest observed block and its age. Each bot chooses its own duration precision. */
-export function blockStatusLabel(blockNumber: string | undefined, blockTimestamp: string | undefined, nowMilliseconds: number, formatDuration: (seconds: number) => string) {
-	if (blockNumber === undefined) return WAITING_FOR_BLOCK
-	return `Block ${blockNumber} · ${blockAge(blockTimestamp, nowMilliseconds, formatDuration)}`
-}
-
 /** Writes the block line into the shared operator header and any page element that mirrors it. */
 export function renderBlockStatus(text: string, mirrors: readonly HTMLElement[] = []) {
 	for (const target of [element('header-block-status'), ...mirrors]) {

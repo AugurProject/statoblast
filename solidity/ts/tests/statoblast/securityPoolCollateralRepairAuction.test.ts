@@ -525,9 +525,9 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 			repBound = 0,
 			cashBound = 0,
 			dust = 0
-		await expect(c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [1n] })).rejects.toThrow('Oracle liquidation price is zero')
+		await expect(c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [0n] })).rejects.toThrow('Initial oracle price zero')
 		const switchPrice = (rep * unit + cash - 1n) / cash
-		for (const p of [...new Set([2n, 13n, 997n, unit / 5n, unit - 1n, unit, unit + 1n, switchPrice - 1n, switchPrice, switchPrice + 1n, 10n ** 27n].filter(p => p > 0n))].sort((a, b) => (a < b ? -1 : 1))) {
+		for (const p of [...new Set([1n, 2n, 13n, 997n, unit / 5n, unit - 1n, unit, unit + 1n, switchPrice - 1n, switchPrice, switchPrice + 1n, 10n ** 27n].filter(p => p > 0n))].sort((a, b) => (a < b ? -1 : 1))) {
 			const needed = await c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [p] })
 			expect(needed >= cash && needed * p >= rep * unit).toBe(true)
 			expect(needed - 1n < cash || (needed - 1n) * p < rep * unit).toBe(true)

@@ -37,7 +37,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await mint(1n, cash, 0)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [collateralStateId, 1n, 123_456_789n, hour, 0] }))
 		await node.getAnvilWindowEthereum().advanceTime(BigInt(hour))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [collateralStateId, hour] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'freezeMatured', args: [collateralStateId, hour] }))
 	}
 
 	beforeAll(async () => {
@@ -80,7 +80,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await write({ ...target(), functionName: 'replaceFeeStream', args: [collateralStateId, 1n, 7n, 1, 0] })
 		await node.getAnvilWindowEthereum().advanceTime(100n)
 		let now = 10
-		await write({ ...target(), functionName: 'checkpointFees', args: [collateralStateId, now] })
+		await write({ ...target(), functionName: 'freezeMatured', args: [collateralStateId, now] })
 		// Each cycle finalizes the older question, leaving one live dust share, then buys one raw unit in a new question.
 		for (let questionId = 1n; questionId <= 30n; questionId++) {
 			await write({ ...target(), functionName: 'scheduleFinality', args: [collateralStateId, questionId, now, now, 0n] })

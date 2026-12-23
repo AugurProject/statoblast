@@ -1,5 +1,5 @@
-// Capital positions of the demo security pool's genesis-universe ledger: one owner open to take-over, one in the
-// scanner's warning band, one without commitment, and the take-over, removal of unbacked commitment and report operation between them.
+// Capital positions of the demo security pool's genesis-universe ledger: one owner whose REP covers only
+// part of its commitment, one in the scanner's warning band, one without commitment, and a report operation one of them sponsored.
 export const demoUnderwriterLedger = `0x${'5'.repeat(40)}`
 export const demoCapitalSecurityPool = `0x${'6'.repeat(40)}`
 const usdc = { address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', symbol: 'USDC', decimals: 6 }
@@ -18,9 +18,9 @@ const ledgerFields = {
 	securityMultiplierBps: '15000',
 	acceptedPrice: price(200n),
 	conservativePrice: price(210n),
-	liquidationPrice: price(190n),
 	priceValidUntil: '1767312000',
 	priceValid: true,
+	feesEarnedUntil: '1769990400',
 	frozen: false,
 	importing: false,
 	universeForked: false,
@@ -34,47 +34,44 @@ const positionStates = [
 		positionId: '7',
 		principalAttoRep: rep(12_350n),
 		commitmentRawCollateral: usdcUnits(50n),
+		// 12,350 REP at 210 REP/USDC and the 150% security multiplier.
+		coveredCommitmentRawCollateral: '39206349',
 		withdrawableAttoRep: '0',
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(12_350n),
 		targetHealthFactorBps: '12000',
 		unclaimedFeesRawCollateral: '1500000',
 		ownerConservativePrice: price(210n),
-		requiredAttoRep: rep(14_250n),
-		healthFactorBps: '8666',
+		requiredAttoRep: rep(15_750n),
+		healthFactorBps: '7841',
 		maxHealthyPrice: price(164n),
 		releasedAttoRep: '0',
 		reductionBatch: '0',
 		targetCommitmentRawCollateral: '0',
-		liquidationStartedAt: '1767225600',
-		belowLiquidationPrice: true,
-		takeoverPreconditionsMet: true,
 	}),
 	ownerState(receiver, {
 		positionId: '12',
 		principalAttoRep: rep(13_000n),
 		commitmentRawCollateral: usdcUnits(40n),
+		coveredCommitmentRawCollateral: usdcUnits(40n),
 		withdrawableAttoRep: rep(250n),
 		freeAttoRep: '0',
 		pledgedAttoRep: rep(13_000n),
 		targetHealthFactorBps: '11000',
 		unclaimedFeesRawCollateral: '0',
 		ownerConservativePrice: price(210n),
-		requiredAttoRep: rep(11_400n),
-		healthFactorBps: '11403',
+		requiredAttoRep: rep(12_600n),
+		healthFactorBps: '10317',
 		maxHealthyPrice: price(216n),
 		releasedAttoRep: '0',
 		reductionBatch: '0',
 		targetCommitmentRawCollateral: '0',
-		liquidationStartedAt: '0',
-		belowLiquidationPrice: false,
-		takeoverPreconditionsMet: false,
 	}),
-	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0', ownerConservativePrice: price(210n) }),
+	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', coveredCommitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0', ownerConservativePrice: price(210n) }),
 ]
 
 const risks = [
-	{ protocol_state: 'takeover-preconditions-met', scanner_severity: 'critical', scanner_reason: 'The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.' },
+	{ protocol_state: 'partly-covered', scanner_severity: 'critical', scanner_reason: 'Pledged REP covers only part of the commitment at the last accepted conservative price. The uncovered part earns no fees and supports no sales until REP recovers or the owner adds REP.' },
 	{ protocol_state: 'healthy', scanner_severity: 'warning', scanner_reason: 'Health factor is below the scanner warning threshold of 12000 bps.' },
 	{ protocol_state: 'uncommitted', scanner_severity: 'healthy', scanner_reason: 'No commitment is authorized, so no principal backs open interest' },
 ]
@@ -99,31 +96,25 @@ export const demoUnderwriterLedgers = (blockNumber: string) => [
 		universe_id: '0',
 		owner_count: positionStates.length,
 		block_number: blockNumber,
-		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentRawCollateral: usdcUnits(90n), healthyCommitmentRawCollateral: usdcUnits(40n), demandRawCollateral: usdcUnits(60n), priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
+		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentRawCollateral: usdcUnits(90n), coveredCommitmentRawCollateral: '79206349', demandRawCollateral: usdcUnits(60n), spareCommitmentRawCollateral: '19206349', priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
 	},
 ]
 
-export const demoLiquidations = (blockNumber: string) => {
-	const evidence = (eventName: string, logIndex: number, eventData: Record<string, unknown>, owners: { readonly source_owner: string | null; readonly receiver_owner: string | null }) => ({
-		event_name: eventName,
-		event_data: eventData,
-		source_contract: eventName === 'ReportOperationAttempted' ? `0x${'7'.repeat(40)}` : demoUnderwriterLedger,
+export const demoReportOperations = (blockNumber: string) => [
+	{
+		event_name: 'ReportOperationAttempted',
+		event_data: { reportId: '1842', sponsor: receiver, operationIndex: '0', success: true },
+		source_contract: `0x${'7'.repeat(40)}`,
 		block_number: blockNumber,
 		block_hash: `0x${'e'.repeat(64)}`,
-		tx_hash: `0x${'f'.repeat(63)}${logIndex}`,
-		log_index: logIndex,
+		tx_hash: `0x${'f'.repeat(63)}1`,
+		log_index: 1,
 		ledger_address: demoUnderwriterLedger,
 		securityPool: demoCapitalSecurityPool,
 		universe_id: '0',
 		collateral: usdc,
-		...owners,
-	})
-	return [
-		evidence('CommitmentTakenOver', 3, { sourceId: '7', receiverId: '12', commitment: usdcUnits(40n), takeoverRewardAttoRep: rep(300n) }, { source_owner: demoCapitalOwner, receiver_owner: receiver }),
-		evidence('UnbackedCommitmentRemoved', 2, { positionId: '7', removedCommitment: usdcUnits(10n) }, { source_owner: demoCapitalOwner, receiver_owner: null }),
-		evidence('ReportOperationAttempted', 1, { reportId: '1842', sponsor: receiver, operationIndex: '0', success: true }, { source_owner: null, receiver_owner: null }),
-	]
-}
+	},
+]
 
 /** The address profile and rich-list card of an owner list its latest position per universe ledger. */
 export const demoOwnedCapitalPositions = (owner: string, blockNumber: string) =>
@@ -151,7 +142,7 @@ export const demoOwnedCapitalPositions = (owner: string, blockNumber: string) =>
 export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: string, blockHash: string) => {
 	const position = demoCapitalPositions(blockNumber).find(item => item.ledger_address === ledger.toLowerCase() && item.owner_address === owner.toLowerCase())
 	if (position === undefined) return undefined
-	const earlier = { ...position.read_result, principalAttoRep: rep(12_650n), pledgedAttoRep: rep(12_650n), commitmentRawCollateral: usdcUnits(100n), healthFactorBps: '12105', belowLiquidationPrice: false, takeoverPreconditionsMet: false, liquidationStartedAt: '0' }
+	const earlier = { ...position.read_result, acceptedPrice: price(130n), conservativePrice: price(139n), coveredCommitmentRawCollateral: usdcUnits(50n), requiredAttoRep: rep(10_425n), healthFactorBps: '11846' }
 	const event = (eventName: string, logIndex: number, eventData: Record<string, unknown>) => ({
 		universe_id: '0',
 		collateral: usdc,
@@ -178,11 +169,11 @@ export const demoCapitalDetail = (ledger: string, owner: string, blockNumber: st
 		},
 		events: {
 			items: [
-				...demoLiquidations(blockNumber).filter(item => item.source_owner === position.owner_address || item.receiver_owner === position.owner_address || item.event_data['sponsor'] === position.owner_address),
-				event('RepairAuctionBidIsolated', 3, { bidder: position.owner_address, bidId: '4', positionId: '13' }),
+				...demoReportOperations(blockNumber).filter(item => item.event_data['sponsor'] === position.owner_address),
+				event('RepairAuctionBidClaimed', 3, { bidder: position.owner_address, bidId: '4', positionId: position.read_result['positionId'], principal: rep(350n), commitment: usdcUnits(2n) }),
 				event('EarningsClaimed', 2, { owner: position.owner_address, amountRawCollateral: '2500000' }),
-				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_650n), commitment: usdcUnits(100n), targetHealthFactorBps: '12000' }),
-				event('PrincipalDeposited', 0, { owner: position.owner_address, amountAttoRep: rep(12_650n) }),
+				event('CommitmentAuthorized', 1, { owner: position.owner_address, positionId: position.read_result['positionId'], rep: rep(12_000n), commitment: usdcUnits(48n), targetHealthFactorBps: '12000' }),
+				event('PrincipalDeposited', 0, { owner: position.owner_address, amountAttoRep: rep(12_000n) }),
 			],
 			limit: 100,
 			hasMore: false,

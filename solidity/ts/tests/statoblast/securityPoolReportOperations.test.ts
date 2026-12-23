@@ -144,7 +144,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(attempts.map(event => event.success)).toEqual([true])
 	})
 
-	test.each([false, true])('#1466 sponsor deposit at 1.25x estimated gas respects liquidation before batch execution (adverse=%s)', async adverse => {
+	test.each([(3n * unit) / 2n, 4n * unit])('#1466 a sponsor deposit at 1.25x estimated gas executes with the report at price %s', async price => {
 		// A bystander, the sponsor's 100 ETH position on 400 REP, and two 3 ETH positions that queue reductions.
 		await fixture.prepare(20_000n * unit, 200n * unit)
 		const owner = fixture.owner()
@@ -178,13 +178,11 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			await expectQueued()
 		}
 		const operations = [{ gasLimit: (benign * 125n) / 100n, data: encodeFunctionData(deposit) }]
-		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
-		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
-		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([!adverse])
+		// The sponsor's position is fully covered at 1.5 and only partly at 4. A top-up is welcome in both cases.
+		expect((await run({ sponsor, feed }, operations, price, undefined, queueReductions)).map(event => event.success)).toEqual([true])
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
-		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe((adverse ? 400n : 3400n) * unit)
-		expect((await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })) !== 0n).toBe(adverse)
+		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
 	})
 
 	test('#1340 equal-time rival settlements cannot suppress a funded sponsor operation', async () => {
@@ -282,43 +280,27 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2997n * unit)
 	})
-	const prepareTakeovers = async () => {
-		const context = await prepare(2)
-		const third = createWriteClient(fixture.base.mockWindow, TEST_ADDRESSES[2])
-		const targets = await Promise.all([fixture.owner(), third].map(client => client.readContract({ ...capital(), functionName: 'ownerAccount', args: [client.account.address] })))
-		// Two calls with their per-call overhead fill the feed's operation allowance exactly: 2 x (2,900,000 + 100,000) = 6,000,000.
-		const operations = targets.map((account, index) => ({
-			gasLimit: 2_900_000n,
-			data: encodeFunctionData({
-				abi: capitalArtifact.abi,
-				functionName: 'takeOverWithBounds',
-				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: 0n }],
-			}),
-		}))
-		return { context, third, operations }
-	}
 
-	test('a sponsored takeover rejects high bits in the position ID before the valid request runs', async () => {
-		const { context, operations } = await prepareTakeovers()
-		const valid = operations[0]
-		if (valid === undefined) throw new Error('Missing takeover operation')
+	test('a sponsored operation rejects high bits in the position ID', async () => {
+		const context = await prepare()
+		const valid = { gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [1n] }) }
 		const malformed = hexToBytes(valid.data)
-		// Keep the low 96 bits intact. Truncating the first ABI word would take over the real position.
+		// Keep the low 96 bits intact. Truncating the first ABI word would address the real position.
 		malformed[4] = 1
-		const attempts = await run(context, [{ ...valid, data: toHex(malformed) }, valid], 4n * unit)
+		const attempts = await run(context, [{ ...valid, data: toHex(malformed) }, valid])
 		expect(attempts.map(event => event.success)).toEqual([false, true])
 	})
 
-	test('two funded takeovers execute in order for the sponsor, never the competing settler', async () => {
-		const { context, third, operations } = await prepareTakeovers()
+	test('a full operation allowance executes in order for the sponsor, never the competing settler', async () => {
+		const context = await prepare(2)
+		// Two calls with their per-call overhead fill the feed's operation allowance exactly: 2 x (2,900,000 + 100,000) = 6,000,000.
+		const operations = [
+			{ gasLimit: 2_900_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'deposit', args: [5n * unit] }) },
+			{ ...withdraw(4n * unit, context.sponsor.account.address), gasLimit: 2_900_000n },
+		]
+		const before = (await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address))[0]
 		expect((await run(context, operations, 4n * unit)).map(event => event.success)).toEqual([true, true])
-		const receiver = await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)
-		expect(receiver[0]).toBe(3800n * unit)
-		expect(receiver[1]).toBeGreaterThan(100n * unit)
-		expect(receiver[1]).toBe(200n * unit)
-		let remaining = 0n
-		for (const provider of [fixture.owner(), third]) remaining += (await readOwnerCollateral(provider, capital().address, provider.account.address))[0]
-		expect(remaining + receiver[0]).toBe(3800n * unit)
+		expect((await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address))[0]).toBe(before + unit)
 	})
 
 	test('deposits, health targets, commitment changes, withdrawals and earnings share sponsor authorization', async () => {

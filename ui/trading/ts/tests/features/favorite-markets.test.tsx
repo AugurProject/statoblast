@@ -73,7 +73,7 @@ describe('favorite markets', () => {
 				feeEndTime: 3n,
 				projectedRawCollateral: 4n,
 				timestamp: 5n,
-				feeAccounting: { linearFee: { rateRawCollateralPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementRawCollateral: 10n, totalUnderwritingLimitRawCollateral: 8n, healthyUnderwritingLimitRawCollateral: 7n, lastFeeCheckpointNativeTime: 2n },
+				feeAccounting: { linearFee: { rateRawCollateralPerSecond: 3n, rateScale: 1_000_000n, endTime: 9n }, settlementRawCollateral: 10n, totalUnderwritingLimitRawCollateral: 8n, coveredUnderwritingLimitRawCollateral: 7n, lastFeeCheckpointNativeTime: 2n },
 			}
 			const market = createMarket(1, { collateral: { token: '0x1111111111111111111111111111111111111111', symbol: 'USDC', decimals: 6, native: false }, originUniverseId: 7n, tradingStatus: undefined, valuation })
 			const { collateral: _collateral, ...legacyMarket } = createMarket(3)

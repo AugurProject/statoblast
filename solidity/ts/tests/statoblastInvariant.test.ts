@@ -16,7 +16,7 @@ import { collateralBalance } from './statoblast/burnEvidence'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
 
-// Fee-stream, liquidation, reduction-tree, fork, and auction invariants have their
+// Fee-stream, coverage, reduction-tree, fork, and auction invariants have their
 // own model/consumer suites. This flat cash/share model exercises their common
 // question boundary without reproducing the implementation's claim ledger.
 describe('Security pool cross-question conservation model', () => {
@@ -30,7 +30,7 @@ describe('Security pool cross-question conservation model', () => {
 		await fixture.mint(1n, fixture.secondQuestionId)
 		expect(await capacity()).toBe(0n)
 		for (const id of [fixture.base.questionId, fixture.secondQuestionId]) {
-			await expect(fixture.mint(1n, id)).rejects.toThrow('Purchase exceeds healthy capacity')
+			await expect(fixture.mint(1n, id)).rejects.toThrow('Purchase exceeds covered capacity')
 			const outstanding = id === fixture.base.questionId ? unit - 1n : 1n
 			expect(await balanceOfShares(buyer, fixture.poolFor(id).shareToken, fixture.base.genesisUniverse, buyer.account.address)).toEqual([outstanding, outstanding, outstanding])
 		}
@@ -88,7 +88,7 @@ describe('Security pool cross-question conservation model', () => {
 					const boundary = step === 0 ? capacity + 1n : capacity
 					const amount = step < 2 ? boundary : 1n + below(3n * unit)
 					if (amount > capacity) {
-						await expect(fixture.mint(amount, id, { sender: actor.client, recipient: recipient.client.account.address })).rejects.toThrow('Purchase exceeds healthy capacity')
+						await expect(fixture.mint(amount, id, { sender: actor.client, recipient: recipient.client.account.address })).rejects.toThrow('Purchase exceeds covered capacity')
 						await verify(step)
 						continue
 					}

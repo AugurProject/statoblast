@@ -61,7 +61,7 @@ async function pinnedBiomeVersion(packageDirectory: string) {
 
 test('every Biome configuration declares the schema of the Biome version its package pins, and every package pins the root version', async () => {
 	const rootVersion = await pinnedBiomeVersion('.')
-	for (const packageDirectory of ['.', 'augurScan', 'bots/chaos', 'bots/liquidator', 'bots/open-oracle-arbitrager', 'bots/shared']) {
+	for (const packageDirectory of ['.', 'augurScan', 'bots/chaos', 'bots/open-oracle-arbitrager', 'bots/shared']) {
 		const packageVersion = await pinnedBiomeVersion(packageDirectory)
 		expect(packageVersion, `${packageDirectory} @biomejs/biome`).toBe(rootVersion)
 		const config = JSON.parse(await fs.readFile(path.join(repositoryRoot, packageDirectory, 'biome.json'), 'utf8')) as Record<string, unknown>
@@ -70,7 +70,7 @@ test('every Biome configuration declares the schema of the Biome version its pac
 })
 
 test('independent service Biome configurations extend the root rules without local overrides', async () => {
-	for (const projectPath of ['augurScan', 'bots/chaos', 'bots/liquidator', 'bots/open-oracle-arbitrager', 'bots/shared']) {
+	for (const projectPath of ['augurScan', 'bots/chaos', 'bots/open-oracle-arbitrager', 'bots/shared']) {
 		const config = JSON.parse(await fs.readFile(path.join(repositoryRoot, projectPath, 'biome.json'), 'utf8')) as Record<string, unknown>
 		expect(Reflect.get(config, 'root'), `${projectPath} root`).toBe(false)
 		expect(Reflect.get(config, 'extends'), `${projectPath} extends`).toBe('//')
