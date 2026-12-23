@@ -200,7 +200,9 @@ The split and the auction are unchanged by this design. What changes is how ofte
 
 Not implemented. `leak_tree.py` is a prototype of the data structure and `leak_model.py` simulates the rates.
 
-### 10.1 Rule
+### 10.1 First version of the rule
+
+Sections 10.1 to 10.4 describe and test this version. Section 10.5 changes who absorbs and how absorbers are paid, because the first version rewards owners for splitting their position.
 
 A **short** position has `r < N × c`, where `N = M × P` is the REP one unit of commitment needs. Today its owner loses only fee income. With the leak, part of what the position cannot back moves over time, with some REP, to owners who opted in as **absorbers**.
 
@@ -269,18 +271,18 @@ What the contracts would need:
 
 ### 10.3 Simulated rates
 
-100 random pools of 20 owners with claims at 95% of commitment, a holding fee of 10% a year, the fee rule of 3.4 and an absorber floor of 125%. Owners start with 105%, 120%, 150%, 200% or 300% of the REP they need. 30% of these owners opt in as absorbers. Half never act. Everybody else, including outsiders, has a required yearly return between 5% and 35%, spread evenly. Owners top up when the extra fees of a year plus the REP saved from the leak within that year reach it. Outsiders join with their own healthy commitment or as absorbers, whichever pays more, and bring at most 2% of the missing REP per day. An owner that tops up adds a tenth of what it still lacks per day. The price pot's 10% is not deducted from provider income, so coverage is slightly overstated. A current price is accepted every day at no cost, unless stated otherwise. **These are assumptions, and the results depend on them.**
+100 random pools of 20 owners with claims at 95% of commitment, a holding fee of 10% a year, the fee rule of 3.4 and an absorber floor of 125%. Owners start with 105%, 120%, 150%, 200% or 300% of the REP they need. 30% of these owners opt in as absorbers. Half never act. Everybody else, including outsiders, has a required yearly return between 5% and 35%, spread evenly. Owners top up when the extra fees of a year plus the REP saved from the leak within that year reach it. They expect the leak to go on at the speed of the day before, so nobody pays to avoid a leak that has no absorbers. Outsiders join with their own healthy commitment or as absorbers, whichever pays more, and bring at most 2% of the missing REP per day. An owner that tops up adds a tenth of what it still lacks per day. The price pot's 10% is not deducted from provider income, so coverage is slightly overstated. A current price is accepted every day at no cost, unless stated otherwise. **These are assumptions, and the results depend on them.**
 
 | `k` per month | `g` | REP ÷2: coverage day 30 / 90 | Mean loss of passive short owners by day 180 | REP ÷3: coverage day 30 / 90 | Mean loss of passive short owners by day 180 |
 | --- | --- | --- | --- | --- | --- |
 | none | | 81% / 81% | 0% | 62% / 62% | 0% |
-| 5% | 10% | 84% / 86% | 1.8% | 67% / 71% | 3.5% |
+| 5% | 10% | 84% / 86% | 1.8% | 66% / 71% | 3.5% |
 | 10% | 10% | 85% / 89% | 3.2% | 70% / 77% | 6.2% |
-| **20%** | **10%** | **87% / 91%** | **3.3%** | **73% / 81%** | **7.2%** |
-| 20% | 5% | 85% / 87% | 1.0% | 67% / 72% | 2.0% |
-| 20% | 20% | 92% / 97% | 9.4% | 81% / 91% | 21.9% |
+| **20%** | **10%** | **87% / 91%** | **3.4%** | **73% / 80%** | **7.2%** |
+| 20% | 5% | 85% / 87% | 1.0% | 66% / 71% | 2.0% |
+| 20% | 20% | 92% / 97% | 9.4% | 81% / 91% | 22.0% |
 | 20% | 30% | 94% / 98% | 13.9% | 85% / 93% | 36.0% |
-| 50% | 10% | 88% / 91% | 3.3% | 73% / 81% | 7.1% |
+| 50% | 10% | 88% / 91% | 3.3% | 72% / 80% | 7.2% |
 
 - **The leak helps, but it is slow.** With 20% and 10% most pools are still short after 180 days, at 95% coverage on average after REP halves and 88% after it falls to a third.
 - **The bounty limits the reason to act, not the rate.** An owner can lose at most `g / (1 − g)` of its missing REP, so topping up never saves more than 11% at `g` = 10%. At 20% a month it saves 10.4% within a year, at 10% a month 8.0%. That is why 50% a month is hardly better than 20%.
@@ -295,9 +297,9 @@ An earlier version of this section reported 94% / 98% for 20% and 10%. It treate
 | A price is current | Coverage day 30 | Day 90 | Day 180 |
 | --- | --- | --- | --- |
 | every day | 87% | 91% | 95% |
-| every 2nd day | 84% | 88% | 91% |
-| every 4th day | 81% | 85% | 88% |
-| every 7th day | 81% | 82% | 85% |
+| every 2nd day | 83% | 88% | 91% |
+| every 4th day | 81% | 85% | 87% |
+| every 7th day | 81% | 82% | 84% |
 
 Pausing slows the leak, and the smaller saving also stops some owners from topping up.
 
@@ -345,33 +347,26 @@ However false the price, an owner loses at most the share that the leak moves in
 | Fork on day | No leak | 10% a month, `g` = 10% | 20% a month, `g` = 10% | 50% a month, `g` = 20% |
 | --- | --- | --- | --- | --- |
 | 0 | 90% (80%) | 90% (80%) | 90% (80%) | 90% (80%) |
-| 7 | 90% (79%) | 90% (77%) | 90% (76%) | 91% (60%) |
+| 7 | 90% (79%) | 90% (78%) | 90% (77%) | 91% (70%) |
 | 30 | 90% (79%) | 91% (69%) | 92% (66%) | 95% (46%) |
-| 90 | 90% (79%) | 93% (68%) | 94% (49%) | 97% (35%) |
+| 90 | 90% (79%) | 93% (69%) | 94% (49%) | 97% (35%) |
 
 A crash just before a fork is not solved. The new REP that the leak attracts makes a later fork safer.
 
 ### 10.4 Gaming
 
 - **An owner absorbing its own leak** cannot take REP out of the pool, and it adds real backing. Alone, it gains 17 REP from the other short owner but takes on 44 commitment. With a larger rival it does worse than by topping up.
-- **Splitting a position in advance pays a little, and it is the main weakness of the leak.** See below.
+- **Splitting a position in advance pays, and it is the main weakness of this version.** See below, and 10.5 for the fix.
 - **Joining just before a step** gains nothing, because joining first settles the leak up to that moment.
 - **Reporting a false low price** pays absorbers, who also take on the commitment. The loss grows with the error and with time, so the rate is the main limit. The grace only helps a pool that was not short before.
 - **Reporting is no longer against everyone's interest.** Absorbers gain from reporting a fall, and short owners from reporting a recovery. Short owners also gain when nobody reports, because the leak pauses. Whether the bounty covers the cost of daily reports was not tested.
-- **Stopping the clock** needs real backing, or an accepted price that is too high. After a real fall to a half, a false recovery accepted every third day lowers coverage on day 30 from 87% to 84%. Accepted every second day, it stops the leak completely and coverage stays at 81%. Preventing that relies on report disputes. Letting the age fall more slowly than it rises should help, but was not tested.
+- **Stopping the clock** needs real backing, or an accepted price that is too high. After a real fall to a half, a false recovery accepted every third day lowers coverage on day 30 from 87% to 83%. Accepted every second day, it stops the leak completely and coverage stays at 81%. Preventing that relies on report disputes. Letting the age fall more slowly than it rises should help, but was not tested.
 - **Buying sets to cause a shortage** cannot do so alone, because sales stop at `E = D`. It can make a small price fall enough to start the leak. The leak then stops as soon as that small gap is closed.
 - **Absorbers can become short** if REP keeps falling, and then leak themselves. In the 600% test, 89% of owners ended short with the leak and 81% without it. A higher floor should leave absorbers more room but moves less REP.
 
-**Splitting in advance.** Absorbers are rewarded for spare REP. An owner can create more of it by putting most of its REP behind a small part of its commitment. That part absorbs, and the other part leaks. The test compares one passive owner that splits with the same owner in one opted-in position, 180 days after the fall, at 20% a month. Largest gain of any tested split, as a share of the owner's REP value, without counting the extra commitment it takes on:
+**Splitting in advance.** Absorbers are rewarded for spare REP. An owner can create more of it by putting most of its REP behind a small part of its commitment. That part absorbs, and the other part leaks. Section 10.5 lists the gains: up to 5.5% of the owner's REP value after falls to a fifth or less severe ones, at `g` = 10%. They do not count the extra commitment the owner takes on.
 
-| REP the owner starts with | `g` = 10%, outsiders join | `g` = 10%, none join | `g` = 5%, outsiders join | `g` = 5%, none join |
-| --- | --- | --- | --- | --- |
-| 120% | 0% | 0.1% | 0% | 0% |
-| 150% | 0.2% | 1.4% | 0.2% | 0.6% |
-| 200% | 1.0% | 2.7% | 0.6% | 1.1% |
-| 300% | 1.9% | 4.2% | 1.2% | 1.8% |
-
-Without the leak, no split gained anything. The gain is small, but preparing costs little: the owner loses a few fees after a small fall. The harm to the pool is larger, because spare REP in one position does not cover another. If every owner opts in and puts 70% of its REP behind 10% of its commitment, or as near to that as a fully backed start allows (`g` = 10%):
+Without the leak, no split gained anything. Preparing costs little: the owner loses a few fees after a small fall. The harm to the pool is larger, because spare REP in one position does not cover another. If every owner opts in and puts 70% of its REP behind 10% of its commitment, or as near to that as a fully backed start allows (`g` = 10%):
 
 | REP falls to | | Day 1 | Day 30 | Day 90 | Day 180 |
 | --- | --- | --- | --- | --- | --- |
@@ -382,20 +377,101 @@ Without the leak, no split gained anything. The gain is small, but preparing cos
 | 1/2 | leak, nobody splits | 81% | 87% | 93% | 96% |
 | 1/2 | leak, everybody splits | 57% | 71% | 84% | 94% |
 | 1/3 | no leak, nobody splits | 61% | 62% | 62% | 62% |
-| 1/3 | leak, nobody splits | 61% | 73% | 81% | 88% |
-| 1/3 | leak, everybody splits | 41% | 59% | 76% | 90% |
+| 1/3 | leak, nobody splits | 61% | 73% | 80% | 88% |
+| 1/3 | leak, everybody splits | 41% | 59% | 76% | 89% |
 
-If everybody splits like this, the pool is worse covered than without any leak for the first 122, 74 and 36 days after the three falls, and better covered afterwards. With milder splits, such as 70% of the REP behind half of the commitment, that takes 37, 18 and 12 days. These are worst cases, not forecasts. A smaller `g` lowers the reason to split but also slows the leak. Other ways to share the leaked REP among absorbers were not simulated. Sharing it by all REP instead of spare REP would reward splitting less, but could push absorbers below their floor.
+If everybody splits like this, the pool is worse covered than without any leak for the first 122, 74 and 36 days after the three falls, and better covered afterwards. With milder splits, such as 70% of the REP behind half of the commitment, that takes 37, 19 and 12 days. These are worst cases, not forecasts.
 
-### 10.5 Recommendation
+### 10.5 A leak that splitting cannot exploit
 
-If the leak is built, start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a floor of 125%. All of them should be fixed when a pool is created. A pool that wants no leak sets `k` to zero.
+**Why splitting pays.** Two things in the first version reward it. REP between 100% and the 125% floor earns nothing, so it is better moved to another position. And absorbers share everything that leaks, however little spare REP they have. One unit of spare REP can then earn more than one unit of missing REP loses, and creating one of each is a profit.
 
-50% a month restores hardly more and triples what a false price can take. `g` = 10% is a compromise: 5% costs passive owners about a third as much but closes less of the gap, and 20% costs them about three times as much. No tested bonus replaces the bounty, except in pools with high fees (12.3).
+**The steady leak** removes both. It is closer to Ethereum's inactivity leak. While the pool is short, with the same grace, ramp and pauses as in 10.1:
+
+1. **Every short position loses a fixed share of its missing REP,** for example 2% a month of `N × c − r`, whether or not anybody absorbs. It cannot lose more than it has.
+2. **Commitment moves to absorbers as before,** 20% of the uncovered part a month, as far as they have spare REP. It is taken in proportion to missing REP. There is no floor: spare REP is `r − N × c`.
+3. **An absorber's spare REP earns at most the rate that missing REP loses.**
+4. **The rest goes to all covered REP in proportion,** which is `min(r, N × c)` of each position. So healthy owners are paid even if they do not absorb. REP without commitment gets nothing unless it absorbs.
+5. **The leak is capped by a budget for the whole pool.** The daily rates of rule 1 add up to at most 20%, which takes about 10 months at 2%. Each covered day gives back what one short day spends, so a full refill also takes about 10 months. Each halving of REP below its lowest price gives back another 10%, so a second fall is not left without a leak. That lowest price is forgotten only when the budget is full again. Otherwise one covered day would let the same low refill the budget a second time. When the budget is spent, rules 1, 3 and 4 stop and rule 2 goes on.
+
+No REP is burned. In a single step, and as long as no position runs empty, moving REP from a short position to a spare one never pays: in the short one it avoids a loss and is paid as covered REP, while spare REP earns at most the same rate. Over many steps this is not exact, because rule 2 also moves commitment and so changes what is missing later. The tests below measure that effect. The fees of 3.4 follow the same pattern.
+
+**Splits tested.** One owner starts with 120%, 200% or 300% of the REP it needs. Its parts may absorb or not, and one may hold REP without commitment. Largest gain against the better single position, in percent of its REP value after 180 days:
+
+| Rule | Owner's size | One fall to between 1/1.25 and 1/5 | Fall to 1/10 | Fall to 1/20 | Price moves every 15 days |
+| --- | --- | --- | --- | --- | --- |
+| first version, `g` = 10% | tiny | 5.5% | 5.5% | 33% | 3.4% |
+| first version, `g` = 10% | average | 5.0% | 5.1% | 33% | 2.9% |
+| **steady, 2% a month** | tiny | 0.0% | 1.7% | 56% | 1.1% |
+| **steady, 2% a month** | average | 0.1% | 1.4% | 56% | 1.1% |
+| **steady, 2% a month** | half the pool | 0.1% | 0.0% | 51% | 0.8% |
+
+**What remains, first: positions that run empty.** This is the large part. An empty position loses nothing more, so REP that was kept in another position survives. Every leak has this limit, because nothing can be taken from an empty position. Deep falls can empty a position, and so could a long shortage without the cap of rule 5. Largest gain for the average owner if no outsiders come, by length of the shortage:
+
+| Cap | Shortage lasts | Fall to 1/3 | 1/5 | 1/7 | 1/10 | 1/20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | 365 days | 0% | 0% | 22% | 57% | 82% |
+| none | 730 days | 3.8% | 43% | 73% | 95% | 87% |
+| **20%** | 365 days | 0% | 0% | 16% | 38% | 81% |
+| **20%** | 730 days | 0% | 0% | 17% | 41% | 86% |
+| 15% | 365 days | 0% | 0% | 0% | 19% | 61% |
+| 15% | 730 days | 0% | 0% | 0% | 21% | 64% |
+
+This table holds for one fall and one budget. With the 20% cap, only positions with less than about 18% of the REP they need can then run empty. If outsiders come, nothing is gained at a seventh or a tenth either. A 15% cap is safe down to a seventh but recovers less. After a deeper fall the gain is a share of REP that is then worth little, but the rule does not remove the reason to prepare for such a fall. The last column of the first table contains some such paths.
+
+**What remains, second: slow falls.** They refill the budget on the way down, so more can leak in total, and they give the commitment moved by rule 2 time to favour a split. Largest gain for the average owner over 1,080 days with the 20% cap, with or without outsiders. In the slow falls REP takes 900 days to reach the price shown. In the last two columns REP stays low, except for one covered day in every 300:
+
+| Refill per halving | Slowly to 1/3 | Slowly to 1/5 | Slowly to 1/10 | 1/2, 1/4, 1/5 in steps | 1/3 with covered days | 1/5 with covered days |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20% | 1.1% | 6.5% | 57% | 1.9% | 0% | 0% |
+| **10%** | 0.4% | 0.8% | 14% | 0% | 0% | 0% |
+| none | 0% | 0.1% | 0% | 0% | 0% | 0% |
+
+A refill of 10% leaves less than 1% to gain on average down to a fifth, and up to about 2% in single pools. This happens without any position running empty. It comes from rule 2: if no commitment moves, no split gains anything in the slow and stepped falls to a third and a fifth. Rule 2 is still worth keeping, because it is the only part that restores coverage from REP already in the pool. Without a refill nothing is gained, but a second fall finds an empty budget: coverage 180 days after it is then 57% instead of 83%.
+
+**Recovery.** Nobody splits here. Coverage on day 30 / 90 / 180, and in brackets the mean REP that passive owners lose, for those that lose any. The result depends on how long owners and outsiders expect the shortage to last:
+
+| REP falls to | No leak | First version, `g` = 10%, a year | Steady 2%, a year | First version, 90 days | Steady 2%, 90 days |
+| --- | --- | --- | --- | --- | --- |
+| 1/2 | 81 / 81 / 81% | 87 / 91 / 95% (3.4%) | 88 / 92 / 93% (4.0%) | 86 / 90 / 94% (3.5%) | 85 / 88 / 89% (4.1%) |
+| 1/3 | 62 / 62 / 62% | 73 / 80 / 88% (7.2%) | 77 / 83 / 86% (7.5%) | 70 / 78 / 87% (7.3%) | 69 / 73 / 77% (8.6%) |
+| 1/5 | 38 / 39 / 40% | 56 / 69 / 81% (14%) | 67 / 80 / 85% (13%) | 52 / 66 / 79% (15%) | 55 / 65 / 72% (16%) |
+| 1/10 | 22 / 23 / 25% | 44 / 61 / 76% (36%) | 61 / 77 / 88% (35%) | 39 / 57 / 74% (37%) | 48 / 62 / 70% (37%) |
+| 1/2, and to 1/5 after 240 days | 38 / 39 / 40% | 57 / 72 / 83% | 73 / 80 / 83% | 54 / 69 / 81% | 60 / 67 / 73% |
+
+The last row counts days from the second fall. Owners know the budget and expect nothing after it is spent.
+
+- **If owners expect a long shortage, the steady leak is faster in the first three months** at about the same loss, most of all after deep falls. After six months it is slightly behind after a fall to a half or a third, and ahead after deeper ones. If they expect the shortage to end within 90 days, it stays behind by day 180.
+- **It keeps its pressure without spare REP in the pool.** The first version takes nothing then, so nobody has a reason to act. Without absorbers the steady leak does not add coverage by itself. It only gives owners and outsiders a reason to add REP.
+- **Losses can be larger.** An owner loses at most about 22% of its missing REP per budget, compared with 11% in the first version. The worst passive owner lost 8 to 9% of its REP after a halving, 16 to 17% after a fall to a third, and 29 to 31% after a fall to a fifth, within 180 days.
+- **The rate decides.** 1% a month roughly halves the losses and recovers less. 3% costs half as much again. It recovers hardly more if owners expect a year, and 3 to 5 points more on day 90 and 180 after a fall to a third or a fifth if they expect 90 days.
+
+**Other tests,** at 2% a month, where owners expect the shortage to last a year:
+
+- **Forks.** After a fall to a fifth, holders of the true branch get 94% on day 30 and 96% on day 90, compared with 92% and 94% in the first version and 90% without a leak. The false choice pays in 46% and 35% of forks, compared with 66% and 49%, and about 79% without a leak.
+- **False prices.** The largest loss of one owner within 14 days is 2.7% if the shortage clock was at zero and 7.7% if it had already run, with REP reported at a tenth. Both are lower than in the first version.
+- **Missing prices** hurt as before. After a halving, coverage on day 90 is 92% with a price every day, 88% every 2nd day and 82% every 7th day.
+- **False recoveries** every second day still stop the leak.
+
+**Weak points:**
+
+- **If nobody reacts, it lowers coverage slightly.** REP that covered claims moves to healthy owners, where it is spare. If nobody absorbs, tops up or joins, coverage after 180 days is 79.6% instead of 81.0% after a halving, and 59.2% instead of 60.9% after a fall to a third. If all owners absorb, it is 90.4% after a halving, compared with 85.0% in the first version.
+- **Healthy owners profit from a shortage,** also from one caused by a false low price. Buying sets up to `E = D` can also make a small real fall enough to start one (10.4), but the leak then stops once that small gap is closed.
+- **A long small shortage spends the budget.** After that nobody has a leak-based reason to close the gap, until the pool has been covered for a while or REP makes a new low. A false low price also counts as a low, so a later real fall refills the budget only below it.
+- **An owner with most of the pool pays much of the leak to itself,** so it has less reason to top up.
+- **Without a floor, absorbers can end at exactly 100%** and be short at the next fall. Opting out stops that.
+
+**A rejected variant** kept the first version's rule that nothing leaks without absorbers, and only capped what they earn. Splitting gained nothing there either, but after deep falls almost nothing leaked, so owners who understand this have no reason to top up.
+
+**Data structure.** For each group the update stays linear in `(r, c)`, so the tree of 10.2 still fits: short positions, absorbers, and healthy positions that do not absorb. Two things change. Part 4 raises the REP of positions at the line `r = N × c` slightly above it, so the tree must be split again at each step, and one long step no longer equals many short ones exactly. Positions that run empty need their own group. The cap is one number for the pool. The prototype does not cover this.
+
+### 10.6 Recommendation
+
+If the leak is built, use the steady leak with 2% of missing REP a month, a cap of 20%, a refill of 10% per halving, `k` = 20% a month, 3 days of grace and a 14-day ramp. All of them should be fixed when a pool is created. A pool that wants no leak sets both rates to zero.
 
 The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building; section 11 proposes one.
 
-Before implementing, decide whether the risk of splitting is acceptable. If many owners split, the leak lowers coverage in the first weeks after a fall, when a fork is most dangerous. Also measure gas for the matrix updates in the real tree, and decide whether owners accept losing REP slowly in return for coverage that recovers.
+Before implementing, extend the prototype and measure gas for the matrix updates in the real tree. Also decide whether owners accept losing REP slowly in return for coverage that recovers. In the tests splitting gains less than about 1% on average for falls down to a fifth. It still pays as preparation for deeper falls, if the shortage lasts long and little new REP comes, and for a fall to a twentieth in any case.
 
 ## 11. Proposal: fees pay for prices
 
@@ -575,22 +651,22 @@ Both favour well-backed owners more than today's rule does, but they bring in no
 
 ### 12.3 Results
 
-Same model as 10.3. It does not include splitting, so it flatters **Healthy only** and **Everything**. Coverage on day 180, and in brackets the mean REP that passive short owners lose. The leak runs at 20% a month:
+Same model as 10.3, with the first version of the leak (10.1). The bonuses were not simulated with the steady leak of 10.5. It does not include splitting, so it flatters **Healthy only** and **Everything**. Coverage on day 180, and in brackets the mean REP that passive short owners lose. The leak runs at 20% a month:
 
 | REP falls to | Holding fee | Leak | Today | Double | Healthy only | Everything |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1/2 | 10% | none | 81% | 81% | 82% | 85% |
-| 1/2 | 10% | `g` = 5% | 90% (1.0%) | 90% (1.0%) | 90% (1.0%) | 92% (1.1%) |
+| 1/2 | 10% | `g` = 5% | 89% (1.0%) | 90% (1.0%) | 90% (1.0%) | 92% (1.1%) |
 | 1/2 | 10% | `g` = 10% | 95% (3.4%) | 95% (3.5%) | 95% (3.4%) | 96% (3.5%) |
 | 1/3 | 5% | none | 61% | 61% | 61% | 68% |
-| 1/3 | 5% | `g` = 5% | 69% (0.9%) | 70% (1.1%) | 73% (1.2%) | 78% (1.8%) |
-| 1/3 | 5% | `g` = 10% | 84% (5.9%) | 84% (6.0%) | 85% (6.1%) | 87% (6.5%) |
+| 1/3 | 5% | `g` = 5% | 67% (0.9%) | 69% (1.1%) | 71% (1.3%) | 78% (1.8%) |
+| 1/3 | 5% | `g` = 10% | 83% (5.9%) | 84% (6.1%) | 85% (6.1%) | 87% (6.6%) |
 | 1/3 | 10% | none | 62% | 64% | 69% | 80% |
-| 1/3 | 10% | `g` = 5% | 78% (2.0%) | 79% (2.2%) | 81% (2.3%) | 87% (2.7%) |
+| 1/3 | 10% | `g` = 5% | 77% (2.0%) | 79% (2.2%) | 81% (2.3%) | 87% (2.7%) |
 | 1/3 | 10% | `g` = 10% | 88% (7.2%) | 89% (7.3%) | 90% (7.4%) | 93% (7.6%) |
 | 1/3 | 20% | none | 79% | 82% | 86% | 92% |
 | 1/3 | 20% | `g` = 5% | 88% (3.3%) | 89% (3.5%) | 91% (3.5%) | 95% (3.5%) |
-| 1/3 | 20% | `g` = 10% | 94% (8.7%) | 95% (8.9%) | 96% (8.9%) | 98% (8.7%) |
+| 1/3 | 20% | `g` = 10% | 94% (8.7%) | 95% (8.9%) | 96% (8.9%) | 98% (8.8%) |
 
 - **Even without splitting, "Healthy only" adds at most 7 points,** and at most 4 next to a leak.
 - **"Double" is safe against splitting but adds at most 3 points.** Traders get less back, and near full coverage one more unit of backing can earn its owner as little as 0.02 of the normal rate, compared with 0.51 today.
@@ -636,4 +712,4 @@ The fee formula and the commitment index stay as they are. Only unearned fees mo
 
 ### 12.7 Recommendation
 
-Keep the fee rule of 3.4, return unearned holding fees to traders, and use the credit for the other fees. That ends nearly all burning and makes a short pool cheaper to hold. It does not restore coverage. The leak does that, with the risk of splitting described in 10.4. Pools with fees near 20% can use a leak bounty of `g` = 5% instead of 10%.
+Keep the fee rule of 3.4, return unearned holding fees to traders, and use the credit for the other fees. That ends nearly all burning and makes a short pool cheaper to hold. It does not restore coverage. The leak does that, in the steady form of 10.5.

@@ -3,8 +3,9 @@
 Prices are REP per collateral, 1 at the start. One step is a day. Multiplier 2.
 Behaviour is assumed, not measured. `passive` owners never act. Every other owner, and every outsider, requires its own
 yearly return on added REP, drawn evenly from RETURNS. A top-up counts the extra fees of a year plus the REP that the
-leak would take within that year. Outsiders either join with their own healthy commitment, or as absorbers who also get
-the one-off g/(H-g). They choose the better one and bring at most INFLOW of the missing REP per day.
+leak would take within HORIZON days if it went on as on the day before. Outsiders either join
+with their own healthy commitment, or as absorbers, and choose what pays more. They bring at most INFLOW of the missing REP
+per day. Pool.step describes the two leak rules.
 
 BONUS says who gets the scarcity bonus: 'all' covered commitment, up to 1.5 times the normal rate (implemented),
 'double': the same up to 2 times, 'healthy': the implemented amount for healthy positions only, capped at BONUS_CAP,
@@ -20,6 +21,7 @@ HEALTH = (1.05, 1.2, 1.5, 2, 3)               # REP at the start, as a multiple 
 M, H, FEE = 2.0, 1.25, .10                    # multiplier, absorber floor and health of newcomers, holding fee per year
 RETURNS, INFLOW, BONUS_CAP, MARGIN = (.05, .35), .02, 3.0, 1.5
 BONUS, POT = 'all', 0
+RULE, HORIZON, CAP, REFILL, NONE = 'spare', 365, .20, .10, (0,)*5     # leak rule 'spare' or 'steady', see Pool.step
 
 
 def rates(E, D, X):
@@ -47,7 +49,7 @@ class Pool:
         for i in range(n):
             c = rng.uniform(20, 200); health = rng.choice(healths)
             self.o.append([c*M*health, c, rng.random() < passive, rng.random() < opted, 0.0])   # REP, commitment, passive, absorbs, REP lost
-        self.D = use*sum(p[1] for p in self.o); self.age = 0; self.want = [rng.uniform(*RETURNS) for _ in range(n)]; self.new = {}; self.start = [p[0] for p in self.o]; self.got = self.brought = 0
+        self.D = use*sum(p[1] for p in self.o); self.age = 0; self.want = [rng.uniform(*RETURNS) for _ in range(n)]; self.new = {}; self.start = [p[0] for p in self.o]; self.got = self.brought = 0; self.flow = NONE; self.spent = 0; self.mark = 1
 
     def join(self, rep, commitment, absorbs):
         """Newcomers of one kind share a position, which keeps runs fast."""
@@ -57,14 +59,24 @@ class Pool:
     def E(self, P): return sum(min(p[1], p[0]/(M*P)) for p in self.o)
 
     def step(self, P, k, g, days=1, grace=3, ramp=14, inflow=INFLOW, reported=1):
-        """k: share of uncovered commitment moved per day at full speed; g: bounty share of the REP it needs.
-        reported: share of days with a current price, which owners expect to continue."""
+        """k: share of uncovered commitment moved per day at full speed. reported: share of days with a current price.
+        RULE 'spare' (first version): g is the bounty share of the REP that moved commitment needs. Absorbers share it by
+        their REP above the floor H. Nothing leaks without them.
+        RULE 'steady': g is the share of its missing REP that a short position loses per month, whether anybody absorbs or
+        not. An absorber earns at most the same rate on its spare REP, floor 1. The rest goes to all covered REP.
+        The daily rates add up to at most CAP for the whole pool. A covered day gives back what a short day spends, and each
+        halving of REP below its lowest price gives back REFILL. That low is forgotten only once the budget is full again.
+        Owners and outsiders expect the flows of the day before to last HORIZON days, or until the budget is spent."""
         N = M*P; E = self.E(P); D = self.D
-        if E >= D - 1e-9: self.age = max(0, self.age - days); return 0
-        self.age += days
-        rate = k*min(1, max(0, self.age - grace)/ramp) if ramp else k*(self.age > grace)
+        if E >= D - 1e-9: self.age = max(0, self.age - days); self.flow = NONE; self.spent = max(0, self.spent - (1 - (1 - g)**(days/30))); self.mark = self.mark if self.spent else P; return 0
+        self.age += days; steady = RULE == 'steady'
+        if P > self.mark: self.spent = max(0, self.spent - REFILL*math.log2(P/self.mark)); self.mark = P
+        full = min(1, max(0, self.age - grace)/ramp) if ramp else float(self.age > grace); rate = k*full
         X = sum(p[1] for p in self.o if p[0] >= N*p[1]*(1 - 1e-9))
-        saved = g/(1 - g)*(1 - math.exp(-rate*reported*365))                     # of the missing REP, within a year
+        moved, used, lose, pay, share = self.flow; T = HORIZON*reported                   # daily rates of the last step
+        if steady and lose: T = min(T, max(0, CAP - self.spent)/lose)
+        lasts = lambda q: (1 - math.exp(-q*T))/q if q > 1e-12 else T                     # days a balance lasts that shrinks by q a day
+        saved = (lose*lasts(moved) + share*T) if steady else g/(1 - g)*(1 - math.exp(-moved*T))   # per missing REP
         W = sum(weight(p[0], p[1], N) for p in self.o)
         for i, p in enumerate(self.o):
             miss = N*p[1] - p[0]
@@ -75,15 +87,29 @@ class Pool:
         if inflow and E < D:
             c = inflow*days*(D - E)
             W = sum(weight(p[0], p[1], N) for p in self.o) + weight(H*N*c, c, N)
-            direct = FEE*earn(H*N*c, c, N, min(D, E + c), D, X + c, W)/c/(M*H); absorbing = direct + (g/(H - g) if rate else 0)
+            direct = FEE*earn(H*N*c, c, N, min(D, E + c), D, X + c, W)/c/(M*H) + share*T/H
+            if steady: absorbing = pay*lasts(used) + share*(T - lasts(used)) + FEE/M*max(0, 1 - lasts(used)/365)
+            else:                                                                        # its spare REP adds to what can move
+                missing = sum(max(0, N*p[1] - p[0]) for p in self.o); spare = sum(max(0, p[0] - H*N*p[1]) for p in self.o if p[3]) + c*N*H
+                quick = 1 - math.exp(-rate*(missing/(1 - g)*(H - g)/spare if missing else 0)*T)
+                absorbing = (FEE*earn(H*N*c, c, N, min(D, E + c), D, X + c, W)/c/(M*H) + g/(H - g))*quick if rate and g else 0
             willing = min(1, max(0, (max(direct, absorbing) - RETURNS[0])/(RETURNS[1] - RETURNS[0])))
             if willing:
                 add = willing*c*N*H; self.brought += add
-                if rate and g: self.join(add, 0, True)
+                if absorbing > direct: self.join(add, 0, True)
                 else: self.join(add, add/(N*H), False)
-        E = self.E(P); unc = sum(p[1] for p in self.o) - E
-        if rate == 0 or E >= D or unc <= 0: return 0
-        z = [max(0, p[0] - H*N*p[1]) if p[3] else 0 for p in self.o]; Z = sum(z)
+        E = self.E(P); unc = sum(p[1] for p in self.o) - E; self.flow = NONE
+        if rate == 0 and not (steady and full) or E >= D or unc <= 0: return 0
+        h = 1 if steady else H; z = [max(0, p[0] - h*N*p[1]) if p[3] else 0 for p in self.o]; Z = sum(z)
+        if steady:
+            missing = [max(0, N*p[1] - p[0]) for p in self.o]; covered = [min(p[0], N*p[1]) for p in self.o]; S = sum(missing)
+            lose = min(1 - (1 - g)**(full*days/30), max(0, CAP - self.spent)); self.spent += lose; a = [min(p[0], lose*m) for p, m in zip(self.o, missing)]; L = sum(a)
+            pay = min(lose, L/Z) if Z > 1e-9 else 0; share = (L - pay*Z)/max(1e-12, sum(covered))
+            move = min(1 - math.exp(-rate*days), (D - E)*N/S, Z*(1 + pay)/S) if Z > 1e-9 else 0
+            for p, x, m, v, q in zip(self.o, a, missing, covered, z):
+                p[0] += -x + pay*q + share*v; p[1] += (-move*m + (move*S*q/Z if Z > 1e-9 else 0))/N; p[4] += x
+            self.got += L; self.flow = move/days, (move*S/Z - pay)/days if Z > 1e-9 else 1, lose/days, pay/days, share/days
+            return L
         if Z <= 1e-9: return 0
         dc = dr = 0; mv = []
         for p in self.o:
@@ -94,7 +120,7 @@ class Pool:
         o = min(1 - math.exp(-rate*days), (D - E)/unc, Z/max(1e-12, H*N*dc - dr))
         for p, (a, b), s in zip(self.o, mv, z):
             p[0] += -a*o + dr*o*s/Z; p[1] += -b*o + dc*o*s/Z; p[4] += a*o
-        self.got += dr*o
+        self.got += dr*o; self.flow = (o/days, 0, 0, 0, 0)
         return dr*o
 
 
@@ -214,35 +240,185 @@ def weighted_check(runs=100_000):
 
 
 def split_run(job):
-    """REP value plus fees of one passive owner that absorbs, after `days`, as a share of its REP value after the fall."""
-    seed, health, plan, P, inflow, leak, days, k30, g = job
-    pool = Pool(random.Random(seed), n=19); n = len(pool.o); C = 110
-    if plan is None: mine = [(C, health)]
-    else: a, b = plan; lo = max(1, health*(1 - b)/(1 - a)); mine = [(C*a, (health - lo*(1 - a))/a), (C*(1 - a), lo)]
-    for c, h in mine: pool.o.append([c*M*h, c, True, True, 0.0]); pool.want.append(1)
-    pool.D += .95*C; fees = 0; N = M*P; start = C*M*health/P; mine = pool.o[n:]
-    for _ in range(days):
-        pool.step(P, -math.log(1 - k30)/30 if leak else 0, g, inflow=inflow); E = pool.E(P)
-        X = sum(p[1] for p in pool.o if p[0] >= N*p[1]*(1 - 1e-9))
-        fees += sum(earn(p[0], p[1], N, E, pool.D, X, 0) for p in mine)*FEE/365
-    return (sum(p[0] for p in mine)/P + fees)/start
+    """REP value plus fees of one passive owner after `days`, as a share of its REP value at the last price."""
+    global RULE, CAP, REFILL
+    RULE, g, seed, health, plan, fall, C, inflow, k30, days, cap, REFILL = job; CAP = cap
+    pool = Pool(random.Random(seed), n=19); n = len(pool.o); R = C*M*health; steps = random.Random(seed + 9999); P = 1.0; fees = 0
+    a, b, strong, weak = plan
+    if a is None: mine = [(R, C, strong)]
+    else: low = C*(1 - a)*M*max(1, health*(1 - b)/(1 - a)); mine = [(R - low, C*a, strong), (low, C*(1 - a), weak)]
+    for r, c, absorbs in mine: pool.o.append([r, c, True, absorbs, 0.0]); pool.want.append(1)
+    mine = pool.o[n:]; pool.D += .95*C
+    for d in range(days):
+        if fall in SLOW: P = SLOW[fall](d)
+        elif fall != 'path': P = fall
+        elif d % 15 == 0: P = max(1, P*math.exp(steps.gauss(.12, .35)))
+        pool.step(P, -math.log(1 - k30)/30, g, inflow=inflow); E = pool.E(P)
+        fees += sum(earn(p[0], p[1], M*P, E, pool.D, 1, 1) for p in mine)*FEE/365
+    return (sum(p[0] for p in mine)/P + fees)/(R/P)
 
 
-def leak_split(runs=24, days=180, k30=.2, g=.1):
-    """One owner prepares by splitting into a strong position that absorbs and a weak one that leaks, against one position."""
-    prices = (1.25, 1.5, 2, 3, 5); plans = [(a, b) for a in (.1, .25, .5, .75) for b in (.3, .5, .7, .9) if b > a]
-    print(f'\nOne owner splits before REP falls to 1/P. Change of its REP value plus fees after {days} days ({k30:.0%}/month, g {g:.0%}), best plan on average')
-    print('  outsiders  leak  health  commitment / REP in the strong part   ' + ' '.join(f'{P:7g}' for P in prices) + '  average   largest gain of any plan at one price')
+SLOW = {'slow 1/3': lambda d: 3**min(1, d/900), 'slow 1/5': lambda d: 5**min(1, d/900), 'slow 1/10': lambda d: 10**min(1, d/900),
+        'steps 1/5': lambda d: 2 if d < 300 else 4 if d < 600 else 5,
+        'blips 1/3': lambda d: 1 if d % 300 == 299 else 3, 'blips 1/5': lambda d: 1 if d % 300 == 299 else 5}
+ONE = [(None, None, True, False), (None, None, False, False)]
+TWO = [(a, b, x, y) for a in (0, .1, .25, .5, .75) for b in (.1, .3, .5, .7, .9) if b > a for x, y in ((True, True), (True, False), (False, False))]
+
+
+def split_gain(workers, rule, g, health, falls, C, inflow, days=180, cap=CAP, runs=24, k30=.2):
+    jobs = [(rule, g, i, health, q, P, C, inflow, k30, days, cap, REFILL) for q in ONE + TWO for P in falls for i in range(runs)]
+    out = workers.map(split_run, jobs, chunksize=30); m = [mean(out[x:x + runs]) for x in range(0, len(out), runs)]; n = len(falls)
+    return [max(m[n*q + f] for q in range(2, 2 + len(TWO))) - max(m[f], m[n + f]) for f in range(n)]
+
+
+def leak_split():
+    """One owner prepares by splitting into two positions, each of which absorbs or not, against the better of one position
+    that absorbs and one that does not. A strong part may hold REP without any commitment."""
+    falls = (1.25, 1.5, 2, 3, 5, 10, 20, 'path'); names = {5: 'tiny', 110: 'average', 2000: 'half the pool'}
+    print('\nOne owner splits before REP falls to 1/P. Largest gain of any split in REP value plus fees after 180 days (20%/month), as a share of its REP')
+    print("  'path': the price moves every 15 days")
+    print('  rule    g    owner          outsiders  health ' + ' '.join(f'{P:>7}' for P in falls))
     with multiprocessing.Pool() as workers:
-        for inflow in (INFLOW, 0):
-            for leak in (True, False):
-                for health in (1.2, 1.5, 2, 3):
-                    jobs = [(i, health, q, P, inflow, leak, days, k30, g) for q in [None] + plans for P in prices for i in range(runs)]
-                    out = workers.map(split_run, jobs, chunksize=20)
-                    m = [mean(out[x:x + runs]) for x in range(0, len(out), runs)]; n = len(prices)
-                    d = {q: [y - z for y, z in zip(m[n*(i + 1):n*(i + 2)], m[:n])] for i, q in enumerate(plans)}
-                    best = max(plans, key=lambda q: mean(d[q])); top = max(max(v) for v in d.values())
-                    print(f'  {"yes" if inflow else "no":9}  {"yes" if leak else "no":4}  {health:5}  {best[0]:12.0%} / {best[1]:3.0%}' + ' '*20 + ' '.join(f'{v:+7.2%}' for v in d[best]) + f'  {mean(d[best]):+7.2%}   {top:+.2%}')
+        for rule, g in LEAKS:
+            for C in names:
+                for inflow in (INFLOW, 0):
+                    for health in (1.2, 2, 3):
+                        gain = split_gain(workers, rule, g, health, falls, C, inflow)
+                        print(f'  {rule:6} {g:3.0%}  {names[C]:13}  {"yes" if inflow else "no":9}  {health:6} ' + ' '.join(f'{v:+7.2%}' for v in gain), flush=True)
+
+
+LEAKS = (('spare', .1), ('steady', .02))
+
+
+def rule_table(runs=100):
+    """Recovery and losses under both rules, nobody splits."""
+    global RULE, HORIZON
+    print('\nLeak rules, nobody splits, 20%/month: coverage day 30 / 90 / 180, mean and worst net REP loss of passive owners that lose, and REP that leaked as a share of all REP')
+    for HORIZON in (365, 90):
+        for P in (1.5, 2, 3, 5, 10):
+            for RULE, g in (('spare', 0), ('spare', .1), ('spare', .2), ('steady', .01), ('steady', .02), ('steady', .03), ('steady', .05)):
+                c = {30: [], 90: [], 180: []}; lost = []; got = []
+                for seed in range(runs):
+                    pool = Pool(random.Random(seed)); total = sum(p[0] for p in pool.o)
+                    for d in range(1, 181):
+                        pool.step(P, -math.log(.8)/30 if g else 0, g)
+                        if d in c: c[d].append(min(1, pool.E(P)/pool.D))
+                    lost += [1 - x[0]/b for x, b in zip(pool.o, pool.start) if x[2] and x[0] < b*(1 - 1e-6)]; got.append(pool.got/total)
+                print(f'  owners expect {HORIZON:3} days  REP 1/{P:<3} {RULE if g else "none":6} {g:3.0%}  ' + ' '.join(f'{mean(v):4.0%}' for v in c.values()) + f' {mean(lost) if lost else 0:6.1%} {max(lost, default=0):6.1%} {mean(got):6.1%}')
+    RULE, HORIZON = 'spare', 365
+
+
+def second_fall(runs=100):
+    """REP halves, and falls to a fifth 240 days later, when much of the steady leak's budget is spent."""
+    global RULE, HORIZON
+    print('\nREP halves and falls to a fifth 240 days later: coverage 30 / 90 / 180 days after the second fall')
+    for HORIZON in (365, 90):
+        for RULE, g in (('spare', 0),) + LEAKS:
+            c = {30: [], 90: [], 180: []}
+            for seed in range(runs):
+                pool = Pool(random.Random(seed))
+                for d in range(1, 421):
+                    P = 2 if d <= 240 else 5; pool.step(P, -math.log(.8)/30 if g else 0, g)
+                    if d - 240 in c: c[d - 240].append(min(1, pool.E(P)/pool.D))
+            print(f'  owners expect {HORIZON:3} days  {RULE if g else "none":6} {g:3.0%}  ' + ' '.join(f'{mean(v):4.0%}' for v in c.values()))
+    RULE, HORIZON = 'spare', 365
+
+
+def nobody_reacts(runs=100):
+    """No top-ups and no outsiders: what the two rules do on their own."""
+    global RULE
+    print('\nNobody tops up and no outsider comes, 20%/month: coverage day 180, by share of owners opted in')
+    for P in (1.5, 2, 3, 5):
+        for opted in (0, .3, 1):
+            row = []
+            for RULE, g in (('spare', 0),) + LEAKS[:2]:
+                pools = [Pool(random.Random(i), passive=1, opted=opted) for i in range(runs)]
+                for pool in pools:
+                    for _ in range(180): pool.step(P, -math.log(.8)/30 if g else 0, g, inflow=0)
+                row.append(f'{RULE if g else "none"} {mean(min(1, p.E(P)/p.D) for p in pools):5.1%}')
+            print(f'  REP 1/{P:<3} opted in {opted:4.0%}  ' + '  '.join(row))
+    RULE = 'spare'
+
+
+def rule_stress(runs=100):
+    """The two rules with missing prices, false recoveries, false low prices and a fork after REP falls to a fifth."""
+    global RULE
+    print('\nBoth rules under stress, 20%/month')
+    for RULE, g in LEAKS:
+        k = -math.log(.8)/30; row = []
+        for every in (1, 2, 4, 7):
+            pools = [Pool(random.Random(i)) for i in range(runs)]
+            for d in range(1, 91):
+                for pool in pools:
+                    if d % every == 0: pool.step(2, k, g, reported=1/every)
+            row.append(f'{mean(min(1, p.E(2)/p.D) for p in pools):4.0%}')
+        print(f'  {RULE:6} {g:3.0%}  REP halves, a price every 1, 2, 4, 7 days: coverage day 90 ' + ' '.join(row))
+        row = []
+        for every in (0, 7, 3, 2):
+            pools = [Pool(random.Random(i)) for i in range(runs)]
+            for d in range(1, 91):
+                for pool in pools: pool.step(1 if every and d % every == 0 else 2, k, g)
+            row.append(f'{mean(min(1, p.E(2)/p.D) for p in pools):4.0%}')
+        print(f'              REP halves, false recovery never or every 7, 3, 2 days: coverage day 90 ' + ' '.join(row))
+        for factor in (2, 5, 10):
+            row = []
+            for start in (0, 17):
+                for days in (3, 7, 14):
+                    worst = 0
+                    for seed in range(runs):
+                        pool = Pool(random.Random(seed), passive=1); pool.age = start; pool.o.append([1e6, 0, True, True, 0.0])
+                        for _ in range(days): pool.step(factor, k, g)
+                        worst = max(worst, max(1 - p[0]/b for p, b in zip(pool.o, pool.start)))
+                    row.append(f'{worst:6.2%}')
+            print(f'              false price 1/{factor:<2}: worst loss of an owner after 3, 7, 14 days, clock at zero ' + ' '.join(row[:3]) + ', already run ' + ' '.join(row[3:]))
+        row = []
+        for day in (0, 7, 30, 90):
+            t = pays = 0
+            for seed in range(500):
+                rng = random.Random(seed); pool = Pool(rng, n=6)
+                for _ in range(day): pool.step(5, k, g)
+                bad = rng.randrange(6); pos = [(p[1], p[0], 'F' if i == bad else 'T') for i, p in enumerate(pool.o) if p[1] > 0]
+                a, _, h = outcome(pool.D, pos, 1/5); t += h/pool.D; pays += a > 1e-6
+            row.append(f'{t/500:.0%} ({pays/500:.0%})')
+        print('              fork on day 0, 7, 30, 90 after REP falls to 1/5: true holders get (false choice pays) ' + ' '.join(row))
+    RULE = 'spare'
+
+
+def long_shortage():
+    """The same splits when the shortage lasts longer, with and without the pool-wide cap on the leak."""
+    with multiprocessing.Pool() as workers:
+        print('\nLonger shortages: steady 2%, average owner, by total leak allowed per shortage')
+        falls = (2, 3, 5, 7, 10, 20); print('  cap    days  outsiders  health ' + ' '.join(f'{P:>7}' for P in falls))
+        for cap in (9, .2, .15):
+            for days in (180, 365, 730):
+                for inflow in (INFLOW, 0):
+                    for health in (1.2, 2, 3):
+                        gain = split_gain(workers, 'steady', .02, health, falls, 110, inflow, days, cap, 12)
+                        print(f'  {"none" if cap > 1 else f"{cap:.0%}":5} {days:4}  {"yes" if inflow else "no":9}  {health:6} ' + ' '.join(f'{v:+7.2%}' for v in gain), flush=True)
+
+
+def slow_falls():
+    """The same splits over 1080 days when REP falls slowly (900 days), in steps, or stays low with one covered day in 300."""
+    global REFILL
+    with multiprocessing.Pool() as workers:
+        print('\nSlow falls and short recoveries, 1080 days: steady 2%, average owner, cap 20%, by refill per halving and share of uncovered commitment moved per month')
+        print('  refill  moved  outsiders  health ' + ' '.join(f'{x:>9}' for x in SLOW))
+        for REFILL, k30 in ((.2, .2), (.1, .2), (0, .2), (.1, 0)):
+            for inflow in (INFLOW, 0):
+                for health in (1.2, 2, 3):
+                    gain = split_gain(workers, 'steady', .02, health, tuple(SLOW), 110, inflow, 1080, CAP, 12, k30)
+                    print(f'  {REFILL:6.0%} {k30:6.0%}  {"yes" if inflow else "no":9}  {health:6} ' + ' '.join(f'{v:+9.2%}' for v in gain), flush=True)
+    REFILL = .10
+
+
+def refill_check():
+    """One covered day must not give back more than one day of the budget."""
+    global RULE
+    RULE = 'steady'; pool = Pool(random.Random(1), passive=1)
+    for _ in range(300): pool.step(5, 0, .02, inflow=0)
+    before = pool.spent; pool.step(1, 0, .02, inflow=0); pool.step(5, 0, .02, inflow=0)
+    assert before - pool.spent <= 1 - .98**(1/30) + 1e-12, (before, pool.spent)
+    RULE = 'spare'
 
 
 def all_split(runs=60, g=.1, k30=.2):
@@ -292,7 +468,7 @@ if __name__ == '__main__':
         rule = BONUS; a = incentive_check()
         print(f'bonus {rule:7} pot share {POT:3.0%}: least gain per unit of backing added (normal rate = 1): healthy owner {a[0]:+.2f}, short owner {a[1]:+.2f}; if it also holds claims {a[2]:+.2f}, {a[3]:+.2f}')
     POT = 0; BONUS = 'all'
-    split_check(); weighted_check(); leak_split(); leak_split(g=.05); all_split()
+    split_check(); weighted_check(); rule_table(); second_fall(); nobody_reacts(); rule_stress(); leak_split(); long_shortage(); refill_check(); slow_falls(); all_split()
     print('\nTwo short owners cover 200 of 300, fees 300. A newcomer earns, by commitment (all, double, healthy, full), and what is left over with all')
     for x in (5, 20, 50, 100):
         row = []
