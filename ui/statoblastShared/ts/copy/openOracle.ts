@@ -195,7 +195,7 @@ export const poolPriceObservationUpdated = 'Report accepted. The pool price was 
 export const poolPriceObservationRetained = 'Report accepted. The pool price stayed the same.'
 
 export function formatPriceSettlementRejection(reason: string) {
-	if (reason === 'Security pool reporting window closed') return 'Reporting is closed in this security pool universe. Check its fork and branch status.'
+	if (reason === 'Security pool reporting window closed') return 'The security pool did not accept this report because its reporting window closed or the report was created before its branch opened. Check the branch status. If it is open, create a new report.'
 	if (reason === 'Report timestamp not newer') return 'This report did not replace the newer accepted price. Check the accepted price and any attached operation results.'
 	return reason === 'Report stale' ? 'Price expired before settlement. Report a new price.' : `Security pool rejected this price: ${reason}. Report a new price.`
 }

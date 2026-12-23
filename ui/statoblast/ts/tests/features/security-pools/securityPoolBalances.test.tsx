@@ -46,6 +46,20 @@ test.each(['ready', 'insufficient-spare', 'retry'] as const)('redesigned reducti
 	expect(button?.disabled).toBe(!coversAll)
 })
 
+test('the deposit form calls REP idle only for an owner without a commitment', async () => {
+	const base = capitalSnapshot()
+	expect(base.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
+	const committed = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={base} />))
+	expect(committed.container.textContent).not.toContain(copy.idleDepositHint)
+	const idle = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={{ ...base, ownerCommitmentRawCollateral: 0n, positions: [] }} />))
+	expect(idle.container.textContent).toContain(copy.idleDepositHint)
+	// Without the hint, the form still warns that its balances are old.
+	const old = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={base} displayedAt={Date.now() - 600_000} />))
+	const deposit = old.container.querySelector('section:has([id$="-deposit"])')?.textContent
+	expect(deposit).toContain('Data from 10m ago. Checked again before sending.')
+	expect(deposit).not.toContain(copy.idleDepositHint)
+})
+
 test('Capital starts with the saved target and commitment and lists only the planned actions', async () => {
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness />))
 	const plan = view.container.querySelector('section:has([id$="-commitment"])')

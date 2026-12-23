@@ -47,6 +47,7 @@
 					<li><strong>Keep a margin.</strong> The more REP you hold above the minimum, the larger the price move the position can absorb. A higher health target reserves that margin against later withdrawals and commitment increases.</li>
 					<li><strong>Deposit before an adverse price lands.</strong> Pending reports show the price that may be accepted.</li>
 				</ul>
+				<p>In a fork branch you chose, you can add that branch’s REP to your position while the branch prepares. Do so before activation, which applies the last price accepted during preparation if it is still fresh. A report requested during preparation counts only if it settles before the <a href="../reference/open-oracle.html">reporting window</a> closes, one week after branch choices close.</p>
 				<p>Reducing the commitment is less dependable. At a fresh price it can release spare commitment at once. Any part that cannot be released joins the <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">reduction queue</a>, cannot be cancelled and can still be liquidated while it waits. Requesting a full exit before the price lands does help in one way: new purchases can no longer use that commitment’s capacity.</p>
 				<p>During liquidation the ledger rejects deposits, reauthorization, incoming takeovers and withdrawals of pledged REP. A reduction can still use the original free allowance at a fresh price. The queue cannot release backing while the auction remains open. These rules also apply to operations attached to a price report.</p>
 			</section>

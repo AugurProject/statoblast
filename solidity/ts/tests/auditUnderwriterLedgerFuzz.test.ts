@@ -443,6 +443,11 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 		// The installed auction position holds exactly the winning bids' lots.
 		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot })
 		if (random.chance(0.3)) setup.push({ c: 'price', price, until })
+		// Owners top up imported positions before activation; owners without one and health target changes are refused.
+		for (let o = 0; o < owners; o++) {
+			if (random.chance(0.4)) setup.push({ c: 'deposit', o, amount: randomAmount(random, 17, 21) })
+			if (random.chance(0.1)) setup.push({ c: 'depositTarget', o, amount: randomAmount(random, 17, 21), target: 12_500n })
+		}
 		setup.push({ c: 'finishImport', demand: random.chance(0.5) ? 0n : MINC * BigInt(random.int(20_000)) })
 		setup.push({ c: 'price', price, until })
 	} else {
@@ -469,6 +474,7 @@ const KNOWN_REVERTS = [
 	'Capital universe inactive',
 	'Capital price stale',
 	'Invalid capital deposit',
+	'Choose this branch before depositing',
 	'Invalid capital withdrawal',
 	'Insufficient owner principal',
 	'Owner collateral too low',

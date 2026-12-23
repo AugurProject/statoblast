@@ -72,6 +72,23 @@ test('approval and deposit remain separate transactions with exact underwriter-l
 	expect(requests).toHaveLength(2)
 })
 
+test('a preparing branch accepts a deposit only into a position that chose it', async () => {
+	const { hook, requests } = await setup()
+	await act(() => hook.state().setDepositAmount('5'))
+	await hook.setProps({ snapshot: capitalSnapshot({ importing: true, allowanceAttoRep: 7n * unit, positions: [] }) })
+	expect(hook.state().depositReason).toContain('Only a position that chose it')
+	await hook.setProps({ snapshot: capitalSnapshot({ importing: true, allowanceAttoRep: 7n * unit }) })
+	expect(hook.state().depositReason).toBeUndefined()
+	// Commitments and health targets still wait for activation.
+	expect(hook.state().authorizeReason).toBe('This universe is closed to new commitments.')
+	await act(() => hook.state().deposit())
+	const deposit = requests[0]
+	if (deposit === undefined) throw new Error('Missing deposit')
+	expect(decodeFunctionData({ abi, data: deposit.data })).toEqual({ functionName: 'deposit', args: [5n * unit] })
+	await hook.setProps({ snapshot: capitalSnapshot({ forkTime: 1n, allowanceAttoRep: 7n * unit }) })
+	expect(hook.state().depositReason).toBe('This universe is closed to deposits.')
+})
+
 test('an auction winner with unclaimed bids approves and deposits REP directly into the underwriter ledger', async () => {
 	const snapshot = capitalSnapshot({ unclaimedRepairAuctionBids: 1n })
 	const { hook, requests } = await setup(snapshot)

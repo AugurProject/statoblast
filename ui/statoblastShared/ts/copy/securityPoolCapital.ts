@@ -132,6 +132,8 @@ export const completedReductionCommitment = 'Commitment when reduction completes
 export const waitingForFreeCapacity = 'Waiting for free capacity'
 export const retryRelease = 'Retry release'
 
+export const depositsClosed = 'This universe is closed to deposits.'
+export const chooseBranchBeforeDeposit = 'This branch is still preparing. Only a position that chose it can add REP before it opens.'
 export const healthChangesClosed = 'This universe is closed to health changes.'
 export const healthTargetMinimum = `Choose a health target of at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`
 export const healthTargetTooLarge = 'This health target is too large.'

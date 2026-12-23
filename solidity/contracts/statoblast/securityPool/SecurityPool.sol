@@ -297,8 +297,8 @@ contract SecurityPool is ISecurityPool {
 
 	function oracleRepExposure(uint256 universeId) external view returns (uint256 rep) {
 		(, rep) = forkController.repairAuctionExposure(universeId);
-		(uint256 pledged, , ) = underwriterLedger[universeId].totals();
-		rep += pledged;
+		// A started branch without fixed REP has no imported owner, so its live pledged REP is zero too.
+		if (rep == 0) (rep, , ) = underwriterLedger[universeId].totals();
 	}
 
 	function prepareForkChild(uint256 parent, uint256 outcome) external onlyForkController {

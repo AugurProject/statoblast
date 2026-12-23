@@ -100,7 +100,6 @@ const create = (m: Model, batch: bigint, rep: bigint, k: bigint, price: bigint, 
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
-	operational(m)
 	const p = known(m, id)
 	requireModel(inTree(p), 'Position is not live')
 	if (p.batch === m.currentBatch && m.currentBatch !== 0n) requireModel(k <= p.k, 'Closed reduction commitment cannot increase')
@@ -403,6 +402,8 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 	const price = () => randomPrice(random, wide)
 	if (m.importsOpen) {
 		if (random.chance(0.04)) return { c: 'seal' }
+		const imported = alive.length === 0 ? undefined : random.pick(alive)
+		if (imported !== undefined && random.chance(0.15)) return { c: 'updatePosition', id: imported.id, rep: imported.rep + BigInt(1 + random.int(1000)), k: imported.k, price: max(imported.price, price()), recover: false }
 		const k = randomCommitment(random)
 		const batch = BigInt(random.int(4))
 		const strayRemaining = () => (random.chance(0.05) ? 1n : 0n)

@@ -59,9 +59,15 @@ describe('transaction presentations', () => {
 		expect(updated.detail).toBe('Report accepted. The pool price was updated.')
 	})
 
-	test.each(['Security pool reporting window closed', 'Report timestamp not newer'])('does not recommend another request for %s', reason => {
-		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason } })
+	test('does not recommend another report when a newer price is accepted', () => {
+		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason: 'Report timestamp not newer' } })
 		expect(presentation.detail).not.toContain('Report a new price')
+	})
+
+	test('explains that a report requested before its branch opened was not accepted', () => {
+		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason: 'Security pool reporting window closed' } })
+		expect(presentation.detail).toContain('created before its branch opened')
+		expect(presentation.detail).toContain('If it is open, create a new report.')
 	})
 
 	test('shows a stale coordinator rejection as a warning after successful report settlement', () => {

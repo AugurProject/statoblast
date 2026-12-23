@@ -159,7 +159,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev A closed reduction batch may shrink or gain collateral, never gain commitment, preserving reduction priority.
-	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger operational {
+	/// Imports may be open: the controller then only raises the REP of an imported position.
+	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
