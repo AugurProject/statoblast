@@ -70,7 +70,8 @@ library SecurityPoolCapitalMath {
 	/// @dev REP a full repair may take from the source now, and the reporter's part of it. The receiver's
 	/// reward vests linearly from zero to the full ceiling. The reporter's share is due at once while `reporterBudget`
 	/// lasts. The index lowers that budget to what is left of the share this position owes. Both limits hold, and the sum never exceeds the ceiling. Only the original pledge includes prior payments. The live
-	/// shortfall already excludes the work of earlier fills.
+	/// shortfall already excludes the work of earlier fills. `remainingRep` leaves out REP the owner added since the clock
+	/// started, which lowers the shortfall but cannot raise the pledge ceiling.
 	function payoutRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 shortfall, uint256 reporterBudget) internal pure returns (uint256 payout, uint256 reporterFee) {
 		uint256 scale = LIQUIDATION_AUCTION_DURATION * SecurityPoolUtils.BPS_DENOMINATOR;
 		uint256 rewardWeight = Math.min(elapsed, LIQUIDATION_AUCTION_DURATION) * SecurityPoolUtils.BPS_DENOMINATOR;

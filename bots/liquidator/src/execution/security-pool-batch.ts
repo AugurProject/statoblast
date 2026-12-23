@@ -3,7 +3,7 @@ import type { SecurityPoolTakeover } from '#core/security-pool-strategy'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import type { RuntimeState } from '#state/operator-state'
-import { buildSecurityPoolCapitalTakeOverBatchRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolCapitalTakeOverBatchRequest, securityPoolTakeoverRewardFloor } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { assertSecurityPoolPlanStillAllowed, refreshSecurityPoolTargets, SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired } from './security-pool-executor.ts'
 import { submitCall } from './submit-call.ts'
 
@@ -39,7 +39,7 @@ export async function executeSecurityPoolBatch(
 		legs: plans.map((plan, index) => ({
 			positionId: plan.positionId,
 			commitment: plan.requestedCommitment ?? plan.commitment,
-			minimumTakeoverReward: plan.minimumTakeoverReward,
+			minimumTakeoverReward: securityPoolTakeoverRewardFloor(plan.minimumTakeoverReward),
 			// The first leg sweeps the receiver's idle principal.
 			maximumOwnAttoRep: index === 0 ? plan.maximumOwnAttoRep : 0n,
 			bounds: {

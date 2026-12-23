@@ -76,7 +76,7 @@ export const formatDataAge = (age: string) => `as of ${age} ago`
 export const formatUtcTime = (time: string) => `${time} UTC`
 export const takeoverOnly = 'Takeover only'
 export const limits = 'Your limits'
-export const limitsHint = 'The takeover is cancelled if it falls outside these limits. Leave the minimum blank to require the quoted reward. Fees can lower it before confirmation.'
+export const limitsHint = (tolerancePercent: string) => `The takeover is cancelled if it falls outside these limits. Leave the minimum blank to accept ${tolerancePercent}% less than the quoted reward. Fees or an owner deposit can lower it before confirmation.`
 export const fillHint = 'Taking on half the quoted amount halves both the reward and the reduction in unbacked commitment.'
 export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`

@@ -110,7 +110,7 @@ test('security pool lifecycle needs only REP approval, deposit and bounded acqui
 	if (third === undefined) throw new Error('Missing acquisition')
 	expect(decodeFunctionData({ abi, data: third.data })).toMatchObject({
 		functionName: 'takeOverWithBounds',
-		args: [1n, 17_142_857_142_857_142_858n, 11_999_978_424_657_534_244n, 15_000_021_575_342_465_758n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
+		args: [1n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 15_000_021_575_342_465_758n, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})
 	expect(fixtureValue.calls).toHaveLength(3)
 })
@@ -236,7 +236,7 @@ test('virtual winner takeover uses the bid API and rejects materialization or id
 	if (call === undefined) throw new Error('Missing auction takeover')
 	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })).toMatchObject({
 		functionName: 'takeOverRepairAuctionBid',
-		args: [44n, 17_142_857_142_857_142_858n, 11_999_978_424_657_534_244n, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
+		args: [44n, 17_142_857_142_857_142_858n, (11_999_978_424_657_534_244n * 99n) / 100n, 100n * unit, { maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n }],
 	})
 	expect(call.label).toContain('auction bid 44')
 	delete position.auctionTarget

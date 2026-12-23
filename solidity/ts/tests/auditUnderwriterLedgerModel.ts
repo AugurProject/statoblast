@@ -72,6 +72,7 @@ export type ModelPosition = {
 	distress: bigint | undefined
 	triggerPrice?: bigint
 	takeoverRewardPaidAttoRep?: bigint
+	repairDepositsAttoRep?: bigint
 	feesRawCollateral: bigint
 	dust: bigint
 }
@@ -306,6 +307,7 @@ const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	delete p.triggerPrice
 	delete p.takeoverRewardPaidAttoRep
+	delete p.repairDepositsAttoRep
 }
 const reinsert = (p: ModelPosition) => {
 	if (p.remaining !== 0n && p.k <= p.remaining) {
@@ -459,6 +461,7 @@ const observe = (m: Model, wasCovered = false) => {
 			// restarted clock owes nothing for payments made on the old one.
 			p.distress = m.now
 			delete p.takeoverRewardPaidAttoRep
+			delete p.repairDepositsAttoRep
 		}
 	}
 }
@@ -544,7 +547,8 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
 	const elapsed = max(0n, m.now - start)
-	const pledge = source.rep + takeoverRewardPaidAttoRep
+	// REP added during liquidation lowers the gap but never raises the pledge at risk.
+	const pledge = source.rep + takeoverRewardPaidAttoRep - (source.repairDepositsAttoRep ?? 0n)
 	// A minimum-sized residual can enlarge the transfer but cannot enlarge the reward.
 	const shortfall = min(source.rep, requiredRep(source.k - allowance(m, source), m.cons, BPS) - source.rep)
 	const [weight, scale] = [min(elapsed, 2n * HOUR), 2n * HOUR]
@@ -798,11 +802,13 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree += op.amount
 			} else {
 				const p = positionOf(m, owner.positionId)
-				if (p.distress !== undefined) {
-					requireModel(p.rep + op.amount >= requiredRep(p.k, m.cons, BPS), 'Liquidation active')
+				if (p.distress !== undefined && p.rep + op.amount < requiredRep(p.k, m.cons, BPS)) {
+					p.repairDepositsAttoRep = (p.repairDepositsAttoRep ?? 0n) + op.amount
+					indexReplace(m, p.id, p.rep + op.amount, p.k, maxHealthyPrice(p.rep + op.amount, p.k))
+				} else {
 					clear(p)
+					ledgerReplace(m, p.id, p.rep + op.amount, p.k)
 				}
-				ledgerReplace(m, p.id, p.rep + op.amount, p.k)
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
 			owner.walletRep -= op.amount

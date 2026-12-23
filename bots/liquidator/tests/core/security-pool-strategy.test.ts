@@ -154,7 +154,9 @@ test('each prerequisite is followed by fresh funding, batch, exposure and takeov
 	expect(() => assertSecurityPoolPlanStillAllowed(plan, { ...plan, expectedSourceBatch: 2n }, 'approval')).toThrow('batch')
 	expect(() => assertSecurityPoolPlanStillAllowed(plan, { ...plan, maximumOwnerPrincipal: plan.maximumOwnerPrincipal - 1n }, 'principal')).toThrow('exposure')
 	const funded = { ...plan, ownFunding: 0n }
-	expect(() => assertSecurityPoolPlanStillAllowed(funded, { ...funded, minimumTakeoverReward: funded.minimumTakeoverReward - 1n }, 'takeover')).toThrow('terms')
+	expect(() => assertSecurityPoolPlanStillAllowed(funded, { ...funded, minimumTakeoverReward: (funded.minimumTakeoverReward * 98n) / 100n }, 'takeover')).toThrow('terms')
+	// An owner's trace deposit lowers the quote slightly and must not cancel the takeover.
+	expect(() => assertSecurityPoolPlanStillAllowed(funded, { ...funded, minimumTakeoverReward: funded.minimumTakeoverReward - 2n }, 'takeover')).not.toThrow()
 	expect(() => assertSecurityPoolPlanStillAllowed(funded, { ...funded, ownFunding: 1n }, 'takeover')).toThrow('terms')
 	expect(() => assertSecurityPoolPlanStillAllowed(funded, funded, 'takeover')).not.toThrow()
 })

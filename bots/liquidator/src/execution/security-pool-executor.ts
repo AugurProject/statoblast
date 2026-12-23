@@ -6,7 +6,7 @@ import { erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { securityPoolTarget, sameSecurityPoolTarget, type SecurityPoolTarget } from '#monitoring/security-pool-auction'
 import { encodeFunctionData, type Account, type Chain, type Transport, type WalletClient, type createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
-import { buildSecurityPoolCapitalDepositRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolCapitalDepositRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverRewardFloor } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { submitCall } from './submit-call.ts'
 
 export class SecurityPoolOpportunityExpired extends Error {
@@ -89,7 +89,7 @@ export async function executeSecurityPoolTakeover(
 	} else {
 		action = 'takeover'
 		const bounds = { maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps, expectedAcceptedPriceEpoch, expectedSourceBatch: plan.expectedSourceBatch }
-		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: plan.minimumTakeoverReward, maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }
+		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: securityPoolTakeoverRewardFloor(plan.minimumTakeoverReward), maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }
 		request = typeof positionId === 'bigint' ? buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...terms, positionId: plan.positionId }) : buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...terms, bidId: positionId.bidId })
 		label = typeof positionId === 'bigint' ? `Take over security pool position ${positionId}` : `Take over auction bid ${positionId.bidId} bidder ${positionId.bidder} position`
 	}
@@ -126,5 +126,5 @@ export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeove
 	if ((!commitmentCovered && original.commitment !== current.commitment) || original.expectedSourceBatch !== current.expectedSourceBatch || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment)
 		throw new SecurityPoolOpportunityExpired('Security pool exposure or batch changed before submission')
 	if ((action === 'approval' || action === 'principal') && original.ownFunding !== current.ownFunding) throw new SecurityPoolOpportunityExpired('Security pool funding requirement changed before submission')
-	if (action === 'takeover' && (current.ownFunding !== 0n || current.minimumTakeoverReward < original.minimumTakeoverReward || current.maximumOwnAttoRep > original.maximumOwnAttoRep)) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
+	if (action === 'takeover' && (current.ownFunding !== 0n || current.minimumTakeoverReward < securityPoolTakeoverRewardFloor(original.minimumTakeoverReward) || current.maximumOwnAttoRep > original.maximumOwnAttoRep)) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 }

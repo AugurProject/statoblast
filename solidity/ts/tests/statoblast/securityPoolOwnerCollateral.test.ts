@@ -74,7 +74,6 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await demand(100n * E)
 		await price((3n * E) / 2n)
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBeGreaterThan(0n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 		expect(await healthy()).toBe((200n * E) / 3n)
 		await price(E)
@@ -132,7 +131,6 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 86400n * E }))
 		const fundedAt = (await alice.getBlock()).timestamp
 		await getAnvilWindowEthereum().advanceTime(100n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		await price(E)
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
@@ -197,12 +195,10 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await demand(100n * E)
 		await price((3n * E) / 2n)
 		expect(await healthy()).toBe((200n * E) / 3n)
-		await expect(deposit(alice, 52n * E)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe((200n * E) / 3n)
 		await price((5n * E) / 4n)
 		const shortfall = (105n * E) / 4n
-		await expect(deposit(alice, shortfall - 1n)).rejects.toThrow('Liquidation active')
 		expect((await position(id)).rep).toBe(105n * E)
 		expect(await healthy()).toBe(80n * E)
 		await deposit(alice, shortfall)

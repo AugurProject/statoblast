@@ -437,8 +437,10 @@ describe('Statoblast: linear liquidation auction', () => {
 		const order = () => f.client().readContract({ ...f.commitments, functionName: 'reductionOrder', args: [source] })
 		const before = await order()
 		await f.price(3n * E)
-		await expect(f.deposit(0, 210n * E - 1n)).rejects.toThrow('Liquidation active')
-		await f.deposit(0, 210n * E)
+		await f.deposit(0, 210n * E - 1n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBeGreaterThan(0n)
+		expect(await order()).toBe(before)
+		await f.deposit(0, 1n)
 		expect(await f.position(source)).toMatchObject({ rep: 315n * E, commitment: 100n * E, batch: queued.batch, targetCommitment: 0n })
 		expect(await order()).toBe(before)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
@@ -459,11 +461,10 @@ describe('Statoblast: linear liquidation auction', () => {
 		await take(source, E, 0n)
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
 		const cut = (49n * E * 2n) / 3n
-		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1800n, (7n * E) / 10n, zeroAddress, 0n])
+		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1800n, (7n * E) / 10n, zeroAddress, 0n, 0n])
 		const first = await f.position(source)
 		expect(first.commitment).toBe(99n * E - cut)
 		expect(105n * E - first.rep).toBe((7n * E) / 10n)
-		await expect(f.deposit(0, 1n)).rejects.toThrow('Liquidation active')
 		await f.getAnvilWindowEthereum().setTime(started + 5399n)
 		// The 0.7 REP gap now vests three quarters of its 1.4 REP maximum. The full repair requires
 		// ceil(1.75 / 2.1) units. The earlier 0.7 REP is already reflected.
@@ -493,8 +494,9 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(received.rep).toBeGreaterThan(105n * E)
 		const remainder = await f.position(source)
 		const needed = (remainder.commitment * 21n) / 10n - remainder.rep
-		await expect(f.deposit(0, needed - 1n)).rejects.toThrow('Liquidation active')
-		await f.deposit(0, needed)
+		await f.deposit(0, needed - 1n)
+		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBeGreaterThan(0n)
+		await f.deposit(0, 1n)
 		expect(await f.position(receiver)).toEqual(received)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
@@ -690,7 +692,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		for (const price of [2n * E, 3n * E, 2n * E]) {
 			await f.price(price)
-			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n])
+			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n, 0n])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 			expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
 		}

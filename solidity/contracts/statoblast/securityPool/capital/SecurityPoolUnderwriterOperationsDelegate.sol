@@ -202,7 +202,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// A size floor may reduce the cut, but must never increase the reward.
 		uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
 		// An owner who funded the report cannot use the fee to free its own pledge.
-		(uint256 fullPayout, uint256 fullReporterFee) = CapitalMath.payoutRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall, source.reporter == source.owner ? 0 : source.reporterBudgetAttoRep);
+		(uint256 fullPayout, uint256 fullReporterFee) = CapitalMath.payoutRemaining(source.rep - source.repairDepositsAttoRep, source.paidAttoRep, source.elapsed, shortfall, source.reporter == source.owner ? 0 : source.reporterBudgetAttoRep);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
 		uint256 fullCommitment;
 		(plan.commitment, plan.payout, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, source.commitment - plan.cut, requested, fullPayout, terms);

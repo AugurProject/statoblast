@@ -121,8 +121,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	// Principal and health targets
-	/// @dev Every deposit immediately backs the owner's entire live commitment. One that restores a liquidating
-	/// position uses the last accepted price even after it expires, as takeovers do.
+	/// @dev Every deposit immediately backs the owner's entire live commitment. Whether it ends liquidation
+	/// depends on the last accepted price even after that price expires, as takeovers do.
 	function deposit(uint256 amount) external nonReentrant {
 		_deposit(msg.sender, amount);
 	}
@@ -149,7 +149,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(account.positionId);
 			uint256 pledged = position.rep + amount;
 			uint256 threshold = CapitalMath.maximumHealthyPriceOf(pledged, position.commitment, securityMultiplierBps());
-			commitmentIndex.pledgeDeposit(account.positionId, pledged, threshold, ownerConservativePrice(owner));
+			commitmentIndex.pledgeDeposit(account.positionId, pledged, threshold);
 		}
 		repToken().safeTransferFrom(owner, address(this), amount);
 		emit PrincipalDeposited(owner, amount);

@@ -14,7 +14,7 @@ function minimumHealthMessage() {
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
-		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep)',
+		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint256 repairDepositsAttoRep)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint256)',
@@ -81,6 +81,8 @@ type SecurityPoolCapitalPosition = {
 	liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
+	/** REP the owner added during this liquidation without ending it. */
+	repairDepositsAttoRep?: bigint | undefined
 	liquidationElapsed?: bigint
 	/** Fee the sponsor of the report behind the reward clock can still earn from takeovers. */
 	reporterBudget?: SecurityPoolReporterBudget | undefined
@@ -418,10 +420,16 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			const liquidationStarted = decodeUint(started, 'Liquidation start', 48)
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			let reporterBudget: SecurityPoolCapitalPosition['reporterBudget']
+			let repairDepositsAttoRep: bigint | undefined
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, , , reporter, budget] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep'], 'Invalid liquidation terms')
+				const [trigger, repair, spare, , , reporter, budget, repairDeposits] = decodeFields(
+					await read(commitmentIndex, 'liquidationTerms', [account.positionId]),
+					['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep', 'repairDepositsAttoRep'],
+					'Invalid liquidation terms',
+				)
 				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 				reporterBudget = { reporter: decodeAddress(reporter, 'Price reporter', true), attoRep: decodeUint(budget, 'Reporter fee budget', 96) }
+				repairDepositsAttoRep = decodeUint(repairDeposits, 'Partial owner deposits')
 			}
 			positions.push({
 				id: account.positionId,
@@ -436,6 +444,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 				liquidationStarted,
 				liquidationTerms,
 				reporterBudget,
+				repairDepositsAttoRep,
 				liquidationElapsed: decodeUint(elapsed, 'Liquidation elapsed'),
 				takeoverRewardPaidAttoRep: decodeUint(paid, 'Takeover reward paid'),
 				reductionPreview: batchId !== 0n && liveCommitment !== 0n ? reductionPreview(reduction) : undefined,

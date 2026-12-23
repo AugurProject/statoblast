@@ -552,15 +552,54 @@ test.each(['0', '5'])('the liquidation reduction review explains REP release for
 	expect(description).not.toContain('cannot release REP during liquidation')
 })
 
-test('a fresh full deposit can restore a liquidating position', async () => {
+test('a liquidating position accepts a partial deposit and says that only a full one ends liquidation', async () => {
 	const { hook, requests } = await setup(liquidating())
 	await act(() => hook.state().setDepositAmount('0.999999999999999999'))
-	expect(hook.state().fundingReason).toContain('1 REP')
-	expect(hook.state().fundingReason).not.toContain('expired')
+	expect(hook.state().depositReason).toBeUndefined()
+	expect(hook.state().depositNotice).toContain('at least 1 REP')
+	expect(hook.state().depositNotice).toContain('liquidation continues')
+	expect(hook.state().depositNotice).not.toContain('expired')
+	await act(() => hook.state().deposit())
+	expect(requests[0]?.reviewDescription).toContain('This deposit does not end liquidation')
+	expect(requests[0]?.reviewDescription).toContain('at least 1 REP')
+	await act(() => hook.state().setHealthDepositAmount('0.5'))
+	await act(() => hook.state().depositAndSetHealth())
+	expect(requests[1]?.reviewDescription).toContain('This deposit does not end liquidation')
 	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositReason).toBeUndefined()
+	expect(hook.state().depositNotice).toContain('ends liquidation')
 	await act(() => hook.state().deposit())
-	expect(requests[0]?.reviewDescription).not.toContain('expired')
+	expect(requests[2]?.reviewDescription).toContain('ends liquidation')
+	expect(requests[2]?.reviewDescription).not.toContain('expired')
+})
+
+test('deposits outside liquidation carry no recovery notice', async () => {
+	const { hook, requests } = await setup(capitalSnapshot({ allowanceAttoRep: 100n * unit }))
+	await act(() => {
+		hook.state().setDepositAmount('1')
+		hook.state().setHealthDepositAmount('1')
+	})
+	expect(hook.state().depositNotice).toBeUndefined()
+	expect(hook.state().healthDepositNotice).toBeUndefined()
+	await act(() => hook.state().deposit())
+	expect(requests[0]?.reviewDescription).not.toContain('liquidation')
+})
+
+test('the recovery amount ignores a funded price floor above the repair price', async () => {
+	const { hook } = await setup({ ...liquidating(), ownerConservativePrice: 10n * unit })
+	await act(() => hook.state().setDepositAmount('1'))
+	expect(hook.state().depositNotice).toContain('ends liquidation')
+})
+
+test('a report that raises the REP needed during review asks for another review', async () => {
+	const { hook, requests, transport } = await setup(liquidating())
+	await act(() => hook.state().setDepositAmount('1'))
+	await act(() => hook.state().deposit())
+	const request = requests[0]
+	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
+	const latest = liquidating()
+	transport.setSnapshot({ ...latest, positions: latest.positions.map(position => ({ ...position, liquidationTerms: [latest.liquidationPrice, 2n * latest.conservativePrice, 0n] as const })) })
+	await expect(request.validateBeforeSubmit()).rejects.toThrow('REP needed to end liquidation changed')
 })
 
 test('a funded fill still allows a full deposit on the remaining commitment', async () => {
@@ -570,16 +609,18 @@ test('a funded fill still allows a full deposit on the remaining commitment', as
 	expect(hook.state().depositReason).toBeUndefined()
 })
 
-test('an expired price still allows a full recovery deposit, but not a higher health target', async () => {
+test('an expired price still allows recovery deposits, but not a higher health target', async () => {
 	const { hook, requests, transport } = await setup(liquidating(false))
 	transport.setSnapshot(liquidating(false))
 	await act(() => {
 		hook.state().setDepositAmount('0.999999999999999999')
 		hook.state().setHealthDepositAmount('0.999999999999999999')
 	})
-	expect(hook.state().depositReason).toContain('1 REP')
-	expect(hook.state().depositReason).toContain('price has expired')
-	expect(hook.state().healthDepositReason).toContain('1 REP')
+	expect(hook.state().depositReason).toBeUndefined()
+	expect(hook.state().healthDepositReason).toBeUndefined()
+	expect(hook.state().depositNotice).toContain('at least 1 REP')
+	expect(hook.state().depositNotice).toContain('price has expired')
+	expect(hook.state().healthDepositNotice).toContain('at least 1 REP')
 	await act(() => {
 		hook.state().setDepositAmount('1')
 		hook.state().setHealthDepositAmount('10')

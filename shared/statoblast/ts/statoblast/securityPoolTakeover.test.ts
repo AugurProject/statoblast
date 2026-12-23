@@ -99,6 +99,15 @@ test('the reward vests linearly against the remaining shortfall after a partial 
 	}
 })
 
+test('owner deposits lower a mild payout and never raise a severe one', () => {
+	const quote = (conservativePrice: bigint, added: bigint) =>
+		securityPoolTakeoverSource({ ...snapshot, conservativePrice, totalCommitmentRawCollateral: 100n * unit, demandRawCollateral: 100n * unit }, { ...position, commitment: 100n * unit, rep: 105n * unit + added, repairDepositsAttoRep: added, liquidationElapsed: 7200n }).maximumTakeoverReward
+	const mild = (12n * unit) / 10n
+	expect(quote(mild, 0n)).toBe(42n * unit)
+	expect(quote(mild, 10n * unit)).toBe(22n * unit)
+	for (const added of [0n, unit, 10n * unit, 95n * unit]) expect(quote(5n * unit, added)).toBe(105n * unit)
+})
+
 test('a deep shortage vests the original pledge from zero and deducts prior payouts once', () => {
 	const pool = { ...snapshot, conservativePrice: 2n * unit, totalCommitmentRawCollateral: 100n * unit }
 	const target = { ...position, commitment: 90n * unit, rep: 70n * unit }

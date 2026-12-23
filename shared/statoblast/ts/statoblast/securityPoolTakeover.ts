@@ -51,6 +51,8 @@ export function securityPoolTakeoverSource(
 		liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 		liquidationStarted?: bigint
 		takeoverRewardPaidAttoRep?: bigint
+		/** REP the owner added since the reward clock started. It lowers the shortfall but not the pledge ceiling. */
+		repairDepositsAttoRep?: bigint | undefined
 		liquidationElapsed?: bigint
 		owner?: string
 		reporterBudget?: SecurityPoolReporterBudget | undefined
@@ -91,7 +93,7 @@ export function securityPoolTakeoverSource(
 	const budget = position.reporterBudget
 	// An owner who funded the report cannot use the fee to free its own pledge.
 	const ownReport = budget !== undefined && sameParty(budget.reporter, position.owner)
-	const unpaid = securityPoolPayout(position.rep, takeoverRewardPaidAttoRep, elapsed, shortfall, budget === undefined || ownReport ? 0n : budget.attoRep)
+	const unpaid = securityPoolPayout(position.rep - (position.repairDepositsAttoRep ?? 0n), takeoverRewardPaidAttoRep, elapsed, shortfall, budget === undefined || ownReport ? 0n : budget.attoRep)
 	const healthy = commitment <= supported
 	const { payout: maximumPayout, reporterFee: maximumReporterFee } = minimumBlocked || healthy ? { payout: 0n, reporterFee: 0n } : unpaid
 	const receiverIsReporter = budget !== undefined && sameParty(budget.reporter, receiver)

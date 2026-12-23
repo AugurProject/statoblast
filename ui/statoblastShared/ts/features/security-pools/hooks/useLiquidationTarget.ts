@@ -47,20 +47,20 @@ export async function readTakeoverTerms(client: Parameters<typeof readRequiredMu
 		],
 		blockNumber,
 	)
-	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep] = liquidationTerms
-	return { demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep } }
+	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, repairDepositsAttoRep] = liquidationTerms
+	return { demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, repairDepositsAttoRep }
 }
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, { demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget }, [, auctionPositionId]] = await Promise.all([
+	const [position, started, epoch, { demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }, [, auctionPositionId]] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
 		readTakeoverTerms(client, snapshot, id, snapshot.blockNumber),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),
 	])
-	return { position, demandRawCollateral, aggregateAuction: id === auctionPositionId, started, epoch, takeoverRewardPaidAttoRep, reporterBudget, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
+	return { position, demandRawCollateral, aggregateAuction: id === auctionPositionId, started, epoch, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep, elapsed, triggerPrice: liquidationTerms[0], repairPrice: liquidationTerms[1], spare: liquidationTerms[2] }
 }
 
 export type LiquidationTarget = Awaited<ReturnType<typeof loadTarget>>
@@ -108,6 +108,7 @@ function decodeTarget(value: unknown) {
 				started: target.bigint('started'),
 				epoch: target.bigint('epoch'),
 				takeoverRewardPaidAttoRep: target.bigint('takeoverRewardPaidAttoRep'),
+				repairDepositsAttoRep: target.bigint('repairDepositsAttoRep'),
 				reporterBudget: { reporter: reporterBudget.address('reporter'), attoRep: reporterBudget.bigint('attoRep') },
 				elapsed: target.bigint('elapsed'),
 				triggerPrice: target.bigint('triggerPrice'),

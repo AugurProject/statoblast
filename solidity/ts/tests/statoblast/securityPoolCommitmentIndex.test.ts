@@ -942,7 +942,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(2n * unit)
 		const source = await snapshot()
 		expect(source).toMatchObject({ epoch: 1n, rep: 105n * unit, commitment: 100n * unit, supported: 50n * unit, spare: 50n * unit })
-		expect([...(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))]).toEqual([2n * unit, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep])
+		expect([...(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))]).toEqual([2n * unit, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.repairDepositsAttoRep])
 		await observe(unit)
 		expect((await snapshot()).epoch).toBe(0n)
 		await observe(4n * unit)

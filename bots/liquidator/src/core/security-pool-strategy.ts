@@ -1,7 +1,7 @@
 import { PRIVATE_INTENT_FINALITY_BLOCKS } from '#core/cycle-control'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
-import { securityPoolFillRestoresSource, securityPoolRestorativeFill, securityPoolTakeoverFill, type securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolFillRestoresSource, securityPoolRestorativeFill, securityPoolTakeoverFill, securityPoolTakeoverRewardFloor, type securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { securityPoolSourceAfter, securityPoolStableFill, securityPoolUnbackedRemovalOutcome, wholeCommitmentRepairDelay } from './security-pool-unbacked-removal.ts'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS } from '@zoltar/bot-shared/execution/transaction-submission'
@@ -219,9 +219,10 @@ function evaluateTakeover(
 			if (actual.commitment !== fill.commitment || !securityPoolFillRestoresSource(at, actual, minimum)) return reject('Transfer no longer restores the source')
 		}
 		if (mode === 'batch') {
-			const floor = pinnedReward ?? (fill.takeoverReward > BATCH_REPAIR_ROUNDING_ATTO_REP ? fill.takeoverReward - BATCH_REPAIR_ROUNDING_ATTO_REP : 1n)
-			if (floor > fill.takeoverReward) return reject('Restorative reward fell below the signed floor')
-			fill = { ...fill, takeoverReward: floor }
+			if (pinnedReward !== undefined && fill.takeoverReward < securityPoolTakeoverRewardFloor(pinnedReward)) return reject('Restorative reward fell below the signed floor')
+			const rounded = fill.takeoverReward > BATCH_REPAIR_ROUNDING_ATTO_REP ? fill.takeoverReward - BATCH_REPAIR_ROUNDING_ATTO_REP : 1n
+			// Recheck funding and profit at the reward this leg would now earn, up to the one it was planned with.
+			fill = { ...fill, takeoverReward: pinnedReward !== undefined && pinnedReward < fill.takeoverReward ? pinnedReward : rounded }
 		}
 	}
 	let funding = projectTakeoverFunding({ snapshot, position, fill, source, allowance })

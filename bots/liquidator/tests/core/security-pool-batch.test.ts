@@ -145,7 +145,7 @@ test('the signed batch binds every source, owner cap and reward and checks all l
 					const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })
 					if (decoded.functionName !== 'takeOverBatch') throw new Error('Expected batch')
 					expect(decoded.args[0].map(leg => leg.request.maximumOwnAttoRep)).toEqual([200n * unit, 0n])
-					for (const leg of decoded.args[0]) expect(leg.request).toMatchObject({ minimumReward: 12n * unit, bounds: { expectedAcceptedPriceEpoch: 3n, maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit } })
+					for (const leg of decoded.args[0]) expect(leg.request).toMatchObject({ minimumReward: (12n * unit * 99n) / 100n, bounds: { expectedAcceptedPriceEpoch: 3n, maximumOwnerPrincipal: 1000n * unit, maximumOwnerCommitment: 1000n * unit } })
 					await call.preSubmit?.()
 					if (invalidate) observation.positions.pop()
 					await call.preSubmit?.()
@@ -479,7 +479,12 @@ test('batch preflight rechecks the original restorative amount as rewards vest, 
 		submit: async (_wallet, _settings, _state, _pool, call) => {
 			const decoded = decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: call.data })
 			if (decoded.functionName !== 'takeOverBatch') throw new Error('Expected batch')
-			expect(decoded.args[0][1]?.request).toMatchObject({ commitment: original.commitment, minimumReward: original.minimumTakeoverReward })
+			expect(decoded.args[0][1]?.request).toMatchObject({ commitment: original.commitment, minimumReward: (original.minimumTakeoverReward * 99n) / 100n })
+			// A slightly lower reward, as after a trace owner deposit, still meets the signed floor. A 1.5% drop does not.
+			target.liquidationElapsed = 6480n
+			await call.preSubmit?.()
+			target.liquidationElapsed = 6400n
+			await expect(call.preSubmit?.()).rejects.toThrow(SecurityPoolOpportunityExpired)
 			target.liquidationElapsed = 6512n
 			expect(plan()?.legs[1]?.commitment).toBeGreaterThan(original.commitment)
 			await call.preSubmit?.()

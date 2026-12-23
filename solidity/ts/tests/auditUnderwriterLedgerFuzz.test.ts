@@ -845,7 +845,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			add(
 				index,
 				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
-				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), elapsed: word(data, 3), paid: word(data, 4) }),
+				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), elapsed: word(data, 3), paid: word(data, 4), repairDeposits: word(data, 7) }),
 			),
 		)
 		const stored = addresses.map(address =>
@@ -896,6 +896,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			shares: terms.map(decode => decode().spare),
 			elapsed: terms.map(decode => decode().elapsed),
 			rewardPaid: terms.map(decode => decode().paid),
+			repairDeposits: terms.map(decode => decode().repairDeposits),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -1000,6 +1001,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], inTree(p) ? (p.triggerPrice ?? 0n) : 0n)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.distress !== undefined ? m.cons : 0n)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], inTree(p) ? (p.takeoverRewardPaidAttoRep ?? 0n) : 0n)
+		check(`LIQUIDATION[${p.id}].repairDeposits`, a.repairDeposits[Number(p.id) - 1], inTree(p) ? (p.repairDepositsAttoRep ?? 0n) : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral
 		sumRep += account.rep

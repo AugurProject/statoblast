@@ -89,7 +89,7 @@ describe('Statoblast: reporter fee', () => {
 		await takeAt(KEEPER, first, 100n * E, started + 10n)
 		const firstFee = await free(REPORTER)
 		expect(firstFee).toBeGreaterThanOrEqual(MAXIMUM_FEE - 1n)
-		expect((await terms(second)).slice(5)).toEqual([address(REPORTER), budget - firstFee])
+		expect((await terms(second)).slice(5)).toEqual([address(REPORTER), budget - firstFee, 0n])
 		await takeAt(KEEPER, second, 100n * E, started + 20n)
 		const spent = await free(REPORTER)
 		expect(spent).toBeGreaterThanOrEqual(budget - 1n)
@@ -157,7 +157,7 @@ describe('Statoblast: reporter fee', () => {
 		await reportedBy(KEEPER, 50n * E)
 		await f.getAnvilWindowEthereum().advanceTime(600n)
 		await f.price(3n * E)
-		expect((await terms(id)).slice(5)).toEqual([address(REPORTER), E])
+		expect((await terms(id)).slice(5)).toEqual([address(REPORTER), E, 0n])
 		await takeAt(KEEPER, id, 100n * E, started + 1200n)
 		expect(await free(REPORTER)).toBeGreaterThan(0n)
 	})
@@ -165,10 +165,10 @@ describe('Statoblast: reporter fee', () => {
 	test('a new shortage credits the report that started it', async () => {
 		const { id } = await prepare(E)
 		await f.price(E)
-		expect((await terms(id)).slice(5)).toEqual([zeroAddress, 0n])
+		expect((await terms(id)).slice(5)).toEqual([zeroAddress, 0n, 0n])
 		await reportedBy(KEEPER, 2n * E)
 		await f.price(2n * E)
-		expect((await terms(id)).slice(5)).toEqual([address(KEEPER), 2n * E])
+		expect((await terms(id)).slice(5)).toEqual([address(KEEPER), 2n * E, 0n])
 	})
 
 	test.each([1n, 2n, 3n, 4n])('random reports and fills keep all REP and stay inside both fee limits: seed %s', async seed => {

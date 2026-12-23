@@ -125,7 +125,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	test('a split inherits the boundary left by a controller-certified recovery', async () => {
 		const source = await create(100n, 10n, 10n)
 		await observe(11n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'pledgeDeposit', args: [source, 120n, 12n, 11n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'pledgeDeposit', args: [source, 120n, 12n] }))
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(13n)
 		const distress = await started(source)

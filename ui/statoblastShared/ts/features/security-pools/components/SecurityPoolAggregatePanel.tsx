@@ -218,6 +218,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-deposit`} title={copy.deposit} description={actionDescription(copy.idleDepositHint)}>
 				<SecurityPoolInput label={copy.repAmount} value={model.depositAmount} onChange={model.setDepositAmount} disabled={disabled} hint={snapshot !== undefined ? copy.walletBalanceHint(formatCurrencyBalanceWithUnit(snapshot.walletAttoRep, common.rep)) : undefined} numeric />
+				{model.depositNotice !== undefined && <UserMessage tone='warning' detail={model.depositNotice} />}
 				<ol className='statoblast-capital-actions'>
 					<li>{depositApproval}</li>
 					<li>{depositAction}</li>
@@ -267,6 +268,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 							<>
 								<SecurityPoolInput label={copy.health} value={model.healthPercent} onChange={model.setHealthPercent} disabled={disabled} numeric />
 								<SecurityPoolInput label={copy.optionalHealthDeposit} hint={targetShortfallHint} value={model.healthDepositAmount} onChange={model.setHealthDepositAmount} disabled={disabled} numeric />
+								{model.healthDepositNotice !== undefined && <UserMessage tone='warning' detail={model.healthDepositNotice} />}
 							</>
 						)}
 						{!queued && !reducing && (

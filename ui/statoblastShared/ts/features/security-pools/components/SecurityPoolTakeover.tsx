@@ -18,6 +18,8 @@ import {
 	securityPoolTakeoverFill,
 	securityPoolFillRestoresSource,
 	securityPoolRestorativeFill,
+	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
+	securityPoolTakeoverRewardFloor,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -40,6 +42,11 @@ import { tryAgain } from '../../../copy/securityPoolPage.js'
 import { followWithAutoRefresh } from '../../../copy/questionPage.js'
 import { TakeoverBatch } from './TakeoverBatch.js'
 import { LiquidationPositionsTable, type LiquidationPositionRow } from './LiquidationPositionsTable.js'
+
+/** The target as the quote reads it, `liquidationElapsed` seconds into its reward clock. */
+function takeoverPosition({ position, triggerPrice, repairPrice, spare, started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }: LiquidationTarget, liquidationElapsed: bigint) {
+	return { ...position, liquidationTerms: [triggerPrice, repairPrice, spare] as const, liquidationStarted: started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep, liquidationElapsed }
+}
 
 function LiquidationTime({ timestamp }: { timestamp: bigint }) {
 	const dateTime = formatTimestampDateTime(timestamp)
@@ -105,7 +112,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }] = await Promise.all([
+		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
@@ -114,7 +121,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		// A covering report ends the auction. A change in backing or demand can
 		// also switch between a paid transfer and a standalone removal.
 		if (liquidationTerms[0] === 0n) throw new Error(changedSinceReview)
-		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }, snapshot.owner)
+		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }, snapshot.owner)
 		if (source.minimumBlocked || source.healthy !== expected.source.healthy) throw new Error(changedSinceReview)
 		return { epoch, position, source }
 	}
@@ -243,11 +250,7 @@ export function SecurityPoolTakeover({
 	}, [preview, target.displayedAt, visible])
 	const displayedSource =
 		displayedSnapshot !== undefined && preview !== undefined && displayedSnapshot.conservativePrice > 0n && displayedSnapshot.liquidationPrice > 0n && displayedSnapshot.securityMultiplierBps > 0n
-			? securityPoolTakeoverSource(
-					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, reporterBudget: preview.reporterBudget, liquidationElapsed: preview.elapsed },
-					displayedSnapshot.owner,
-				)
+			? securityPoolTakeoverSource({ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral }, takeoverPosition(preview, preview.elapsed), displayedSnapshot.owner)
 			: undefined
 	const source = fresh === undefined ? undefined : displayedSource
 	const commitment = securityPoolAmountOrUndefined(commitmentInput.value, snapshot?.collateral.decimals ?? 18)
@@ -318,7 +321,7 @@ export function SecurityPoolTakeover({
 		const minimum = snapshot.economics.minimumCommitmentRawCollateral
 		const reviewedFill = securityPoolTakeoverFill(source, commitment, minimum)
 		const preserveRepair = usingSmaller.value || (reviewedFill.commitment < source.maximumTakeoverCommitment && securityPoolFillRestoresSource(source, reviewedFill, minimum))
-		const minimumTakeoverReward = rewardFloor ?? reviewedFill.takeoverReward
+		const minimumTakeoverReward = rewardFloor ?? securityPoolTakeoverRewardFloor(reviewedFill.takeoverReward)
 		const reviewed = { ...fresh, source }
 		const receiverBatch = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.batch ?? 0n
 		const legFor = (target: ReviewTarget) => {
@@ -362,13 +365,7 @@ export function SecurityPoolTakeover({
 	const now = displayedSnapshot === undefined ? undefined : displayedSnapshot.timestamp + elapsedSinceRead
 	const fullRewardAt = displayedSnapshot === undefined || preview === undefined || duration === undefined || displayedSnapshot.timestamp < preview.elapsed ? undefined : displayedSnapshot.timestamp - preview.elapsed + duration
 	const quoteAt = (elapsed: bigint | undefined) =>
-		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || elapsed === undefined
-			? undefined
-			: securityPoolTakeoverSource(
-					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, reporterBudget: preview.reporterBudget, liquidationElapsed: elapsed },
-					displayedSnapshot.owner,
-				)
+		displayedSnapshot === undefined || preview === undefined || displayedSource === undefined || elapsed === undefined ? undefined : securityPoolTakeoverSource({ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral }, takeoverPosition(preview, elapsed), displayedSnapshot.owner)
 	const liveTakeover = elapsedSinceRead === 0n ? displayedSource : quoteAt(liveElapsed)
 	const projected = liveElapsed === undefined ? undefined : quoteAt(liveElapsed + 60n)
 	const laterTakeover = quoteAt(duration)
@@ -505,7 +502,7 @@ export function SecurityPoolTakeover({
 			{commitmentField}
 			<fieldset className='statoblast-liquidation-limits'>
 				<legend>{copy.limits}</legend>
-				<p className='detail'>{copy.limitsHint}</p>
+				<p className='detail'>{copy.limitsHint(formatUnits(SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, 2))}</p>
 				{limitFields}
 				<button type='button' className='secondary' disabled={!distressed || removalRestoresHealth || source === undefined || source.maximumTakeoverCommitment === 0n || actions.busy !== undefined} onClick={applySuggestedBound}>
 					{copy.suggestLimit}

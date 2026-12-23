@@ -78,16 +78,31 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 	return copy.amountAboveWithdrawable
 }
 
-export function capitalDepositReason(snapshot: SecurityPoolCapitalSnapshot, amount?: bigint) {
+export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions'>) {
 	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
-	if (position === undefined) return undefined
-	if (position.liquidationTerms === undefined) return copy.liquidationActive
-	const needed = requiredSecurityPoolCollateral(snapshot, position.commitment, position.liquidationTerms[1], minimumSecurityPoolHealthFactorBps) - position.rep
-	return (amount ?? 0n) < needed ? withRecoveryPriceWarning(snapshot, copy.recoveryDeposit(needed)) : undefined
+	return position !== undefined && position.liquidationTerms === undefined ? copy.liquidationActive : undefined
 }
 
-/** A recovery deposit restores backing at the last accepted price, which can be out of date once it expires. */
-export function withRecoveryPriceWarning(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions' | 'priceValid'>, text: string) {
-	const recovering = snapshot.positions.some(position => position.liquidationStarted !== 0n)
-	return recovering && !snapshot.priceValid ? `${text} ${copy.recoveryPriceExpired}` : text
+type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securityMultiplierBps' | 'ownerAccount'>
+
+/** REP that would end the owner's liquidation at the last accepted price, or undefined outside liquidation. */
+function recoveryRep(snapshot: RecoverySnapshot) {
+	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
+	if (position?.liquidationTerms === undefined) return undefined
+	const required = requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: position.liquidationTerms[1] }, position.commitment, undefined, minimumSecurityPoolHealthFactorBps)
+	return required > position.rep ? required - position.rep : 0n
+}
+
+/** Whether a deposit ends the owner's liquidation. Undefined outside liquidation. */
+export function endsLiquidation(snapshot: RecoverySnapshot, amount: bigint) {
+	const needed = recoveryRep(snapshot)
+	return needed === undefined ? undefined : amount >= needed
+}
+
+/** What a deposit does during liquidation, as guidance beside the input or as the outcome of a reviewed amount. The last accepted price can be out of date once it expires. */
+export function recoveryDepositNotice(snapshot: RecoverySnapshot & Pick<SecurityPoolCapitalSnapshot, 'priceValid'>, amount: bigint | undefined, partialNotice = copy.partialRecoveryDeposit) {
+	const needed = recoveryRep(snapshot)
+	if (needed === undefined) return undefined
+	const effect = amount !== undefined && amount >= needed ? copy.fullRecoveryDeposit : partialNotice(needed)
+	return snapshot.priceValid ? effect : `${effect} ${copy.recoveryPriceExpired}`
 }

@@ -47,6 +47,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private rewardsPaid;
 	// The reporter's part of those payments, so repeated partial fills cannot pay its share twice.
 	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private reporterFeesPaid;
+	// REP the owner added since the clock started without ending liquidation. It stays outside the
+	// pledge ceiling, so a partial repair never raises the most the owner can lose.
+	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private repairDeposits;
 
 	struct ReporterBudget {
 		address reporter;
@@ -307,13 +310,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 paidAttoRep;
 		address reporter;
 		uint256 reporterBudgetAttoRep;
+		uint256 repairDepositsAttoRep;
 	}
 
-	/// @notice Price, relief, clock, past payments and the most this position can still pay the reporter, for one quote.
-	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep) {
+	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter and the owner's partial repair deposits, for one quote.
+	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint256 repairDepositsAttoRep) {
 		RepairSource memory source = repairSource(id);
-		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0);
-		return (liquidationPrices.triggerPrice(source.epoch), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep);
+		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0);
+		return (liquidationPrices.triggerPrice(source.epoch), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.repairDepositsAttoRep);
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes.
@@ -333,9 +337,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint64 clockEpoch = _clockEpoch(source.epoch);
 		source.elapsed = block.timestamp - observedAt[clockEpoch];
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
+		source.repairDepositsAttoRep = repairDeposits[id][clockEpoch];
 		ReporterBudget storage budget = reporterBudgets[clockEpoch];
 		source.reporter = budget.reporter;
-		source.reporterBudgetAttoRep = Math.min(budget.remainingAttoRep, Math.saturatingSub(Math.mulDiv(source.rep + source.paidAttoRep, CapitalMath.REPORTER_FEE_BPS, SecurityPoolUtils.BPS_DENOMINATOR), reporterFeesPaid[id][clockEpoch]));
+		source.reporterBudgetAttoRep = Math.min(budget.remainingAttoRep, Math.saturatingSub(Math.mulDiv(source.rep + source.paidAttoRep - source.repairDepositsAttoRep, CapitalMath.REPORTER_FEE_BPS, SecurityPoolUtils.BPS_DENOMINATOR), reporterFeesPaid[id][clockEpoch]));
 	}
 
 	/// Once backing covers demand every unsupported unit can be removed.
@@ -384,10 +389,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (commitment == 0 || maxPrice >= liquidationPrice) _resolveAt(id);
 	}
 
-	/// A partial fill is final, but cannot veto recovery of the remaining exposure.
-	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice, uint256 ownerPriceFloor) external onlyUnderwriterLedger {
-		if (_distressObservation(id) != 0) require(maxPrice >= Math.max(ownerPriceFloor, liquidationPrices.repairPrice(latestObservationEpoch)), 'Liquidation active');
-		_resolveAt(id);
+	/// @dev A deposit that restores full backing at the last repair price ends liquidation. A smaller one
+	/// shrinks the shortfall and keeps the clock, past payments and reporter fee. A partial fill is final,
+	/// but cannot veto recovery of the remaining exposure.
+	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice) external onlyUnderwriterLedger {
+		uint64 epoch = _distressObservation(id);
+		if (epoch == 0 || maxPrice >= liquidationPrices.repairPrice(latestObservationEpoch)) {
+			_resolveAt(id);
+		} else {
+			_pin(id, epoch);
+			repairDeposits[id][_clockEpoch(epoch)] += rep - nodes[positions[id].node].rep;
+		}
 		_updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
 	}
 
