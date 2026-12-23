@@ -69,7 +69,7 @@ unearned = F − paid                        burned through the existing path
 - At full coverage nothing changes.
 - When coverage falls, each covered unit earns up to 1.5 times the normal rate. That attracts top-ups and new providers.
 - Total provider income still rises with coverage: 62.5% of `F` at κ = 0.5, 94.5% at κ = 0.9. Providers never receive more by letting coverage fall. Whether topping up beats other uses of the REP depends on the pool's fee rate.
-- Traders pay the same fee as today. Section 12 proposes to return the unearned part of the holding fee to them instead of burning it.
+- Traders pay the same fee as today. Section 12 proposes to return the unearned part to them instead of burning it.
 
 Rules for the implementation:
 
@@ -354,6 +354,7 @@ A crash just before a fork is not solved. The new REP that the leak attracts mak
 ### 10.4 Gaming
 
 - **An owner absorbing its own leak** cannot take REP out of the pool, and it adds real backing. Alone, it gains 17 REP from the other short owner but takes on 44 commitment. With a larger rival it does worse than by topping up.
+- **Splitting a position in advance pays a little, and it is the main weakness of the leak.** See below.
 - **Joining just before a step** gains nothing, because joining first settles the leak up to that moment.
 - **Reporting a false low price** pays absorbers, who also take on the commitment. The loss grows with the error and with time, so the rate is the main limit. The grace only helps a pool that was not short before.
 - **Reporting is no longer against everyone's interest.** Absorbers gain from reporting a fall, and short owners from reporting a recovery. Short owners also gain when nobody reports, because the leak pauses. Whether the bounty covers the cost of daily reports was not tested.
@@ -361,15 +362,40 @@ A crash just before a fork is not solved. The new REP that the leak attracts mak
 - **Buying sets to cause a shortage** cannot do so alone, because sales stop at `E = D`. It can make a small price fall enough to start the leak. The leak then stops as soon as that small gap is closed.
 - **Absorbers can become short** if REP keeps falling, and then leak themselves. In the 600% test, 89% of owners ended short with the leak and 81% without it. A higher floor should leave absorbers more room but moves less REP.
 
+**Splitting in advance.** Absorbers are rewarded for spare REP. An owner can create more of it by putting most of its REP behind a small part of its commitment. That part absorbs, and the other part leaks. The test compares one passive owner that splits with the same owner in one opted-in position, 180 days after the fall, at 20% a month. Largest gain of any tested split, as a share of the owner's REP value, without counting the extra commitment it takes on:
+
+| REP the owner starts with | `g` = 10%, outsiders join | `g` = 10%, none join | `g` = 5%, outsiders join | `g` = 5%, none join |
+| --- | --- | --- | --- | --- |
+| 120% | 0% | 0.1% | 0% | 0% |
+| 150% | 0.2% | 1.4% | 0.2% | 0.6% |
+| 200% | 1.0% | 2.7% | 0.6% | 1.1% |
+| 300% | 1.9% | 4.2% | 1.2% | 1.8% |
+
+Without the leak, no split gained anything. The gain is small, but preparing costs little: the owner loses a few fees after a small fall. The harm to the pool is larger, because spare REP in one position does not cover another. If every owner opts in and puts 70% of its REP behind 10% of its commitment, or as near to that as a fully backed start allows (`g` = 10%):
+
+| REP falls to | | Day 1 | Day 30 | Day 90 | Day 180 |
+| --- | --- | --- | --- | --- | --- |
+| 1/1.5 | no leak, nobody splits | 94% | 94% | 94% | 94% |
+| 1/1.5 | leak, nobody splits | 94% | 97% | 99% | 100% |
+| 1/1.5 | leak, everybody splits | 74% | 83% | 91% | 98% |
+| 1/2 | no leak, nobody splits | 81% | 81% | 81% | 81% |
+| 1/2 | leak, nobody splits | 81% | 87% | 93% | 96% |
+| 1/2 | leak, everybody splits | 57% | 71% | 84% | 94% |
+| 1/3 | no leak, nobody splits | 61% | 62% | 62% | 62% |
+| 1/3 | leak, nobody splits | 61% | 73% | 81% | 88% |
+| 1/3 | leak, everybody splits | 41% | 59% | 76% | 90% |
+
+If everybody splits like this, the pool is worse covered than without any leak for the first 122, 74 and 36 days after the three falls, and better covered afterwards. With milder splits, such as 70% of the REP behind half of the commitment, that takes 37, 18 and 12 days. These are worst cases, not forecasts. A smaller `g` lowers the reason to split but also slows the leak. Other ways to share the leaked REP among absorbers were not simulated. Sharing it by all REP instead of spare REP would reward splitting less, but could push absorbers below their floor.
+
 ### 10.5 Recommendation
 
-Start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a floor of 125%. All of them should be fixed when a pool is created. A pool that wants no leak sets `k` to zero.
+If the leak is built, start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a floor of 125%. All of them should be fixed when a pool is created. A pool that wants no leak sets `k` to zero.
 
 50% a month restores hardly more and triples what a false price can take. `g` = 10% is a compromise: 5% costs passive owners about a third as much but closes less of the gap, and 20% costs them about three times as much. No tested bonus replaces the bounty, except in pools with high fees (12.3).
 
 The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building; section 11 proposes one.
 
-Before implementing, measure gas for the matrix updates in the real tree, and decide whether owners accept losing REP slowly in return for coverage that recovers.
+Before implementing, decide whether the risk of splitting is acceptable. If many owners split, the leak lowers coverage in the first weeks after a fall, when a fork is most dangerous. Also measure gas for the matrix updates in the real tree, and decide whether owners accept losing REP slowly in return for coverage that recovers.
 
 ## 11. Proposal: fees pay for prices
 
@@ -504,7 +530,7 @@ Section 3.4 burns the fees that nobody earned. The idea was to pay them to healt
 1. **Providers earn as in 3.4.** The bonus goes to every covered unit.
 2. **The price pot takes its share first,** as rule 1 of 11.2 describes: 10% of the eligible fees, and all fees that accrued while the price was too old, until the pot is full.
 3. **Holding fees that are still left over go back to the traders who paid them,** instead of being burned.
-4. **Unearned purchase and resolution fees are still burned** if the pot does not take them. The claims that paid them may be gone, and one tiny claim could then collect them all (12.4).
+4. **Unearned purchase and resolution fees go into a credit that pays traders' later holding fees** (12.4). Only what is left at a fork, or has no open claim to go to, is still burned.
 
 Healthy positions in *other* pools get nothing. Their REP does not back this pool's claims, so the payment would buy no safety here. Anybody could also open a small healthy pool to collect it.
 
@@ -540,7 +566,12 @@ That loss is as large as anything the rule gains in 12.3.
 
 **This holds for every rule that treats all positions with `r ≥ N × c` alike.** If their units count as 1, a position that backs a share `q` of its commitment must count for at least `q` per unit. Otherwise its owner would do better with a fully backed part and an empty one. Owners cannot rearrange a position after a fall, but they can prepare for one, as above. Among these rules, today's already gives short owners the least, because it counts exactly `q`.
 
-**A margin rule is safe against splitting.** The same bonus could be shared by `min(c, r / (m × N))`, for example with `m` = 1.5. A position then needs 150% of the required REP to count fully, one with 100% counts two thirds, and one with 50% counts a third. Two positions never count more than one with the same totals. This favours well-backed owners more than today's rule does. It was not simulated, but its effect is limited: with `m` = 1.5 no unit gets more than 1.5 times today's bonus, and with `m` = 2 no more than **Double** pays. It also needs more REP for the same income. It is an option if rewarding well-backed owners is a goal in itself.
+**Two rules without a threshold are safe against splitting.** Both share today's bonus by a weight that never counts two positions for more than one with the same totals. No split gained anything in 100,000 random pools, or in the test above.
+
+- **Margin:** by `min(c, r / (m × N))`, simulated with `m` = 1.5. A position needs 150% of the required REP to count fully, one with 100% counts two thirds, and one with 50% counts a third.
+- **By REP:** by `r`, without an upper limit.
+
+Both favour well-backed owners more than today's rule does, but they bring in no more backing: in every case of 12.3, coverage stays within one point of today's rule. They are an option if rewarding well-backed owners is a goal in itself. Margin is then the better one. By REP also pays for REP that the pool does not need, and an owner that holds most of the claims can gain a little there by backing less.
 
 ### 12.3 Results
 
@@ -570,27 +601,39 @@ Same model as 10.3. It does not include splitting, so it flatters **Healthy only
 
 Holding fees are taken from the pool's active collateral, and every claim is a share of that collateral. Leaving the unearned part there works like a lower holding fee. No list of traders is needed.
 
+- **Only fees charged for time are returned.** Settlement also passes tiny rounding amounts from purchases, redemptions and final questions on as fees. Those must stay fees. Otherwise the only holder of a tiny claim could buy and redeem repeatedly to push up the value of a share until sales fail (#1832).
+- **No open claims, no return.** The fees are burned then.
+- **Later fees must not grow.** Fees remove claim units at a fixed speed, and a return raises the value of each unit. Without a correction, one claim of 100 whose 10% fee is fully returned for a year would pay 11.1 in the next year instead of 10. One running factor for the whole pool, raised by every return, can correct this: later fees remove fewer units by that factor. A new question records its first principal as credited units times the factor, so it pays the normal rate on its cash. The target value that decides whether a pool is funded moves with the factor, and a child inherits it together with the claim units.
 - **Order.** A checkpoint takes the fees, fills the pot, credits providers and returns the rest, all before demand or weights change.
 - **The claims that paid get it back.** A question stops paying holding fees once its end is scheduled. Final questions are set aside first, as today, and the return goes to the claims that stay active. All payers of the interval are among them.
-- **Demand** never rises. It only falls more slowly than today.
+- **Demand** never rises. It only falls more slowly than today. A short pool therefore stays short slightly longer, and its providers earn slightly less over time. The model keeps demand constant and does not show this.
 - **Value.** Together, claims never get back more than the holding fees just taken from them. The return is split by claim, so a claim whose own holding fee has ended can gain a little from the others.
-- **Why not purchase and resolution fees.** They vest over time, while claims come and go. If only one tiny claim is left, it would collect them, and its value per unit could rise so far that new sales fail on rounding. They would also raise demand and may already have been moved between contracts.
+
+**Purchase and resolution fees** vest over time, while claims come and go. Paying their unearned part straight to the open claims is unsafe. If only one tiny claim is left, it would collect everything, and its value per unit could rise so far that new sales fail on rounding. They go into a **credit** instead:
+
+- Whatever the pot does not take is added to the credit.
+- At each checkpoint the credit covers the part of the holding fees that is not returned already. Traders pay nothing until it runs out.
+- With the factor above, providers and the pot receive the same amounts at a checkpoint with the same demand. Only the payer changes.
+- A tiny claim saves only its own holding fee. The rest waits for later traders.
+- No cash moves for this. Settlement keeps the holding fees it would have handed over, and the capital ledger pays providers from the credit it already holds.
+- A sealed pool charges no holding fees. The credit left at a fork is burned, and so are fees that go unearned after it. Children start without a credit.
 
 ### 12.5 Gaming
 
-- **Backing less never paid.** In 200,000 random pools, one more unit of healthy backing earned its owner at least half of the normal rate, or 0.46 after the pot. The same holds for a short owner that adds REP but stays short.
+- **Backing less never paid under today's split.** In 200,000 random pools, one more unit of healthy backing earned its owner at least half of the normal rate, or 0.46 after the pot. The same holds for a short owner that adds REP but stays short.
 - **An owner that also holds claims** gets part of the unearned fees back. Even with all claims in one hand, backing less did not pay. In that extreme case it also costs nothing, because the owner pays the fees to itself.
-- **Claim holders gain from low coverage and old prices,** up to the holding fee they pay. At a 10% fee that is 0.027% of claims a day. Blocking prices by disputes costs about 0.011% of claims for each period of about 8 minutes, so it does not pay. A false low price risks a stake of at least 1% of claims.
+- **Claim holders gain from low coverage and old prices,** up to the holding fee they pay plus the purchase and resolution fees that go unearned in that time. A 10% holding fee is 0.027% of claims a day. Blocking prices by disputes costs about 0.011% of claims for each period of about 8 minutes, or about 2% a day, so it does not pay unless the other fees that vest are far larger. A false low price risks a stake of at least 1% of claims.
+- **Buying claims to use the credit** only lowers the buyer's holding fee, together with everybody else's. The buyer pays the purchase fee first.
 - **Buying claims just before a return** gains nothing. A sale settles all fees first, and sales stop while the pool is short or the price is old.
 
 ### 12.6 What changes
 
-The fee formula and the commitment index stay as they are. Only the unearned part of holding fees moves:
+The fee formula and the commitment index stay as they are. Only unearned fees move:
 
-- **Settlement:** a new operation puts unearned holding fees back into the active state without creating claim units, and lowers `owedCapitalFees` by the same amount. It must run in the checkpoint that took the fees, before anything withdraws them.
-- **Capital ledger:** it reports the unearned holding fees to settlement and uses the demand after the return. It keeps `pendingBurnCash` for unearned purchase and resolution fees.
-- **Tests:** a short pool, a price that is too old, a large question that becomes final during the interval while a small one keeps paying, and an earnings claim in the same transaction. Redeem afterwards and check that custody adds up.
+- **Settlement:** a new operation puts holding fees back into the active state without creating claim units, and lowers `owedCapitalFees` by the same amount. It reports fees charged for time and rounding amounts separately, and keeps the running factor of 12.4. It must run in the checkpoint that took the fees, before anything withdraws them.
+- **Capital ledger:** it reports the unearned holding fees to settlement and uses the demand after the return. The return is the unearned part plus what the credit covers. It also stores the credit, which must never be counted as earnings, and keeps `pendingBurnCash` for the fork.
+- **Tests:** a short pool, a price that is too old, a large question that becomes final during the interval while a small one keeps paying, an earnings claim in the same transaction, a credit larger than all holding fees of one tiny claim, a fork with credit left, a tiny sole holder that keeps buying and redeeming while credit is available, rounding amounts with no open claims, a long question whose fee stays the same after years of returns, a new question opened after them, and the same question in a funded child. Redeem afterwards and check that custody adds up.
 
 ### 12.7 Recommendation
 
-Keep the fee rule of 3.4 and return unearned holding fees to traders. That ends most of the burning and makes a short pool cheaper to hold. It does not restore coverage. The leak still does that, with its bounty at 10%. Pools with fees near 20% can use 5%.
+Keep the fee rule of 3.4, return unearned holding fees to traders, and use the credit for the other fees. That ends nearly all burning and makes a short pool cheaper to hold. It does not restore coverage. The leak does that, with the risk of splitting described in 10.4. Pools with fees near 20% can use a leak bounty of `g` = 5% instead of 10%.

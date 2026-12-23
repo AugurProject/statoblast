@@ -8,15 +8,17 @@ the one-off g/(H-g). They choose the better one and bring at most INFLOW of the 
 
 BONUS says who gets the scarcity bonus: 'all' covered commitment, up to 1.5 times the normal rate (implemented),
 'double': the same up to 2 times, 'healthy': the implemented amount for healthy positions only, capped at BONUS_CAP,
-or 'full': healthy positions get all unearned fees. Section 12 compares them.
+'full': healthy positions get all unearned fees, 'margin': the implemented amount, shared by min(c, r/(MARGIN*N)),
+or 'rep': the same amount shared by pledged REP. Section 12 compares them.
 """
 import math
+import multiprocessing
 import random
 from model import outcome
 
 HEALTH = (1.05, 1.2, 1.5, 2, 3)               # REP at the start, as a multiple of what the commitment needs
 M, H, FEE = 2.0, 1.25, .10                    # multiplier, absorber floor and health of newcomers, holding fee per year
-RETURNS, INFLOW, BONUS_CAP = (.05, .35), .02, 3.0
+RETURNS, INFLOW, BONUS_CAP, MARGIN = (.05, .35), .02, 3.0, 1.5
 BONUS, POT = 'all', 0
 
 
@@ -28,6 +30,15 @@ def rates(E, D, X):
     if BONUS == 'double': return 2 - k, 2 - k
     extra = D - E if BONUS == 'full' else E*(1 - k)/2
     return 1, (min(BONUS_CAP, 1 + extra/X) if BONUS == 'healthy' else 1 + extra/X) if X > 1e-9 else 1
+
+
+def weight(r, c, N): return min(c, r/(MARGIN*N)) if BONUS == 'margin' else r/N if BONUS == 'rep' else 0
+
+
+def earn(r, c, N, E, D, X, W):
+    """Fees of one position in units of the normal rate. W: sum of all weights."""
+    if E < D and BONUS in ('margin', 'rep'): return min(c, r/N) + E*(1 - E/D)/2*weight(r, c, N)/W
+    s, h = rates(E, D, X); return c*h if r >= N*c*(1 - 1e-9) else r/N*s
 
 
 class Pool:
@@ -54,17 +65,17 @@ class Pool:
         rate = k*min(1, max(0, self.age - grace)/ramp) if ramp else k*(self.age > grace)
         X = sum(p[1] for p in self.o if p[0] >= N*p[1]*(1 - 1e-9))
         saved = g/(1 - g)*(1 - math.exp(-rate*reported*365))                     # of the missing REP, within a year
-        short, _ = rates(E, D, X)
+        W = sum(weight(p[0], p[1], N) for p in self.o)
         for i, p in enumerate(self.o):
             miss = N*p[1] - p[0]
             if miss <= 1e-9 or p[2]: continue
-            _, healthy = rates(min(D, E + miss/N), D, X + p[1])                  # after this owner has topped up
-            if P*FEE*(p[1]*healthy - p[0]/N*short)/miss + saved > self.want[i]: p[0] += miss*min(1, .1*days)
+            after = earn(N*p[1], p[1], N, min(D, E + miss/N), D, X + p[1], W + weight(N*p[1], p[1], N) - weight(p[0], p[1], N))
+            if P*FEE*(after - earn(p[0], p[1], N, E, D, X, W))/miss + saved > self.want[i]: p[0] += miss*min(1, .1*days)
         E = self.E(P)
         if inflow and E < D:
             c = inflow*days*(D - E)
-            _, healthy = rates(min(D, E + c), D, X + c)
-            direct = FEE*healthy/(M*H); absorbing = direct + (g/(H - g) if rate else 0)
+            W = sum(weight(p[0], p[1], N) for p in self.o) + weight(H*N*c, c, N)
+            direct = FEE*earn(H*N*c, c, N, min(D, E + c), D, X + c, W)/c/(M*H); absorbing = direct + (g/(H - g) if rate else 0)
             willing = min(1, max(0, (max(direct, absorbing) - RETURNS[0])/(RETURNS[1] - RETURNS[0])))
             if willing:
                 add = willing*c*N*H; self.brought += add
@@ -161,12 +172,13 @@ def split_check(pools=300):
         D = .95*(C + sum(c for c, _ in others)); out = []
         for P in prices:
             allp = mine + rest; E = sum(min(c, c*h/P) for c, h in allp); X = sum(c for c, h in allp if h >= P)
-            s, f = rates(E, D, X); out.append((sum(c*f if h >= P else c*h/P*s for c, h in mine), min(1, E/D)))
+            W = sum(weight(c*h*M, c, M*P) for c, h in allp)
+            out.append((sum(earn(c*h*M, c, M*P, E, D, X, W) for c, h in mine), min(1, E/D)))
         return out
     print('\nOne owner splits its position in two, best plan per starting health. Income change at each fall of REP to 1/P, and the average')
     print('  bonus    health  share of commitment / REP in the strong half   ' + ' '.join(f'{P:6g}' for P in prices) + '   average')
     global BONUS
-    for BONUS in ('all', 'double', 'healthy'):
+    for BONUS in ('all', 'double', 'healthy', 'margin', 'rep'):
         for health in (1.2, 1.5, 2, 3):
             base = [run(random.Random(i), health, None, False) for i in range(pools)]; best = None
             for plan in plans:
@@ -181,13 +193,88 @@ def split_check(pools=300):
         print(f'    {str(plan):12}' + ' '.join(f'{mean(y[j][1] for y in x):6.1%}' for j in range(len(prices))))
 
 
+def weighted_check(runs=100_000):
+    """The rules that share by weight: least gain of an owner per unit of REP added (N REP = 1), alone and if it holds claims,
+    and the largest gain from cutting a position in two at random, as a share of its income."""
+    global BONUS
+    for BONUS in ('margin', 'rep'):
+        rng = random.Random(6); own = both = 9; split = -9
+        for _ in range(runs):
+            o = [[rng.random()*c*rng.choice((1, 3)), c] for c in [rng.random() for _ in range(rng.randint(1, 5))]]
+            D = sum(min(c, q) for q, c in o)*rng.uniform(1.0001, 3); held = rng.choice((rng.random(), 1))
+            def state(ps):
+                E = sum(min(c, q) for q, c in ps); W = sum(weight(q, c, 1) for q, c in ps)
+                f = [earn(q, c, 1, E, D, 0, W) for q, c in ps]; return f, sum(f)
+            f, t = state(o); d = 1e-5*D; g, u = state([[o[0][0] + d, o[0][1]]] + o[1:])
+            own = min(own, (g[0] - f[0])/d); both = min(both, (g[0] - f[0] - held*(u - t))/d)
+            a, b = rng.random(), rng.random(); q, c = o[0]
+            h, _ = state([[q*a, c*b], [q*(1 - a), c*(1 - b)]] + o[1:]); split = max(split, (h[0] + h[1])/f[0] - 1)
+        print(f'bonus {BONUS:7}: least gain per unit of REP added {own:+.2f}, {both:+.2f} if it also holds claims; best random split {split:+.1%}')
+    BONUS = 'all'
+
+
+def split_run(job):
+    """REP value plus fees of one passive owner that absorbs, after `days`, as a share of its REP value after the fall."""
+    seed, health, plan, P, inflow, leak, days, k30, g = job
+    pool = Pool(random.Random(seed), n=19); n = len(pool.o); C = 110
+    if plan is None: mine = [(C, health)]
+    else: a, b = plan; lo = max(1, health*(1 - b)/(1 - a)); mine = [(C*a, (health - lo*(1 - a))/a), (C*(1 - a), lo)]
+    for c, h in mine: pool.o.append([c*M*h, c, True, True, 0.0]); pool.want.append(1)
+    pool.D += .95*C; fees = 0; N = M*P; start = C*M*health/P; mine = pool.o[n:]
+    for _ in range(days):
+        pool.step(P, -math.log(1 - k30)/30 if leak else 0, g, inflow=inflow); E = pool.E(P)
+        X = sum(p[1] for p in pool.o if p[0] >= N*p[1]*(1 - 1e-9))
+        fees += sum(earn(p[0], p[1], N, E, pool.D, X, 0) for p in mine)*FEE/365
+    return (sum(p[0] for p in mine)/P + fees)/start
+
+
+def leak_split(runs=24, days=180, k30=.2, g=.1):
+    """One owner prepares by splitting into a strong position that absorbs and a weak one that leaks, against one position."""
+    prices = (1.25, 1.5, 2, 3, 5); plans = [(a, b) for a in (.1, .25, .5, .75) for b in (.3, .5, .7, .9) if b > a]
+    print(f'\nOne owner splits before REP falls to 1/P. Change of its REP value plus fees after {days} days ({k30:.0%}/month, g {g:.0%}), best plan on average')
+    print('  outsiders  leak  health  commitment / REP in the strong part   ' + ' '.join(f'{P:7g}' for P in prices) + '  average   largest gain of any plan at one price')
+    with multiprocessing.Pool() as workers:
+        for inflow in (INFLOW, 0):
+            for leak in (True, False):
+                for health in (1.2, 1.5, 2, 3):
+                    jobs = [(i, health, q, P, inflow, leak, days, k30, g) for q in [None] + plans for P in prices for i in range(runs)]
+                    out = workers.map(split_run, jobs, chunksize=20)
+                    m = [mean(out[x:x + runs]) for x in range(0, len(out), runs)]; n = len(prices)
+                    d = {q: [y - z for y, z in zip(m[n*(i + 1):n*(i + 2)], m[:n])] for i, q in enumerate(plans)}
+                    best = max(plans, key=lambda q: mean(d[q])); top = max(max(v) for v in d.values())
+                    print(f'  {"yes" if inflow else "no":9}  {"yes" if leak else "no":4}  {health:5}  {best[0]:12.0%} / {best[1]:3.0%}' + ' '*20 + ' '.join(f'{v:+7.2%}' for v in d[best]) + f'  {mean(d[best]):+7.2%}   {top:+.2%}')
+
+
+def all_split(runs=60, g=.1, k30=.2):
+    """Coverage over time if every owner opts in and splits, against one position each, with and without the leak."""
+    print('\nEvery owner opts in: coverage on day 1, 30, 90, 180, mean REP lost by short positions as a share of the pool, and first day it is above no leak')
+    for P in (1.5, 2, 3):
+        base = None
+        for name, plan, k in (('no leak, no split', None, 0), ('leak, no split', None, k30), ('leak, 10% / 70%', (.1, .7), k30), ('leak, 10% / 30%', (.1, .3), k30), ('leak, 50% / 70%', (.5, .7), k30)):
+            days = [[] for _ in range(180)]; lost = []
+            for seed in range(runs):
+                pool = Pool(random.Random(seed), opted=1); new = []; total = sum(p[0] for p in pool.o)
+                if plan:
+                    a, b = plan
+                    for R, C, passive, _, _ in pool.o:
+                        h = R/(C*M); lo = max(1, h*(1 - b)/(1 - a))
+                        new += [[C*a*M*(h - lo*(1 - a))/a, C*a, passive, True, 0.0], [C*(1 - a)*M*lo, C*(1 - a), passive, True, 0.0]]
+                    pool.o = new; pool.want = [w for w in pool.want for _ in (0, 1)]
+                for d in range(180):
+                    pool.step(P, -math.log(1 - k)/30, g); days[d].append(min(1, pool.E(P)/pool.D))
+                lost.append(sum(p[4] for p in pool.o)/total)
+            m = [mean(x) for x in days]; base = base or m
+            cross = next((d + 1 for d in range(180) if m[d] > base[d] + 1e-6), '-')
+            print(f'  REP 1/{P:<4g} {name:18} ' + ' '.join(f'{m[d - 1]:4.0%}' for d in (1, 30, 90, 180)) + f'   {mean(lost):5.1%}   {cross}')
+
+
 def bonus_table(P, runs=100):
     global BONUS, FEE
     print(f'\nWho gets the scarcity bonus. REP falls to 1/{P:g}: coverage day 30 / 90 / 180, mean REP lost by passive short owners')
     for fee in (.05, .10, .20):
         for k30, g in ((0, 0), (.2, .05), (.2, .1), (.2, .2)):
             cells = []
-            for rule in ('all', 'double', 'healthy', 'full'):
+            for rule in ('all', 'double', 'healthy', 'full', 'margin', 'rep'):
                 FEE, BONUS = fee, rule; c = {30: [], 90: [], 180: []}; lost = []
                 for seed in range(runs):
                     pool = Pool(random.Random(seed))
@@ -205,7 +292,7 @@ if __name__ == '__main__':
         rule = BONUS; a = incentive_check()
         print(f'bonus {rule:7} pot share {POT:3.0%}: least gain per unit of backing added (normal rate = 1): healthy owner {a[0]:+.2f}, short owner {a[1]:+.2f}; if it also holds claims {a[2]:+.2f}, {a[3]:+.2f}')
     POT = 0; BONUS = 'all'
-    split_check()
+    split_check(); weighted_check(); leak_split(); leak_split(g=.05); all_split()
     print('\nTwo short owners cover 200 of 300, fees 300. A newcomer earns, by commitment (all, double, healthy, full), and what is left over with all')
     for x in (5, 20, 50, 100):
         row = []
