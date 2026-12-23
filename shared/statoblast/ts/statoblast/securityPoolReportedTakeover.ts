@@ -11,7 +11,7 @@ const REPORT_TAKEOVER_GAS = 3_500_000n
 /** Gas budget of a report with one takeover, including the feed's 100,000 gas of dispatch overhead per operation. */
 export const SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS = REPORT_TAKEOVER_GAS + 100_000n
 // Holding fees keep lowering the reward while the report waits. The default floor allows a little of that.
-const REPORT_REWARD_TOLERANCE_BPS = 100n
+export const SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS = 100n
 
 /** An accepted report can start the same liquidation first. One that nobody settled while it was still fresh no longer can. */
 export function securityPoolReportCanSettleFirst(oracle: { settlementSeconds: bigint; validitySeconds: bigint }, reportTimestamp: bigint, now: bigint) {
@@ -20,7 +20,7 @@ export function securityPoolReportCanSettleFirst(oracle: { settlementSeconds: bi
 
 /** Smallest reward to sign for a takeover quoted at `reward` before its report settles. */
 export function securityPoolReportedRewardFloor(reward: bigint) {
-	return (reward * (BPS - REPORT_REWARD_TOLERANCE_BPS)) / BPS
+	return (reward * (BPS - SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS)) / BPS
 }
 
 /** Price bounds the ledger will use when it accepts this report. The feed derives the price from the rounded token amounts. */

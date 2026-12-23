@@ -2,9 +2,9 @@ export const attach = 'Attach a takeover to this report'
 export const attachHint = 'It runs when the report settles, before anyone else can act, and earns the starting reward.'
 export const position = 'Position ID to take over'
 export const commitment = (symbol: string) => `Commitment to take over (${symbol}, optional)`
-export const commitmentHint = 'Leave blank for the full repair.'
+export const commitmentHint = 'Leave blank for the largest useful amount.'
 export const minimumReward = 'Minimum reward (REP, optional)'
-export const minimumRewardHint = 'Leave blank to accept 1% less than the estimate.'
+export const minimumRewardHint = (percent: string) => `Leave blank to accept ${percent}% less than the estimate.`
 export const preview = 'If this price is accepted'
 export const takenOver = 'You take over'
 export const startingReward = 'Starting reward'

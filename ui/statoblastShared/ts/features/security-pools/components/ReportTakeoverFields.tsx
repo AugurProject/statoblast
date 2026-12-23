@@ -1,4 +1,6 @@
 import { useId } from 'preact/hooks'
+import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
 import { InlineHint } from '@zoltar/ui-core-shared/components/InlineHint.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
@@ -29,7 +31,7 @@ export function ReportTakeoverFields({ takeover, collateral, disabled }: { takeo
 					<div className='form-grid'>
 						<SecurityPoolInput label={copy.position} error={fieldErrors.position} value={takeover.positionInput} onChange={takeover.setPosition} disabled={disabled} numeric />
 						<SecurityPoolInput label={copy.commitment(collateral.symbol)} error={fieldErrors.commitment} hint={copy.commitmentHint} value={takeover.commitmentInput} onChange={takeover.setCommitment} disabled={disabled} numeric />
-						<SecurityPoolInput label={copy.minimumReward} error={fieldErrors.reward} hint={copy.minimumRewardHint} value={takeover.rewardInput} onChange={takeover.setReward} disabled={disabled} numeric />
+						<SecurityPoolInput label={copy.minimumReward} error={fieldErrors.reward} hint={copy.minimumRewardHint(formatUnits(SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, 2))} value={takeover.rewardInput} onChange={takeover.setReward} disabled={disabled} numeric />
 					</div>
 					{preview !== undefined && (
 						<div className='statoblast-liquidation-comparison' aria-busy={loading}>

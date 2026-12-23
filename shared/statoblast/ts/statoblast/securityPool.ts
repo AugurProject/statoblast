@@ -162,7 +162,7 @@ export {
 } from './securityPoolFork.js'
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
-export { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS, buildSecurityPoolPriceTakeoverRequest, securityPoolReportCanSettleFirst, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReportedRewardFloor } from './securityPoolReportedTakeover.js'
+export { SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS, buildSecurityPoolPriceTakeoverRequest, securityPoolReportCanSettleFirst, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReportedRewardFloor } from './securityPoolReportedTakeover.js'
 export {
 	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
