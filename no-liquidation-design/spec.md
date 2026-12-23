@@ -1,6 +1,6 @@
 # Statoblast without liquidation: design specification
 
-Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found. Section 10 proposes a slow leak of short positions. It is simulated, not implemented.
+Implemented on this branch: liquidation is removed from the contracts, and section 3 replaces it. Section 4 records the fork rules, which are unchanged. `model.py` next to this file holds the fork economics model. Section 8 lists what the implementation changed or found. Section 10 proposes a slow leak of short positions, and section 11 a way to pay for prices. Both are simulated, not implemented.
 
 ## 1. Summary
 
@@ -194,7 +194,7 @@ The split and the auction are unchanged by this design. What changes is how ofte
 1. **A fork after a REP crash** (6.3, risk 1) is the accepted limit. Letting holders redeem complete sets while owners choose would reduce the collateral at risk without judging branches. Redemption stops at the fork today.
 2. **Healthy owners can be stuck** while coverage is below demand. The higher rate per covered unit is the only pull for new backing. Handing a position to a newcomer, or redeeming complete sets to lower one's own commitment, would let them leave without lowering coverage relative to demand. The leak of section 10 does not solve this: it stops at `E = D`, where a healthy owner still has no room to leave.
 3. **Nobody is paid to report a fall in REP.** Providers lose income when they do. Newcomers gain, and sales stop without a price, but between those a pool can look better backed than it is.
-4. **A keeper for prices** does not exist. The liquidator bot was removed, not replaced.
+4. **A keeper for prices** does not exist. The liquidator bot was removed, not replaced. Section 11 proposes how fees could pay for items 3 and 4.
 
 ## 10. Proposal: shortfall leak
 
@@ -364,6 +364,127 @@ Start with `k` = 20% a month, `g` = 10%, 3 days of grace, a 14-day ramp and a fl
 
 125% was tested only without outsiders. The rate, false-price and fork tables use 150%.
 
-The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building.
+The recommendation assumes a price nearly every day. Without a price keeper the leak is not worth building; section 11 proposes one.
 
 Before implementing, measure gas for the matrix updates in the real tree, and decide whether owners accept losing REP slowly in return for coverage that recovers.
+
+## 11. Proposal: fees pay for prices
+
+Not implemented. Prices still come only from OpenOracle, which stays unchanged. `price_reward_model.py` simulates the budget. Amounts below are in ETH for a WETH pool. The rules never need a collateral/ETH price, so any collateral works.
+
+### 11.1 Who pays
+
+| Payer | Verdict |
+| --- | --- |
+| **Fees that would be burned** | First choice. They exist when coverage is short or the price is old, which is when a price is needed. |
+| **A share of provider fees** | Second. All providers and buyers use the price, so all providers share the cost. |
+| The owner who needs a price | Stays possible, but nobody reports a fall that way. |
+| Absorbers of section 10 | They gain from a fall, but only when they expect one, and not in a healthy pool. |
+| Buyers | A sale already needs a recent price. Charging the buyer who finds an old one punishes the first buyer. |
+| New REP | REP belongs to the universe, not to one pool. |
+
+### 11.2 Rules
+
+1. **Pot.** Each fee checkpoint puts 10% of the eligible fees into a price pot, in collateral. It takes fees that would be burned for low coverage first, and provider income only for the rest. Fees burned because the price is too old go into the pot completely. The pot holds at most 0.1% of claims. What does not fit is paid or burned as today.
+2. **When.** A paid report can be requested once the last accepted price is 12 hours past its eligibility. Without any accepted price the 12 hours start at pool creation or child activation.
+3. **How much.** The offer starts at 1/1024 of the pot and doubles every hour, so it reaches the whole pot after 22 hours. A price serves sales and the leak for about 24 hours. Reporters compete for the offer, which pulls it towards their real cost, including gas, without a gas or ETH price in the contract. Each paid report fixes its own offer at its request, and the winner of the round is paid that amount.
+4. **Who gets it.** Paid reports of a round rank by request time, and only one of them is paid.
+   - The first one wins if the feed completes it within one hour of its request, while its price is still fresh, and it passes the feed's other checks. Its price does not matter.
+   - A later report may already have set a newer price. That alone does not make the first one fail. The feed stops at `NotNewer` before it tests freshness and a zero price, so the reward has to test those itself.
+   - Otherwise it fails, and the next one wins, also if it passed earlier. A report that was deferred because of a high base fee fails too, unless somebody recovers it within the same limits.
+   - The round ends when somebody wins or all have failed. A new round needs the previous one to have ended.
+   - The ranking only affects the reward. Every accepted report sets the price at once.
+5. **After a dispute.** The original sponsor is still paid if the report is accepted. A disputer earns from the wrong price, as today. Paying the last reporter instead would reward a same-price dispute that only takes over the reward.
+6. **No duplicates.** A second paid request reverts while the first one is undisputed and still in time to be accepted. A dispute lifts this, so nobody can block the price by stalling one report.
+7. **Size fixed at the request.** The feed checks a paid report against the claims, commitment and pledged REP at its request. Today it checks them at settlement, so anybody can void a report by depositing REP, which needs no price. A rival could use that to win the round for free. The accepted amount still limits how far commitment may grow, as today.
+8. **No attached operations.** Owners who want to act in the same report use the existing request and pay for it themselves. An accepted report of that kind also restarts the 12 hours.
+
+For example, A requests at 12:00 and B at 12:08, after A's report was disputed. B's report is accepted at 12:16 and sets the price. If A's report is completed by 13:00, while fresh, and passes, A is paid its offer from 12:00, although B's price is newer. Otherwise B is paid its offer from 12:08.
+
+### 11.3 The settlement bounty must shrink first
+
+Each report also carries an ETH bounty for whoever settles it. It assumes 5.3 million gas at three times (base fee + 10 gwei). Measured on the contracts, settlement used 0.42 to 0.78 million gas. Issue #1826 already found bounties of 25 to 230 times the gas.
+
+| Base fee | Gas of the whole report | Bounty today | Proposed bounty |
+| --- | --- | --- | --- |
+| 1 gwei | 0.0014 ETH | 0.174 ETH | 0.0031 ETH |
+| 5 gwei | 0.0064 ETH | 0.237 ETH | 0.0094 ETH |
+| 20 gwei | 0.0253 ETH | 0.474 ETH | 0.0328 ETH |
+
+A sponsor gets the bounty back only by settling first, and rivals compete for it. The model therefore counts all of it as cost.
+
+Proposal for paid reports: `2 × 780,000 gas × (base fee + 1 gwei)`. The bounty must stay above the settler's gas, because otherwise only the sponsor settles and can choose whether its price still suits it (#1252). If the base fee roughly doubles or more within the 8 minutes, outside settlers may wait. The sponsor then still wants to settle, since it is paid only if the report is accepted in time. The separate limit on the settlement base fee stays as it is. The gas figure must be measured again once the pot and the leak are in the callback.
+
+Settlers must still send more than 4 million gas, although they pay only for what is used. The settler in `bots/open-oracle-arbitrager` currently assumes that the whole callback limit is spent and would skip these bounties as unprofitable. It has to estimate the real gas instead.
+
+### 11.4 Results
+
+Holding fee 10% a year, 10% of it for prices, and reporters add 25% to their cost. A reporter is watching 80% of the time, in stretches of two hours on average. The base fee moves around the level shown. Purchase fees and otherwise burned fees are left out, so a real pot is larger. "Usable" means recent enough for sales and the leak.
+
+| Claims | Base fee | Time with a usable price: bounty today | Proposed bounty | Holding fees spent, proposed |
+| --- | --- | --- | --- | --- |
+| 10 ETH | 1 gwei | 0% | 8% | 9.8% |
+| 50 ETH | 1 gwei | 0% | 31% | 9.9% |
+| 150 ETH | 1 gwei | 0% | 78% | 10.0% |
+| 500 ETH | 1 gwei | 7% | 100% | 7.9% |
+| 500 ETH | 10 gwei | 5% | 54% | 10.0% |
+| 5,000 ETH | 1 gwei | 62% | 100% | 1.1% |
+| 5,000 ETH | 10 gwei | 38% | 100% | 5.9% |
+| 50,000 ETH | 1 gwei | 100% | 100% | 0.7% |
+
+**The bounty decides whether this works.** With today's bounty even 5,000 ETH of claims cannot pay for daily prices.
+
+**Small pools cannot afford daily prices.** Reports become rarer instead of stopping. Claims needed for a usable price 95% of the time, searched in steps of 25%:
+
+| Holding fee | Share for prices | Base fee 1 gwei | 10 gwei |
+| --- | --- | --- | --- |
+| 10% | 10% | about 280 ETH | about 1,700 ETH |
+| 10% | 20% | about 140 ETH | about 850 ETH |
+| 5% | 10% | about 540 ETH | about 4,000 ETH |
+| 2% | 10% | about 1,300 ETH | about 9,900 ETH |
+
+**Prices stay cheap only if somebody watches most of the time.** The offer keeps doubling while nobody does. At 5,000 ETH of claims and 1 gwei:
+
+| A reporter watches | Time with a usable price | Holding fees spent | Reward compared with cost |
+| --- | --- | --- | --- |
+| 100% | 100% | 1.0% | 1.4 times |
+| 80% | 100% | 1.1% | 1.5 times |
+| 50% | 100% | 6.6% | 11 times |
+| 30% | 97% | 10.0% | 22 times |
+| 10% | 67% | 10.0% | 37 times |
+
+The 10% share is the limit in every case. A high reward should also attract more reporters, which the model leaves out. Starting each round at half the last reward was tested too. It costs more when reporters watch half of the time, because one late report raises the next rounds.
+
+The model assumes that reporters already hold the stake: at least 1% of claims in collateral and the same value in REP, for about 8 minutes. It does not price the risk of holding REP or a thin REP market. The offer would rise to cover those, up to the pot.
+
+### 11.5 Gaming
+
+- **A false price earns nothing extra.** The reward does not depend on the price. A report still loses to a disputer by its error on a stake of at least 1% of claims.
+- **Waiting for a larger offer** works only for a reporter without rivals, and at most up to the pot.
+- **Taking over a round.** A rival can dispute the first report at the same price in its last second and open its own. That alone wins nothing, because the first report stays first even if the rival's sets a newer price. The rival must keep the first one open for an hour, which takes 7 disputes with growing stakes. They cost about 0.11% of claims, slightly more than the largest pot. The stake floor of the pool adds to that. Without the ranking, one dispute for about 0.011% of claims would be enough.
+- **Voiding the first report** by raising the pool's size no longer works for paid reports, because of rule 7. The cost is that a price can be accepted with a stake below 1% of a pool that grew after the request. New commitment still needs an accepted report that covers it. Extra pledged REP has no limit, but it only adds backing.
+- **Choosing when to settle.** A sponsor could wait to see whether its price still suits it. The bounty pays outsiders to settle at once, and a report that is completed too late earns nothing, even if an old price would otherwise rank first.
+- **Providers who stop reporting** lose their fees after 31 days as today, now partly to the pot. They could win that part back by reporting, but anybody else can take it first, and it is capped at 0.1% of claims.
+- **Lower coverage never pays.** The pot takes 10% of eligible fees at any coverage. Provider income after the pot stays flat until burned fees fill that 10%, and then falls.
+- **Delaying by disputes** (#2132) stays possible for 1.1% of the stake per dispute. It delays that report by one settlement period and lets another reporter join the round at the current offer. That reporter is paid only if the first one fails, so the main defence against a stalled price is still an unpaid report.
+
+### 11.6 What changes
+
+- **Capital ledger:** the pot, its share of each fee credit, and a balance per reporter.
+- **Price feed:** a paid request with its recorded pool size, the offer, the ranking within a round and the smaller bounty for paid reports.
+- **Bot:** a reporter mode in `bots/open-oracle-arbitrager`. It already reads markets, holds both tokens, settles and withdraws. Its settler needs the gas estimate from 11.3. No new bot is needed.
+- **Contract tests for the ranking:** a first report that is overtaken while fresh, overtaken and stale, deferred and recovered in time, deferred and recovered too late, and disputed until the hour has passed.
+- **Fork:** no reward is paid while a child prepares. At the fork the rest of the parent's pot is burned, at most 0.1% of claims. Returning it would give providers fees they had lost to low coverage or an old price. Each child starts with an empty pot.
+
+### 11.7 Small pools
+
+Two later options, neither simulated:
+
+- **One feed for all pools with the same collateral and universe.** They need the same price, so they could share one report and its cost. The stake would have to cover the claims of all of them, and one bad price would reach them all. This is the only option that lowers the cost for everybody.
+- **Tips.** Anybody could add collateral to a pot.
+
+Until then a small pool still works as it does today: owners and buyers who need a price report it themselves.
+
+### 11.8 Recommendation
+
+Build it in this order: the smaller bounty, the pot with the rising offer, the bot's reporter mode, and only then the leak of section 10. Start with a 10% share as a pool setting fixed at creation. A pool that wants no paid prices sets it to zero, and should then not use the leak either.
