@@ -4,7 +4,7 @@ import { minimumSecurityPoolHealthFactorBps, type SecurityPoolCapitalSnapshot } 
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
-export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps' | 'ownerAccount'>, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
+export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
 	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
 	const health = targetHealthFactorBps ?? (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const value = ceilDivide(commitment * price, 10n ** 18n)

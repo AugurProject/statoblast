@@ -1,21 +1,15 @@
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolObservation, SecurityPoolPosition } from '#monitoring/security-pool-monitor'
+import { securityPoolReportedPosition, securityPoolReportedRewardFloor } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { fullyFundedTakeoverPlan, securityPoolTakeoverPlan, type SecurityPoolTakeover } from './security-pool-strategy.ts'
 
 const UNIT = 10n ** 18n
-const BPS = 10_000n
 
-/** Gas for one attached takeover. The takeover gas regression measures about 3.2M at 512 owners. */
-const REPORT_TAKEOVER_GAS = 3_500_000n
-/** The feed charges 100,000 gas of dispatch overhead for each attached operation. */
-export const REPORT_OPERATIONS_GAS = REPORT_TAKEOVER_GAS + 100_000n
 /**
  * At most one report per pool in this period, because a report whose takeover fails still costs its bounty. A deposit
  * made for a report also waits this long for a viable report, so changing fees cannot cause repeated deposits.
  */
 export const REPORT_INTERVAL_SECONDS = 86_400n
-// Holding fees keep lowering the reward while the report waits. The signed floor allows a little of that.
-const REPORT_REWARD_TOLERANCE_BPS = 100n
 
 /** The pool as the ledger will see it when the report is accepted at the price it proposes. */
 export type ReportedPoolState = {
@@ -47,18 +41,7 @@ export function reportCandidates({ snapshot, positions }: SecurityPoolObservatio
 export function projectReportedPool(observation: SecurityPoolObservation, reported: ReportedPoolState): SecurityPoolObservation {
 	const { snapshot } = observation
 	const { conservativePrice, liquidationPrice, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp } = reported
-	const total = snapshot.totalCommitmentRawCollateral
-	const spare = total > demandRawCollateral ? total - demandRawCollateral : 0n
-	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T) => {
-		// A new liquidation needs the lower price bound to breach. An open one continues until the upper bound recovers.
-		const trigger = position.liquidationStarted === 0n ? liquidationPrice : conservativePrice
-		if (position.commitment === 0n || trigger <= position.maxHealthyPrice) return { ...position, liquidationStarted: 0n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, liquidationTerms: [0n, 0n, 0n] as const }
-		const supported = (((position.rep * BPS) / snapshot.securityMultiplierBps) * UNIT) / conservativePrice
-		const deficit = position.commitment > supported ? position.commitment - supported : 0n
-		const allowance = healthyCommitmentRawCollateral >= demandRawCollateral ? deficit : (deficit * spare) / (total - healthyCommitmentRawCollateral)
-		// The report starts the reward clock of every candidate, so nothing has vested beyond the starting share.
-		return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
-	}
+	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T) => securityPoolReportedPosition(snapshot, position, reported)
 	return {
 		...observation,
 		acceptedPriceEpoch: observation.acceptedPriceEpoch + 1n,
@@ -117,7 +100,7 @@ export function securityPoolReportPlan(observation: SecurityPoolObservation, rep
 		}
 		if (takeover.minimumTakeoverReward === 0n) continue
 		const netRewardAttoEth = takeover.netRewardAttoEth - reportCost
-		if (best === undefined || netRewardAttoEth > best.netRewardAttoEth) best = { position, takeover, netRewardAttoEth, signedMinimumReward: (takeover.minimumTakeoverReward * (BPS - REPORT_REWARD_TOLERANCE_BPS)) / BPS }
+		if (best === undefined || netRewardAttoEth > best.netRewardAttoEth) best = { position, takeover, netRewardAttoEth, signedMinimumReward: securityPoolReportedRewardFloor(takeover.minimumTakeoverReward) }
 	}
 	return best === undefined ? { reason } : { plan: best }
 }

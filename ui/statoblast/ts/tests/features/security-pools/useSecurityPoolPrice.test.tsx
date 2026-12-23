@@ -502,3 +502,33 @@ test('a collateral approval over an existing allowance is one approval with the 
 	expect(state.actionIds).toEqual(['approveSecurityPoolPriceCollateral:universe'])
 	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data }).args).toEqual([priceFeed, 2_000_000n])
 })
+
+test('an attached takeover survives a block reload and clears with the pool, and a fork branch never offers one', async () => {
+	const account = capitalSnapshot()
+	const state = await setup(undefined, account)
+	const plain = async () => {
+		await act(() => state.hook.state().setPrice('2'))
+		return state.hook.state().funding?.bounty ?? 0n
+	}
+	const plainBounty = await plain()
+	await act(() => {
+		state.hook.state().takeover.setAttached(true)
+		state.hook.state().takeover.setPosition('7')
+	})
+	expect(state.hook.state().takeover).toMatchObject({ available: true, attached: true, positionInput: '7' })
+	// Settlement must also pay for the takeover's gas.
+	expect(state.hook.state().funding?.bounty).toBeGreaterThan(plainBounty)
+	// A failed pool read is reported instead of an endless check.
+	state.set(securityPool, 'priceFeed', token)
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().error).toBeDefined())
+	expect(state.hook.state().takeover).toMatchObject({ loading: false, reason: state.hook.state().error, estimate: undefined })
+	state.set(securityPool, 'priceFeed', priceFeed)
+	await act(() => state.hook.state().refresh())
+	await state.hook.setProps({ target: undefined, displayTarget: state.target })
+	expect(state.hook.state().takeover).toMatchObject({ attached: true, positionInput: '7' })
+	await state.hook.setProps({ target: { ...state.target, owner: token }, displayTarget: undefined, bidder: token })
+	expect(state.hook.state().takeover).toMatchObject({ attached: false, positionInput: '' })
+	const branch = await setup()
+	expect(branch.hook.state().takeover).toMatchObject({ available: false, ready: false })
+})

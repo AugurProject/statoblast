@@ -2716,6 +2716,28 @@
 .statoblast-liquidation-reward-values dd {
 	margin: 0;
 }
+.statoblast-report-takeover {
+	display: grid;
+	gap: var(--space-4);
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.statoblast-report-takeover .statoblast-choice-confirmation {
+	margin: 0;
+	min-block-size: 0;
+	padding-block: var(--space-1);
+}
+.statoblast-report-takeover-heading {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+.statoblast-report-takeover .statoblast-liquidation-comparison {
+	display: grid;
+	gap: var(--space-2);
+}
 .statoblast-liquidation-limits {
 	display: grid;
 	gap: var(--space-2);

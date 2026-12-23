@@ -18,8 +18,10 @@ import { UpdatedAgo } from '@zoltar/ui-core-shared/components/UpdatedAgo.js'
 import { TokenApprovalControl } from '@zoltar/ui-core-shared/components/TokenApprovalControl.js'
 import { SecurityPoolButton, SecurityPoolInput } from './SecurityPoolControls.js'
 import { useSecurityPoolPrice, type SecurityPoolPriceParameters } from '../hooks/useSecurityPoolPrice.js'
+import { ReportTakeoverFields } from './ReportTakeoverFields.js'
 import { getSecurityPoolPriceWarning } from '../lib/priceWarning.js'
 import * as copy from '../../../copy/securityPoolPrice.js'
+import * as takeoverCopy from '../../../copy/securityPoolReportTakeover.js'
 import { deadlineChecking, followWithAutoRefresh } from '../../../copy/questionPage.js'
 import { priceWindowEndedChecking, tryAgain } from '../../../copy/securityPoolPage.js'
 import { deadlineRetryDelays } from '../../../lib/deadlineRefresh.js'
@@ -127,7 +129,8 @@ export function SecurityPoolPriceReport({
 	)
 	const prepare = <SecurityPoolButton model={parameters.actions} action={model.actionId('prepare')} label={model.prepareReason === scoped.prepared ? copy.preparedStep : copy.prepare} pendingLabel={copy.preparing} reason={model.prepareReason} onClick={model.prepare} />
 	const wrap = <SecurityPoolButton model={parameters.actions} action={model.actionId('wrap')} label={copy.wrap} pendingLabel={copy.wrapping} reason={model.wrapReason} onClick={model.wrap} />
-	const reportPrice = <SecurityPoolButton model={parameters.actions} action={model.actionId('request')} label={scoped.request} pendingLabel={scoped.requesting} reason={model.requestReason} onClick={model.request} />
+	const requestLabel = model.takeover.attached ? takeoverCopy.request : scoped.request
+	const reportPrice = <SecurityPoolButton model={parameters.actions} action={model.actionId('request')} label={requestLabel} pendingLabel={scoped.requesting} reason={model.requestReason} onClick={model.request} />
 	const priceField = (
 		<div className='initial-price-input'>
 			<SecurityPoolInput
@@ -155,7 +158,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.allowanceRawCollateral}
@@ -176,7 +179,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.repAllowanceAttoRep}
@@ -241,7 +244,7 @@ export function SecurityPoolPriceReport({
 			<PriceActionStep title={copy.approveStep(common.rep)} complete={repApproved}>
 				{repApproval}
 			</PriceActionStep>
-			<PriceActionStep title={scoped.request}>{reportPrice}</PriceActionStep>
+			<PriceActionStep title={requestLabel}>{reportPrice}</PriceActionStep>
 		</ol>
 	)
 	const recoverySteps = (
@@ -301,6 +304,7 @@ export function SecurityPoolPriceReport({
 				{priceField}
 				{stakeField}
 			</MetricGrid>
+			{model.takeover.available && <ReportTakeoverFields takeover={model.takeover} collateral={model.collateral} disabled={disabled} />}
 			<PriceCoverage exposure={observation?.currentExposureRawCollateral} coverage={model.funding?.coveredExposureRawCollateral} headroom={model.funding?.growthHeadroomRawCollateral} collateral={model.collateral} />
 			<dl className='statoblast-price-bounty'>
 				<dt>{copy.bountyPaidByYou}</dt>
@@ -361,6 +365,7 @@ export function SecurityPoolPriceReport({
 						{reportDetails}
 						{reportAge > 60n && <p className='detail'>{formatOldDataCheck(formatDuration(reportAge))}</p>}
 						{recoverySteps}
+						{model.takeoverOutcome !== undefined && <UserMessage tone={takeoverTones[model.takeoverOutcome]} announcement='polite' detail={takeoverCopy[model.takeoverOutcome]} />}
 						<details>
 							<summary>{copy.olderReports}</summary>
 							{olderReports}
@@ -372,6 +377,8 @@ export function SecurityPoolPriceReport({
 		</div>
 	)
 }
+
+const takeoverTones = { waiting: 'neutral', settled: 'neutral', recover: 'warning', succeeded: 'success', failed: 'warning' } as const
 
 function elapsedSeconds(now: number, readAt: number | undefined) {
 	return readAt === undefined ? 0n : BigInt(Math.max(0, Math.floor((now - readAt) / 1000)))

@@ -1,5 +1,5 @@
 import type { OperatorSettings } from '#config/settings'
-import { REPORT_INTERVAL_SECONDS, REPORT_OPERATIONS_GAS, reportCandidates, securityPoolReportPlan } from '#core/security-pool-report-strategy'
+import { REPORT_INTERVAL_SECONDS, reportCandidates, securityPoolReportPlan } from '#core/security-pool-report-strategy'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
 import { loadReportConditions } from '#monitoring/security-pool-report-conditions'
 import { recordActivity, type RuntimeState } from '#state/operator-state'
@@ -7,7 +7,7 @@ import { erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import type { Account, Chain, Transport, WalletClient, createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
-import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolCapitalTakeOverWithBoundsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceOperationsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolCapitalTakeOverWithBoundsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceTakeoverRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired, takeoverFundingStep } from './security-pool-executor.ts'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
 import { submitCall } from './submit-call.ts'
@@ -17,8 +17,6 @@ type RpcPool = ReturnType<typeof createRpcEndpointPool>
 type IndependentPrice = (observation: SecurityPoolObservation) => Promise<bigint | undefined>
 
 const UNIT = 10n ** 18n
-const ORACLE_PERCENTAGE_PRECISION = 10_000_000n
-const REPORT_OPERATION_GAS_OVERHEAD = 100_000n
 // Stop offering the transaction two slots before the report's 120-second inclusion deadline.
 const REPORT_INCLUSION_BLOCKS = SECURITY_POOL_REPORT_INCLUSION_SECONDS / 12n - 2n
 
@@ -65,7 +63,7 @@ type ReadyReport = Extract<Awaited<ReturnType<typeof evaluateReport>>, { status:
 
 function reportCall({ observation, conditions, plan }: ReadyReport, settings: OperatorSettings, price: bigint) {
 	const { snapshot } = observation
-	const { priceSnapshot, funding, oracle, uncertainty } = conditions
+	const { priceSnapshot, funding, uncertainty } = conditions
 	const { takeover, position } = plan
 	const { data } = buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		owner: snapshot.owner,
@@ -77,14 +75,7 @@ function reportCall({ observation, conditions, plan }: ReadyReport, settings: Op
 		// Zero accepts the epoch that this report creates. The batch price range bounds the price instead.
 		bounds: { maximumOwnerPrincipal: takeover.maximumOwnerPrincipal, maximumOwnerCommitment: takeover.maximumOwnerCommitment, expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: takeover.expectedSourceBatch },
 	})
-	return buildSecurityPoolPriceOperationsRequest(priceSnapshot, price, funding.amountRawCollateral, {
-		gasLimit: REPORT_OPERATIONS_GAS,
-		// Disputes can move the final price. Outside the dispute tolerance the decision is no longer the one evaluated here.
-		minimumPrice: (price * (ORACLE_PERCENTAGE_PRECISION - uncertainty)) / ORACLE_PERCENTAGE_PRECISION,
-		maximumPrice: ceilDiv(price * (ORACLE_PERCENTAGE_PRECISION + uncertainty), ORACLE_PERCENTAGE_PRECISION),
-		deadline: snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS + oracle.settlementSeconds + oracle.validitySeconds,
-		operations: [{ gasLimit: REPORT_OPERATIONS_GAS - REPORT_OPERATION_GAS_OVERHEAD, data }],
-	})
+	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, data)
 }
 
 /** Repeated scans meet the same obstacle, so record each reason once while it remains in the activity log. */
