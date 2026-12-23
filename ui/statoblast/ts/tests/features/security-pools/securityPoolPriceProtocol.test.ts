@@ -55,13 +55,16 @@ test('the wallet has funds to return while a report it funded locks funds or its
 	const funds = (wallet = owner) => loadSecurityPoolPriceFunds(client, MAINNET_NETWORK_PROFILE, snapshot, wallet)
 	fixture.reads.length = 0
 	expect(await funds()).toEqual({ reports: [], walletFunds: true })
-	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args?.[0])).toEqual([owner, owner])
+	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args?.[0])).toEqual([owner, owner, owner])
 	settled.delete(9n)
 	fixture.setHoldings(1n, 1n)
 	expect(await funds()).toEqual({ reports: [{ reportId: 9n, funder: owner }], walletFunds: true })
 	settled.add(9n)
 	expect(await funds()).toEqual({ reports: [], walletFunds: false })
 	fixture.setHoldings(1n, 2n)
+	expect(await funds()).toEqual({ reports: [], walletFunds: true })
+	// A refunded bounty alone is money to return.
+	fixture.setHoldings(1n, 1n, 2n)
 	expect(await funds()).toEqual({ reports: [], walletFunds: true })
 	// Without a wallet, only locked reports are listed.
 	expect(await loadSecurityPoolPriceFunds(client, MAINNET_NETWORK_PROFILE, snapshot)).toEqual({ reports: [], walletFunds: false })
@@ -81,13 +84,14 @@ test('the wallet’s OpenOracle balance subtracts the credit sentinels', async (
 	const fixture = priceFixture()
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
 	fixture.reads.length = 0
-	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 2n * unit, rep: 4n * unit })
+	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 2n * unit, rep: 4n * unit, eth: 0n })
 	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args)).toEqual([
 		[owner, priceWeth],
 		[owner, token],
+		[owner, zeroAddress],
 	])
 	fixture.set(priceOracle, 'tokenHolder', 1n)
-	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 0n, rep: 0n })
+	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 0n, rep: 0n, eth: 0n })
 })
 test('the wallet withdraws each token from its OpenOracle balance to itself or a chosen recipient', async () => {
 	const fixture = priceFixture()
@@ -98,13 +102,14 @@ test('the wallet withdraws each token from its OpenOracle balance to itself or a
 	expect(rep).toMatchObject({ account: owner, to: priceOracle, value: 0n })
 	expect(decodeFunctionData({ abi, data: rep.data })).toEqual({ functionName: 'withdrawTo', args: [token, maxUint256, owner] })
 	expect(decodeFunctionData({ abi, data: collateral.data })).toEqual({ functionName: 'withdrawTo', args: [priceWeth, maxUint256, securityPool] })
+	expect(decodeFunctionData({ abi, data: buildSecurityPoolPriceTokenWithdrawal(snapshot, 'eth', owner).data })).toEqual({ functionName: 'withdrawTo', args: [zeroAddress, maxUint256, owner] })
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', priceOracle)).toThrow(priceCopy.invalidWithdrawalRecipient)
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', zeroAddress)).toThrow(priceCopy.invalidWithdrawalRecipient)
 })
 test.each(['funder', 'token', 'callback', 'feed as callback', 'relay', 'stored flags', 'time flag', 'state hash', 'block hash'])('report authentication rejects mismatched %s', async mismatch => {
 	const fixture = priceFixture()
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
-	if (mismatch === 'funder') fixture.set(priceFeed, 'reportCandidates', [zeroAddress, 1n])
+	if (mismatch === 'funder') fixture.set(priceFeed, 'reportCandidates', [zeroAddress, 1n, 0n])
 	if (mismatch === 'token') fixture.game.token2 = priceWeth
 	if (mismatch === 'callback') fixture.game.callbackContract = token
 	if (mismatch === 'feed as callback') fixture.game.callbackContract = priceFeed

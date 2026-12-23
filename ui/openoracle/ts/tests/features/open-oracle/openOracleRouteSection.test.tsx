@@ -3,7 +3,6 @@ import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.
 import { signal } from '@preact/signals'
 import { GlobalTransactionPresentationProvider } from '@zoltar/ui-core-shared/components/GlobalTransactionPresentationContext.js'
 import type { GlobalTransactionPresentation } from '@zoltar/ui-core-shared/types/components.js'
-import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { fireEvent, within, waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
@@ -14,6 +13,7 @@ import { expectTransactionButtonDisabled, expectTransactionButtonEnabled } from 
 import type { OpenOracleActionResult, OpenOracleReportDetails } from '@zoltar/ui-statoblast-shared/types/contracts.js'
 import { ChainBlockNumberContext, ChainTimestampContext } from '@zoltar/ui-core-shared/wallet/chainTimestamp.js'
 import * as openOracleCopy from '@zoltar/ui-statoblast-shared/copy/openOracle.js'
+import { createOpenOracleReportDetails } from './openOracleReportFixture.js'
 import { OpenOracleSection } from '../../../features/open-oracle/components/OpenOracleSection.js'
 import { getDefaultOpenOracleCreateFormState, getDefaultOpenOracleFormState } from '@zoltar/ui-statoblast-shared/features/open-oracle/lib/formDefaults.js'
 import { deriveOpenOracleDisputeSubmissionDetails } from '@zoltar/ui-statoblast-shared/features/open-oracle/lib/openOracleDispute.js'
@@ -124,51 +124,6 @@ function createOpenOracleSectionProps(overrides: Partial<OpenOracleSectionTestPr
 		openOracleWithdrawableBalances: undefined,
 		openOracleWithdrawableBalancesError: undefined,
 		openOracleWithdrawableBalancesLoading: false,
-		...overrides,
-	}
-}
-
-function createOpenOracleReportDetails(overrides: Partial<OpenOracleReportDetails> = {}): OpenOracleReportDetails {
-	return {
-		callbackContract: zeroAddress,
-		callbackGasLimit: 0,
-		trustedSettlementCallback: false,
-		currentBlockNumber: 0n,
-		currentAmount1: 0n,
-		currentAmount2: 0n,
-		currentReporter: zeroAddress,
-		currentTime: 0n,
-		disputeDelay: 3600n,
-		disputeOccurred: false,
-		escalationHalt: 5n * 10n ** 17n,
-		exactToken1Report: 10n ** 18n,
-
-		feePercentage: 1000000000000000n,
-		initialReporter: zeroAddress,
-		isDistributed: false,
-		lastReportOppoTime: 0n,
-		multiplier: 2n * 10n ** 18n,
-		numReports: 0n,
-		openOracleAddress: '0x1000000000000000000000000000000000000000',
-		price: 0n,
-		protocolFee: 0n,
-		protocolFeeRecipient: zeroAddress,
-		reportId: 7n,
-		reportTimestamp: 0n,
-		settlementTime: 86400n,
-		settlementTimestamp: 0n,
-		settlerRewardAttoEth: 10n ** 15n,
-		stateHash: '0x1234000000000000000000000000000000000000000000000000000000000000',
-		timeType: true,
-		token1: '0x2000000000000000000000000000000000000000',
-		token1Decimals: 18,
-		token1Symbol: 'REPv2',
-		token2: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
-		token2Decimals: 18,
-		token2Symbol: 'WETH',
-		trackDisputes: false,
-		feesOnlyAtHalt: false,
-		flexibleEscalation: false,
 		...overrides,
 	}
 }
@@ -876,6 +831,19 @@ describe('OpenOracleSection route create view', () => {
 		const openReportButton = within(document.body).getByRole('button', { name: 'Open report' })
 		expect(openReportButton.hasAttribute('disabled')).toBe(false)
 		expect(within(document.body).queryByText('Loading…')).toBeNull()
+	})
+
+	test.each([
+		{ name: 'an ordinary report', details: { settlerRewardAttoEth: 10n ** 18n }, expected: '1.00 ETH' },
+		{ name: 'a shared feed report', details: { trustedSettlementCallback: true, settlerRewardAttoEth: 0n, feedSettlement: { bountyAttoEth: 10n ** 18n, paymentAttoEth: 25n * 10n ** 16n } }, expected: '0.25 ETH now, up to 1.00 ETH' },
+		{ name: 'a shared feed report above its base-fee ceiling', details: { trustedSettlementCallback: true, settlerRewardAttoEth: 0n, feedSettlement: { bountyAttoEth: 10n ** 18n, paymentAttoEth: undefined } }, expected: 'Up to 1.00 ETH' },
+		{ name: 'a shared feed report without a readable bounty', details: { trustedSettlementCallback: true, settlerRewardAttoEth: 0n }, expected: undefined },
+	])('shows what settling $name pays', async ({ details, expected }) => {
+		const rendered = await renderIntoDocument(h(OpenOracleSection, createOpenOracleSectionProps({ activeView: 'selected-report', openOracleReportDetails: createOpenOracleReportDetails({ currentReporter: '0x3000000000000000000000000000000000000000', currentTime: 100n, reportTimestamp: 100n, ...details }) })))
+		cleanupRenderedComponent = rendered.cleanup
+		const label = within(document.body).queryByText('Settler reward')
+		if (expected === undefined) expect(label).toBeNull()
+		else expect(label?.parentElement?.textContent).toContain(expected)
 	})
 
 	for (const settled of [false, true]) {

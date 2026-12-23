@@ -1,17 +1,18 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '807779dc3a6e3ff8b39c263eaab034a1128e4e02879463b2909d5967e3e0b806',
+		compiledAbiFingerprint: '384bdaae1f95c67e35aeb9f06e2ac9c082530ae51388640890a7708b2396e046',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: '17a3f3465cec07f9809d3cda1474a2f93e68a480b323c333dd7c3f15de55a457',
+		readAbiFingerprint: 'b041d86a1a5e2b3b39a9f9db68b662698c89d12ac64eb7845b403cdbed37030c',
 		readSurface:
-			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
+			'`canonicalObservation()` returns the shared observation and epoch. Check a specific report with `previewReportAuthorization(reportId, newExposure)` before using its proof. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. `reportCandidates` also returns the bounty the feed still holds, and `settlementPayment` previews what completing the report would pay now. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and candidate getters: `reportCandidates`, `settlementPayment`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `reportAuthorization`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 		securityBoundary:
 			'Timely settlement needs [A-SUBMISSION](./security-model.html#a-submission), [A-INCLUSION](./security-model.html#a-inclusion) and a [round without another dispute](./security-model.html#a-dispute-limit). Assess [correction capability and price accuracy](./security-model.html#correction-test) separately.',
 		readDeclarations: [
 			{ name: 'reportCandidates' },
+			{ name: 'settlementPayment' },
 			{ name: 'reportOutcome' },
 			{ name: 'universeId' },
 			{ name: 'reputationToken' },
@@ -81,19 +82,27 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				declarations: [{ name: 'requestSecurityPoolPriceWithOperations' }],
 			},
 			{
+				call: '`settle(reportId, game, helper)`',
+				caller: 'Anyone',
+				effect: 'Settles the report in OpenOracle and splits its [bounty](./open-oracle.html#settlement-incentive) between the caller and the sponsor as OpenOracle ETH balances.',
+				preconditions: 'Report created by this feed and eligible for settlement; `game` and `helper` match the stored OpenOracle state; base fee at or below the report’s cap.',
+				signals: '`SettlementBountyPaid` and report outcome events',
+				declarations: [{ name: 'settle' }],
+			},
+			{
 				call: '`settleReport(reportId, amount1, amount2)`',
 				caller: 'This feed’s `reportCallback` only, for a report this feed created',
 				effect: 'Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the candidate and canonical prices before sponsor operations use the canonical price.',
 				preconditions: 'Known pending candidate; relayed by `SharedPoolReportCallback` after its settlement gas check.',
-				signals: '`PriceCandidateAccepted`, `PriceReported`, `PriceReportRejected`, `PriceReportDeferred`, `ReportOperationAttempted`',
+				signals: '`PriceCandidateAccepted`, `PriceReported`, `PriceReportRejected`, `PriceReportDeferred`, `ReportOperationAttempted`, `SettlementBountyPaid`',
 				declarations: [{ name: 'settleReport' }],
 			},
 			{
 				call: '`recoverReport(reportId)`',
 				caller: 'Anyone',
-				effect: 'Retries a settled candidate using stored OpenOracle amounts and timestamps. Funding withdrawal remains separate.',
+				effect: 'Retries a settled candidate using stored OpenOracle amounts and timestamps. Completing it pays the caller from the bounty and refunds the rest to the sponsor. Funding withdrawal remains separate.',
 				preconditions: 'Known unprocessed report with nonzero settlement timestamp. Accepting its price or attempting operations under a fresh canonical price requires base fee at or below its cap; other invalid candidates can retire above the cap.',
-				signals: '`PendingReportRecovered` and report outcome events',
+				signals: '`PendingReportRecovered`, `SettlementBountyPaid` and report outcome events',
 				declarations: [{ name: 'recoverReport' }],
 			},
 			{
@@ -101,7 +110,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				caller: 'Anyone',
 				effect: 'Recovers the latest pending candidate through recoverReport.',
 				preconditions: 'Latest candidate is settled and recoverable.',
-				signals: '`PendingReportRecovered` and report outcome events',
+				signals: '`PendingReportRecovered`, `SettlementBountyPaid` and report outcome events',
 				declarations: [{ name: 'recoverSettledPendingReport' }],
 			},
 		],

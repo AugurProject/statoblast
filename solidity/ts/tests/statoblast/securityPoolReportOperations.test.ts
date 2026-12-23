@@ -313,7 +313,10 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const { context, third, operations } = await prepareTakeovers()
 		expect((await run(context, operations, 4n * unit)).map(event => event.success)).toEqual([true, true])
 		const receiver = await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)
-		expect(receiver[0]).toBe(3800n * unit)
+		// The first provider funded the report that exposed both positions, so it earns the fee from the other one.
+		const reporterFee = (await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })).freeAttoRep
+		expect(reporterFee).toBeGreaterThan(0n)
+		expect(receiver[0]).toBe(3800n * unit - reporterFee)
 		expect(receiver[1]).toBeGreaterThan(100n * unit)
 		expect(receiver[1]).toBe(200n * unit)
 		let remaining = 0n

@@ -252,6 +252,20 @@ export const openOracleSettle = async (client: WriteClient, reportId: bigint) =>
 	)
 }
 
+/// Settles through the shared feed that created the report, which pays the caller part of its bounty.
+export const sharedFeedSettle = async (client: WriteClient, reportId: bigint) => {
+	const { game, helper } = (await loadOpenOracleEventState(client, reportId)).latest
+	return await writeContractAndWait(client, () =>
+		client.writeContract({
+			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
+			functionName: 'settle',
+			address: helper.creator,
+			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
+			args: [reportId, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper)],
+		}),
+	)
+}
+
 /// Withdraws a settled, undisputed shared-feed report's funding from the sponsor's OpenOracle
 /// internal balance. Only the exact settled amounts are withdrawn, so credit from other reports stays.
 export const withdrawSettledReportFunding = async (client: WriteClient, reportId: bigint) => {

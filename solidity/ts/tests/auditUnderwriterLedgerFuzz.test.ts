@@ -1208,11 +1208,10 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (spare !== undefined && before.conservative === after.conservative) {
 				const shortfall = max(0n, requiredRep(source.commitment - spare, before.conservative, BPS) - source.rep)
 				const duration = 2n * HOUR
-				// A tenth is available at once and the rest vests linearly.
-				const weight = duration + 9n * min(duration, after.timestamp - (before.startedAt[Number(op.id) - 1] ?? after.timestamp))
+				const weight = min(duration, after.timestamp - (before.startedAt[Number(op.id) - 1] ?? after.timestamp))
 				const previous = before.rewardPaid[Number(op.id) - 1] ?? 0n
-				if (paid.takeoverReward * 10n * duration > 2n * shortfall * weight) issues.push(`TAKEOVER.repairCap: ${paid.takeoverReward} exceeds the vested share of twice the shortfall ${shortfall}`)
-				if (paid.takeoverReward > 0n && (paid.takeoverReward + previous) * 10n * duration > (source.rep + previous) * weight) issues.push('TAKEOVER.pledgeCap: cumulative payments exceed the vested share of the pledge')
+				if (paid.takeoverReward * duration > 2n * shortfall * weight) issues.push(`TAKEOVER.repairCap: ${paid.takeoverReward} exceeds the vested share of twice the shortfall ${shortfall}`)
+				if (paid.takeoverReward > 0n && (paid.takeoverReward + previous) * duration > (source.rep + previous) * weight) issues.push('TAKEOVER.pledgeCap: cumulative payments exceed the vested share of the pledge')
 			}
 		}
 	}

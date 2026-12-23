@@ -53,7 +53,7 @@ async function evaluateReport(wallet: Wallet, settings: OperatorSettings, state:
 		{ token: 'collateral' as const, missing: oracle.allowanceRawCollateral < funding.amountRawCollateral, amount: settings.securityPoolPolicy.maximumReportRawCollateral },
 		{ token: 'rep' as const, missing: oracle.repAllowanceAttoRep < funding.rep, amount: ceilDiv(settings.securityPoolPolicy.maximumReportRawCollateral * price, UNIT) },
 	].filter(approval => approval.missing)
-	const reportFunding = { rawCollateral: funding.amountRawCollateral, attoRep: funding.rep, bountyAttoEth: funding.bounty, missingApprovals: BigInt(approvals.length) }
+	const reportFunding = { rawCollateral: funding.amountRawCollateral, attoRep: funding.rep, bountyAttoEth: funding.bounty, settlementCostAttoEth: conditions.settlementCostAttoEth, missingApprovals: BigInt(approvals.length) }
 	const result = securityPoolReportPlan(observation, conditions.reported, reportFunding, settings, totalPrincipal, allowance)
 	if (result.plan === undefined) return blocked(result.reason)
 	return { status: 'ready' as const, observation, conditions, allowance, approval: approvals[0], plan: result.plan }
@@ -115,7 +115,7 @@ function awaitsReport(state: RuntimeState, { snapshot, reportAccount }: Security
 
 /**
  * Open a price report at the independent market price with a takeover attached, when that price would start a
- * liquidation and the starting reward pays for it. Runs one durable step per cycle: token approvals and ledger
+ * liquidation and the reporter fee pays for it. Runs one durable step per cycle: token approvals and ledger
  * funding first, then the report. The pending-report pass settles it.
  */
 export async function executeSecurityPoolReport(wallet: Wallet, settings: OperatorSettings, state: RuntimeState, pool: RpcPool, target: SecurityPoolObservation, independentPrice: IndependentPrice, execution = { evaluate: evaluateReport, submit: submitCall }): Promise<'none' | 'waiting' | 'submitted'> {

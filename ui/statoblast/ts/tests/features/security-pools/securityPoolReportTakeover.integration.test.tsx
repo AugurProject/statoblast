@@ -27,6 +27,8 @@ import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
 } from '../../../../../../solidity/ts/types/contractArtifact'
 
+/** A tenth of the fixture's 1.01 WETH minimum report at 4 REP per WETH, which is below 2% of the 400 REP pledge. */
+const cappedReporterFee = (404n * unit) / 1000n
 const receiverLiquidating = 'A liquidating position cannot receive a takeover.'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 
@@ -112,12 +114,12 @@ describe('a price report with an attached takeover against native security pool 
 		return { renderReport, sponsor, outcome, view, type, button, click, attach, advance }
 	}
 
-	test.each(['2.2', '4'])('runs at settlement and earns the quoted starting reward at a price of %s', async price => {
+	test.each(['2.2', '4'])('runs at settlement and earns the quoted reporter fee at a price of %s', async price => {
 		const { sponsor, outcome, view, click, attach, advance } = await setup(3_000n * unit)
 		await attach(price)
 		await click(copy.request)
 		if (outcome.failure !== undefined) throw outcome.failure
-		expect(outcome.last?.reviewDescription).toContain('the bounty is spent')
+		expect(outcome.last?.reviewDescription).toContain('the report still counts')
 		// The choice belongs to the submitted report, so the next one starts without a takeover.
 		await waitFor(() => expect(view.container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false))
 		expect(view.container.textContent).toContain(copy.waiting)
@@ -130,8 +132,7 @@ describe('a price report with an attached takeover against native security pool 
 		const after = await load(sponsor.account.address)
 		const reward = after.ownerPrincipalAttoRep - before.ownerPrincipalAttoRep
 		expect(reward).toBeGreaterThan(0n)
-		// A severe shortage starts at a tenth of the whole pledge.
-		if (price === '4') expect(reward).toBe(sourceBefore.ownerPrincipalAttoRep / 10n)
+		if (price === '4') expect(reward).toBe(cappedReporterFee)
 		expect(outcome.submitted).toBe(2)
 		expect(after.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 		const source = await load(fixture.owner().account.address)
@@ -154,7 +155,7 @@ describe('a price report with an attached takeover against native security pool 
 		if (outcome.failure !== undefined) throw outcome.failure
 		const after = await load(sponsor.account.address)
 		expect(after.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
-		expect(after.ownerPrincipalAttoRep).toBe(3_040n * unit)
+		expect(after.ownerPrincipalAttoRep).toBe(3_000n * unit + cappedReporterFee)
 	}, 300_000)
 
 	test('refuses a price that would also liquidate the reporter’s own position', async () => {
@@ -165,14 +166,14 @@ describe('a price report with an attached takeover against native security pool 
 		expect(button(copy.request).disabled).toBe(true)
 	}, 300_000)
 
-	test('shows the exact starting reward and explains a deposit that is too small', async () => {
+	test('shows the exact reporter fee and explains a deposit that is too small', async () => {
 		const { view, button, attach, type } = await setup(10n * unit)
 		await attach('4')
 		await waitFor(() => expect(view.container.textContent).toContain('more REP in the Capital tab first'), { timeout: 20_000 })
-		const row = [...view.container.querySelectorAll('.statoblast-report-takeover dl > div')].find(candidate => candidate.querySelector('dt')?.textContent === copy.startingReward)
-		expect(row?.textContent).toContain(formatEther(40n * unit))
+		const row = [...view.container.querySelectorAll('.statoblast-report-takeover dl > div')].find(candidate => candidate.querySelector('dt')?.textContent === copy.reporterFee)
+		expect(row?.textContent).toContain(formatEther(cappedReporterFee))
 		// A floor above the quote is reported on its own field.
-		const floor = await type(copy.minimumReward, '41')
+		const floor = await type(copy.minimumReward, '9')
 		await waitFor(() => expect(floor.getAttribute('aria-invalid')).toBe('true'))
 		await type(copy.minimumReward, '')
 		expect(button(copy.request).disabled).toBe(true)

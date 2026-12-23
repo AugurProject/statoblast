@@ -44,7 +44,7 @@ test.each([
 		recoveryAllowed: stale,
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		baseFeePerGas: baseFee,
 		openOracle: targetAddress,
 		reportCallback,
@@ -65,7 +65,7 @@ test.each([
 		}),
 	})
 	// The approved owner must match the indexed report sponsor.
-	f.values['reportCandidates'] = [account.address, 10n]
+	f.values['reportCandidates'] = [account.address, 10n, 101n]
 	const state = initialRuntimeState(false, account.address, 1)
 	state.securityPoolScopes = [f.observation.nextScope]
 	f.observation.pendingOperationReport = pending
@@ -104,7 +104,7 @@ test('#1645 unpriced first-report WETH makes aggregate exposure unknown and bloc
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n ** 18n, 1n, ownerAddress, 1n, 0n, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
@@ -134,7 +134,7 @@ test.each([0n, 99n])('#1631 counts live stakes once and excludes settled history
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n, 20n, ownerAddress, 1n, settledAt, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
@@ -153,7 +153,7 @@ test.each([7n, 8n])('#1632 discovers older sponsored reports when report %s comp
 	const f = securityPoolClient({
 		sponsorOperationReport: 8n,
 		reportOutcome: ([id]: readonly bigint[]) => (id === completed ? 1n : 0n),
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		reportLogs: [7n, 8n].map(reportId => ({ args: { reportId, sponsor: ownerAddress } })),
@@ -180,7 +180,7 @@ test('the sponsor’s withdrawable OpenOracle balance reserves nothing and keeps
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: game(targetAddress),

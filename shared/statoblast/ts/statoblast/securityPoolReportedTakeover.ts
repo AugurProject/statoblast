@@ -1,6 +1,7 @@
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import type { Hex } from '@zoltar/core-shared/evm/ethereum'
 import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolPriceOperationsRequest, type SecurityPoolPriceSnapshot } from './securityPoolPrice.js'
+import type { SecurityPoolReporterBudget } from './securityPoolTakeover.js'
 
 const UNIT = 10n ** 18n
 const BPS = 10_000n
@@ -35,14 +36,14 @@ export function securityPoolReportedPrices(funding: { amountRawCollateral: bigin
 
 /**
  * Apply an accepted report to one position. Valid for a position that is not liquidating, or whose pool covers demand
- * now: the report then starts its reward clock, so nothing has vested beyond the starting share.
+ * now: the report then starts its reward clock, so only the reporter fee is due.
  */
 export function securityPoolReportedPosition<T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(
 	pool: { securityMultiplierBps: bigint; totalCommitmentRawCollateral: bigint },
 	position: T,
-	reported: { conservativePrice: bigint; liquidationPrice: bigint; demandRawCollateral: bigint; healthyCommitmentRawCollateral: bigint; settlementTimestamp: bigint },
+	reported: { conservativePrice: bigint; liquidationPrice: bigint; demandRawCollateral: bigint; healthyCommitmentRawCollateral: bigint; settlementTimestamp: bigint; reporterBudget: SecurityPoolReporterBudget },
 ) {
-	const { conservativePrice, liquidationPrice, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp } = reported
+	const { conservativePrice, liquidationPrice, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp, reporterBudget } = reported
 	const total = pool.totalCommitmentRawCollateral
 	const spare = total > demandRawCollateral ? total - demandRawCollateral : 0n
 	// A new liquidation needs the lower price bound to breach. An open one continues until the upper bound recovers.
@@ -51,7 +52,7 @@ export function securityPoolReportedPosition<T extends { rep: bigint; commitment
 	const supported = (((position.rep * BPS) / pool.securityMultiplierBps) * UNIT) / conservativePrice
 	const deficit = position.commitment > supported ? position.commitment - supported : 0n
 	const allowance = healthyCommitmentRawCollateral >= demandRawCollateral ? deficit : (deficit * spare) / (total - healthyCommitmentRawCollateral)
-	return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
+	return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, reporterBudget, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
 }
 
 /** Open a report that runs one encoded takeover when it settles, unless disputes move the price outside the tolerance. */

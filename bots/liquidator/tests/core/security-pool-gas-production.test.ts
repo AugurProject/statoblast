@@ -299,8 +299,8 @@ describe('direct takeover against a holding-fee security pool', () => {
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(first, target, settings, first.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
-		// The keeper earns a tenth of the 300 REP pledge as soon as the clock starts.
-		expect(plan.minimumTakeoverReward).toBe(30n * E)
+		// The reward grows from zero, so the quote taken as the clock starts promises none.
+		expect(plan.minimumTakeoverReward).toBe(0n)
 		expect(plan.requestedCommitment).toBeGreaterThan(plan.commitment)
 		expect(plan.ownFunding).toBe(0n)
 		const refresh: typeof refreshSecurityPoolExecution = async () => {

@@ -84,7 +84,7 @@ export const reportDetailData = async (
 			log.event_name, log.arguments, log.summary, block.timestamp AS block_timestamp
 		FROM logs log JOIN blocks block ON block.chain_id = log.chain_id AND block.hash = log.block_hash AND block.canonical
 		JOIN coordinators coordinator ON coordinator.emitter_address = log.emitter_address
-			AND log.event_name IN ('PriceRequested', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceCandidateAccepted', 'PendingReportRecovered', 'ReportFundingAssigned')
+			AND log.event_name IN ('PriceRequested', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceCandidateAccepted', 'PendingReportRecovered', 'ReportFundingAssigned', 'SettlementBountyPaid')
 		WHERE log.chain_id = ${chainId} AND log.canonical AND log.block_number <= ${snapshotBlock} AND log.arguments->>'reportId' = ${reportId}
 			AND (log.event_name <> 'PriceCandidateAccepted' OR EXISTS (
 				SELECT 1 FROM contracts feed WHERE feed.chain_id = log.chain_id AND feed.address = log.emitter_address

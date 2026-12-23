@@ -6,7 +6,7 @@ const BPS_SECONDS_PER_YEAR = 10_000n * 31_536_000n
 
 /** Quote the full unpaid cut before scaling it to the funded fill. */
 export function securityPoolUnbackedRemovalOutcome(observation: SecurityPoolObservation, position: SecurityPoolPosition) {
-	return securityPoolTakeoverSource(observation.snapshot, position)
+	return securityPoolTakeoverSource(observation.snapshot, position, observation.snapshot.owner)
 }
 
 /** Seconds the target's takeover reward has vested at the snapshot. */
@@ -59,7 +59,7 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 	const stored = securityPoolUnbackedRemovalOutcome(observation, position)
 	const projectedSnapshot = { ...snapshot, demandRawCollateral: demandAfterHoldingFees(observation, seconds) }
 	const projectedPosition = afterFees(snapshot, position, projectedSnapshot.demandRawCollateral)
-	const projected = securityPoolTakeoverSource(projectedSnapshot, projectedPosition)
+	const projected = securityPoolTakeoverSource(projectedSnapshot, projectedPosition, projectedSnapshot.owner)
 	const largestRemainder = projected.commitment > minimum ? projected.commitment - minimum : 0n
 	const largestPartial = largestRemainder < projected.maximumTakeoverCommitment ? largestRemainder : projected.maximumTakeoverCommitment
 	const crossing = wholeCommitmentRepairDelay(snapshot, position, seconds)
@@ -79,8 +79,8 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 		// extremes before signing a batch for a fixed-size partial.
 		if (position.targetCommitment !== 0n && [projected, latest].some(source => securityPoolTakeoverFill(source, partial.commitment, minimum).batch !== partial.batch)) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
 		const rewardFrom = (source: typeof stored) => securityPoolTakeoverFill(source, partial.commitment, minimum).takeoverReward
-		const later = rewardFrom({ ...afterCrossing, maximumTakeoverReward: crossingFloor })
-		const floor = rewardFrom({ ...stored, maximumTakeoverReward: projected.maximumTakeoverReward })
+		const later = rewardFrom({ ...afterCrossing, maximumPayout: crossingFloor, maximumReporterFee: 0n })
+		const floor = rewardFrom({ ...stored, maximumPayout: projected.maximumTakeoverReward, maximumReporterFee: 0n })
 		return {
 			...partial,
 			takeoverReward: later < floor ? later : floor,
@@ -91,7 +91,7 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 
 /** The source once its takeover reward has vested for another `seconds`. */
 export function securityPoolSourceAfter(snapshot: SecurityPoolObservation['snapshot'], position: SecurityPoolPosition, seconds: bigint) {
-	return securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: securityPoolLiquidationElapsed(snapshot, position) + seconds })
+	return securityPoolTakeoverSource(snapshot, { ...position, liquidationElapsed: securityPoolLiquidationElapsed(snapshot, position) + seconds }, snapshot.owner)
 }
 
 /** Seconds, at most `limit`, until the source's full repair becomes its whole commitment. */

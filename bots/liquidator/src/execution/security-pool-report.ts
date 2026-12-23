@@ -1,8 +1,9 @@
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import type { OperatorSettings } from '#config/settings'
 import type { RuntimeState } from '#state/operator-state'
+import { reportSettlementGas } from '#core/security-pool-report-strategy'
 import type { SecurityPoolObservation } from '#monitoring/security-pool-monitor'
-import { sharedPoolPriceFeedAbi, openOracleAbi } from '@zoltar/bot-shared/contracts/abi'
+import { sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { encodeFunctionData, type Account, type Chain, type Transport, type WalletClient, type createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired } from './security-pool-executor.ts'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
@@ -53,15 +54,16 @@ export async function executePendingSecurityPoolReport(wallet: Wallet, settings:
 		settledAt !== 0n
 			? { to: current.snapshot.priceFeed, value: 0n, data: encodeFunctionData({ abi: sharedPoolPriceFeedAbi, functionName: 'recoverReport', args: [pending.id] }) }
 			: {
-					to: pending.oracle,
+					// The feed holds the bounty and pays it only for settlements it relays.
+					to: current.snapshot.priceFeed,
 					value: 0n,
 					data: encodeFunctionData({
-						abi: openOracleAbi,
+						abi: sharedPoolPriceFeedAbi,
 						functionName: 'settle',
 						args: [pending.id, [amount1, amount2, reporter, reportedAt, settledAt, token1, oppoTime, settlementTime, halt, recipient, bounty, token2, count, delay, fee, multiplier, callback, callbackGas, protocolFee, flags], [pending.id, ...pending.helper]],
 					}),
 				}
-	const gas = settledAt !== 0n ? 'estimate' : callbackGas + callbackGas / 63n + 350_000n
+	const gas = settledAt !== 0n ? 'estimate' : reportSettlementGas(callbackGas)
 	const label = settledAt === 0n ? 'Settle sponsored takeover report' : 'Recover settled sponsored report'
 	const revalidate = async () => {
 		const refreshed = await refresh()

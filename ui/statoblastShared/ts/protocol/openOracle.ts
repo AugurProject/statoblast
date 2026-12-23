@@ -8,18 +8,20 @@ import { bigintToSafeNumber, encodeFunctionData, toEventSelector, zeroAddress, t
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple, hasOpenOracleFlag, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_STORE_PRICE, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
+import { isRecoverableContractReadError } from '@zoltar/ui-core-shared/lib/errors.js'
 import { getOpenOracleDisputeSwapTokenKey, OPEN_ORACLE_PRICE_UNITS } from './openOracleMath.js'
 import { getOpenOracleCreateParameterValidation } from './openOracleValidation.js'
 import { getWethAddress } from '@zoltar/ui-zoltar-shared/protocol/uniswapQuoter.js'
-import { statoblast_openOracle_OpenOracle_OpenOracle } from '../contractArtifact.js'
+import { statoblast_openOracle_OpenOracle_OpenOracle, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed } from '../contractArtifact.js'
 import type { ReadClient, WriteClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { OpenOracleActionResult, OpenOracleReportDetails, OpenOracleWithdrawableBalances, OpenOracleReportSummary, OpenOracleReportSummaryPage } from '../types/contracts.js'
 import { getProtocolPageOffset, hasTimestampAndNumber } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
 import { type WriteContractClient, writeContractAndWait, writeContractAndWaitForReceipt } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { getOpenOracleAddress } from './deploymentHelpers.js'
 import { loadOpenOracleStoredState, isOpenOracleStateUnavailable } from './openOracleState.js'
-import { getAuthenticatedReportFeed, getOpenOraclePriceSettlement, isFeedAuthenticatedReport, loadCoordinatorPriceValidUntilTimestamp } from './openOracleSettlement.js'
+import { getAuthenticatedReportFeed, getOpenOraclePriceSettlement, loadCoordinatorPriceValidUntilTimestamp } from './openOracleSettlement.js'
 import * as openOracleCopy from '../copy/openOracle.js'
+import { waitForBaseFee } from '../copy/securityPoolPrice.js'
 import { requireBigintValue } from './decoders.js'
 import { createOpenOracleInclusionReview } from './openOracleInclusion.js'
 import { requireOpenOracleDisputeSubmissionWindow } from './openOracleDisputeTiming.js'
@@ -71,6 +73,19 @@ export function getOpenOracleSettleGasLimit(game: Pick<OpenOracleStatePreimage['
 	return limit.gas
 }
 
+/** What a shared feed pays for settling its report now, and the bounty it still holds. Unavailable reads show nothing rather than zero. */
+async function loadFeedSettlement(client: Pick<ReadClient, 'readContract'>, feed: Address, reportId: bigint, blockNumber: bigint, baseFeePerGas: bigint | undefined) {
+	const read = { abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, address: feed, args: [reportId], blockNumber } as const
+	try {
+		const [[, maxSettlementBaseFee, bountyAttoEth], paymentAttoEth] = await Promise.all([client.readContract({ ...read, functionName: 'reportCandidates' }), client.readContract({ ...read, functionName: 'settlementPayment' })])
+		// The feed refuses to settle above the report's base-fee ceiling, so nothing is on offer then.
+		return { bountyAttoEth, paymentAttoEth: baseFeePerGas !== undefined && baseFeePerGas > maxSettlementBaseFee ? undefined : paymentAttoEth }
+	} catch (error) {
+		if (!isRecoverableContractReadError(error)) throw error
+		return undefined
+	}
+}
+
 export async function loadOpenOracleReportDetails(client: ReadClient, openOracleAddress: Address, reportId: bigint): Promise<OpenOracleReportDetails> {
 	const [storedState, stateHash, block] = await Promise.all([
 		loadOpenOracleStoredState(client, openOracleAddress, reportId).catch(error => {
@@ -89,7 +104,7 @@ export async function loadOpenOracleReportDetails(client: ReadClient, openOracle
 	const { game } = storedState.latest
 	const expectedStateHash = hashOpenOracleStatePreimage(storedState.latest)
 	if (stateHash.toLowerCase() !== expectedStateHash.toLowerCase()) throw new Error(reportStateMismatch(reportId))
-	const [tokenMetadata, trustedSettlementCallback] = await Promise.all([loadOpenOracleTokenMetadata(client, [game.token1, game.token2]), isFeedAuthenticatedReport(client, openOracleAddress, game.callbackContract, reportId)])
+	const [tokenMetadata, priceFeed] = await Promise.all([loadOpenOracleTokenMetadata(client, [game.token1, game.token2]), getAuthenticatedReportFeed(client, openOracleAddress, game.callbackContract, reportId)])
 	const token1Metadata = requireOpenOracleTokenMetadata(tokenMetadata, game.token1)
 	const token2Metadata = requireOpenOracleTokenMetadata(tokenMetadata, game.token2)
 	if (token1Metadata.status === 'failure') throw new Error(token1Metadata.message)
@@ -122,7 +137,8 @@ export async function loadOpenOracleReportDetails(client: ReadClient, openOracle
 		isDistributed: storedState.settled,
 		stateHash,
 		callbackContract: game.callbackContract,
-		trustedSettlementCallback,
+		trustedSettlementCallback: priceFeed !== undefined,
+		feedSettlement: priceFeed === undefined ? undefined : await loadFeedSettlement(client, priceFeed, reportId, block.number, block.baseFeePerGas),
 		numReports: storedState.reportCount,
 		callbackGasLimit: bigintToSafeNumber(game.callbackGasLimit, openOracleCopy.callbackGasLimit),
 		protocolFeeRecipient: game.protocolFeeRecipient,
@@ -479,8 +495,10 @@ export async function settleOracleReport<TReceipt extends Pick<TransactionReceip
 	const reviewedPriceExpired = coordinatorPriceValidUntilTimestamp !== undefined && reviewedBlock !== undefined && reviewedBlock.timestamp >= coordinatorPriceValidUntilTimestamp
 	const reviewedStateHash = hashOpenOracleStatePreimage(resolvedPreimage)
 	const priceFeed = client.multicall === undefined ? undefined : await getAuthenticatedReportFeed({ multicall: client.multicall }, openOracleAddress, resolvedPreimage.game.callbackContract, reportId)
+	// A shared feed holds its reports' bounty and takes the same call, so settling through it earns the payment.
+	const settlementContract = priceFeed ?? openOracleAddress
 	const callParams = {
-		address: openOracleAddress,
+		address: settlementContract,
 		abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
 		functionName: 'settle',
 		...(reviewedPriceExpired ? { reviewDescription: openOracleCopy.staleSettlementWarning } : {}),
@@ -490,7 +508,7 @@ export async function settleOracleReport<TReceipt extends Pick<TransactionReceip
 	client.onTransactionPlan?.([
 		{
 			...callParams,
-			contractAddress: openOracleAddress,
+			contractAddress: settlementContract,
 			validateBeforeSubmit: async () => {
 				const { readContract, getBlock } = client
 				if (readContract === undefined || getBlock === undefined) throw new Error(oracleErrors.settlementWallet)
@@ -501,6 +519,10 @@ export async function settleOracleReport<TReceipt extends Pick<TransactionReceip
 				const clock = hasOpenOracleFlag(current.latest.game, OPEN_ORACLE_FLAG_TIME_TYPE) ? block.timestamp : block.number
 				if (clock === undefined || clock < current.latest.game.reportTimestamp + current.latest.game.settlementTime) throw new Error(oracleErrors.settlementNotReady)
 				if (!reviewedPriceExpired && coordinatorPriceValidUntilTimestamp !== undefined && block.timestamp >= coordinatorPriceValidUntilTimestamp) throw new Error(openOracleCopy.priceExpiredDuringReview)
+				if (priceFeed !== undefined && block.baseFeePerGas !== undefined) {
+					const [, ceiling] = await readContract({ abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, address: priceFeed, functionName: 'reportCandidates', args: [reportId] })
+					if (block.baseFeePerGas > ceiling) throw new Error(waitForBaseFee)
+				}
 			},
 		},
 	])

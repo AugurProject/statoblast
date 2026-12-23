@@ -63,7 +63,7 @@ function reader(options: { sharedFeed?: boolean; missingCandidate?: boolean; wro
 				if (fn === undefined || fn.type !== 'function') throw new Error('Missing candidate ABI')
 				const candidate = call.args[0] === 7n ? other : secondPool
 				const sponsor = options.missingCandidate || call.args[0] === 9n ? '0x0000000000000000000000000000000000000000' : candidate
-				return encodeAbiParameters(fn.outputs, [sponsor, 1n])
+				return encodeAbiParameters(fn.outputs, [sponsor, 1n, 0n])
 			}
 			if (call.functionName === 'openOracle') return encodeAbiParameters([{ type: 'address' }], [settings.deployment.openOracle])
 			if (call.functionName === 'weth') return encodeAbiParameters([{ type: 'address' }], [network.weth])

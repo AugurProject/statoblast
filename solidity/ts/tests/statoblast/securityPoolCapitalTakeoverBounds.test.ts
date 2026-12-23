@@ -23,7 +23,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 		return { source, bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n } }
 	}
-	// Half the reward has vested after 3,200 seconds, so half the pledged REP remains to back the source.
+	// Half the reward has vested after an hour, so half the pledged REP remains to back the source.
 	for (const [principal, residual] of [
 		[4_199_999_999_999_996n, 0n],
 		[4_200_000_000_000_000n, 1_000_000_000_000_000n],
@@ -37,7 +37,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			const source = await fixture.authorize(0, commitment)
 			await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [commitment] }))
 			await fixture.price(2n * E)
-			await fixture.getAnvilWindowEthereum().advanceTime(3199n)
+			await fixture.getAnvilWindowEthereum().advanceTime(3599n)
 			const buyer = fixture.client(1)
 			await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, commitment, principal / 2n, E)))
 			expect((await fixture.position((await fixture.owner(1)).positionId)).commitment).toBe(commitment - residual)
@@ -82,7 +82,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		await setDemand(75n * E)
 		await fixture.price(2n * E)
 		const started = (await fixture.client().getBlock()).timestamp
-		await fixture.getAnvilWindowEthereum().setTime(started + 3199n)
+		await fixture.getAnvilWindowEthereum().setTime(started + 3599n)
 		const buyer = fixture.client(1)
 		await writeContractAndWait(buyer, async () => buyer.sendTransaction(await takeoverRequest(buyer, fixture.capital.address, source, requested * E, 0n, 500n * E)))
 		const receiver = await fixture.position((await fixture.owner(1)).positionId)

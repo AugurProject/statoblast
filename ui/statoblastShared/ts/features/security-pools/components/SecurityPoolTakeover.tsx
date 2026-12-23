@@ -11,7 +11,7 @@ import { useSignal } from '@preact/signals'
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks'
 import {
 	minimumSecurityPoolHealthFactorBps,
-	securityPoolStartingRewardBps,
+	securityPoolReporterFeeBps,
 	buildSecurityPoolCapitalSettleFreeCutRequest,
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	securityPoolTakeoverSource,
@@ -105,7 +105,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep }] = await Promise.all([
+		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
@@ -114,7 +114,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		// A covering report ends the auction. A change in backing or demand can
 		// also switch between a paid transfer and a standalone removal.
 		if (liquidationTerms[0] === 0n) throw new Error(changedSinceReview)
-		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep })
+		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }, snapshot.owner)
 		if (source.minimumBlocked || source.healthy !== expected.source.healthy) throw new Error(changedSinceReview)
 		return { epoch, position, source }
 	}
@@ -245,7 +245,8 @@ export function SecurityPoolTakeover({
 		displayedSnapshot !== undefined && preview !== undefined && displayedSnapshot.conservativePrice > 0n && displayedSnapshot.liquidationPrice > 0n && displayedSnapshot.securityMultiplierBps > 0n
 			? securityPoolTakeoverSource(
 					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: preview.elapsed },
+					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, reporterBudget: preview.reporterBudget, liquidationElapsed: preview.elapsed },
+					displayedSnapshot.owner,
 				)
 			: undefined
 	const source = fresh === undefined ? undefined : displayedSource
@@ -365,7 +366,8 @@ export function SecurityPoolTakeover({
 			? undefined
 			: securityPoolTakeoverSource(
 					{ ...displayedSnapshot, demandRawCollateral: preview.demandRawCollateral },
-					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, liquidationElapsed: elapsed },
+					{ ...preview.position, liquidationTerms: [preview.triggerPrice, preview.repairPrice, preview.spare], liquidationStarted: preview.started, takeoverRewardPaidAttoRep: preview.takeoverRewardPaidAttoRep, reporterBudget: preview.reporterBudget, liquidationElapsed: elapsed },
+					displayedSnapshot.owner,
 				)
 	const liveTakeover = elapsedSinceRead === 0n ? displayedSource : quoteAt(liveElapsed)
 	const projected = liveElapsed === undefined ? undefined : quoteAt(liveElapsed + 60n)
@@ -454,7 +456,7 @@ export function SecurityPoolTakeover({
 			{distressed && preview !== undefined && (
 				<div className='statoblast-liquidation-reward'>
 					<strong>{copy.takeoverReward}</strong>
-					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(String(Number(securityPoolStartingRewardBps) / 100), formatDuration(duration))}</p>}
+					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration), String(Number(securityPoolReporterFeeBps) / 100))}</p>}
 					<div className='statoblast-liquidation-timeline'>
 						<div>
 							<span>{copy.startedPoint}</span>

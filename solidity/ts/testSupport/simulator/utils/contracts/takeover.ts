@@ -16,11 +16,15 @@ export async function takeoverRequest(client: WriteClient, underwriterLedger: Ad
 		client.readContract({ ...capital, functionName: 'securityMultiplierBps' }),
 		client.readContract({ ...capital, functionName: 'minimumCommitmentRawCollateral' }),
 	])
-	const [triggerPrice, conservativePrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep] = liquidationTerms
+	const [triggerPrice, conservativePrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep] = liquidationTerms
 	// Even a partial fill can fulfil the pending reduction before the batch check.
 	let expectedSourceBatch = position.batch
 	if (triggerPrice !== 0n) {
-		const source = securityPoolTakeoverSource({ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } }, { ...position, liquidationTerms: [triggerPrice, conservativePrice, spare], liquidationElapsed, takeoverRewardPaidAttoRep })
+		const source = securityPoolTakeoverSource(
+			{ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } },
+			{ ...position, liquidationTerms: [triggerPrice, conservativePrice, spare], liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep } },
+			client.account.address,
+		)
 		expectedSourceBatch = securityPoolTakeoverFill(source, commitment, minimumCommitmentRawCollateral).batch
 	}
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({

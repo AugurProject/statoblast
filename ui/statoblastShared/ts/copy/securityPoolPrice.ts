@@ -7,7 +7,7 @@ export const savedReport = 'Saved report details'
 const reportBaseFeeUnit = 'nanoETH/gas'
 export const waitForBaseFee = 'Wait for the block base fee to fall to the report’s ceiling.'
 export const formatSettlementReview = (baseFee: string | undefined, ceiling: string) =>
-	`Settle the selected oracle report. The report’s base-fee ceiling is ${ceiling} ${reportBaseFeeUnit}. ${baseFee === undefined ? 'The current block base fee is unavailable.' : `The current block base fee is ${baseFee} ${reportBaseFeeUnit}.`} Price acceptance can be deferred if the fee is above the ceiling at inclusion.`
+	`Settle the selected oracle report. The report’s base-fee ceiling is ${ceiling} ${reportBaseFeeUnit}. ${baseFee === undefined ? 'The current block base fee is unavailable.' : `The current block base fee is ${baseFee} ${reportBaseFeeUnit}.`} The transaction fails if the fee is above the ceiling at inclusion.`
 
 /** A fork branch reports before activation; an open security pool account reports for its own universe. */
 export type SecurityPoolPriceScope = 'branch' | 'universe'
@@ -25,7 +25,7 @@ type ScopeCopy = {
 	reportLoading: string
 	releasedRep: string
 	formatApprovalReview: (feed: string, amount: string, token: 'collateral' | 'rep', collateral: string) => string
-	formatRequestReview: (stake: string, rep: string, bounty: string, collateral: string) => string
+	formatRequestReview: (stake: string, rep: string, bounty: string, collateral: string, settlementGrowth: string) => string
 }
 export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 	branch: {
@@ -42,8 +42,8 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 		reportLoading: 'Loading this branch report…',
 		releasedRep: 'Released branch REP',
 		formatApprovalReview: (feed, amount, token, collateral) => `Allow branch price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'branch REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (stake, rep, bounty, collateral) =>
-			`Fund this branch price report with ${stake} ${collateral}, ${rep} branch REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. This does not activate the branch. An accepted price can enable position fees once the branch is active.`,
+		formatRequestReview: (stake, rep, bounty, collateral, settlementGrowth) =>
+			`Fund this branch price report with ${stake} ${collateral}, ${rep} branch REP and ${bounty} ETH bounty. The settler’s share grows from zero to the whole bounty over ${settlementGrowth}, and any rest returns to you. Both arrive as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. This does not activate the branch. An accepted price can enable position fees once the branch is active.`,
 	},
 	universe: {
 		// The universe report renders only once an account has been shown, so a missing target means it is reloading.
@@ -60,8 +60,8 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 		reportLoading: 'Loading this report…',
 		releasedRep: 'Released REP',
 		formatApprovalReview: (feed, amount, token, collateral) => `Allow this universe’s price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (stake, rep, bounty, collateral) =>
-			`Fund this REP price report with ${stake} ${collateral}, ${rep} REP and ${bounty} ETH bounty. Whoever settles earns the bounty as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`,
+		formatRequestReview: (stake, rep, bounty, collateral, settlementGrowth) =>
+			`Fund this REP price report with ${stake} ${collateral}, ${rep} REP and ${bounty} ETH bounty. The settler’s share grows from zero to the whole bounty over ${settlementGrowth}, and any rest returns to you. Both arrive as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`,
 	},
 }
 export const prepare = 'Prepare price feed'
@@ -101,7 +101,9 @@ export const preparedStep = 'Prepared'
 export const stepComplete = 'Completed'
 export const recoverStep = 'Recover'
 export const settleReportStep = (id: bigint) => `Settle report #${id}`
-export const settleEarns = <Amount>(amount: Amount) => ['Anyone can settle and earn ', amount, '.']
+export const settleEarns = <Amount>(amount: Amount, duration: string) => ['Anyone can settle. The payment grows from zero to ', amount, ` over ${duration}, and whoever funded the report gets the rest back.`]
+export const settleEarnsNow = <Amount>(amount: Amount) => [' It pays ', amount, ' now.']
+export const settleEarnsAll = <Amount>(amount: Amount) => ['Anyone can settle and earn ', amount, '.']
 export const now = 'Now'
 export const howReportWorks = 'How a price report works'
 export const disputeTip = 'Disputers can trade against your quote. You may get back a different mix of tokens.'
@@ -109,7 +111,7 @@ export const coverageTip = 'You fund a two-sided quote at your price. A report t
 export const coverLabel = 'This report covers'
 export const exposureNow = 'Exposure now'
 export const extraCoverage = 'Extra coverage'
-export const bountyPaidByYou = 'Settle bounty, paid by you'
+export const bountyPaidByYou = 'Settle bounty, unused part refunded'
 export const deviationLabel = (percent: string) => `±${percent}%`
 export const latestReportHint = 'Enter an older ID to settle or recover it.'
 export const asOf = (age: string) => `as of ${age} ago`

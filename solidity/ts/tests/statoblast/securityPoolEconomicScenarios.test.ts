@@ -50,7 +50,7 @@ function repairs(mode: 'full' | 'split' | 'deferred') {
 				targetCommitment: 0n,
 				liquidationTerms: [price, price, allowance],
 				// Half of each reward has vested.
-				liquidationElapsed: 3200n,
+				liquidationElapsed: 3600n,
 				takeoverRewardPaidAttoRep: paid,
 			})
 			const fill = securityPoolTakeoverFill(quote, partial ? quote.maximumTakeoverCommitment / 2n : outstanding, minimum)

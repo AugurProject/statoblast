@@ -12,24 +12,28 @@ function reportScenario() {
 	Object.assign(target, { rep: 400n * unit, maxHealthyPrice: 3n * unit, liquidationStarted: 0n })
 	Object.assign(snapshot, { totalPledgedAttoRep: 400n * unit, healthyCommitmentRawCollateral: 100n * unit, ownerPrincipalAttoRep: 900n * unit, ownerCommitmentRawCollateral: 0n })
 	snapshot.ownerAccount.freeAttoRep = 900n * unit
-	const reported: ReportedPoolState = { price: 4n * unit, conservativePrice: 4n * unit, liquidationPrice: 4n * unit, demandRawCollateral: 100n * unit, healthyCommitmentRawCollateral: 0n, settlementTimestamp: snapshot.timestamp + 600n, validUntil: snapshot.timestamp + 7_800n }
-	const funding = { rawCollateral: unit, attoRep: 4n * unit, bountyAttoEth: 0n, missingApprovals: 0n }
+	const reported: ReportedPoolState = { price: 4n * unit, conservativePrice: 4n * unit, liquidationPrice: 4n * unit, demandRawCollateral: 100n * unit, healthyCommitmentRawCollateral: 0n, minimumReportRawCollateral: 1_000n * unit, settlementTimestamp: snapshot.timestamp + 600n, validUntil: snapshot.timestamp + 7_800n }
+	const funding = { rawCollateral: unit, attoRep: 4n * unit, bountyAttoEth: 0n, settlementCostAttoEth: 0n, missingApprovals: 0n }
 	const plan = (overrides: Partial<typeof funding> = {}) => securityPoolReportPlan(observation, reported, { ...funding, ...overrides }, settings, snapshot.ownerPrincipalAttoRep, 0n)
 	return { observation, settings, target, reported, plan }
 }
 
-test('a report pays only while the starting reward covers the bounty, approvals, gas and minimum profit', () => {
+test('a report pays only while the reporter fee covers settlement, approvals, gas and minimum profit', () => {
 	const { settings, target, plan } = reportScenario()
 	const free = plan().plan
 	if (free === undefined) throw new Error('Report plan missing')
 	expect(free.position.id).toBe(target.id)
-	// The reward clock starts at acceptance, so only the starting tenth of the maximum reward counts.
-	expect(free.takeover.minimumTakeoverReward).toBeGreaterThan(0n)
-	expect(free.takeover.minimumTakeoverReward).toBeLessThanOrEqual(target.rep / 10n)
+	// The reward clock starts at acceptance, so only the reporter fee counts: 2% of
+	// the maximum, which is twice the 20 REP the pledge falls short by. Fees accrued before inclusion shave off dust.
+	const fee = (40n * unit) / 50n
+	expect(free.takeover.minimumTakeoverReward).toBeLessThanOrEqual(fee)
+	expect(free.takeover.minimumTakeoverReward).toBeGreaterThan((fee * 999n) / 1_000n)
 	expect(free.signedMinimumReward).toBeLessThan(free.takeover.minimumTakeoverReward)
 	const surplus = free.netRewardAttoEth - settings.securityPoolPolicy.minimumNetRewardAttoEth
-	expect(plan({ bountyAttoEth: surplus }).plan?.netRewardAttoEth).toBe(settings.securityPoolPolicy.minimumNetRewardAttoEth)
-	expect(plan({ bountyAttoEth: surplus + 1n })).toMatchObject({ reason: expect.stringContaining('below the profitability floor') })
+	expect(plan({ settlementCostAttoEth: surplus }).plan?.netRewardAttoEth).toBe(settings.securityPoolPolicy.minimumNetRewardAttoEth)
+	expect(plan({ settlementCostAttoEth: surplus + 1n })).toMatchObject({ reason: expect.stringContaining('below the profitability floor') })
+	// The feed refunds what it does not pay the settler, so a larger bounty only ties up ETH.
+	expect(plan({ bountyAttoEth: unit }).plan?.netRewardAttoEth).toBe(free.netRewardAttoEth)
 	expect(plan({ missingApprovals: 2n }).plan?.netRewardAttoEth).toBe(free.netRewardAttoEth - 2n * settings.strategy.maximumGasCostAttoEth)
 })
 
@@ -41,9 +45,9 @@ test('existing principal never hides a better fully funded takeover', () => {
 	const net = [0n, 1n, 10n, 20n, 40n].map(principal => {
 		observation.snapshot.ownerPrincipalAttoRep = principal * unit
 		observation.snapshot.ownerAccount.freeAttoRep = principal * unit
-		return plan({ bountyAttoEth: (3n * unit) / 10n }).plan?.netRewardAttoEth
+		return plan({ settlementCostAttoEth: (3n * unit) / 10n }).plan?.netRewardAttoEth
 	})
-	expect(net[0]).toBeGreaterThan(unit)
+	expect(net[0]).toBeGreaterThan(unit / 2n)
 	expect(new Set(net).size).toBe(1)
 	// A deposit that falls short by dust takes the slightly smaller repair instead of depositing again.
 	observation.snapshot.ownerPrincipalAttoRep = 0n
@@ -84,4 +88,13 @@ test('only positions whose liquidation the report starts are candidates', () => 
 	target.liquidationStarted = 0n
 	target.owner = observation.snapshot.owner
 	expect(ids(4n * unit)).toEqual([])
+})
+
+test('the reporter fee stops at a tenth of the minimum report', () => {
+	const { reported, plan } = reportScenario()
+	reported.minimumReportRawCollateral = unit
+	// A tenth of a collateral unit at four REP each.
+	expect(plan().plan?.takeover.minimumTakeoverReward).toBe((4n * unit) / 10n)
+	reported.minimumReportRawCollateral = 0n
+	expect(plan().plan).toBeUndefined()
 })

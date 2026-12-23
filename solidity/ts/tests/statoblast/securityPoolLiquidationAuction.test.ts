@@ -1,5 +1,6 @@
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
@@ -28,12 +29,12 @@ describe('Statoblast: linear liquidation auction', () => {
 		)
 	}
 
-	test.each([1n, 1800n, 3600n, 5400n, 7200n])('a severe shortage vests the pledge linearly from a tenth to the whole over two hours (%s seconds)', async elapsed => {
+	test.each([72n, 1800n, 3600n, 5400n, 7200n])('a severe shortage vests the pledge linearly from zero to the whole over two hours (%s seconds)', async elapsed => {
 		const source = await prepare()
 		const started = (await f.client().getBlock()).timestamp
 		await f.getAnvilWindowEthereum().setTime(started + elapsed - 1n)
 		await take(source, 100n * E, 0n)
-		const expected = (105n * E * (7200n + 9n * elapsed)) / 72_000n
+		const expected = (105n * E * elapsed) / 7200n
 		expect((await f.position(source)).rep).toBe(105n * E - expected)
 		expect((await f.position((await f.owner(2)).positionId)).rep).toBe(105n * E + expected)
 	})
@@ -114,7 +115,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		const before = await terms()
 		expect(before[2]).toBeGreaterThan(0n)
 		await settle(id)
-		expect([...(await terms())]).toEqual([before[0], before[1], before[2], before[3] + 1n, before[4]])
+		expect([...(await terms())]).toEqual([before[0], before[1], before[2], before[3] + 1n, ...before.slice(4)])
 		expect((await f.position(id)).commitment).toBe(commitment)
 	})
 
@@ -182,7 +183,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await settle(later)
 		await settle(later)
 		expect((await f.position(later)).commitment).toBe(100n * E)
-		expect([...(await terms())]).toEqual([before[0], before[1], before[2], before[3] + 2n, before[4]])
+		expect([...(await terms())]).toEqual([before[0], before[1], before[2], before[3] + 2n, ...before.slice(4)])
 		expect((await f.position(source)).commitment).toBe(100n * E)
 	})
 
@@ -289,7 +290,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		const peerShare = async () => (await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [second] }))[2]
 		const before = await peerShare()
 		const started = (await f.client().getBlock()).timestamp
-		await f.getAnvilWindowEthereum().setTime(started + 3199n)
+		await f.getAnvilWindowEthereum().setTime(started + 3599n)
 		// Half the principal has vested, so a full transfer would leave 25 units backed.
 		const cut = (before * E) / (75n * E - before)
 		await take(source, E, 0n)
@@ -452,18 +453,18 @@ describe('Statoblast: linear liquidation auction', () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [51n * E] }))
 		await f.price(2n * E)
 		const started = (await f.client().getBlock()).timestamp
-		await f.getAnvilWindowEthereum().setTime(started + 1199n)
-		// 2.1 REP of shortfall vests a quarter of its 4.2 REP maximum after 20 minutes. Taking one
+		await f.getAnvilWindowEthereum().setTime(started + 1799n)
+		// 2.1 REP of shortfall vests a quarter of its 4.2 REP maximum after 30 minutes. Taking one
 		// of the 1.5 units needed for a full repair earns exactly 0.7 REP.
 		await take(source, E, 0n)
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
 		const cut = (49n * E * 2n) / 3n
-		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1200n, (7n * E) / 10n])
+		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1800n, (7n * E) / 10n, zeroAddress, 0n])
 		const first = await f.position(source)
 		expect(first.commitment).toBe(99n * E - cut)
 		expect(105n * E - first.rep).toBe((7n * E) / 10n)
 		await expect(f.deposit(0, 1n)).rejects.toThrow('Liquidation active')
-		await f.getAnvilWindowEthereum().setTime(started + 5199n)
+		await f.getAnvilWindowEthereum().setTime(started + 5399n)
 		// The 0.7 REP gap now vests three quarters of its 1.4 REP maximum. The full repair requires
 		// ceil(1.75 / 2.1) units. The earlier 0.7 REP is already reflected.
 		const requested = (4n * E) / 10n
@@ -596,7 +597,7 @@ describe('Statoblast: linear liquidation auction', () => {
 			const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })
 			const elapsed = (await f.client().getBlock()).timestamp - started
 			expect(paid).toBe(105n * E - current.rep)
-			expect(paid).toBeLessThanOrEqual((105n * E * (7200n + 9n * elapsed)) / 72_000n)
+			expect(paid).toBeLessThanOrEqual((105n * E * elapsed) / 7200n)
 			expect(current.rep + (await f.position((await f.owner(2)).positionId)).rep).toBe(210n * E + 10n)
 		}
 		const remainder = await f.position(source)
@@ -689,7 +690,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		for (const price of [2n * E, 3n * E, 2n * E]) {
 			await f.price(price)
-			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid])
+			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 			expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
 		}

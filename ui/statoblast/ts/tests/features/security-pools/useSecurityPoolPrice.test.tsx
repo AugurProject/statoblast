@@ -209,7 +209,7 @@ test('the wallet returns its OpenOracle balance whatever the current report’s 
 	})
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
 	expect(state.hook.state().report?.state.settled).toBe(false)
-	expect(state.hook.state().balance).toEqual({ collateral: 2n * unit, rep: 4n * unit })
+	expect(state.hook.state().balance).toEqual({ collateral: 2n * unit, rep: 4n * unit, eth: 0n })
 	expect(state.hook.state().withdrawCollateralReason).toBeUndefined()
 	expect(state.hook.state().withdrawRepReason).toBeUndefined()
 	const withdrawTo = parseAbi(['function withdrawTo(address token,uint256 amount,address to) returns (uint256)'])
@@ -227,7 +227,7 @@ test('each token’s return names that token when its balance is empty', async (
 	const state = await setup(f => {
 		f.setHoldings(1n, 5n)
 	})
-	await waitFor(() => expect(state.hook.state().balance).toEqual({ collateral: 0n, rep: 4n }))
+	await waitFor(() => expect(state.hook.state().balance).toEqual({ collateral: 0n, rep: 4n, eth: 0n }))
 	expect(state.hook.state().withdrawCollateralReason).toBe(priceCopy.noTokenFunding('WETH'))
 	expect(state.hook.state().withdrawRepReason).toBeUndefined()
 	state.setHoldings(1n, 1n)
@@ -304,18 +304,25 @@ test('an older report remains readable on a cold open while its RPC reads are un
 	expect(state.requests).toHaveLength(0)
 })
 
-test('settlement can complete OpenOracle above the price-acceptance ceiling', async () => {
+test('settlement waits for the base fee to fall to the ceiling and checks it again before signing', async () => {
+	let setHead = (_blockNumber: bigint, _fee: bigint) => {}
 	const state = await setup(fixture => {
 		fixture.values['pendingReportId'] = 9n
 		fixture.source.setSnapshot(capitalSnapshot({ timestamp: 1_200n }))
+		;({ setHead } = fixture)
 		fixture.setBaseFee(2n)
 	})
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
-	expect(state.hook.state().settleReason).toBeUndefined()
+	expect(state.hook.state().settleReason).toContain('ceiling')
+	setHead(11n, 1n)
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().settleReason).toBeUndefined())
 	await act(() => state.hook.state().settle())
 	const transaction = lastRequest(state.requests)
 	expect(transaction.reviewDescription).toContain('base fee')
 	await expect(transaction.validateBeforeSubmit?.()).resolves.toBeUndefined()
+	setHead(12n, 2n)
+	await expect(transaction.validateBeforeSubmit?.()).rejects.toThrow('ceiling')
 })
 
 test('high-base-fee recovery follows the exact candidate simulation and rechecks before signing', async () => {

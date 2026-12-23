@@ -4,8 +4,13 @@ import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact } from '../../types/contractArtifact'
-import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
+import { encodeFunctionData, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import {
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as commitmentArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+} from '../../types/contractArtifact'
 import { MAX_UINT256, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { ReputationToken_ReputationToken as tokenArtifact } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -94,10 +99,10 @@ describe('Statoblast: report sponsor takeover priority', () => {
 	test.each([
 		{ shortage: 'a small', severe: false, price: (22n * unit) / 10n },
 		{ shortage: 'a severe', severe: true, price: 4n * unit },
-	])('a takeover attached to the report that starts $shortage shortage earns a tenth of the maximum reward', async ({ price, severe }) => {
+	])('a takeover attached to the report that starts $shortage shortage earns the reporter fee at once', async ({ price, severe }) => {
 		const { sponsor, feed, intent } = await prepare(false)
 		const multiplier = await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' })
-		Object.assign(intent, { minimumPrice: price, maximumPrice: price, minimumTakeoverReward: unit })
+		Object.assign(intent, { minimumPrice: price, maximumPrice: price, minimumTakeoverReward: 1n })
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: requestAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, 10n * unit, bounty, MAX_UINT256, operationBatch(intent)], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
@@ -109,9 +114,44 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		const required = ceilDiv(ceilDiv(100n * unit * conservativePrice, unit) * multiplier, 10_000n)
 		const maximumReward = 2n * (required - pledge) < pledge ? 2n * (required - pledge) : pledge
 		expect(maximumReward === pledge).toBe(severe)
-		expect(receiver[0]).toBe(3_000n * unit + maximumReward / 10n)
+		// The report's budget is a tenth of the smallest report it could have posted, so it binds here.
+		const minimumReport = await sponsor.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateral' })
+		const budget = ((minimumReport / 10n) * price) / unit
+		expect(budget).toBeLessThan(maximumReward / 50n)
+		expect(receiver[0]).toBe(3_000n * unit + budget)
 		expect(receiver[1]).toBeGreaterThan(0n)
 	})
+	test('a dispute that corrects the price leaves the reporter fee and bounty refund with the original sponsor', async () => {
+		const { sponsor, feed } = await prepare(false)
+		const disputer = fixture.owner()
+		const bounty = await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, 10n * unit, bounty, MAX_UINT256], value: bounty }))
+		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		const { game, helper } = (await loadOpenOracleEventState(sponsor, report)).latest
+		const oracle = { abi: oracleArtifact.abi, address: getInfraContractAddresses().openOracle }
+		await wrapWeth(disputer, game.currentAmount1 * 3n)
+		await approveToken(disputer, game.token1, oracle.address)
+		await approveToken(disputer, game.token2, oracle.address)
+		const amount1 = (game.currentAmount1 * game.multiplier) / 100n
+		await fixture.base.mockWindow.advanceTime(100n)
+		await writeContractAndWait(disputer, () => disputer.writeContract({ ...oracle, functionName: 'dispute', args: [report, amount1, 4n * amount1, disputer.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), [0n, 0n, 0n, 0n]] }))
+		const disputed = (await loadOpenOracleEventState(sponsor, report)).latest
+		expect(disputed.game.currentReporter).toBe(disputer.account.address)
+		await fixture.base.mockWindow.advanceTime(481n)
+		const ethCredit = (holder: `0x${string}`) => sponsor.readContract({ ...oracle, functionName: 'tokenHolder', args: [holder, zeroAddress] })
+		const disputerCredit = await ethCredit(disputer.account.address)
+		// A direct settlement pays nothing, so the whole bounty shows who is refunded.
+		await openOracleSettle(disputer, report)
+		expect(await sponsor.readContract({ ...feed, functionName: 'lastPrice' })).toBe(4n * unit)
+		expect(await ethCredit(disputer.account.address)).toBe(disputerCredit)
+		expect(await ethCredit(sponsor.account.address)).toBeGreaterThanOrEqual(bounty)
+		const { positionId } = await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })
+		const commitments = await sponsor.readContract({ ...capital(), functionName: 'commitmentIndex' })
+		const terms = await sponsor.readContract({ abi: commitmentArtifact.abi, address: commitments, functionName: 'liquidationTerms', args: [positionId] })
+		expect(terms[5]).toBe(sponsor.account.address)
+		expect(terms[6]).toBeGreaterThan(0n)
+	})
+
 	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'batch', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()

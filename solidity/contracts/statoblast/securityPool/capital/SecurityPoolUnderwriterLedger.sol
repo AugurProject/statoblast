@@ -292,11 +292,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
-	/// report operation, and passes its new acceptance epoch and dispute uncertainty.
+	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's sponsor and that sponsor's fee budget.
 	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty) external onlyPriceFeed {
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty)));
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, reporter, reporterBudgetAttoRep)));
 	}
 
 	// Settlement checkpoints and fees
@@ -549,11 +549,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
 	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers, so it
 	/// leaves matured claims for its fork seal to reserve. It still records the observation, so its liquidation state
-	/// matches a child that forked after activation.
+	/// matches a child that forked after activation. Preparation reports earn no reporter fee.
 	function recordActivationPrice() external onlyForkAuthority {
 		if (!isPriceValid()) return;
 		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
-		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral);
+		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, address(0), 0);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

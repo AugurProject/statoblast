@@ -17,6 +17,11 @@ uint256 constant FEED_SETTLEMENT_CALLBACK_GAS = 4_000_000;
 uint256 constant BASE_SETTLEMENT_GAS_ALLOWANCE = 310_000;
 uint256 constant SETTLEMENT_GAS_BUFFER_BPS = 12_000;
 uint256 constant REWARD_COLLECTION_GAS_ALLOWANCE = 20_000;
+// The settlement payment grows from zero to the whole bounty over this time after a report becomes eligible.
+// A price stays acceptable for at least this long, so the whole bounty is on offer before it expires.
+uint256 constant SETTLEMENT_BOUNTY_RAMP_SECONDS = 5 minutes;
+// A report's sponsor can earn at most this fraction of the minimum report collateral, paid in REP, as a reporter fee.
+uint256 constant REPORTER_FEE_STAKE_DIVISOR = 10;
 // Positive remainder added to the gas-funded public settlement reward.
 uint256 constant REQUEST_BOUNTY_OFFSET_ATTO_ETH = 101;
 uint8 constant OPEN_ORACLE_FLAG_TIME_TYPE = 1 << 0;
@@ -46,7 +51,15 @@ function settlementGasUnits(uint256 callbackGas) pure returns (uint256) {
 	return Math.ceilDiv((callbackGas + callbackGas / 63 + BASE_SETTLEMENT_GAS_ALLOWANCE) * SETTLEMENT_GAS_BUFFER_BPS, 10_000) + REWARD_COLLECTION_GAS_ALLOWANCE;
 }
 
-/// @dev Sponsor-funded settlement reward at `feeAllowance` raw collateral units per gas.
+/// @dev Sponsor-funded settlement reward at `feeAllowance` attoETH per gas, whatever collateral the pool uses.
 function settlementBountyAttoEth(uint256 callbackGas, uint256 feeAllowance) pure returns (uint256) {
 	return settlementGasUnits(callbackGas) * feeAllowance + REQUEST_BOUNTY_OFFSET_ATTO_ETH;
+}
+
+/// @dev Part of `bountyAttoEth` owed to whoever completes a report `elapsed` seconds after it became eligible.
+/// The square keeps early steps small: one 12-second block earns 0.16% and five earn 4%. The first settler
+/// whose gas is covered can act, and the sponsor gets the rest back.
+function settlementPaymentAttoEth(uint256 bountyAttoEth, uint256 elapsed) pure returns (uint256) {
+	uint256 vested = Math.min(elapsed, SETTLEMENT_BOUNTY_RAMP_SECONDS);
+	return Math.mulDiv(bountyAttoEth, vested * vested, SETTLEMENT_BOUNTY_RAMP_SECONDS * SETTLEMENT_BOUNTY_RAMP_SECONDS);
 }
