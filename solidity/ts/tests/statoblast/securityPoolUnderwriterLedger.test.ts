@@ -295,7 +295,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(305n * E)
 	})
 
-	test('partial deposits and stale full deposits cannot interrupt a running auction', async () => {
+	test('only a deposit that restores full backing interrupts a running auction, even after the price expires', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
@@ -311,12 +311,40 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(21n)
 		await expect(deposit(alice, rescue - 1n)).rejects.toThrow('Liquidation active')
 		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationStarted', args: [id] })).toBe(started)
-		await expect(deposit(alice, rescue)).rejects.toThrow('Liquidation active')
-		expect((await position(id)).rep).toBe(105n * E)
+		await deposit(keeper, 1_000n * E)
+		const takeover = await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 1_000n * E)
+		await deposit(alice, rescue)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'isPriceValid' })).toBe(false)
+		expect(await position(id)).toMatchObject({ rep: 105n * E + rescue, commitment: 100n * E })
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+		await expect(writeContractAndWait(keeper, () => keeper.sendTransaction(takeover))).rejects.toThrow('Adverse observation missing')
+		// The expired price protects nothing: a worse report reopens liquidation on a new clock.
+		await price(3n * E)
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationStarted', args: [id] })).toBe((await alice.getBlock()).timestamp)
+	})
+
+	test('an ignored liquidation still costs the whole pledge after the price expires', async () => {
+		await deposit(alice, 105n * E)
+		const id = await authorize(alice, 100n * E)
+		await sellBeforeDecline(100n * E)
+		await price(2n * E, 20)
 		await deposit(keeper, 1_000n * E)
 		await getAnvilWindowEthereum().advanceTime(7201n)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 105n * E, 1_000n * E)))
 		expect((await position(id)).rep).toBe(0n)
+	})
+
+	test('an expired price restores backing but cannot raise the health target', async () => {
+		await deposit(alice, 105n * E)
+		const id = await authorize(alice, 100n * E)
+		await sellBeforeDecline(100n * E)
+		await price(2n * E, 20)
+		await getAnvilWindowEthereum().advanceTime(21n)
+		const recover = (target: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'depositAndSetHealthTarget', args: [200n * E, target] }))
+		await expect(recover(12_000n)).rejects.toThrow('Capital price stale')
+		await recover(10_000n)
+		expect((await position(id)).rep).toBe(305n * E)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
 	test('security pool underbacking blocks pledged withdrawals until another healthy owner supplies capacity', async () => {

@@ -799,7 +799,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			} else {
 				const p = positionOf(m, owner.positionId)
 				if (p.distress !== undefined) {
-					requireModel(priceValid(m) && p.rep + op.amount >= requiredRep(p.k, m.cons, BPS), 'Liquidation active')
+					requireModel(p.rep + op.amount >= requiredRep(p.k, m.cons, BPS), 'Liquidation active')
 					clear(p)
 				}
 				ledgerReplace(m, p.id, p.rep + op.amount, p.k)

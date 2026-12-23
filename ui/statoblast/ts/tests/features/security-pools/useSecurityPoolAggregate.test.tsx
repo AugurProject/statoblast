@@ -556,6 +556,7 @@ test('a fresh full deposit can restore a liquidating position', async () => {
 	const { hook } = await setup(liquidating())
 	await act(() => hook.state().setDepositAmount('0.999999999999999999'))
 	expect(hook.state().fundingReason).toContain('1 REP')
+	expect(hook.state().fundingReason).not.toContain('expired')
 	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositReason).toBeUndefined()
 })
@@ -567,18 +568,28 @@ test('a funded fill still allows a full deposit on the remaining commitment', as
 	expect(hook.state().depositReason).toBeUndefined()
 })
 
-test('a stale price blocks a recovery deposit', async () => {
-	const snapshot = liquidating(false)
-	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n] as const })) })
+test('an expired price still allows a full recovery deposit, but not a higher health target', async () => {
+	const { hook, requests, transport } = await setup(liquidating(false))
+	transport.setSnapshot(liquidating(false))
 	await act(() => {
-		hook.state().setDepositAmount('10')
+		hook.state().setDepositAmount('0.999999999999999999')
+		hook.state().setHealthDepositAmount('0.999999999999999999')
+	})
+	expect(hook.state().depositReason).toContain('1 REP')
+	expect(hook.state().depositReason).toContain('price has expired')
+	expect(hook.state().healthDepositReason).toContain('1 REP')
+	await act(() => {
+		hook.state().setDepositAmount('1')
 		hook.state().setHealthDepositAmount('10')
 	})
-	expect(hook.state().fundingReason).toContain('liquidating')
-	expect(hook.state().healthDepositReason).toContain('liquidating')
-	await expect(hook.state().deposit()).rejects.toThrow('liquidating')
-	await expect(hook.state().depositAndSetHealth()).rejects.toThrow('liquidating')
-	expect(requests).toEqual([])
+	expect(hook.state().depositReason).toBeUndefined()
+	expect(hook.state().healthDepositReason).toBeUndefined()
+	await act(() => hook.state().deposit())
+	const request = requests[0]
+	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
+	await request.validateBeforeSubmit()
+	await act(() => hook.state().setHealthPercent('150'))
+	expect(hook.state().healthDepositReason).toContain('price')
 })
 
 test('a position that enters liquidation during review blocks an already planned deposit', async () => {

@@ -385,8 +385,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// A partial fill is final, but cannot veto recovery of the remaining exposure.
-	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice, uint256 freshOwnerFloor) external onlyUnderwriterLedger {
-		if (_distressObservation(id) != 0) require(freshOwnerFloor != 0 && maxPrice >= Math.max(freshOwnerFloor, liquidationPrices.repairPrice(latestObservationEpoch)), 'Liquidation active');
+	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice, uint256 ownerPriceFloor) external onlyUnderwriterLedger {
+		if (_distressObservation(id) != 0) require(maxPrice >= Math.max(ownerPriceFloor, liquidationPrices.repairPrice(latestObservationEpoch)), 'Liquidation active');
 		_resolveAt(id);
 		_updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
 	}

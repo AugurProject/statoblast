@@ -82,7 +82,6 @@ export function capitalDepositReason(snapshot: SecurityPoolCapitalSnapshot, amou
 	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
 	if (position === undefined) return undefined
 	if (position.liquidationTerms === undefined) return copy.liquidationActive
-	if (!snapshot.priceValid) return copy.recoveryNeedsPrice
 	const needed = requiredSecurityPoolCollateral(snapshot, position.commitment, position.liquidationTerms[1], minimumSecurityPoolHealthFactorBps) - position.rep
-	return (amount ?? 0n) < needed ? copy.recoveryDeposit(needed) : undefined
+	return (amount ?? 0n) < needed ? copy.recoveryDeposit(needed, snapshot.priceValid) : undefined
 }

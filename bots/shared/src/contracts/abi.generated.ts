@@ -3052,7 +3052,7 @@ export const securityPoolCommitmentIndexAbi = [
 			{ name: 'id', type: 'uint96', internalType: 'uint96' },
 			{ name: 'rep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'maxPrice', type: 'uint256', internalType: 'uint256' },
-			{ name: 'freshOwnerFloor', type: 'uint256', internalType: 'uint256' },
+			{ name: 'ownerPriceFloor', type: 'uint256', internalType: 'uint256' },
 		],
 		outputs: [],
 	},
@@ -5376,14 +5376,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x80aacfb6e9eff6e47d51fb81c35acd3d671af5b4ae5cf252a66a7dc76ed2a0f8', runtimeCodeLength: 22311, immutableReferences: { '36559': [{ length: 32, start: 12327 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xfe3b37e1738c826f03e390c7c31d3874005ef8ea0b9abeb03d779bb9248c5348', runtimeCodeLength: 22544, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0xb103e32f1be598b31b8da78c4dc997a4dfbf9a2cccbb8bd5b7b3e1922d0f0d27', runtimeCodeLength: 22282, immutableReferences: { '36559': [{ length: 32, start: 12327 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x550bc372a94445d347bb86e82ce5c2b8ee40293376799da75552fcbe65619ca0', runtimeCodeLength: 22525, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'60144': [
+			'60136': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5412,7 +5412,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x3f241871863a417daaedde65fab698f01b758f1819ee89b6848ed5e2ebe79f8b',
 		runtimeCodeLength: 17993,
 		immutableReferences: {
-			'39344': [
+			'39340': [
 				{ length: 32, start: 472 },
 				{ length: 32, start: 1178 },
 				{ length: 32, start: 5416 },
