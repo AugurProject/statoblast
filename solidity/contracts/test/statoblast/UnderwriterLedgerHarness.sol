@@ -36,6 +36,16 @@ contract UnderwriterLedgerZoltarMock {
 	}
 }
 
+/// @dev Production ledger that can start from demand sold before a price fall used up part of the safety buffer.
+contract UnderwriterLedgerSeededDemand is SecurityPoolUnderwriterLedger {
+	function seedDemand(uint256 demand) external {
+		require(msg.sender == securityPool(), 'Only security pool');
+		_requireOpen();
+		require(demand <= demandRawCollateral || demand <= commitmentIndex.healthyCommitmentForNewDemand(conservativePrice), 'Seeded demand exceeds backing');
+		demandRawCollateral = demand;
+	}
+}
+
 /// @dev Clones the shared capital module implementations the way a security pool does.
 contract UnderwriterLedgerTestComponents {
 	address public immutable capitalImplementation;
@@ -150,6 +160,11 @@ contract UnderwriterLedgerHarness {
 	function setDemandForPurchase(uint256 demand) external {
 		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
 		ledger.setDemandForPurchase(demand);
+	}
+	/// @dev Demand up to the full backing, as left by earlier sales and a later price fall.
+	function seedDemand(uint256 demand) external {
+		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
+		UnderwriterLedgerSeededDemand(address(ledger)).seedDemand(demand);
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();

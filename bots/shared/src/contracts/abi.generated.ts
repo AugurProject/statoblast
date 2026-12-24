@@ -5377,14 +5377,14 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x50060ca49273a903a5692b3954b8c05a03dfbe29ed63a13baf1ec793dc1cac3d', runtimeCodeLength: 22272, immutableReferences: { '36559': [{ length: 32, start: 12327 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x4542aad3ff8bb2ce35c9008dfecfac10676b6cdc3d2d5355a0cc843f11e2d910', runtimeCodeLength: 22671, immutableReferences: {} },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x91eb60001facdfbfb7ea9cf17762f14ef58eb23a4cbdd8bdf6d60d5c5f5f131c', runtimeCodeLength: 22292, immutableReferences: { '36705': [{ length: 32, start: 12327 }] } },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x05217799472376f55df6257566bb12cca5e3e72816bfc50a5637b800da0cb3e1', runtimeCodeLength: 22908, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'60182': [
+			'60408': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5410,10 +5410,10 @@ export const securityPoolRuntimeIdentities = {
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x84940a02dacccb0c04030a0ad784156569699fa9603b84907a32d87a91ce7758', runtimeCodeLength: 15197, immutableReferences: {} },
 	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x9eafb4150ac592bcff46cafee0225e5fa67f27c042d131e49dd09bb90bf16bdb', runtimeCodeLength: 18773, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
-		runtimeCodeHash: '0x3433678fdf0f42b8f869b86f48c30baf3a5fc1c7db62d7201dc095ccb480aad9',
-		runtimeCodeLength: 18020,
+		runtimeCodeHash: '0x72224086a2e674b0839187d7ad06b6be3a7bfb7c0754eec6de2ebd2d8365076d',
+		runtimeCodeLength: 18245,
 		immutableReferences: {
-			'39337': [
+			'39486': [
 				{ length: 32, start: 472 },
 				{ length: 32, start: 1178 },
 				{ length: 32, start: 5443 },

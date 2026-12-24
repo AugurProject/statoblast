@@ -10,6 +10,15 @@ library SecurityPoolCapitalMath {
 	/// @dev Share of a source's maximum payout that repays whoever funded the price report behind its
 	/// reward clock. It is due from the first takeover onwards and is part of the maximum, not an addition.
 	uint256 internal constant REPORTER_FEE_BPS = 200;
+	/// @dev Fall in REP's value that new sales, pledge withdrawals and queued exits must leave the pool able to
+	/// absorb. Takeovers and free cuts use the accepted price, so an ordinary fall stops growth before it starts liquidation.
+	uint256 internal constant SAFETY_BUFFER_BPS = 2_000;
+
+	/// @dev Price of attoREP per collateral unit after REP loses the safety buffer's share of its value. Rounds against the caller.
+	/// Accepted prices are far below the bound of four fifths of the uint256 maximum.
+	function bufferedPrice(uint256 price) internal pure returns (uint256) {
+		return Math.mulDiv(price, SecurityPoolUtils.BPS_DENOMINATOR, SecurityPoolUtils.BPS_DENOMINATOR - SAFETY_BUFFER_BPS, Math.Rounding.Ceil);
+	}
 
 	/// @dev Commitment that `amountAttoRep` backs at price `divisor`, or equivalently the
 	/// highest price at which it backs commitment `divisor`. Both divisions round

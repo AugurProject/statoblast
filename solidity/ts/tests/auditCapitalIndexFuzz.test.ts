@@ -162,13 +162,18 @@ const promote = (m: Model) => {
 	m.currentBatch = m.nextBatch
 	m.nextBatch = ++m.lastBatch
 }
+/** Price after REP loses the 20% safety buffer. */
+const bufferedPrice = (price: bigint) => (price * 5n + 3n) / 4n
+/** Accepted prices stay far below the point where applying the buffer overflows. */
+const exitPrice = (random: Random, wide: boolean) => min(randomPrice(random, wide), MAX_UINT / 2n)
 const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 	let effective = m.currentBatch
 	if (effective === 0n || batchMembers(m, effective).length === 0) effective = batchMembers(m, m.nextBatch).length === 0 ? 0n : m.nextBatch
 	const p = find(m, id)
 	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest' as const, reduction: 0n, ahead: 0n, effective }
 	const reduction = p.k - p.remaining
-	const healthy = eligible(m, price)
+	const buffered = bufferedPrice(price)
+	const healthy = eligible(m, buffered)
 	const spare = max(0n, healthy - demand)
 	const ahead = live(m)
 		.filter(q => q.batch !== 0n && q.order < p.order)
@@ -180,7 +185,7 @@ const preview = (m: Model, id: bigint, price: bigint, demand: bigint) => {
 		if (healthy < demand) return 'DemandExceedsHealthy'
 		if (spare < ahead) return 'EarlierRequests'
 		const total = live(m).reduce((sum, p) => sum + p.k, 0n)
-		return spare - ahead < max(0n, supportAt(p, price) - p.remaining) || total - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
+		return spare - ahead < max(0n, supportAt(p, buffered) - p.remaining) || total - demand < ahead + reduction ? 'InsufficientSpare' : 'Ready'
 	}
 	const status = statusOf()
 	return { status, reduction, ahead, effective }
@@ -509,8 +514,8 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		return { c: 'request', id: p.id, remaining: partial ? (p.k * BigInt(random.int(1001))) / 1000n : 0n, minimum: random.pick([1n, 1n, 1n, 2n, 10n]) }
 	}
 	if (roll < 64) {
-		const capacityAt = price()
-		const healthy = eligible(m, capacityAt)
+		const capacityAt = min(price(), MAX_UINT / 2n)
+		const healthy = eligible(m, random.chance(0.8) ? bufferedPrice(capacityAt) : capacityAt)
 		const demand = random.pick([0n, 0n, healthy, healthy + 1n, (healthy * BigInt(random.int(1001))) / 1000n, (healthy * BigInt(900 + random.int(101))) / 1000n])
 		const targeted = queued.length !== 0 && !random.chance(0.06)
 		return { c: 'tryExecuteReduction', id: targeted ? random.pick(queued).id : anyId(), price: capacityAt, demand }
@@ -765,8 +770,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			const queued = live(m).filter(p => p.batch !== 0n)
 			const probes: Probe[] = []
 			for (let probe = 0; probe < 4 && queued.length !== 0; probe++) {
-				const price = randomPrice(random, wide)
-				const healthy = eligible(m, price)
+				const price = exitPrice(random, wide)
+				const healthy = eligible(m, bufferedPrice(price))
 				probes.push({ id: random.pick(queued).id, price, demand: random.pick([0n, healthy, (healthy * BigInt(random.int(1001))) / 1000n]) })
 			}
 			const a = await read(m.positions.length, prices, probes)

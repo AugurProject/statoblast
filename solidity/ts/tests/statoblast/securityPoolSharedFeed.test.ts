@@ -286,7 +286,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const adversePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
 		const afterAdverse = await capacity()
-		expect(afterAdverse).toBe((200n * unit * unit) / adversePrice - (await demand()))
+		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
+		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
 		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
 		// The latest accepted report restores capacity immediately.

@@ -291,7 +291,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			await action('freeze parent', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [forkTime] })))
 			const child = await fixture.deploy()
 			const childHarness = { abi: harnessArtifact.abi, address: child.address }
-			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [price, Number(forkTime + 1_000_000n)] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [(price * 4n) / 5n, Number(forkTime + 1_000_000n)] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'beginImport' }))
 			const current = await sender.readContract({ ...fixture.commitments, functionName: 'currentBatch' })
 			for (let i = 0; i < expected.length; i++) {

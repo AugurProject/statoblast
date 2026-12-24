@@ -17,7 +17,7 @@ describe('Statoblast: currently backed commitment', () => {
 			await f.deposit(owner, 105n * E)
 			await f.authorize(owner, 100n * E)
 		}
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [150n * E + 1n] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [150n * E + 1n] }))
 		await f.price(2n * E)
 		expect(await backed(2n * E)).toBeGreaterThanOrEqual(150n * E - 2n)
 		expect(await backed(2n * E)).toBeLessThanOrEqual(150n * E)
@@ -34,7 +34,7 @@ describe('Statoblast: currently backed commitment', () => {
 			await f.deposit(owner, owner === 2 ? 210n * E : 105n * E)
 			await f.authorize(owner, 100n * E)
 		}
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [300n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [300n * E] }))
 		await f.price(2n * E)
 		const before = await backed(2n * E)
 		expect(before).toBeGreaterThanOrEqual(200n * E - 1n)
@@ -74,7 +74,7 @@ describe('Statoblast: currently backed commitment', () => {
 			await f.deposit(owner, rep * E)
 			await f.authorize(owner, 100n * E)
 		}
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [300n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [300n * E] }))
 		await credit(300n * E)
 		await f.price(2n * E)
 		await credit(300n * E)

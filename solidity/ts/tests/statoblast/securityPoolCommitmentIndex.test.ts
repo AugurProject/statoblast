@@ -31,6 +31,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'credit', args: [eth] }))
 	// Simulate each owner's independent claim in this accounting-only harness.
 	// The custody-ledger tests separately enforce real owner authorization.
+	// Exits are checked after REP loses the 20% safety buffer. Tests here name the coverage price an exit is checked at.
+	const acceptedPrice = (coveragePrice: bigint) => (coveragePrice * 4n) / 5n
 	const tryExecuteReduction = async (price: bigint, demand: bigint) => {
 		const count = await client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 		const pending = []
@@ -44,14 +46,14 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		})
 		let hash
 		for (const entry of pending) {
-			const preview = await client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [entry.id, price, demand] })
+			const preview = await client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [entry.id, acceptedPrice(price), demand] })
 			if (preview.status === 5n) hash = await tryExecutePositionReduction(entry.id, price, demand)
 		}
 		if (hash !== undefined) return hash
 		const first = pending[0]
 		return first === undefined ? writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecuteReduction', args: [price, demand] })) : tryExecutePositionReduction(first.id, price, demand)
 	}
-	const tryExecutePositionReduction = (id: bigint, price: bigint, demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [id, price, demand] }))
+	const tryExecutePositionReduction = (id: bigint, price: bigint, demand: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'tryExecutePositionReduction', args: [id, acceptedPrice(price), demand] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'claim', args: [id] }))
 	const split = async (id: bigint, rep: bigint, commitment: bigint, oldPrice: bigint, newPrice: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToNewPosition', args: [id, owner(2), rep, commitment, oldPrice, newPrice, 0n] }))
@@ -195,7 +197,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await requestPartial(id, 40n)
 		// At twice the initial price, 50 of 100 units remain backed. The
 		// requested reduction removes 60 nominal units and 10 backed units.
-		const preview = (demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, 2n * unit, demand] })
+		const preview = (demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, acceptedPrice(2n * unit), demand] })
 		expect(await preview(41n)).toMatchObject({ status: 4n, healthyCommitment: 50n, spareCommitment: 9n, commitmentReduction: 60n })
 		expect(await preview(40n)).toMatchObject({ status: 5n, healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 60n })
 		expect(await account(id)).toMatchObject({ commitment: 100n, targetCommitment: 40n })
@@ -640,7 +642,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await requestPartial(source, 70n)
 		await requestPartial(receiver, 20n)
 		await request(waiting)
-		const preview = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, 20n, 0n] })
+		const preview = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, acceptedPrice(20n), 0n] })
 		expect((await preview(waiting)).queuedAheadCommitment).toBe(60n)
 
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'transferToExistingPosition', args: [source, receiver, 600n, 60n, 20n, 20n, 0n] }))

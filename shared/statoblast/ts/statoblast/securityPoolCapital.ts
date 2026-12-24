@@ -6,6 +6,8 @@ import type { SecurityPoolReporterBudget } from './securityPoolTakeover.js'
 import { decodeAddress, decodeBool, decodeFields, decodeUint } from './securityPoolDecoding.js'
 
 export const minimumSecurityPoolHealthFactorBps = 10_000n
+/** Fall in REP's value that new sales, pledge withdrawals and queued exits must leave the pool able to absorb. */
+export const securityPoolSafetyBufferBps = 2_000n
 
 function minimumHealthMessage() {
 	return `Health target must be at least ${formatUnits(minimumSecurityPoolHealthFactorBps, 2)}%.`

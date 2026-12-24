@@ -256,7 +256,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		const capacity = () => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'remainingActiveCapacity' })
-		expect(await capacity()).toBe(100n * E)
+		expect(await capacity()).toBe(80n * E)
 		const forkTime = (await alice.getBlock()).timestamp
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
 		expect(await capacity()).toBe(0n)
@@ -445,8 +445,10 @@ describe('Statoblast: individual shared-custody capital', () => {
 		// The targeted cut covers only the 100-unit deficit. The already
 		// authorized reduction keeps its target and can now execute normally.
 		expect(await position(id)).toMatchObject({ commitment: 100n * E - 100n, targetCommitment: 100n * E - minimumK, rep: 105n * E })
+		// The exit also has to leave the pool its safety buffer.
+		await deposit(alice, 27n * E)
 		await setCommitment(alice, 100n * E - minimumK)
-		expect(await position(id)).toMatchObject({ commitment: 100n * E - minimumK, targetCommitment: 0n, rep: 105n * E })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E - minimumK, targetCommitment: 0n, rep: 132n * E })
 		expect((await account(keeper)).feesRawCollateral).toBe(0n)
 	})
 

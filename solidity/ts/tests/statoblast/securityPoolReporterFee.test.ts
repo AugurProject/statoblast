@@ -16,7 +16,7 @@ describe('Statoblast: reporter fee', () => {
 	const f = useCapitalTestFixture()
 	const address = (offset: number) => f.client(offset).account.address
 	const reportedBy = (offset: number, budget: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setReporter', args: [address(offset), budget] }))
-	const setDemand = (demand: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [demand] }))
+	const setDemand = (demand: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [demand] }))
 	/** Every source pledges 105 REP to 100 collateral, so a price of 2 makes the whole pledge the maximum payout. */
 	const prepare = async (budget: bigint, { reporter = REPORTER, sources = [SOURCE] } = {}) => {
 		await f.fundOwners()

@@ -125,6 +125,9 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev These owner operations run after the ledger checkpoints old income.
+	/// Free principal always leaves. Pledged principal may leave if the position still covers its own commitment one safety
+	/// buffer beyond the price, because then the pool's buffer is unchanged. Otherwise the pool must keep its buffer after
+	/// the withdrawal and every queued reduction, so a withdrawal cannot jump the exit queue.
 	function withdrawPrincipal(address ownerAddress, uint256 amount, address recipient) external onlyDelegateCall {
 		require(recipient != address(0) && recipient != address(this) && amount > 0, 'Invalid capital withdrawal');
 		_creditOwner(ownerAddress);
@@ -144,6 +147,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
 			// A zero commitment prices at the maximum, so it also clears the liquidation.
 			_replaceOwnerPosition(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
+			uint256 bufferedPrice = CapitalMath.bufferedPrice(conservativePrice);
+			require(maxPrice >= bufferedPrice || (position.batch == 0 && commitmentIndex.healthyCommitmentForNewDemand(bufferedPrice) >= demandRawCollateral), 'Withdrawal uses safety buffer');
 		}
 		repToken().safeTransfer(recipient, amount);
 		emit PrincipalWithdrawn(ownerAddress, recipient, amount);

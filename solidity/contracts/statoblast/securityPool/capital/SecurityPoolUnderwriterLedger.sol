@@ -95,7 +95,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
 	}
 
-	/// @notice Unused active commitment at the last accepted conservative price, including after that price expires.
+	/// @notice Active commitment that can still be sold while leaving the safety buffer, at the last accepted conservative price even after it expires.
 	/// @dev Read the live index so purchases, redemptions and queued reductions
 	/// change capacity between price observations without a second cached balance.
 	function remainingActiveCapacity() external view returns (uint256) {
@@ -104,7 +104,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(conservativePrice);
+		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(CapitalMath.bufferedPrice(conservativePrice));
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
 	}
 
@@ -271,7 +271,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
-	/// increase consumes active capacity, measured at the last accepted conservative price even after it expires.
+	/// increase consumes active capacity, measured one safety buffer beyond the last accepted conservative price even after it expires.
 	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.
 		_requireOpen();
@@ -305,7 +305,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.KeepPending);
 	}
 
-	/// @notice End a liquidation by removing the position's uncovered commitment while the pool covers demand.
+	/// @notice Remove a liquidating position's uncovered commitment while the pool covers demand. This ends the liquidation,
+	/// unless the REP backs less than the minimum. Then a queued partial reduction is cut to its target and the rest stays in liquidation.
 	/// @dev The cut is permanent and the pool does not need it, so it is the owner's choice. A queued
 	/// position already asked to shrink, and its reservation holds back later exits, so anyone may cut
 	/// it at the fresh price that executing its reduction needs. Unclaimed auction lots are claimed first.

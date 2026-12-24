@@ -1,6 +1,7 @@
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
-import { minimumSecurityPoolHealthFactorBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
+const safetyBuffer = `${formatUnits(securityPoolSafetyBufferBps, 2)}%`
 export const withdrawableRep = 'Withdrawable REP'
 export const principalRep = 'Your REP deposited'
 export const commitment = 'Your commitment'
@@ -22,7 +23,7 @@ export const approving = 'Approving REP…'
 export const repAmount = 'REP amount'
 export const withdraw = 'Withdraw REP'
 export const withdrawing = 'Withdrawing REP…'
-export const withdrawHint = 'With a fresh REP price and enough backing for demand, you can withdraw pledged REP above your health target.'
+export const withdrawHint = (queued: boolean) => `With a fresh REP price and enough backing for demand, you can withdraw pledged REP above your health target. If REP then falls ${safetyBuffer}, ${queued ? '' : 'the pool must still cover demand or '}your own position must stay fully backed.`
 export const authorize = 'Authorize commitment'
 export const authorizing = 'Authorizing commitment…'
 export const health = 'Your health target (%)'
@@ -76,10 +77,10 @@ export const reductionPreviewClosed = 'Universe closed to commitment reductions'
 export const reductionPreviewStatus = {
 	'no-request': 'No pending reduction',
 	'imports-open': 'Branch preparation in progress',
-	'demand-exceeds-healthy': 'Capacity in use exceeds available backing',
+	'demand-exceeds-healthy': `Exits wait until the pool’s backing could absorb a ${safetyBuffer} fall in REP.`,
 	'earlier-requests': 'Capacity reserved for earlier reductions',
 	liquidating: 'Liquidation in progress',
-	'insufficient-spare': 'The pool needs enough backing for demand and earlier exits before it can release this reduction.',
+	'insufficient-spare': `The pool needs enough backing for demand, earlier exits and a ${safetyBuffer} fall in REP before it can release this reduction.`,
 	ready: 'Enough free capacity now',
 }
 export const reductionWaits = 'The reduction waits for free capacity in queue order.'
@@ -160,9 +161,9 @@ export const useReduceCommitment = 'Queue a reduction to lower an existing commi
 export const commitmentBelowHealthTarget = 'Collateral is below your saved health target.'
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
-export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
+export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the pool’s ${safetyBuffer} safety buffer needs it.`
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
-export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand and earlier exits.'
+export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
 export const auctionInProgress = 'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
 
 export const smallWithdrawal = '< 0.0001 REP'
@@ -170,6 +171,7 @@ export const currentBacking = 'Current backing'
 export const availableForSales = 'Available for new sales'
 export const salesNeedPrice = 'New sales open after the first accepted REP price.'
 export const capacityUsesLastPrice = 'Capacity uses the last accepted REP price until a new report settles.'
+export const salesKeepBuffer = `New sales must leave enough backing for a ${safetyBuffer} fall in REP.`
 export const stressTitle = 'What if REP falls?'
 export const stressPriceRequired = 'Refresh the pool with a current REP price to compare scenarios.'
 export const stressLoading = 'Checking pool backing…'
@@ -182,7 +184,7 @@ export const stressDemand = 'Demand'
 export const stressBacking = 'Backing after drop'
 export const stressGap = 'Uncovered demand'
 export const stressHeadroom = 'Spare after queued exits'
-export const stressLimits = 'Spare backing excludes queued reductions. New purchases must also pass the price report and cash checks.'
+export const stressLimits = `Spare backing excludes queued reductions. New purchases must also keep the ${safetyBuffer} safety buffer and pass the price report and cash checks.`
 export const stressCovered = 'Backing would cover current demand at this price. Individual positions could still enter liquidation.'
 export const stressPlan = (drop: number) => `One way to cover the gap after a ${drop}% drop`
 export const stressExtraRep = 'Additional REP to deposit'

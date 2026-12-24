@@ -81,7 +81,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 		await deposit(alice, 1n)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, rep: 105n * E + 1n })
-		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E + 1n, 100n * E, 1n])
+		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([105n * E + 1n, 100n * E, 0n])
 	})
 
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {

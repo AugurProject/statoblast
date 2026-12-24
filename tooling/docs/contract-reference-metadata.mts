@@ -42,6 +42,6 @@ export const contractPagesDirectory = 'docs/reference/contracts'
 export function contractPageOutputPath(contractName: string): string {
 	return `${contractPagesDirectory}/${contractName.toLowerCase()}.html`
 }
-export const expectedProductionSoliditySourceFingerprint = 'e736cd9296cf365f29b8c3c7300324dcedf199bd58a9203973eafd2273798ea9'
+export const expectedProductionSoliditySourceFingerprint = '88b4589b8a386610806eb8de96dcda6f1a28ac8dd674262d4e97a607fd72bdca'
 
 export const contractReferences: ContractReference[] = [...coreContractReferences, questionLedgerContractReference, questionForkerContractReference, ...forkEscalationContractReferences, ...oracleMarketContractReferences]

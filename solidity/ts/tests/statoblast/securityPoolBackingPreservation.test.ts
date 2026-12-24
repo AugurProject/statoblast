@@ -12,7 +12,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		await f.deposit(1, 105n * E)
 		await f.authorize(1, 100n * E)
 		await f.deposit(2, 500n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [200n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [200n * E] }))
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(1800n)
 		return source
@@ -50,7 +50,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 		await f.deposit(0, 210n * E)
 		const source = await f.authorize(0, 100n * E)
 		await f.deposit(2, 500n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [100n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [100n * E] }))
 		// Fair 2.08 stays inside the existing liquidation buffer. The +1.05%
 		// report crosses it: auction ownership transfers remain oracle-dependent.
 		await f.price((208n * E) / 100n)
@@ -98,7 +98,7 @@ describe('Statoblast: distress repair preserves pledged backing', () => {
 
 	test('a demand drop immediately shares spare across remaining deficits', async () => {
 		const source = await prepare()
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [190n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [190n * E] }))
 		const cut = (await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))[2]
 		expect(cut).toBe(5n * E - 1n)
 		const keeper = f.client(2)

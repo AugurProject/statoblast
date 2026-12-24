@@ -10,7 +10,7 @@ describe('audit: a target restored by removing unbacked commitment no longer blo
 	const alice = 0
 	const bob = 1
 	const keeper = 2
-	const setDemandForPurchase = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [amount] }))
+	const setDemandForPurchase = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'seedDemand', args: [amount] }))
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
 	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })

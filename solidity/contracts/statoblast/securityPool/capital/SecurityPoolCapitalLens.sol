@@ -8,6 +8,7 @@ import { SecurityPoolCollateralCustody } from '../settlement/SecurityPoolCollate
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 
@@ -134,9 +135,28 @@ contract SecurityPoolCapitalLens {
 		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return result;
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = result.commitment;
-		if (position.batch != 0 && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;
-		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, result.ownerConservativePrice, host.securityMultiplierBps(), target);
+		bool queued = position.batch != 0;
+		if (queued && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) {
+			withdrawalCommitment = position.targetCommitment;
+			queued = false;
+		}
+		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, result.ownerConservativePrice, host.securityMultiplierBps(), target), _bufferedRep(host, index, position.rep, withdrawalCommitment, queued));
 		if (position.rep > required) result.withdrawable += position.rep - required;
+	}
+	/// @dev Pledge that must stay so a withdrawal leaves the safety buffer; see the ledger's withdrawPrincipal. An owner may
+	/// use the pool's spare buffer unless its own reduction stays queued. Two raw units cover the pool's
+	/// rounding. With nothing to spare, even the rounding dust of a partly covered pledge must stay.
+	function _bufferedRep(SecurityPoolUnderwriterLedger host, SecurityPoolCommitmentIndex index, uint256 rep, uint256 commitment, bool queued) private view returns (uint256) {
+		uint256 price = CapitalMath.bufferedPrice(host.conservativePrice());
+		uint256 multiplier = host.securityMultiplierBps();
+		uint256 retained = commitment;
+		uint256 capacity = index.healthyCommitmentForNewDemand(price);
+		uint256 demand = host.demandRawCollateral();
+		if (!queued && (capacity > demand || demand == 0)) {
+			uint256 backed = Math.min(commitment, CapitalMath.repBackedAmount(rep, multiplier, price));
+			retained = Math.saturatingSub(backed, Math.saturatingSub(capacity - demand, 2));
+		}
+		return CapitalMath.requiredRepOf(retained, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR);
 	}
 	/// @notice Original principal and commitment per winning bid. Claimed bids retain
 	/// that allocation and report zero earnedRawCollateral and liquidationStarted.

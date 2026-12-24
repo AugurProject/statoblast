@@ -1324,7 +1324,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">queued reductions</a>. They cannot count backing needed for those reductions. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
+							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">queued reductions</a>. They cannot count backing needed for those reductions. Neither a purchase, a withdrawal of pledged REP nor a completed reduction can take backing that live demand needs once REP loses the <a href="../explanation/liquidations.html#safety-buffer">safety buffer’s</a> 20%. Such an action also cannot leave demand short at the accepted conservative price.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1337,7 +1337,9 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a
+										>,
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSafetyBuffer.test.ts"><code>securityPoolSafetyBuffer.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>

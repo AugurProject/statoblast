@@ -52,6 +52,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			let unassigned = 0n
 			const live = () => entries.filter(entry => entry.commitment !== 0n)
 			const healthy = () => live().filter(entry => entry.price >= price)
+			// Exits are measured after REP loses the 20% safety buffer.
+			const bufferedPrice = () => (price * 5n + 3n) / 4n
+			const buffered = () => live().filter(entry => entry.price >= bufferedPrice())
 			const queued = () =>
 				live()
 					.filter(entry => entry.batch !== 0n)
@@ -85,7 +88,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
 				if (target !== undefined) promote()
-				const eligible = sum(healthy(), entry => entry.commitment)
+				const eligible = sum(buffered(), entry => entry.commitment)
 				if (eligible < demand) return
 				const available = eligible - demand
 				if (target !== undefined) {
@@ -94,7 +97,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (!liquidating(target, demand, eligible) && available >= ahead + (target.price >= price ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
+					if (!liquidating(target, demand, eligible) && available >= ahead + (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
 					return
 				}
 			}
@@ -161,7 +164,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						let demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
 						if (target !== undefined) {
-							const eligible = sum(healthy(), entry => entry.commitment)
+							const eligible = sum(buffered(), entry => entry.commitment)
 							const ahead = sum(
 								queued().filter(entry => entry.order < target.order),
 								entry => entry.commitment - entry.remaining,
@@ -174,7 +177,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							if (liquidating(target, demand, eligible)) status = 6n
 							else if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
-							else if ((target.price >= price && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
+							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
 							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({
 								status,
 								healthyCommitment: eligible,

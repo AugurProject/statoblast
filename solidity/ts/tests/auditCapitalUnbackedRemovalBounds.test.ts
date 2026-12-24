@@ -18,7 +18,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 	const keeper = 2
 	const MINIMUM = 10n ** 15n
 	const admin = () => fixture.client()
-	const harnessWrite = (functionName: 'setPriceError' | 'setDemandForPurchase', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
+	const harnessWrite = (functionName: 'setPriceError' | 'seedDemand', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
 	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
@@ -34,7 +34,7 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		const required = await admin().readContract({ ...fixture.capital, functionName: 'requiredRep', args: [commitment, 10_000n] })
 		await fixture.deposit(bob, required)
 		const id = await fixture.authorize(bob, commitment)
-		await harnessWrite('setDemandForPurchase', demand)
+		await harnessWrite('seedDemand', demand)
 		await fixture.price(price)
 		const supported = (((required * 10_000n) / 10_500n) * E) / price
 		expect(await started(id)).toBeGreaterThan(0n)

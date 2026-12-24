@@ -123,7 +123,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
-		const label = ['No pending reduction', 'Child preparation in progress', 'Demand exceeds healthy capacity', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
+		const label = ['No pending reduction', 'Child preparation in progress', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
 		if (label === undefined) throw new Error('Invalid reduction preview status')
 		reductionStatus = label
 	}

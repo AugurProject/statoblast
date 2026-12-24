@@ -401,7 +401,7 @@ test('reduction service stays disabled while the owner request lacks capacity', 
 		})),
 	}
 	const { hook, requests } = await setup(snapshot)
-	expect(hook.state().serveReason).toBe('The pool needs enough backing for demand and earlier exits before it can release this reduction.')
+	expect(hook.state().serveReason).toBe('The pool needs enough backing for demand, earlier exits and a 20% fall in REP before it can release this reduction.')
 	expect(() => act(() => hook.state().serve())).toThrow(hook.state().serveReason)
 	expect(requests).toHaveLength(0)
 })

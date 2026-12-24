@@ -152,6 +152,7 @@ export {
 	loadSecurityPoolUnclaimedRepairAuctionBids,
 	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
+	securityPoolSafetyBufferBps,
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'

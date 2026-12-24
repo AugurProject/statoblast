@@ -2,6 +2,7 @@ import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCap
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { createRandom, randomAmount, type Random } from './auditFuzzRandom'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -35,6 +36,7 @@ import {
 	WAD,
 	abs,
 	applyModel,
+	bufferedPrice,
 	ceilDiv,
 	checkpoint,
 	collateral,
@@ -80,33 +82,6 @@ import {
 
 // ---------------------------------------------------------------- deterministic generator
 
-type Random = { next: () => number; int: (bound: number) => number; chance: (probability: number) => boolean; pick: <T>(values: readonly T[]) => T }
-const createRandom = (seed: number): Random => {
-	let state = (seed * 0x9e3779b1 + 0x7f4a7c15) >>> 0
-	const next = () => {
-		state = (state + 0x6d2b79f5) >>> 0
-		let value = state
-		value = Math.imul(value ^ (value >>> 15), value | 1)
-		value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-		return (value ^ (value >>> 14)) >>> 0
-	}
-	const int = (bound: number) => next() % bound
-	return {
-		next,
-		int,
-		chance: probability => next() / 4294967296 < probability,
-		pick: values => {
-			const value = values[int(values.length)]
-			if (value === undefined) throw new Error('Empty random choice')
-			return value
-		},
-	}
-}
-/** Log-uniform amount between 10^low and 10^high with random low-order digits. */
-const randomAmount = (random: Random, low: number, high: number) => {
-	const exponent = BigInt(low + random.int(high - low + 1))
-	return 10n ** exponent * BigInt(1 + random.int(9)) + (random.chance(0.5) ? BigInt(random.int(1_000_000)) : 0n)
-}
 /** Largest commitment the owner's whole principal backs at its target and the conservative price. */
 const maximumCommitment = (m: Model, rep: bigint, health: bigint) => {
 	if (m.cons === 0n) return 0n
@@ -146,7 +121,7 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 	if (distressed.length === 0 && random.chance(0.85)) {
 		if (m.accepted === 0n || !priceValid(m)) return generatePrice(m, random)
 		const capacity = eligibleActive(m, m.cons)
-		if (m.demand < capacity) return { c: 'demand', value: capacity }
+		if (m.demand < capacity) return { c: 'seedDemand', value: capacity }
 		return { c: 'price', price: (m.accepted * BigInt(1050 + random.int(1500))) / 1000n, until: m.now + 1n + random.pick([HOUR, 3n * DAY, 30n * DAY]) }
 	}
 	const candidates = distressed.length !== 0 && random.chance(0.9) ? distressed : m.positions
@@ -256,13 +231,13 @@ const generateWithdraw = (m: Model, random: Random, o: number, owners: number): 
 	return { c: 'withdraw', o, amount, to }
 }
 const generateDemand = (m: Model, random: Random): Operation => {
-	const capacity = eligibleActive(m, m.cons)
+	const capacity = eligibleActive(m, bufferedPrice(m.cons))
 	const mode = random.int(12)
 	if (mode < 1) return { c: 'demand', value: max(m.demand, (capacity * BigInt(1 + random.int(1000))) / 1000n) }
 	if (mode < 3) return { c: 'demand', value: max(m.demand, (capacity * BigInt(900 + random.int(101))) / 1000n) }
 	if (mode < 5) return { c: 'demand', value: max(m.demand, capacity) }
 	if (mode === 5) return { c: 'demand', value: max(m.demand, capacity) + 1n }
-	if (mode < 8) return { c: 'demand', value: max(m.demand, eligibleActive(m, m.cons)) }
+	if (mode < 8) return { c: 'seedDemand', value: max(m.demand, eligibleActive(m, m.cons)) }
 	if (mode === 8 || mode === 9) {
 		const value = mode === 8 ? (m.demand * BigInt(500 + random.int(500))) / 1000n : m.demand - min(m.demand, MINC * BigInt(random.int(50)))
 		return { c: 'holdingFees', value, earned: min(m.demand - value, randomAmount(random, 3, 15)) }
@@ -292,8 +267,9 @@ const bootstrap = (m: Model, random: Random, owners: number, position: number): 
 		if (ceiling < MINC || (p !== undefined && p.batch !== 0n) || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
 		return { c: 'commit', o: position, value: max(MINC, (ceiling * BigInt(300 + random.int(701))) / 1000n) }
 	}
-	const capacity = eligibleActive(m, m.cons)
-	return { c: 'demand', value: max(m.demand, random.chance(0.5) ? capacity : (capacity * BigInt(900 + random.int(101))) / 1000n) }
+	const seed = random.chance(0.5)
+	const capacity = eligibleActive(m, seed ? m.cons : bufferedPrice(m.cons))
+	return { c: seed ? 'seedDemand' : 'demand', value: max(m.demand, random.chance(0.5) ? capacity : (capacity * BigInt(900 + random.int(101))) / 1000n) }
 }
 type Plan = { next: ((m: Model) => Operation) | undefined }
 const generate = (m: Model, random: Random, owners: number, plan: Plan): Operation => {
@@ -487,6 +463,8 @@ const KNOWN_REVERTS = [
 	'Position is not live',
 	'Claim an individual repair auction bid',
 	'Healthy commitment insufficient',
+	'Seeded demand exceeds backing',
+	'Withdrawal uses safety buffer',
 	'Cannot increase demand during release',
 	'Invalid capital price',
 	'Fork price already frozen',
@@ -637,6 +615,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'settleHoldingFees', args: [op.value] }), op.earned)]
 			case 'demand':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'setDemandForPurchase', args: [op.value] }))]
+			case 'seedDemand':
+				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'seedDemand', args: [op.value] }))]
 			case 'syncDemand':
 				// The harness has no wrapper; the impersonated security pool calls the ledger directly.
 				return [{ from: harness, to: ledger, data: encodeFunctionData({ abi: capitalAbi, functionName: 'reduceDemandTo', args: [op.value] }) }]
@@ -813,6 +793,17 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			cached(`index.eligibleActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [conservative] })),
 			first,
 		)
+		const buffered = bufferedPrice(conservative)
+		const bufferedCommitment = add(
+			index,
+			cached(`index.buffered.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [buffered] })),
+			first,
+		)
+		const bufferedForNewDemand = add(
+			index,
+			cached(`index.bufferedActive.${conservative}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [buffered] })),
+			first,
+		)
 		const outstandingRawCollateral = feeScalar('outstandingRawCollateral')
 		const releasedThrough = feeScalar('releasedThrough')
 		const supply = add(
@@ -881,6 +872,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			lastPositionId: lastPositionId(),
 			healthyCommitment: healthyCommitment(),
 			healthyCommitmentForNewDemand: healthyCommitmentForNewDemand(),
+			bufferedCommitment: bufferedCommitment(),
+			bufferedForNewDemand: bufferedForNewDemand(),
 			outstandingRawCollateral: outstandingRawCollateral(),
 			pendingBurn: pendingBurn(),
 			releasedThrough: releasedThrough(),
@@ -1110,10 +1103,11 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 		const shortfallAfter = after.demand > after.healthyCommitment ? after.demand - after.healthyCommitment : 0n
 		if (shortfallAfter > shortfallBefore) issues.push(`SOLVENCY.shortfall: ${op.c} grew the healthy shortfall from ${shortfallBefore} to ${shortfallAfter}`)
 	}
-	if (op.c === 'demand' && after.demand > before.demand && after.demand > after.healthyCommitmentForNewDemand) issues.push(`SOLVENCY.sale: demand ${after.demand} exceeds capacity at the last accepted price`)
+	if (op.c === 'demand' && after.demand > before.demand && after.demand > after.bufferedForNewDemand) issues.push(`SOLVENCY.sale: demand ${after.demand} exceeds buffered capacity at the last accepted price`)
 	if (op.c === 'withdraw' || op.c === 'commit' || op.c === 'tryExecuteReduction') {
 		const floor = min(before.healthyCommitment, before.demand)
 		if (after.healthyCommitment < floor) issues.push(`SOLVENCY.exit: ${op.c} left backing ${after.healthyCommitment} below ${floor}`)
+		if (op.c !== 'commit' && after.bufferedCommitment < min(before.bufferedCommitment, before.demand)) issues.push(`SOLVENCY.buffer: ${op.c} left buffered backing ${after.bufferedCommitment}, was ${before.bufferedCommitment} for demand ${before.demand}`)
 	}
 	// Checkpoints and reports never alter commitments. An explicit cut or reduction
 	// can only affect the specified position, even when it cannot be settled.
@@ -1217,22 +1211,25 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			}
 		}
 	}
-	// An unpaid cut restores the position in full.
+	// An unpaid cut restores the position in full, or completes a queued reduction whose target is already underbacked.
 	if (op.c === 'settleFreeCut') {
 		const slot = Number(op.id) - 1
 		const original = before.accounts[slot]
 		const restored = after.accounts[slot]
 		const price = before.repairPrices[slot]
-		if (original !== undefined && restored !== undefined && restored.commitment !== original.commitment) {
+		if (original !== undefined && restored !== undefined && restored.commitment !== original.commitment && !(original.targetCommitment !== 0n && restored.commitment === original.targetCommitment && after.healthyCommitment >= before.healthyCommitment)) {
 			if (!price || restored.maxHealthyPrice < price) issues.push(`CUT.restored: position ${op.id} is below its current repair price`)
 			if (after.startedAt[slot] !== 0n) issues.push(`CUT.restored: original auction for ${op.id} is still open`)
 		}
 	}
-	// (a)(b) the withdrawable view is exact: more than it reports never leaves the ledger.
+	// (a)(b) more than the withdrawable view reports never leaves the ledger. Where the safety buffer binds, the view
+	// keeps two raw units for rounding and ignores spare that a queued reduction frees as it executes.
 	// Unclaimed lots are outside both the view and the account, so the view is exact for bidders too.
 	if (op.c === 'withdraw') {
 		const view = before.collaterals[op.o]?.[2] ?? 0n
-		if (op.amount > view) issues.push(`WITHDRAW.exceeds[${op.o}]: paid ${op.amount} above the reported withdrawable ${view}`)
+		const position = before.accounts[Number(before.stored[op.o]?.positionId ?? 0n) - 1]
+		const roundingRep = (4n * bufferedPrice(before.conservative)) / WAD + 4n
+		if (op.amount > view + roundingRep && (position === undefined || position.batch === 0n)) issues.push(`WITHDRAW.exceeds[${op.o}]: paid ${op.amount} above the reported withdrawable ${view}`)
 	}
 	return issues
 }

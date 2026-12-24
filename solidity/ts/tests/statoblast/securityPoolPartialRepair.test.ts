@@ -12,7 +12,7 @@ const VESTING = 7200n
 
 describe('Statoblast: partial repair deposits', () => {
 	const f = useCapitalTestFixture()
-	const setDemand = (demand: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [demand] }))
+	const setDemand = (demand: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [demand] }))
 	/** The owner pledges 105 REP to 100 collateral, and the reported price sets how severe the shortage is. */
 	const prepare = async (price: bigint, demand = 100n * E) => {
 		await f.fundOwners()

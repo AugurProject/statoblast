@@ -267,17 +267,26 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @notice Cut one liquidating position to its supported commitment while the pool covers demand.
+	/// A queued position whose REP backs less than the minimum is cut to its requested target instead and stays in liquidation.
 	/// @dev The ledger decides who may ask. It never passes the unclaimed auction position, whose lots are claimed first.
 	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed) {
-		if (_distressObservation(id) == 0) return 0;
+		uint64 epoch = _distressObservation(id);
+		if (epoch == 0) return 0;
 		Node storage leaf = nodes[positions[id].node];
 		uint256 price = liquidationPrices.repairPrice(latestObservationEpoch);
 		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, backingMultiplierBps, price);
-		if (supported < minimumPosition || supported >= leaf.commitment) return 0;
-		if (healthyCommitment(price) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
-		removed = leaf.commitment - supported;
-		_resolveAt(id);
-		_applyCut(id, supported, backingMultiplierBps);
+		if (supported >= leaf.commitment || healthyCommitment(price) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
+		uint256 remaining = supported;
+		if (supported < minimumPosition) {
+			// The target exceeds the backing, so this frees the queue without costing the pool any backing.
+			remaining = leaf.targetCommitment;
+			if (remaining <= supported) return 0;
+			_pin(id, epoch);
+		} else {
+			_resolveAt(id);
+		}
+		removed = leaf.commitment - remaining;
+		_applyCut(id, remaining, backingMultiplierBps);
 	}
 
 	/// @dev A changed position has a pinned trigger or starts looking after
@@ -528,6 +537,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Exact current-state readiness for executing a specific reduction in full.
 	/// @dev The ledger may checkpoint matured demand before execution. Price
 	/// freshness and ledger freeze/import authorization remain its responsibility.
+	/// Exits must leave the safety buffer, so coverage is measured one buffer beyond `conservativePrice`.
 	/// Requested amounts are populated even when readiness is blocked. An executed
 	/// reduction is read from the position's own leaf without mutating claims.
 	function previewReduction(uint96 id, uint256 conservativePrice, uint256 demand) public view returns (ReductionPreview memory result) {
@@ -537,18 +547,21 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (account.batch == ACTIVE_BATCH || account.commitment == 0) return result;
 		result.commitmentReduction = account.commitment - account.targetCommitment;
 		if (account.targetCommitment == 0) result.releasedRep = account.rep;
-		result.healthyCommitment = healthyCommitment(conservativePrice);
+		uint256 bufferedPrice = CapitalMath.bufferedPrice(conservativePrice);
+		result.healthyCommitment = healthyCommitment(bufferedPrice);
 		result.spareCommitment = Math.saturatingSub(result.healthyCommitment, demand);
 		result.queuedAheadCommitment = _queuedAhead(id);
 		// Earlier requests keep their full nominal priority. An underbacked
 		// position costs only the backing that its target no longer retains.
-		uint256 loss = result.commitmentReduction;
-		if (account.maxHealthyPrice < conservativePrice) {
-			uint256 backed = Math.mulDiv(nodes[positions[id].node].backingUnits, 1e18, conservativePrice);
-			loss = Math.saturatingSub(backed, account.targetCommitment);
-		}
-		bool smallExit = account.targetCommitment == 0 && loss < minimumPosition && result.healthyCommitment >= demand;
+		uint256 loss = _reductionLoss(id, account, bufferedPrice);
+		// The buffer must not widen which liquidating positions count as small, so size them at the accepted price.
+		bool smallExit = account.targetCommitment == 0 && result.healthyCommitment >= demand && _reductionLoss(id, account, conservativePrice) < minimumPosition;
 		result.status = smallExit || _distressObservation(id) == 0 ? _reductionStatus(result, demand, loss) : ReductionStatus.Liquidating;
+	}
+
+	function _reductionLoss(uint96 id, Account memory account, uint256 price) private view returns (uint256) {
+		if (account.maxHealthyPrice >= price) return account.commitment - account.targetCommitment;
+		return Math.saturatingSub(Math.mulDiv(nodes[positions[id].node].backingUnits, 1e18, price), account.targetCommitment);
 	}
 
 	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private view returns (ReductionStatus) {

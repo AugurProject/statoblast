@@ -43,6 +43,8 @@ test.each(['ready', 'insufficient-spare', 'retry', 'liquidating', 'earlier-reque
 	expect(text).toContain('Current and queued commitment')
 	expect(text).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(text).not.toContain('future fees')
+	// A queued owner can only withdraw what their own position does not need.
+	expect(view.container.textContent).toContain(copy.withdrawHint(true))
 	const label = state === 'retry' ? copy.retryRelease : 'Release reduction (keep 6 WETH)'
 	const button = [...(reduction?.querySelectorAll('button') ?? [])].find(button => button.textContent?.replaceAll('\u00a0', ' ') === label)
 	const blocked = state !== 'ready' && state !== 'retry'
@@ -118,6 +120,7 @@ test('personal capital shows exact principal and keeps distinct approval, deposi
 	const amounts = (label: string) => [...view.container.querySelectorAll('.metric-label')].filter(node => node.textContent === label).map(node => node.parentElement?.querySelector('.currency-value')?.getAttribute('title')?.replaceAll(/\s/g, ''))
 	// The saved 120% target keeps 10 WETH × 2 REP/WETH × 1.05 × 1.2 = 25.2 REP.
 	expect(amounts(copy.withdrawableRep)).toEqual(['4.8REP'])
+	expect(text).toContain(copy.withdrawHint(false))
 	expect(amounts(copy.principalRep)).toEqual(['30REP'])
 	expect(amounts(copy.commitment)).toEqual(['10WETH'])
 	expect(amounts(copy.ethEarnings)).toEqual(['1WETH'])

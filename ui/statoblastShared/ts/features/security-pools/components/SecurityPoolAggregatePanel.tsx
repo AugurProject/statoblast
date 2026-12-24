@@ -16,7 +16,7 @@ import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from 
 import { SecurityPoolStressPanel } from './SecurityPoolStress.js'
 import { SecurityPoolReductionPreview } from './SecurityPoolReductionPreview.js'
 import type { useSecurityPoolAggregate } from '../hooks/useSecurityPoolAggregate.js'
-import { maximumSecurityPoolCommitment, requiredSecurityPoolCollateral } from '../lib/capital.js'
+import { maximumSecurityPoolCommitment, requiredSecurityPoolCollateral, withdrawableAfterChange } from '../lib/capital.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
 
@@ -100,9 +100,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	let estimatedWithdrawal: bigint | undefined
 	const changing = increasing || targetChanged || addRep
 	if (previewReady && previewRep !== undefined) {
-		const demandCovered = snapshot.healthyCommitmentRawCollateral + previewCommitment - snapshot.ownerCommitmentRawCollateral >= snapshot.demandRawCollateral
-		const surplus = demandCovered && previewPrincipal > previewRep ? previewPrincipal - previewRep : 0n
-		estimatedWithdrawal = changing ? surplus : snapshot.withdrawableAttoRep
+		estimatedWithdrawal = changing ? withdrawableAfterChange(snapshot, previewCommitment, previewPrincipal, previewRep) : snapshot.withdrawableAttoRep
 	}
 	const currentRep = priceCurrent && snapshot !== undefined ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral) : undefined
 	const currentMaximum = priceCurrent && snapshot !== undefined ? maximumSecurityPoolCommitment(snapshot, snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) : undefined
@@ -327,7 +325,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 					</ol>
 				)}
 			</SectionBlock>
-			<SectionBlock headingId={`${capitalId}-withdraw`} title={copy.withdraw} description={actionDescription(copy.withdrawHint)}>
+			<SectionBlock headingId={`${capitalId}-withdraw`} title={copy.withdraw} description={actionDescription(copy.withdrawHint(queued))}>
 				<SecurityPoolInput
 					label={copy.repAmount}
 					value={model.withdrawalAmount}

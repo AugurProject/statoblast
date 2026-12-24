@@ -67,14 +67,18 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		if (CapitalMath.maximumHealthyPriceOf(leaf.rep, leaf.commitment, backingMultiplierBps) != leaf.lowestMaxHealthyPrice) leaf.backingUnits = 0;
 	}
 
-	/// Test-only delegate reads the clone's tree through the same base layout.
-	function validate(uint96 batch) external {
-		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validate, (batch)));
-		assert(valid);
+	function validate(uint96) external {
+		_validate();
 	}
 
 	function validateBacking() external {
-		(bool valid, ) = address(validator).delegatecall(abi.encodeCall(CommitmentTreeValidator.validateBacking, ()));
+		_validate();
+	}
+
+	/// Test-only delegate reads the clone's tree through the same base layout and the same selectors.
+	/// Sharing one forwarder keeps this contract under the code size limit.
+	function _validate() private {
+		(bool valid, ) = address(validator).delegatecall(msg.data);
 		assert(valid);
 	}
 }

@@ -45,7 +45,8 @@ describe('Statoblast: funded fork choice imports', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 252n * E] }))
 		expect(await capacity()).toBe(0n)
 		await finish()
-		expect(await capacity()).toBe(100n * E)
+		// 252 REP backs 240 of commitment, or 192 with the safety buffer. The import already carries 100 of demand.
+		expect(await capacity()).toBe(92n * E)
 	})
 
 	test('imported choices preserve personal collateral, reduction batches without ETH funding', async () => {

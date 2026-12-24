@@ -11,7 +11,7 @@ describe('Bounded takeover bundles', () => {
 		await f.deposit(1, 105n * E)
 		const ids = [await f.authorize(0, 100n * E), await f.authorize(1, 100n * E)]
 		await f.deposit(2, 400n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [200n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [200n * E] }))
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		const epoch = await f.client().readContract({ ...f.capital, functionName: 'acceptedPriceEpoch' })
@@ -35,7 +35,7 @@ describe('Bounded takeover bundles', () => {
 		if (bundled) await f.deposit(2, (315n * extra) / 200n)
 		const first = bundled ? await f.authorize(2, extra) : 0n
 		const demandRawCollateral = minimum + ((2n * minimum + extra) * 9n) / 10n
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [demandRawCollateral] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [demandRawCollateral] }))
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [positionId] })

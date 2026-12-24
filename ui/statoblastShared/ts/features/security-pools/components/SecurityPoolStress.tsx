@@ -126,6 +126,7 @@ export function SecurityPoolStressPanel({ snapshot, own, current }: StressProps 
 			) : (
 				<UserMessage detail={copy.salesNeedPrice} />
 			)}
+			{snapshot.conservativePrice > 0n && <p className='detail'>{copy.salesKeepBuffer}</p>}
 			{!current && snapshot.conservativePrice > 0n && <UserMessage detail={copy.capacityUsesLastPrice} />}
 			<details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
 				<summary>{copy.stressTitle}</summary>
