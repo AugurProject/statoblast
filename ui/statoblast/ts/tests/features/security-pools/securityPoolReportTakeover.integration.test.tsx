@@ -292,8 +292,8 @@ describe('a price report with an attached takeover against native security pool 
 		await attach('4')
 		await click(copy.request)
 		if (outcome.failure !== undefined) throw outcome.failure
-		// New free REP exceeds the signed pledge limit.
-		await fixture.deposit(5n * unit, sponsor)
+		// The sponsor no longer holds the REP that the position needs.
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: ledgerArtifact.abi, address: fixture.underwriterLedger, functionName: 'withdrawPrincipal', args: [2_900n * unit, sponsor.account.address] }))
 		await advance()
 		await click(priceCopy.settle)
 		if (outcome.failure !== undefined) throw outcome.failure

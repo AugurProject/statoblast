@@ -174,7 +174,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(source.rep + receiver.rep).toBe(305n * E)
 	})
 
-	test('deposits credit only their caller, so a one-attoREP donation cannot grief exact takeover collateral consent', async () => {
+	test('a takeover pledges free REP only up to the signed limit and leaves the rest free', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(keeper, 200n * E)
 		const id = await authorize(alice, 100n * E)
@@ -183,10 +183,14 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		expect((await account(keeper)).freeAttoRep).toBe(200n * E)
 		expect((await account(keeper)).positionId).toBe(0n)
-		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E - 1n)))).rejects.toThrow('Receiver consent exceeded')
-		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E)))
-		expect((await account(keeper)).freeAttoRep).toBe(0n)
-		expect((await position((await account(keeper)).positionId)).commitment).toBe(50n * E)
+		// Idle REP can grow after signing, for example from a reporter fee that a rival's small takeover credits.
+		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 200n * E - 1n)))
+		const receiver = await account(keeper)
+		expect(receiver.freeAttoRep).toBe(1n)
+		expect((await position(receiver.positionId)).commitment).toBe(50n * E)
+		const source = await position(id)
+		expect(source.rep + (await position(receiver.positionId)).rep).toBe(305n * E - 1n)
+		expect(await keeper.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'totalFreeAttoRep' })).toBe(1n)
 	})
 
 	test('an improved but still adverse price lets the owner restore at the new exact floor', async () => {

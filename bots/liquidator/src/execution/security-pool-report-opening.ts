@@ -48,6 +48,8 @@ async function evaluateReport(wallet: Wallet, settings: OperatorSettings, state:
 	if (conditions.status === 'recent') return blocked('This wallet already opened a report for this pool in the past day')
 	const { funding, oracle } = conditions
 	if (funding.amountRawCollateral > settings.securityPoolPolicy.maximumReportRawCollateral) return blocked('The report needs more WETH than the configured report limit')
+	// An open report blocks other work in its pool, so never open one this wallet may not be able to settle.
+	if (conditions.settlementBudgetAttoEth > settings.strategy.maximumGasCostAttoEth) return blocked('Settling the report could cost more gas than strategy.maximumGasCostEth allows')
 	if (collateralBalance < funding.amountRawCollateral) return blocked('Wallet WETH does not cover the report')
 	const approvals = [
 		{ token: 'collateral' as const, missing: oracle.allowanceRawCollateral < funding.amountRawCollateral, amount: settings.securityPoolPolicy.maximumReportRawCollateral },

@@ -568,7 +568,6 @@ test('a disabled reason both actions share renders once and describes both butto
 
 test.each([
 	['batch', 'Different queue rounds. Release your queued reduction first.'],
-	['consent', 'Your unpledged REP exceeds the amount you agreed to add.'],
 	['collateral', 'Deposit more REP before taking over this commitment.'],
 	['principal', 'The resulting pledged REP exceeds your limit.'],
 	['commitment', 'Your resulting commitment exceeds the maximum total commitment.'],
@@ -576,17 +575,74 @@ test.each([
 	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
 	const snapshot = {
 		...base,
-		ownerPrincipalAttoRep: { collateral: 1n, consent: 45n, batch: 40n, principal: 40n, commitment: 40n }[condition] * unit,
-		ownerAccount: { ...base.ownerAccount, freeAttoRep: condition === 'consent' ? 5n * unit : 0n },
+		ownerPrincipalAttoRep: { collateral: 1n, batch: 40n, principal: 40n, commitment: 40n }[condition] * unit,
+		ownerAccount: { ...base.ownerAccount, freeAttoRep: 0n },
 		positions: base.positions.map(position => ({ ...position, rep: (condition === 'collateral' ? 1n : 40n) * unit, batch: condition === 'batch' ? 2n : 0n })),
 	}
 	installTakeoverReader(snapshot)
 	const view = await renderTakeover(snapshot, idleActions)
 	const fields = [...view.container.querySelectorAll('input')]
-	for (const [index, value] of ['2', '10', condition === 'consent' ? '4' : '20', condition === 'principal' ? '39' : '200', condition === 'commitment' ? '12' : '100'].entries()) await fill(fields[index], value)
+	for (const [index, value] of ['2', '10', '20', condition === 'principal' ? '39' : '200', condition === 'commitment' ? '12' : '100'].entries()) await fill(fields[index], value)
 	await openTypedPosition(view)
 	await waitFor(() => expect(view.container.textContent).toContain(reason))
 	expect(action(view, 'Take over position')?.disabled).toBe(true)
+})
+
+test('unpledged REP above the signed limit stays free instead of blocking the takeover', async () => {
+	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 20n * unit })
+	// The transfer is about 2.9 WETH, so the receiver needs about 32.4 REP: 31 pledged and part of the five it holds free.
+	const snapshot = { ...base, ownerPrincipalAttoRep: 36n * unit, ownerAccount: { ...base.ownerAccount, freeAttoRep: 5n * unit }, positions: base.positions.map(position => ({ ...position, rep: 31n * unit })) }
+	installTakeoverReader(snapshot)
+	const view = await renderTakeover(snapshot, idleActions)
+	const fields = [...view.container.querySelectorAll('input')]
+	for (const [index, value] of ['2', '10', '4', '200', '100'].entries()) await fill(fields[index], value)
+	await openTypedPosition(view)
+	await waitFor(() => expect(action(view, 'Take over position')?.disabled).toBe(false))
+	// The free REP would cover the position, so the limit is the obstacle and not the deposit.
+	await fill(fields[2], '0')
+	await waitFor(() => expect(view.container.textContent).toContain('Your own REP limit is too low.'))
+	expect(view.container.textContent).not.toContain('Deposit more REP')
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
+})
+
+test.each([
+	{ name: 'its owner', own: true, priceValid: false, allowed: true },
+	{ name: 'another wallet at a current price', own: false, priceValid: true, allowed: true },
+	{ name: 'another wallet after the price expired', own: false, priceValid: false, allowed: false },
+])('a queued position too small to back the minimum can be cut to its target by $name', async ({ own, priceValid, allowed }) => {
+	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
+	const snapshot = { ...base, economics: { ...base.economics, minimumCommitmentRawCollateral: 8n * unit } }
+	const reader = installTakeoverReader(snapshot)
+	const target = (targetCommitment: bigint) => reader.setRead('accountOf', { owner: own ? snapshot.owner : getAddress('0x0000000000000000000000000000000000000099'), batch: 3n, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment }, index)
+	target(9n * unit)
+	reader.setRead('liquidationTerms', [2n * unit, 3n * unit, 10n * unit, 0n, 0n, zeroAddress, 0n, 0n], index)
+	const requests: SecurityPoolTransaction[] = []
+	const actions = {
+		...idleActions,
+		runSecurityPoolAction: async (_action: string, _label: string, build: () => SecurityPoolTransaction | Promise<SecurityPoolTransaction>) => {
+			requests.push(await build())
+		},
+	}
+	const view = await renderTakeover(snapshot, actions)
+	await fill(view.container.querySelector('input') ?? undefined, '2')
+	await openTypedPosition(view)
+	await waitFor(() => expect(view.container.textContent).toContain(allowed ? 'the position stays in liquidation' : 'Only the owner can remove this unbacked commitment.'))
+	const button = action(view, 'Remove unbacked commitment')
+	if (button === undefined) throw new Error('Missing removal button')
+	expect(button.disabled).toBe(!allowed)
+	expect(action(view, 'Take over position')?.disabled).toBe(true)
+	if (!allowed) return
+	await act(() => {
+		button.click()
+	})
+	const [request] = requests
+	if (request === undefined) throw new Error('Missing removal transaction')
+	expect(decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })).toEqual({ functionName: 'settleFreeCut', args: [2n] })
+	expect(request.reviewDescription).toContain('stays in liquidation')
+	await request.validateBeforeSubmit?.()
+	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: '10 WETH → 9 WETH' }])
+	target(0n)
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 })
 
 test('covered demand prevents a paid transfer or a cut below the position minimum', async () => {

@@ -223,7 +223,7 @@ describe('Statoblast: reporter fee', () => {
 				fees = await takeAt(receiver, id, commitment, now + 2n + pick(1500n))
 			} catch (error) {
 				// The receiver’s own REP limit rejects some random fills. Any other failure, such as an underflow, is a bug.
-				if (!String(error).includes('Receiver consent exceeded')) throw error
+				if (!String(error).includes('Receiver collateral insufficient')) throw error
 				expect(await principal()).toBe(deposited)
 				continue
 			}

@@ -126,6 +126,17 @@ test('a fully covered allowance cannot pay a receiver just to satisfy the positi
 	expect(needed).toMatchObject({ maximumTakeoverCommitment: unit, maximumTakeoverReward: 6n, minimumBlocked: false })
 })
 
+test.each([
+	{ target: 0n, cut: 0n },
+	{ target: unit / 2n - 1n, cut: 0n },
+	{ target: unit / 2n + 1n, cut: unit / 2n - 1n },
+])('a covered position below the minimum can only be cut to a queued target above its backing: $target', ({ target, cut }) => {
+	// The position backs half of its commitment, which is below the minimum.
+	const quote = (allowance: bigint) => securityPoolTakeoverSource(snapshot, { ...position, batch: 1n, targetCommitment: target, liquidationElapsed: 7200n, liquidationTerms: [unit, 2n * unit, allowance] })
+	expect(quote(unit / 2n)).toMatchObject({ targetCut: cut, removed: 0n, healthy: false, maximumTakeoverCommitment: 0n })
+	expect(quote(unit / 2n - 1n).targetCut).toBe(0n)
+})
+
 test('a complete takeover can trim a sub-minimum cut to leave exactly the minimum', () => {
 	const target = { ...position, commitment: 15n, rep: 5n, liquidationTerms: [unit, unit, 8n] as const, liquidationElapsed: 7200n }
 	const pool = { ...snapshot, securityMultiplierBps: 10_000n, economics: { minimumCommitmentRawCollateral: 10n } }

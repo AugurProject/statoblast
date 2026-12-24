@@ -598,8 +598,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const existingRep = existing === undefined ? 0n : existing.rep
 	const existingK = existing === undefined ? 0n : existing.k
 	if (existing !== undefined) requireModel(existing.batch === 0n || existing.batch === sourceBatch, 'Receiver reduction differs')
-	const free = receiver.free
-	requireModel(free <= maxOwn, 'Receiver consent exceeded')
+	const free = receiver.free < maxOwn ? receiver.free : maxOwn
 	requireModel(existingRep + takeoverReward + free >= requiredRep(existingK + k, m.cons, targetOf(receiver)), 'Receiver collateral insufficient')
 	requireModel(existingK + k >= MINC, 'Receiver commitment below minimum')
 	const remainingK = source.k - k

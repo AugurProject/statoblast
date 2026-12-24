@@ -1,5 +1,6 @@
 import { multicall3Abi, openOracleAbi, securityPoolCommitmentIndexAbi, securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { RpcError, type Address } from '@zoltar/bot-shared/ethereum'
+import { MAX_PRIORITY_FEE_PER_GAS, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import { loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding, securityPoolReportCanSettleFirst, securityPoolReportedPrices, SECURITY_POOL_REPORT_INCLUSION_SECONDS, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { REPORT_INTERVAL_SECONDS, reportSettlementGas, type ReportedPoolState } from '#core/security-pool-report-strategy'
@@ -32,7 +33,11 @@ export async function loadReportConditions(client: ReadClient, { snapshot, repor
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: snapshot.priceFeed, functionName: 'targetPriceErrorForDispute', blockNumber }),
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: snapshot.priceFeed, functionName: 'getSettlementCallbackGasLimit', blockNumber }),
 	])
-	const settlementCost = reportSettlementGas(BigInt(callbackGas) + SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS) * maximumBaseFeePerGas
+	const settlementGas = reportSettlementGas(BigInt(callbackGas) + SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS)
+	const settlementFeePerGas = maximumBaseFeePerGas + MAX_PRIORITY_FEE_PER_GAS
+	const settlementCost = settlementGas * settlementFeePerGas
+	// The operator's gas budget covers the padded gas limit that a settlement signs for.
+	const settlementBudgetAttoEth = paddedTransactionGas(settlementGas) * settlementFeePerGas
 	const settlementCostAttoEth = settlementCost < funding.bounty ? settlementCost : funding.bounty
 	const prices = securityPoolReportedPrices(funding, uncertainty)
 	const settlementTimestamp = snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS + oracle.settlementSeconds
@@ -58,5 +63,5 @@ export async function loadReportConditions(client: ReadClient, { snapshot, repor
 	if (observedTimestamp !== settlementTimestamp) throw new ConnectivityDegradedError('RPC endpoint ignores the eth_call time override needed to price a report')
 	if (typeof demandRawCollateral !== 'bigint' || typeof healthyCommitmentRawCollateral !== 'bigint') throw new Error('Invalid price report projection response')
 	const reported: ReportedPoolState = { ...prices, demandRawCollateral, healthyCommitmentRawCollateral, minimumReportRawCollateral: oracle.minimumRawCollateral, settlementTimestamp, validUntil: settlementTimestamp + oracle.validitySeconds }
-	return { status: 'open' as const, priceSnapshot, oracle, funding, settlementCostAttoEth, uncertainty, maximumBaseFeePerGas, reported }
+	return { status: 'open' as const, priceSnapshot, oracle, funding, settlementCostAttoEth, settlementBudgetAttoEth, uncertainty, maximumBaseFeePerGas, reported }
 }

@@ -22,7 +22,12 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
-		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] })])
+		for (const data of [
+			...ownerUpdates,
+			encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n, 1n, sender.account.address, 0n] }),
+			encodeFunctionData({ abi: delegateAbi, functionName: 'creditEarlierReport', args: [E, 0n, 1n, sender.account.address] }),
+			encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] }),
+		])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [

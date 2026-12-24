@@ -3,7 +3,7 @@ import { encodeDeployData, zeroAddress, type Address } from '@zoltar/core-shared
 import { addressCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { boundCloneInitCode } from '../../testSupport/boundClones'
 import { deployContract } from '../../testSupport/deployContract'
-import { test_statoblast_CommitmentIndexHarness_InspectableCommitmentIndex as artifact } from '../../types/contractArtifact'
+import { test_statoblast_CommitmentIndexHarness_CommitmentTreeValidator as validatorArtifact, test_statoblast_CommitmentIndexHarness_InspectableCommitmentIndex as artifact } from '../../types/contractArtifact'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -20,7 +20,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
 	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
-	const validate = () => client.simulateContract({ abi: artifact.abi, address, functionName: 'validate', args: [0n] })
+	const validate = () => client.simulateContract({ abi: validatorArtifact.abi, address, functionName: 'validate', args: [0n] })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), rep, commitment, price] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
@@ -30,7 +30,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [price, price, 0n, zeroAddress, 0n] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth, 0n] }))
+	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth, 0n, 0n] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
 

@@ -2684,6 +2684,9 @@
 .statoblast-liquidation-lookup .actions {
 	margin: 0;
 }
+.actions.statoblast-takeover-actions {
+	align-items: flex-start;
+}
 .statoblast-liquidation-timeline,
 .statoblast-liquidation-reward-values {
 	display: grid;

@@ -61,7 +61,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
 	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
 	/// `reporter` funded the report. The index keeps its fee budget only if the pool is short at this price.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, uint256 evidenceOrder, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
@@ -69,8 +69,28 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		priceValidUntil = validUntil;
 		// Child reports can fund the fork auction before capital activation.
 		// Imported positions have no operating health history until imports seal.
-		if (!importing) commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, reporter, reporterBudgetAttoRep);
+		if (!importing) {
+			commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, reporter, reporterBudgetAttoRep);
+			observationEvidence[commitmentIndex.latestObservationEpoch()] = ObservationEvidence({ order: evidenceOrder, price: price, claimedOrder: 0 });
+		}
 		emit CapitalPriceAccepted(price, validUntil);
+	}
+
+	/// @dev The feed authenticated a fresh report that a later one overtook. The fee belongs to the earliest report that shows
+	/// the shortage, whatever the settlement order. A copier could split its copy over several reports, so the claim covers
+	/// the latest observations. It skips prices beyond this report's dispute tolerance, which are new evidence.
+	function creditEarlierReport(uint256 price, uint256 uncertainty, uint256 evidenceOrder, address reporter) external onlyDelegateCall {
+		if (importing || commitmentIndex.healthyCommitment(OraclePriceMath.conservativePrice(price, uncertainty)) >= demandRawCollateral) return;
+		uint64 epoch = commitmentIndex.latestObservationEpoch();
+		for (uint256 remaining = MAXIMUM_REASSIGNED_OBSERVATIONS; epoch != 0 && remaining != 0; remaining--) {
+			ObservationEvidence storage evidence = observationEvidence[epoch];
+			if (evidence.order > evidenceOrder && OraclePriceMath.liquidationPrice(evidence.price, uncertainty) <= price && (evidence.claimedOrder == 0 || evidence.claimedOrder > evidenceOrder)) {
+				evidence.claimedOrder = evidenceOrder;
+				commitmentIndex.setReporter(epoch, reporter);
+				emit ReporterFeeReassigned(uint160(evidenceOrder), epoch, reporter);
+			}
+			epoch--;
+		}
 	}
 
 	/// @dev The ledger checkpointed fees, settled the owner and required an open universe with a fresh price.
@@ -176,7 +196,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
 		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, plan.batch, request.bounds, allowUnspecifiedEpoch);
-		plan.freePrincipal = receiver.freeAttoRep;
+		// Free REP can grow after signing, for example from a reporter fee, so any excess stays free instead of failing the takeover.
+		plan.freePrincipal = Math.min(receiver.freeAttoRep, request.maximumOwnAttoRep);
 		_checkAndPriceTransfer(plan, receiverOwner, existing, request, multiplier, minimumCommitment);
 		receiverId = _transferTakeoverPosition(id, receiver, plan, receiverOwner, minimumCommitment);
 		_reconcilePrincipal(receiver, plan.sourceOwner, plan);
@@ -220,9 +241,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev Price both post-transfer positions before the first index write
-	/// that moves commitment. A receiver pledges all idle REP plus the reward.
+	/// that moves commitment. A receiver pledges its idle REP up to its signed limit, plus the reward.
 	function _checkAndPriceTransfer(TakeoverPlan memory plan, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, TakeoverRequest calldata request, uint256 multiplier, uint256 minimumCommitment) private view {
-		require(plan.freePrincipal <= request.maximumOwnAttoRep, 'Receiver consent exceeded');
 		plan.receiverCommitment = existing.commitment + plan.commitment;
 		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
 		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;

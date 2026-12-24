@@ -103,6 +103,7 @@ contract SharedPoolPriceFeed {
 		uint96 bountyAttoEth;
 		uint160 maxSettlementBaseFee;
 	}
+	uint256 private constant EVIDENCE_TIMESTAMP_SHIFT = 160;
 	/// @dev Caller of `settle` while OpenOracle calls back, or zero for a direct OpenOracle settlement.
 	address private transient settler;
 	mapping(uint256 => ReportCandidate) private reports;
@@ -453,12 +454,13 @@ contract SharedPoolPriceFeed {
 		bool accepted = decision.action == ReportAction.AdvancePrice || decision.action == ReportAction.AcceptEqualTime;
 		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
 		if (reportId == pendingReportId) pendingReportId = 0;
+		_creditSupersededReport(reportId, decision);
 		if (!accepted) {
 			emit PriceReportRejected(reportId, decision.reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
 			return;
 		}
 		bool advance = decision.action == ReportAction.AdvancePrice;
-		if (advance) _advanceCanonicalPrice(collateral, rep, decision.timestamp, decision.price, reports[reportId].sponsor);
+		if (advance) _advanceCanonicalPrice(_evidenceOrder(reportId, decision), collateral, rep, decision.timestamp, decision.price, reports[reportId].sponsor);
 		emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
 		emit PriceCandidateAccepted(reportId, decision.price, lastPrice, decision.timestamp, advance);
 	}
@@ -468,7 +470,7 @@ contract SharedPoolPriceFeed {
 		return operationBatches[reportId].operations.length != 0 && lastPrice != 0 && _isFreshPriceTimestamp(lastSettlementTimestamp) && (reason == PriceReportRejectionReason.Uneconomic || reason == PriceReportRejectionReason.RepBudgetInsufficient || reason == PriceReportRejectionReason.NotNewer);
 	}
 
-	function _advanceCanonicalPrice(uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
+	function _advanceCanonicalPrice(uint256 evidenceOrder, uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
 		uint256 validForSeconds = priceValidityWindowSeconds();
 		require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
 		// Final report collateral may increase during disputes. Only its actually
@@ -481,7 +483,30 @@ contract SharedPoolPriceFeed {
 		// The required stake, not a larger posted one, bounds the reporter fee. It is a collateral amount,
 		// so the accepted price converts it to REP without any outside price.
 		uint256 reporterBudgetAttoRep = Math.mulDiv(minimumToken1ReportRawCollateral() / REPORTER_FEE_STAKE_DIVISOR, candidatePrice, SecurityPoolUtils.PRICE_PRECISION);
-		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute, sponsor, reporterBudgetAttoRep);
+		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute, evidenceOrder, sponsor, reporterBudgetAttoRep);
+	}
+
+	/// @dev Settlement order is not evidence order: anyone can copy a pending report and settle the copy first, or delay the
+	/// original by disputing it at the same price. A fresh report that a later one overtook still hands its sponsor the
+	/// unspent reporter fee, before the sponsor's own operations run. The ledger checks that this price shows the shortage too.
+	function _creditSupersededReport(uint256 reportId, ReportDecision memory decision) private {
+		if (decision.action == ReportAction.Reject || decision.action == ReportAction.UseCanonical) {
+			if (decision.reason != PriceReportRejectionReason.NotNewer || !_isFreshPriceTimestamp(decision.timestamp)) return;
+		}
+		uint256 order = _evidenceOrder(reportId, decision);
+		// An advancing report that kept its final timestamp is newer than every accepted report.
+		if (decision.action == ReportAction.AdvancePrice && order >> EVIDENCE_TIMESTAMP_SHIFT == decision.timestamp) return;
+		securityPool().underwriterLedger(universeId()).creditEarlierReport(decision.price, targetPriceErrorForDispute, order, reports[reportId].sponsor);
+	}
+
+	/// @dev Reports are ordered by when their evidence first became eligible, then by opening order. A dispute that leaves
+	/// the price within the dispute error of the sponsor's own price keeps the original time. A larger correction is new
+	/// evidence, so a wrong early report gains no priority.
+	function _evidenceOrder(uint256 reportId, ReportDecision memory decision) private view returns (uint256) {
+		(uint128 amount1, uint128 amount2, , uint48 openedAt) = openOracle.disputeHistory(reportId, 0);
+		uint256 openingPrice = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		bool corrected = OraclePriceMath.liquidationPrice(openingPrice, targetPriceErrorForDispute) > decision.price || OraclePriceMath.liquidationPrice(decision.price, targetPriceErrorForDispute) > openingPrice;
+		return ((corrected ? decision.timestamp : uint256(openedAt) + settlementTime) << EVIDENCE_TIMESTAMP_SHIFT) | reportId;
 	}
 
 	function _executeReportOperations(uint256 reportId, address sponsor) private {
@@ -540,13 +565,13 @@ contract SharedPoolPriceFeed {
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
 		if (amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
-		if (priceTimestamp < lastSettlementTimestamp) return (PriceReportRejectionReason.NotNewer, 0, 0);
+		// Profitability keeps amount1 above the nonzero collateral floor.
+		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		if (priceTimestamp < lastSettlementTimestamp) return (PriceReportRejectionReason.NotNewer, priceTimestamp, price);
 		// Equal-time observations are independently challenged evidence. Ordering
 		// their settlements must not suppress a sponsor's authorized operation.
 		if (!_isFreshPriceTimestamp(priceTimestamp)) return (PriceReportRejectionReason.Stale, 0, 0);
-		// Profitability keeps amount1 above the nonzero collateral floor; a zero
-		// REP amount or price also has a zero liquidation price.
-		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		// A zero REP amount or price also has a zero liquidation price.
 		if (OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute) == 0) return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
 	}
 

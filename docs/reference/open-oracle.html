@@ -217,7 +217,7 @@
 
 				<h3 id="rejected-price-cleanup">Rejected-price cleanup</h3>
 
-				<p>Only <code>Uneconomic</code>, <code>RepBudgetInsufficient</code> and <code>NotNewer</code> allow attached operations to use a fresh canonical price. Original expiry, price bounds and capital checks still apply. Rejected reports grant no growth authority.</p>
+				<p>Only <code>Uneconomic</code>, <code>RepBudgetInsufficient</code> and <code>NotNewer</code> allow attached operations to use a fresh canonical price. Original expiry, price bounds and capital checks still apply. Rejected reports grant no growth authority. A fresh <code>NotNewer</code> report, or one that a dispute delayed, can still <a href="./contracts/securitypoolfactory.html#liquidation-bounds">claim the unspent reporter fee</a>.</p>
 
 				<h3>Recovering a settled report after callback failure or deferral</h3>
 

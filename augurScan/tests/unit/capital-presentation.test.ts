@@ -66,6 +66,7 @@ test("presents an owner's ledger events in REP and the ledger collateral", () =>
 	expect(at('RepairAuctionBidClaimed', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
 	expect(at('RepairAuctionBidIsolated', { bidId: '4', bidder: alice, positionId: '3' })?.summary).toBe('bid 4 held separately in position 3 during liquidation')
 	expect(at('ReporterFeePaid', { sourceId: '3', reporter: alice, amountAttoRep: (2n * 10n ** 18n).toString() })).toEqual({ title: 'Price report fee', summary: '2 REP from the takeover of position 3' })
+	expect(at('ReporterFeeReassigned', { reportId: '7', epoch: '2', reporter: alice })).toEqual({ title: 'Price report fee claimed', summary: 'report 7 has the earlier price evidence and takes any unpaid fee of a later report' })
 	expect(at('CommitmentTakenOver', {})).toBeUndefined()
 })
 

@@ -11,6 +11,11 @@ import { assertExecutionActive, assertOperatorNotStopping, requireFinalizedTrans
 
 const MAX_SIGNABLE_TRANSACTION_GAS = 16_777_216n
 
+/** The simulation at a call's future block timestamp failed, before anything was signed. */
+export class EarlySimulationFailed extends Error {
+	override name = 'EarlySimulationFailed'
+}
+
 type WriteClient = WalletClient<Transport, Chain, Account>
 type RpcPool = ReturnType<typeof createRpcEndpointPool>
 
@@ -26,6 +31,8 @@ type Call = {
 	maxFeePerGasCap?: bigint | undefined
 	lastValidBlockNumber?: bigint | undefined
 	preSubmit?: (() => Promise<unknown> | unknown) | undefined
+	/** Simulate at this block timestamp, for a call that becomes valid in the next block. Needs a fixed `gas`. */
+	simulationTimestamp?: bigint | undefined
 	revalidateSimulationRevert?: (() => Promise<unknown>) | undefined
 	receiptExpectation?: PendingTransactionIntent['receiptExpectation'] | undefined
 	to: Address
@@ -115,10 +122,12 @@ export async function submitCall(wallet: WriteClient, settings: OperatorSettings
 	const fees = feeEnvelope(maxFeePerGas)
 	await simulateWithRevalidation(
 		`${call.label} simulation`,
-		pinned.readers.map(async ({ client, endpoint }) => ({ endpoint, value: await client.call({ account, data: call.data, gas: call.gas === 'estimate' ? paddedTransactionGas(gas) : gas, to: call.to, value: call.value, blockNumber: pinned.blockNumber, ...fees }) })),
+		pinned.readers.map(async ({ client, endpoint }) => ({ endpoint, value: await client.call({ account, data: call.data, gas: call.gas === 'estimate' ? paddedTransactionGas(gas) : gas, to: call.to, value: call.value, blockNumber: pinned.blockNumber, timestampOverride: call.simulationTimestamp, ...fees }) })),
 		settings.connectivity.rpcQuorum,
 		revalidateRevert,
-	)
+	).catch((error: unknown) => {
+		throw call.simulationTimestamp === undefined ? error : new EarlySimulationFailed(`${call.label} cannot be simulated ahead of time`, { cause: error })
+	})
 	assertExecutionActive(state)
 	recordActivity(state, {
 		details: `to=${call.to} data=${call.data} value=${(call.value ?? 0n).toString()}`,

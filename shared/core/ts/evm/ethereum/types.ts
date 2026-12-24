@@ -527,6 +527,8 @@ type WalletClientShape<TTransport extends Transport, TChain extends Chain | unde
 		gasPrice?: bigint | undefined
 		maxFeePerGas?: bigint | undefined
 		maxPriorityFeePerGas?: bigint | undefined
+		/** Simulation only: run the call at this block timestamp. */
+		timestampOverride?: bigint | undefined
 		to?: Address | undefined
 		value?: bigint | undefined
 	}) => Promise<{ data: Hex | undefined }>

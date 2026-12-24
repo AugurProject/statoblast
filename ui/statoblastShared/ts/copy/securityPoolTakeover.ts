@@ -20,6 +20,8 @@ export const removeUnbackedInstead = 'Free capacity can restore this position. R
 export const ownerCutOnly = 'The security pool covers demand, so no takeover is needed. Only the owner can remove this unbacked commitment. Others can once its reduction is queued and the REP price is current.'
 export const takeOverInstead = 'There is too little free capacity to restore this position without a takeover.'
 export const removeUnbackedReview = 'Remove the unbacked part of this position’s commitment. This is permanent, even if the REP price recovers. It pays no takeover reward and adds no obligation.'
+export const removeToTargetInstead = 'The security pool covers demand, so no takeover is needed. Removing commitment down to the queued target frees the exit queue, but the position stays in liquidation.'
+export const removeToTargetReview = 'Cut this position’s commitment to its queued target. This is permanent, even if the REP price recovers. The position stays in liquidation. It pays no takeover reward and adds no obligation.'
 export const enterTarget = 'Enter a positive position ID.'
 export const loading = 'Loading takeover target.'
 export const unavailable = 'The takeover target could not be loaded.'
@@ -38,7 +40,7 @@ export const receiverMinimum = 'Your resulting commitment would be below the sec
 
 export const receiverMissing = 'Your position state is unavailable. Refresh the security pool.'
 export const receiverBatch = 'Different queue rounds. Release your queued reduction first.'
-export const receiverConsent = 'Your unpledged REP exceeds the amount you agreed to add.'
+export const receiverOwnRepLimit = 'Your own REP limit is too low. Raise it, or take over less.'
 export const receiverCollateral = 'Deposit more REP before taking over this commitment.'
 export const receiverPrincipalBound = 'The resulting pledged REP exceeds your limit.'
 export const receiverCommitmentBound = 'Your resulting commitment exceeds the maximum total commitment.'

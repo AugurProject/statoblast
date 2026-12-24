@@ -469,7 +469,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await sellBeforeDecline(200n * E)
 		await price(2n * E)
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, a, 50n * E, 0n, 500n * E - 1n)))).rejects.toThrow('Receiver consent exceeded')
+		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, a, 50n * E, 0n, 1n)))).rejects.toThrow('Receiver collateral insufficient')
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, a, 50n * E, 0n, 500n * E)))
 		expect((await position(b)).rep).toBe(210n * E)
 		expect((await position(a)).rep).toBe((105n * E) / 2n)

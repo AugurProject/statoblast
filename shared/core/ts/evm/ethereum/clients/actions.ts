@@ -66,6 +66,12 @@ export function rpcBalanceOverride(parameters: { account?: Account | Address | u
 	return [{ [account]: { balance: hexQuantity(parameters.balanceOverride) } }]
 }
 
+/** Trailing eth_call parameters. Block overrides follow state overrides, so a lone timestamp needs an empty state override. */
+export function rpcCallOverrides({ timestampOverride, ...parameters }: Parameters<typeof rpcBalanceOverride>[0] & { timestampOverride?: bigint | undefined }) {
+	const state = rpcBalanceOverride(parameters)
+	return timestampOverride === undefined ? state : [state[0] ?? {}, { time: hexQuantity(timestampOverride) }]
+}
+
 function normalizeAccountAddress(account: Account | Address | undefined) {
 	if (account === undefined) return undefined
 	return typeof account === 'string' ? getAddress(account) : account.address
@@ -105,7 +111,7 @@ async function readContractRaw<TAbi extends Abi, TFunctionName extends string>(t
 					value: parameters.value,
 				}),
 				blockSelector,
-				...(timestampOverride === undefined ? [] : [{}, { time: hexQuantity(timestampOverride) }]),
+				...rpcCallOverrides({ timestampOverride }),
 			],
 		})
 	} catch (cause) {

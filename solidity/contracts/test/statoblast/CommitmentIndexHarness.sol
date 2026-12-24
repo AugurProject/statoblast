@@ -67,17 +67,9 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		if (CapitalMath.maximumHealthyPriceOf(leaf.rep, leaf.commitment, backingMultiplierBps) != leaf.lowestMaxHealthyPrice) leaf.backingUnits = 0;
 	}
 
-	function validate(uint96) external {
-		_validate();
-	}
-
-	function validateBacking() external {
-		_validate();
-	}
-
 	/// Test-only delegate reads the clone's tree through the same base layout and the same selectors.
-	/// Sharing one forwarder keeps this contract under the code size limit.
-	function _validate() private {
+	/// Forwarding both checks here keeps this contract under the code size limit.
+	fallback() external {
 		(bool valid, ) = address(validator).delegatecall(msg.data);
 		assert(valid);
 	}
@@ -159,6 +151,7 @@ contract CommitmentIndexHarness {
 	uint256 public constant demandRawCollateral = 0;
 	uint256 public reducedCommitment;
 	uint256 public unassignedRawCollateral;
+	uint256 private lastPrice;
 	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
@@ -225,10 +218,12 @@ contract CommitmentIndexHarness {
 	}
 	function recordObservation(uint256 price) external {
 		index.recordObservation(price, price, 0, address(0), 0);
+		lastPrice = price;
 	}
 	function recordObservationTwice(uint256 first, uint256 second) external {
 		index.recordObservation(first, first, 0, address(0), 0);
 		index.recordObservation(second, second, 0, address(0), 0);
+		lastPrice = second;
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
 		index.testUpdate(id, rep, commitment, price, true);
@@ -237,7 +232,7 @@ contract CommitmentIndexHarness {
 		index.testRemoval(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
 	}
 	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral, lastPrice);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
@@ -257,7 +252,7 @@ contract CommitmentIndexHarness {
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral, lastPrice);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

@@ -25,8 +25,8 @@ describe('liquidator price report integration', () => {
 	const fixture = useSecurityPoolFixture()
 
 	async function reportingBot() {
-		await fixture.prepare(400n * unit, 100n * unit)
-		await fixture.mint(100n * unit)
+		await fixture.prepare(800n * unit, 200n * unit)
+		await fixture.mint(200n * unit)
 		await fixture.base.mockWindow.advanceTime(7201n)
 		const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
 		const settings = securityPoolSettings()
@@ -51,11 +51,17 @@ describe('liquidator price report integration', () => {
 		settings.securityPoolPolicy.maximumPrincipalAttoRep = 20_000n * unit
 		settings.securityPoolPolicy.maximumTotalPrincipalAttoRep = 30_000n * unit
 		settings.securityPoolPolicy.maximumReportRawCollateral = 10n * unit
-		settings.strategy.maximumGasCostAttoEth = unit / 100n
-		/** `acceptedPriceAgrees` is the market check that ordinary takeovers need; `timeOverrides` lets the RPC simulate a later time. */
-		const conditions = { acceptedPriceAgrees: true, timeOverrides: true }
+		settings.strategy.maximumGasCostAttoEth = unit / 50n
+		/** `acceptedPriceAgrees` is the market check that ordinary takeovers need; `timeOverrides` lets the RPC simulate a later time; `nextBlockTime` is when the next sent transaction is mined. */
+		const conditions: { acceptedPriceAgrees: boolean; timeOverrides: boolean; nextBlockTime?: bigint } = { acceptedPriceAgrees: true, timeOverrides: true }
 		const request = async (call: { method: string; params?: unknown }) => {
 			if (!conditions.timeOverrides && call.method === 'eth_call' && Array.isArray(call.params) && call.params.length > 3) throw new Error('too many arguments, want at most 3')
+			if (conditions.nextBlockTime !== undefined && call.method === 'eth_sendRawTransaction') {
+				// The simulator would mine one second after the latest block.
+				await fixture.base.mockWindow.requestRaw({ method: 'evm_setNextBlockTimestamp', params: [`0x${conditions.nextBlockTime.toString(16)}`] })
+				delete conditions.nextBlockTime
+				return fixture.base.mockWindow.requestRaw(call)
+			}
 			return fixture.base.mockWindow.request(call)
 		}
 		const chain = await serveMockChainRpc({ request }, settings, account.address, scope)
@@ -128,6 +134,57 @@ describe('liquidator price report integration', () => {
 			expect(Object.values(state.securityPoolFunding ?? {}).reduce((sum, { amount }) => sum + amount, 0n)).toBeLessThanOrEqual(after.snapshot.ownerAccount.freeAttoRep)
 			expect(state.pendingTransactions).toHaveLength(0)
 			expect(await reader.readContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'isPriceValid' })).toBe(true)
+		} finally {
+			await bot.stop()
+		}
+	}, 120_000)
+
+	test('at a real base fee it opens only a report it can settle, then settles it in the first eligible block', async () => {
+		const bot = await reportingBot()
+		const { state, settings, reader } = bot
+		const { mockWindow } = fixture.base
+		const baseFee = 10n ** 8n
+		const setBaseFee = () => mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
+		const cycle = async () => {
+			await setBaseFee()
+			await mockWindow.request({ method: 'evm_mine', params: [] })
+			await setBaseFee()
+			return bot.cycle()
+		}
+		const skipped = () => state.activities.filter(({ message }) => message === 'Price report not opened').map(({ details }) => details)
+		try {
+			// Settling needs about 10 million signed gas at up to 2.2 nanoETH each.
+			settings.strategy.maximumGasCostAttoEth = unit / 50n
+			expect(await cycle()).toBe(false)
+			expect(labels(state)).toEqual([])
+			expect(skipped()).toEqual([expect.stringContaining('strategy.maximumGasCostEth')])
+
+			settings.strategy.maximumGasCostAttoEth = (22n * unit) / 1000n
+			for (let step = 0; step < 5; step++) expect(await cycle()).toBe(true)
+			const report = (await bot.observe()).pendingOperationReport
+			if (report === undefined) throw new Error('Report missing')
+			const eligibleAt = report.game[3] + report.game[7]
+			// Two slots early the report waits. One slot early the bot sends the settlement for the next block.
+			await setBaseFee()
+			await mockWindow.setTime(eligibleAt - 24n)
+			expect(await bot.cycle()).toBe(false)
+			await setBaseFee()
+			await mockWindow.setTime(eligibleAt - 12n)
+			await setBaseFee()
+			// A provider that cannot simulate the next block's time only costs the bot its head start.
+			bot.conditions.timeOverrides = false
+			expect(await bot.cycle()).toBe(false)
+			expect(state.paused).toBe(false)
+			expect(state.pendingTransactions).toHaveLength(0)
+			expect(state.activities[0]?.message).toBe('Early report settlement unavailable; retry when the report is eligible')
+			bot.conditions.timeOverrides = true
+			await setBaseFee()
+			bot.conditions.nextBlockTime = eligibleAt
+			expect(await bot.cycle()).toBe(true)
+			expect(labels(state)[0]).toBe('Settle sponsored takeover report')
+			const [observation] = await reader.readContract({ abi: sharedPoolPriceFeedAbi, address: (await bot.observe()).snapshot.priceFeed, functionName: 'canonicalObservation' })
+			expect(observation.price).toBe(bot.price)
+			expect((await bot.observe()).snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 		} finally {
 			await bot.stop()
 		}

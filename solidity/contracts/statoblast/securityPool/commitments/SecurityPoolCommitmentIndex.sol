@@ -253,6 +253,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
 	}
 
+	/// @dev The ledger found an earlier report for the shortage this observation started. Fees already paid stay paid.
+	function setReporter(uint64 epoch, address reporter) external onlyUnderwriterLedger {
+		reporterBudgets[epoch].reporter = reporter;
+	}
+
 	function _pin(uint96 id, uint64 epoch) private {
 		Position storage position = positions[id];
 		position.pinnedEpoch = epoch;
@@ -478,12 +483,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return position.batch;
 	}
 
-	/// @notice Allocate fees on backed commitment at the last accepted price.
-	function creditProportionalFees(uint256 amountRawCollateral, uint256 demandRawCollateral) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
+	/// @notice Allocate fees on commitment backed at `conservativePrice`, the ledger's last accepted price.
+	/// @dev A price that expired while a child pool imported has no observation here, so the ledger supplies it.
+	function creditProportionalFees(uint256 amountRawCollateral, uint256 demandRawCollateral, uint256 conservativePrice) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
 		(, uint256 total) = totals();
 		if (total == 0) return amountRawCollateral;
 		require(!importsOpen, 'Commitment imports are open');
-		return _creditEligible(amountRawCollateral, demandRawCollateral, liquidationPrices.repairPrice(latestObservationEpoch));
+		return _creditEligible(amountRawCollateral, demandRawCollateral, conservativePrice);
 	}
 
 	// Reduction requests and execution

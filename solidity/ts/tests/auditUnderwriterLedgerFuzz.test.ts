@@ -424,7 +424,12 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 		}
 		// The installed auction position holds exactly the winning bids' lots.
 		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot, commitmentPerLot: MINC })
-		if (random.chance(0.3)) setup.push({ c: 'price', price, until })
+		// A price can expire between preparation and activation. Fees must still follow it.
+		if (random.chance(0.4)) {
+			const expires = random.chance(0.5)
+			setup.push({ c: 'price', price, until: expires ? now + 300n : until })
+			if (expires) setup.push({ c: 'time', dt: 301n })
+		}
 		setup.push({ c: 'finishImport', demand: random.chance(0.5) ? 0n : MINC * BigInt(random.int(20_000)) })
 		setup.push({ c: 'price', price, until })
 	} else {
@@ -477,7 +482,6 @@ const KNOWN_REVERTS = [
 	'Takeover source batch changed',
 	'Receiver reduction differs',
 	'Cannot take over own position',
-	'Receiver consent exceeded',
 	'Receiver collateral insufficient',
 	'Takeover owner principal exceeds limit',
 	'Takeover owner commitment exceeds limit',

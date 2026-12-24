@@ -154,7 +154,7 @@ contract UnderwriterLedgerHarness {
 		++acceptedEpoch;
 		require(zoltar.forkTime() == 0, 'Fork price already frozen');
 		require(price > 0 && until > block.timestamp, 'Invalid capital price');
-		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute, reporter, reporterBudgetAttoRep);
+		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute, acceptedEpoch, reporter, reporterBudgetAttoRep);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {

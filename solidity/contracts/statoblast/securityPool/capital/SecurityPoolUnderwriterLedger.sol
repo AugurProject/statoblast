@@ -293,11 +293,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
-	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's sponsor and that sponsor's fee budget.
+	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's evidence order, its sponsor and that sponsor's fee budget.
 	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, uint256 evidenceOrder, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, reporter, reporterBudgetAttoRep)));
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, evidenceOrder, reporter, reporterBudgetAttoRep)));
+	}
+
+	/// @notice Hand the unspent fee of the shortage that a later report started to the sponsor of this fresh, earlier report.
+	function creditEarlierReport(uint256 price, uint256 uncertainty, uint256 evidenceOrder, address reporter) external onlyPriceFeed {
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.creditEarlierReport, (price, uncertainty, evidenceOrder, reporter)));
 	}
 
 	// Settlement checkpoints and fees
@@ -342,7 +347,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
 	function _creditEarnings(uint256 collateralFees) private {
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, demandRawCollateral);
+		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, demandRawCollateral, conservativePrice);
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.

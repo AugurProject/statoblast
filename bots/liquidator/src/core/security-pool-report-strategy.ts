@@ -32,8 +32,8 @@ export type ReportedPoolState = {
 }
 
 /**
- * WETH and REP locked in the report, and the ETH bounty deposited with it. The bot settles its own report at the first
- * scan after the window, and the feed refunds what it does not pay out, so the bounty costs about one settlement.
+ * WETH and REP locked in the report, and the ETH bounty deposited with it. The bot aims to settle its own report in
+ * the first eligible block, and the feed refunds what it does not pay out, so the bounty costs about one settlement.
  */
 export type ReportFunding = { rawCollateral: bigint; attoRep: bigint; bountyAttoEth: bigint; settlementCostAttoEth: bigint; missingApprovals: bigint }
 

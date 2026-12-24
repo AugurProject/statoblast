@@ -66,8 +66,10 @@ export function securityPoolTakeoverSource(
 	const supported = (backing * 10n ** 18n) / conservativePrice
 	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
 	const spare = allowance !== undefined && allowance < available ? allowance : available
-	// Only the owner can close a fully covered position too small to repair.
+	// A cut to the backing would leave a fully covered position below the minimum. Only its queued target or an exit can shrink it.
 	const minimumBlocked = allowance !== undefined && supported < minimum && supported < position.commitment && spare >= position.commitment - supported
+	// The ledger cuts to a queued target that is above the backing. The position stays in liquidation.
+	const targetCut = minimumBlocked && position.targetCommitment > supported && position.targetCommitment < position.commitment ? position.commitment - position.targetCommitment : 0n
 	let removed = 0n
 	if (!minimumBlocked && supported < position.commitment) {
 		const reduction = position.commitment - supported
@@ -120,6 +122,8 @@ export function securityPoolTakeoverSource(
 		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
 		minimumBlocked,
+		/** Commitment a free cut removes to reach the queued target when the backing is below the minimum. */
+		targetCut,
 	}
 }
 
