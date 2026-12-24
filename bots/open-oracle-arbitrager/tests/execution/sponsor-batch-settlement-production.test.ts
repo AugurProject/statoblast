@@ -226,9 +226,11 @@ test('settles a shared-feed report through its feed and earns the payment the fe
 			return { baseFeePerGas: block.baseFeePerGas, number: block.number }
 		}
 		const paymentAt = async (block: { baseFeePerGas: bigint; number: bigint }) => (await feedSettlementPayments([client], config, [report], block)).get(reportId.toString())
-		await ethereum.advanceTime(report.game.settlementTime)
+		// The payment grows every second, so place both blocks exactly instead of advancing from a clock that may have ticked.
+		const eligibleAt = report.game.reportTimestamp + report.game.settlementTime
+		await ethereum.setTime(eligibleAt)
 		expect(await paymentAt(await head())).toBe(0n)
-		await ethereum.advanceTime(150n)
+		await ethereum.setTime(eligibleAt + 150n)
 		const block = await head()
 		const payment = await paymentAt(block)
 		// Half of the ramp offers a quarter of the bounty.
