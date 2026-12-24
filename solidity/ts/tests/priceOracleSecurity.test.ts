@@ -22,6 +22,7 @@ import {
 	getOpenOracleReportStatus,
 	loadOpenOracleEventState,
 	openOracleSettle,
+	sharedFeedSettle,
 	requestPrice,
 	openOracleSettleWithGasPrice,
 	requestPriceWithValue,
@@ -83,6 +84,7 @@ describe('Shared security pool oracle security regressions', () => {
 			method: 'anvil_setNextBlockBaseFeePerGas',
 			params: [`0x${baseFeeAttoEthPerGas.toString(16)}`],
 		})
+	const heldBounty = async (reportId: bigint) => (await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'reportCandidates', args: [reportId] }))[2]
 	test('#1252 the minimum public bounty covers settlement and reward collection at the fee allowance', async () => {
 		const callbackGas = await client.readContract({ abi: feedArtifact.abi, address: priceFeed, functionName: 'getSettlementCallbackGasLimit' })
 		const gasBudget = callbackGas + callbackGas / 63n + 310_000n
@@ -90,16 +92,16 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.ok(minimum >= gasBudget * DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, 'public settlement must have a meaningful gas-funded reward')
 		await requestPrice(client, priceOracle)
 		const id = await getPendingReportId(client, priceOracle)
-		const report = await getOpenOracleReportMeta(client, id)
-		assert.strictEqual(report.settlerRewardAttoEth, minimum)
+		assert.strictEqual(await heldBounty(id), minimum)
 		const settler = fixture.other()
 		const credit = async () => {
 			const stored = await client.readContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'tokenHolder', args: [settler.account.address, addressString(0n)] })
 			return stored === 0n ? 0n : stored - 1n
 		}
 		const before = await credit()
-		await mockWindow.advanceTime(481n)
-		await openOracleSettle(settler, id)
+		// The whole bounty is on offer five minutes after the challenge period.
+		await mockWindow.advanceTime(780n)
+		await sharedFeedSettle(settler, id)
 		assert.strictEqual(await credit(), before + minimum, 'the independent settler earns the funded native credit')
 		const recipientBefore = await getETHBalance(client, client.account.address)
 		await writeContractAndWait(settler, () => settler.writeContract({ abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: getInfraContractAddresses().openOracle, functionName: 'withdrawTo', args: [addressString(0n), minimum, client.account.address] }))
@@ -912,8 +914,7 @@ describe('Shared security pool oracle security regressions', () => {
 		if (requestReceipt.effectiveGasPrice === undefined) throw new Error('request receipt is missing its effective gas price')
 		const gasAttoEth = requestReceipt.gasUsed * requestReceipt.effectiveGasPrice
 		assert.strictEqual(balanceBefore - balanceAfter, bountyAttoEth + gasAttoEth, 'the sponsor should pay exactly the committed bounty plus gas and receive the excess back')
-		const reportMeta = await getOpenOracleReportMeta(client, await getPendingReportId(client, priceOracle))
-		assert.strictEqual(reportMeta.settlerRewardAttoEth, bountyAttoEth, 'the retained bounty should fund the settler reward without the refunded excess')
+		assert.strictEqual(await heldBounty(await getPendingReportId(client, priceOracle)), bountyAttoEth, 'the retained bounty should fund the settlement payment without the refunded excess')
 	})
 
 	test('direct capital commitments increase the report floor without a per-question synchronization', async () => {
@@ -938,8 +939,7 @@ describe('Shared security pool oracle security regressions', () => {
 		const bounty = 10n ** 18n
 		await requestPriceWithValue(client, priceOracle, bounty)
 		const id = await getPendingReportId(client, priceOracle)
-		const report = await getOpenOracleReportMeta(client, id)
-		assert.strictEqual(report.settlerRewardAttoEth, bounty)
+		assert.strictEqual(await heldBounty(id), bounty)
 		assert.strictEqual(await getPendingReportMaxSettlementBaseFee(client, priceOracle), (DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS * ORACLE_MAX_SETTLEMENT_BASE_FEE_MULTIPLIER_BPS) / 10_000n)
 	})
 })

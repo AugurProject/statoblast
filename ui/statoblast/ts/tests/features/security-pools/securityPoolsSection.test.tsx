@@ -358,7 +358,7 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 					case 'reportCandidates':
 						if (typeof first !== 'bigint') throw new Error('Expected report ID')
 						readReportIds.push(first)
-						return [first === 11n ? foreignFunder : owner, 1n]
+						return [first === 11n ? foreignFunder : owner, 1n, 0n]
 					case 'tokenHolder':
 						if (failFundingRead) {
 							failedReads++

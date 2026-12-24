@@ -14,7 +14,7 @@ import { SharedPoolReportCallback } from './SharedPoolReportCallback.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { REPORT_EXPOSURE_DIVISOR, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
+import { REPORT_EXPOSURE_DIVISOR, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
 
 /// @notice One REP/collateral report and freshness clock for all question ledgers in one pool and universe.
 /// @dev Report sizing reads live aggregate capital, including direct authorizations
@@ -98,8 +98,14 @@ contract SharedPoolPriceFeed {
 	struct ReportCandidate {
 		address sponsor;
 		uint8 outcome;
-		uint256 maxSettlementBaseFee;
+		/// @dev ETH this feed holds until the report completes. The bounty fits uint96 and covers
+		/// `maxSettlementBaseFee` over millions of gas, so the ceiling fits the rest of its slot.
+		uint96 bountyAttoEth;
+		uint160 maxSettlementBaseFee;
 	}
+	uint256 private constant EVIDENCE_TIMESTAMP_SHIFT = 160;
+	/// @dev Caller of `settle` while OpenOracle calls back, or zero for a direct OpenOracle settlement.
+	address private transient settler;
 	mapping(uint256 => ReportCandidate) private reports;
 	mapping(uint256 => IReportOperations.Batch) private operationBatches;
 	mapping(address => uint256) public sponsorOperationReport;
@@ -110,9 +116,10 @@ contract SharedPoolPriceFeed {
 	function _pendingReportMaxSettlementBaseFee() private view returns (uint256) {
 		return reports[pendingReportId].maxSettlementBaseFee;
 	}
-	function reportCandidates(uint256 reportId) external view returns (address sponsor, uint256 maxSettlementBaseFee) {
+	/// @notice The report's sponsor, base-fee ceiling and the bounty still held for its settlement.
+	function reportCandidates(uint256 reportId) external view returns (address sponsor, uint256 maxSettlementBaseFee, uint256 bountyAttoEth) {
 		ReportCandidate storage candidate = reports[reportId];
-		return (candidate.sponsor, candidate.maxSettlementBaseFee);
+		return (candidate.sponsor, candidate.maxSettlementBaseFee, candidate.bountyAttoEth);
 	}
 	/// @dev 0 = unknown or pending, 1 = accepted, 2 = rejected. Recovery can produce either final outcome.
 	function reportOutcome(uint256 reportId) external view returns (uint8) {
@@ -128,6 +135,8 @@ contract SharedPoolPriceFeed {
 	/// @notice The report settled in a block above its base-fee ceiling. It stays pending
 	/// so `recoverReport` can complete it at or below the ceiling while it is fresh.
 	event PriceReportDeferred(uint256 indexed reportId, uint256 baseFee, uint256 maxSettlementBaseFee);
+	/// @notice The bounty split of a completed report. Both parts are OpenOracle internal ETH balances.
+	event SettlementBountyPaid(uint256 indexed reportId, address indexed settler, uint256 paidAttoEth, uint256 refundedAttoEth);
 	event PendingReportRecovered(uint256 indexed reportId, uint256 settlementTimestamp, uint256 pendingReportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas, uint256 lastPrice, uint256 lastSettlementTimestamp);
 
 	constructor(IWeth9 _weth, OpenOracle _openOracle, uint256 _targetPriceErrorForDispute, uint48 _settlementTime, uint24 _disputeDelay, uint24 _protocolFee, uint24 _feePercentage, uint16 _multiplier, address _protocolFeeRecipient, uint256 _escalationHaltMultiplierBps, uint256 _maxSettlementBaseFeeMultiplierBps) {
@@ -284,9 +293,9 @@ contract SharedPoolPriceFeed {
 		require(bountyAttoEth >= _minimumSettlementBounty(callbackGasLimit), 'Oracle bounty too small');
 		require(msg.value >= bountyAttoEth, 'Not enough ETH for oracle bounty');
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
-		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, bountyAttoEth, callbackGasLimit);
+		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, callbackGasLimit);
 		pendingReportId = reportId;
-		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, maxSettlementBaseFee: quote.maxSettlementBaseFeeAttoEthPerGas });
+		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, bountyAttoEth: uint96(bountyAttoEth), maxSettlementBaseFee: uint160(quote.maxSettlementBaseFeeAttoEthPerGas) });
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
 		emit ReportFundingAssigned(reportId, msg.sender);
 	}
@@ -306,8 +315,9 @@ contract SharedPoolPriceFeed {
 		quote.maxSettlementBaseFeeAttoEthPerGas = _maxSettlementBaseFee();
 	}
 
-	/// @dev OpenOracle credits `sponsor` (its currentReporter), not this pass-through feed.
-	function _submitReport(address sponsor, uint256 amountRawCollateral, uint256 repAmount, uint256 haltAmount, uint256 bounty, uint32 callbackGasLimit) private returns (uint256 id) {
+	/// @dev OpenOracle credits `sponsor` (its currentReporter), not this pass-through feed. The report carries no
+	/// settler reward of its own, because this feed holds the bounty and `settle` pays it.
+	function _submitReport(address sponsor, uint256 amountRawCollateral, uint256 repAmount, uint256 haltAmount, uint32 callbackGasLimit) private returns (uint256 id) {
 		ReputationToken rep = reputationToken();
 		IERC20 collateral = collateralToken();
 		Collateral.pull(collateral, sponsor, address(this), amountRawCollateral);
@@ -322,7 +332,6 @@ contract SharedPoolPriceFeed {
 		parameters.settlementTime = settlementTime;
 		parameters.escalationHalt = uint128(haltAmount);
 		parameters.protocolFeeRecipient = protocolFeeRecipient;
-		parameters.settlerReward = uint96(bounty);
 		parameters.token2 = address(rep);
 		parameters.disputeDelay = disputeDelay;
 		parameters.feePercentage = feePercentage;
@@ -331,7 +340,49 @@ contract SharedPoolPriceFeed {
 		parameters.callbackGasLimit = callbackGasLimit;
 		parameters.protocolFee = protocolFee;
 		parameters.flags = OPEN_ORACLE_FLAG_STORE_ALL | OPEN_ORACLE_FLAG_TRACK_DISPUTES | OPEN_ORACLE_FLAG_TIME_TYPE;
-		id = openOracle.report{ value: bounty }(parameters, false, false, OpenOracle.TimingBoundaries({ blockNumber: 0, blockNumberBound: 0, blockTimestamp: 0, blockTimestampBound: 0 }));
+		id = openOracle.report(parameters, false, false, OpenOracle.TimingBoundaries({ blockNumber: 0, blockNumberBound: 0, blockTimestamp: 0, blockTimestampBound: 0 }));
+	}
+
+	/// @notice Settle a report this feed created and earn part of its bounty as OpenOracle internal ETH balance.
+	/// @dev Same arguments as `OpenOracle.settle`. The payment grows after the report becomes eligible; see
+	/// `settlementPaymentAttoEth`. Settling in OpenOracle directly still works but earns nothing, and the sponsor
+	/// gets the whole bounty back. Above the base-fee ceiling a settlement would defer the report and pay nothing,
+	/// so this reverts instead. A report deferred by a direct settlement pays whoever recovers it.
+	function settle(uint256 reportId, OpenOracle.OracleGame calldata game, OpenOracle.PreimageHelper calldata helper) external {
+		ReportCandidate storage candidate = reports[reportId];
+		require(candidate.sponsor != address(0), 'Unknown report');
+		require(block.basefee <= candidate.maxSettlementBaseFee, 'Base fee too high');
+		settler = msg.sender;
+		openOracle.settle(reportId, game, helper);
+		settler = address(0);
+	}
+
+	/// @notice What `settle` or `recoverReport` would pay for completing this report now, at or below its base-fee ceiling.
+	function settlementPayment(uint256 reportId) external view returns (uint256 attoEth) {
+		(, , , uint48 reportTimestamp, ) = IStoredOpenOracleGame(address(openOracle)).storedGame(reportId);
+		uint256 eligibleAt = uint256(reportTimestamp) + settlementTime;
+		if (block.timestamp <= eligibleAt) return 0;
+		return settlementPaymentAttoEth(reports[reportId].bountyAttoEth, block.timestamp - eligibleAt);
+	}
+
+	/// @dev Pay the settler its share and return the rest to the sponsor. Internal balances accept every
+	/// recipient, so neither can block the report.
+	function _releaseBounty(uint256 reportId, ReportCandidate memory candidate, address recipient) private {
+		uint256 bounty = candidate.bountyAttoEth;
+		if (bounty == 0) return;
+		reports[reportId].bountyAttoEth = 0;
+		uint256 paid;
+		if (recipient != address(0)) {
+			(, , , uint48 reportTimestamp, ) = IStoredOpenOracleGame(address(openOracle)).storedGame(reportId);
+			paid = settlementPaymentAttoEth(bounty, block.timestamp - reportTimestamp - settlementTime);
+		}
+		_creditEth(recipient, paid);
+		_creditEth(candidate.sponsor, bounty - paid);
+		emit SettlementBountyPaid(reportId, recipient, paid, bounty - paid);
+	}
+
+	function _creditEth(address recipient, uint256 amount) private {
+		if (amount != 0) openOracle.deposit{ value: amount }(address(0), uint128(amount), recipient);
 	}
 
 	/// @notice Accept one independently challenged candidate without executing a question's queue.
@@ -341,7 +392,7 @@ contract SharedPoolPriceFeed {
 	function settleReport(uint256 reportId, uint256 amount1, uint256 amount2) external {
 		ReportCandidate memory candidate = reports[reportId];
 		require(msg.sender == address(reportCallback) && candidate.sponsor != address(0), 'Unknown report callback');
-		_completeReport(reportId, amount1, amount2, candidate);
+		_completeReport(reportId, amount1, amount2, candidate, settler);
 	}
 
 	/// @dev Acceptance records evidence. Only a newer observation replaces the
@@ -376,7 +427,7 @@ contract SharedPoolPriceFeed {
 	/// is never final: when it is the only failed check the report stays pending and
 	/// returns false. A later recovery at or below the ceiling completes it, and the
 	/// freshness check retires it once its validity window closes.
-	function _completeReport(uint256 reportId, uint256 amount1, uint256 amount2, ReportCandidate memory candidate) private returns (bool completed) {
+	function _completeReport(uint256 reportId, uint256 amount1, uint256 amount2, ReportCandidate memory candidate, address recipient) private returns (bool completed) {
 		require(!processingReport, 'Report processing active');
 		// Both callers loaded the candidate just before, with no write in between.
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
@@ -392,6 +443,7 @@ contract SharedPoolPriceFeed {
 		// prices can still satisfy the sponsor's signed operation bounds.
 		if (runOperations) _executeReportOperations(reportId, candidate.sponsor);
 		processingReport = false;
+		_releaseBounty(reportId, candidate, recipient);
 		return true;
 	}
 
@@ -402,12 +454,13 @@ contract SharedPoolPriceFeed {
 		bool accepted = decision.action == ReportAction.AdvancePrice || decision.action == ReportAction.AcceptEqualTime;
 		reports[reportId].outcome = accepted ? REPORT_ACCEPTED : REPORT_REJECTED;
 		if (reportId == pendingReportId) pendingReportId = 0;
+		_creditSupersededReport(reportId, decision);
 		if (!accepted) {
 			emit PriceReportRejected(reportId, decision.reason, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
 			return;
 		}
 		bool advance = decision.action == ReportAction.AdvancePrice;
-		if (advance) _advanceCanonicalPrice(collateral, rep, decision.timestamp, decision.price);
+		if (advance) _advanceCanonicalPrice(_evidenceOrder(reportId, decision), collateral, rep, decision.timestamp, decision.price, reports[reportId].sponsor);
 		emit PriceReported(reportId, lastPrice, lastSettlementTimestamp);
 		emit PriceCandidateAccepted(reportId, decision.price, lastPrice, decision.timestamp, advance);
 	}
@@ -417,7 +470,7 @@ contract SharedPoolPriceFeed {
 		return operationBatches[reportId].operations.length != 0 && lastPrice != 0 && _isFreshPriceTimestamp(lastSettlementTimestamp) && (reason == PriceReportRejectionReason.Uneconomic || reason == PriceReportRejectionReason.RepBudgetInsufficient || reason == PriceReportRejectionReason.NotNewer);
 	}
 
-	function _advanceCanonicalPrice(uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice) private {
+	function _advanceCanonicalPrice(uint256 evidenceOrder, uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
 		uint256 validForSeconds = priceValidityWindowSeconds();
 		require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
 		// Final report collateral may increase during disputes. Only its actually
@@ -427,7 +480,33 @@ contract SharedPoolPriceFeed {
 		acceptedEpoch++;
 		lastSettlementTimestamp = priceTimestamp;
 		lastPrice = candidatePrice;
-		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute);
+		// The required stake, not a larger posted one, bounds the reporter fee. It is a collateral amount,
+		// so the accepted price converts it to REP without any outside price.
+		uint256 reporterBudgetAttoRep = Math.mulDiv(minimumToken1ReportRawCollateral() / REPORTER_FEE_STAKE_DIVISOR, candidatePrice, SecurityPoolUtils.PRICE_PRECISION);
+		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute, evidenceOrder, sponsor, reporterBudgetAttoRep);
+	}
+
+	/// @dev Settlement order is not evidence order: anyone can copy a pending report and settle the copy first, or delay the
+	/// original by disputing it at the same price. A fresh report that a later one overtook still hands its sponsor the
+	/// unspent reporter fee, before the sponsor's own operations run. The ledger checks that this price shows the shortage too.
+	function _creditSupersededReport(uint256 reportId, ReportDecision memory decision) private {
+		if (decision.action == ReportAction.Reject || decision.action == ReportAction.UseCanonical) {
+			if (decision.reason != PriceReportRejectionReason.NotNewer || !_isFreshPriceTimestamp(decision.timestamp)) return;
+		}
+		uint256 order = _evidenceOrder(reportId, decision);
+		// An advancing report that kept its final timestamp is newer than every accepted report.
+		if (decision.action == ReportAction.AdvancePrice && order >> EVIDENCE_TIMESTAMP_SHIFT == decision.timestamp) return;
+		securityPool().underwriterLedger(universeId()).creditEarlierReport(decision.price, targetPriceErrorForDispute, order, reports[reportId].sponsor);
+	}
+
+	/// @dev Reports are ordered by when their evidence first became eligible, then by opening order. A dispute that leaves
+	/// the price within the dispute error of the sponsor's own price keeps the original time. A larger correction is new
+	/// evidence, so a wrong early report gains no priority.
+	function _evidenceOrder(uint256 reportId, ReportDecision memory decision) private view returns (uint256) {
+		(uint128 amount1, uint128 amount2, , uint48 openedAt) = openOracle.disputeHistory(reportId, 0);
+		uint256 openingPrice = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		bool corrected = OraclePriceMath.liquidationPrice(openingPrice, targetPriceErrorForDispute) > decision.price || OraclePriceMath.liquidationPrice(decision.price, targetPriceErrorForDispute) > openingPrice;
+		return ((corrected ? decision.timestamp : uint256(openedAt) + settlementTime) << EVIDENCE_TIMESTAMP_SHIFT) | reportId;
 	}
 
 	function _executeReportOperations(uint256 reportId, address sponsor) private {
@@ -459,6 +538,7 @@ contract SharedPoolPriceFeed {
 
 	/// @notice Complete a settled report whose callback failed or whose settlement block
 	/// exceeded its base-fee ceiling, using the amounts and observation timestamp OpenOracle stored.
+	/// The caller earns the report's settlement payment as in `settle`.
 	/// Funding remains withdrawable by the sponsor from its OpenOracle internal balance.
 	/// Expired observations retire normally; fresh canonical prices may still serve
 	/// superseded candidates’ bounded operations. Fresh candidates retain
@@ -471,7 +551,7 @@ contract SharedPoolPriceFeed {
 		require(candidate.sponsor != address(0) && candidate.outcome == REPORT_PENDING, 'No report to recover');
 		(uint128 amount1, uint128 amount2, , , uint48 settlementTimestamp) = IStoredOpenOracleGame(address(openOracle)).storedGame(reportId);
 		require(settlementTimestamp != 0, 'Report not settled');
-		require(_completeReport(reportId, amount1, amount2, candidate), 'Base fee too high');
+		require(_completeReport(reportId, amount1, amount2, candidate, msg.sender), 'Base fee too high');
 		emit PendingReportRecovered(reportId, settlementTimestamp, pendingReportId, _pendingReportMaxSettlementBaseFee(), lastPrice, lastSettlementTimestamp);
 	}
 
@@ -485,13 +565,13 @@ contract SharedPoolPriceFeed {
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
 		if (amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
-		if (priceTimestamp < lastSettlementTimestamp) return (PriceReportRejectionReason.NotNewer, 0, 0);
+		// Profitability keeps amount1 above the nonzero collateral floor.
+		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		if (priceTimestamp < lastSettlementTimestamp) return (PriceReportRejectionReason.NotNewer, priceTimestamp, price);
 		// Equal-time observations are independently challenged evidence. Ordering
 		// their settlements must not suppress a sponsor's authorized operation.
 		if (!_isFreshPriceTimestamp(priceTimestamp)) return (PriceReportRejectionReason.Stale, 0, 0);
-		// Profitability keeps amount1 above the nonzero collateral floor; a zero
-		// REP amount or price also has a zero liquidation price.
-		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
+		// A zero REP amount or price also has a zero liquidation price.
 		if (OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute) == 0) return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
 	}
 

@@ -25,6 +25,15 @@ abstract contract SecurityPoolCapitalState {
 		uint96 expectedSourceBatch;
 	}
 
+	// The three amounts and exposure bounds have the same static ABI layout
+	// after either a uint96 position ID or a full-width auction bid ID.
+	struct TakeoverRequest {
+		uint256 commitment;
+		uint256 minimumReward;
+		uint256 maximumOwnAttoRep;
+		TakeoverBounds bounds;
+	}
+
 	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
@@ -36,6 +45,8 @@ abstract contract SecurityPoolCapitalState {
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
+	/// @dev Not emitted when the reporter is the receiver: takeoverRewardAttoRep then includes the fee.
+	event ReporterFeePaid(uint96 indexed sourceId, address indexed reporter, uint256 amountAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
@@ -157,18 +168,25 @@ abstract contract SecurityPoolCapitalState {
 
 	UnclaimedAuctionPosition public unclaimedAuctionPosition;
 
+	/// @dev The report behind one index observation. `order` holds the time its evidence first
+	/// became eligible above its report id. `claimedOrder` is the order of an earlier report that took over the
+	/// observation's reporter fee, or zero.
+	struct ObservationEvidence {
+		uint256 order;
+		uint256 price;
+		uint256 claimedOrder;
+	}
+
+	/// @dev Bounds the gas of one claim. Each further copy costs its sponsor another funded and settled report.
+	uint256 internal constant MAXIMUM_REASSIGNED_OBSERVATIONS = 8;
+	mapping(uint64 epoch => ObservationEvidence) internal observationEvidence;
+	event ReporterFeeReassigned(uint256 indexed reportId, uint64 indexed epoch, address indexed reporter);
+
 	/// A distressed bid cannot merge with unrelated principal. It remains
 	/// outstanding for fork export until a repeat claim settles its own leaf.
 	mapping(uint256 bidId => uint96 positionId) public isolatedBidPosition;
 	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
-
-	/// @dev Owner changes must check the old threshold before replacing it.
-	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
-		require(commitmentIndex.liquidationStarted(id) == 0, 'Liquidation active');
-		commitmentIndex.updatePosition(id, rep, commitment, maxPrice);
-		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
-	}
 
 	function _creditOwner(address owner) internal {
 		require(owner != address(unclaimedAuctionPosition.adapter), 'Claim an individual repair auction bid');

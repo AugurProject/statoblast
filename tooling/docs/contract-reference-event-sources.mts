@@ -5,6 +5,7 @@ export const eventSourceByName: Record<string, string> = {
 	PriceReportDeferred: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	ReportOperationAttempted: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	ReportFundingAssigned: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
+	SettlementBountyPaid: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	Approval: 'solidity/contracts/IERC20.sol',
 	ApprovalForAll: 'solidity/contracts/statoblast/interfaces/IERC1155.sol',
 	Burn: 'solidity/contracts/ReputationToken.sol',

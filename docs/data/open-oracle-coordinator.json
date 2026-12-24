@@ -11,7 +11,12 @@
 		{
 			"trigger": "requestSecurityPoolPrice",
 			"preconditions": ["sponsor funding and allowance cover the exact reviewed budget", "security pool reporting window open"],
-			"outcomes": ["sponsor recorded as the candidate's OpenOracle reporter", "exact public bounty forwarded", "excess ETH refunded"]
+			"outcomes": ["sponsor recorded as the candidate's OpenOracle reporter", "public bounty held by the feed until the report completes", "excess ETH refunded"]
+		},
+		{
+			"trigger": "settle",
+			"preconditions": ["report created by this feed and eligible", "base fee at or below the report's cap"],
+			"outcomes": ["report settled in OpenOracle", "bounty split between the caller and the sponsor as OpenOracle ETH balances"]
 		},
 		{
 			"trigger": "recoverSettledPendingReport",
@@ -65,7 +70,9 @@
 		"requestSecurityPoolPrice": "payable",
 		"requestSecurityPoolPriceWithOperations": "payable",
 		"securityPool": "view",
+		"settle": "nonpayable",
 		"settleReport": "nonpayable",
+		"settlementPayment": "view",
 		"settlementTime": "view",
 		"sponsorOperationReport": "view",
 		"targetPriceErrorForDispute": "view",
@@ -121,7 +128,9 @@
 		"requestSecurityPoolPrice": "requestSecurityPoolPrice(uint256,uint256,uint256,uint256)",
 		"requestSecurityPoolPriceWithOperations": "requestSecurityPoolPriceWithOperations(uint256,uint256,uint256,uint256,tuple)",
 		"securityPool": "securityPool()",
+		"settle": "settle(uint256,tuple,tuple)",
 		"settleReport": "settleReport(uint256,uint256,uint256)",
+		"settlementPayment": "settlementPayment(uint256)",
 		"settlementTime": "settlementTime()",
 		"sponsorOperationReport": "sponsorOperationReport(address)",
 		"targetPriceErrorForDispute": "targetPriceErrorForDispute()",
@@ -131,7 +140,7 @@
 		"validateExposure": "validateExposure()",
 		"weth": "weth()"
 	},
-	"events": ["PendingReportRecovered", "PriceCandidateAccepted", "PriceReportDeferred", "PriceReportRejected", "PriceReported", "PriceRequested", "ReportFundingAssigned", "ReportOperationAttempted"],
+	"events": ["PendingReportRecovered", "PriceCandidateAccepted", "PriceReportDeferred", "PriceReportRejected", "PriceReported", "PriceRequested", "ReportFundingAssigned", "ReportOperationAttempted", "SettlementBountyPaid"],
 	"eventDeclarations": {
 		"PendingReportRecovered": "PendingReportRecovered(uint256 indexed reportId, uint256 settlementTimestamp, uint256 pendingReportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas, uint256 lastPrice, uint256 lastSettlementTimestamp)",
 		"PriceCandidateAccepted": "PriceCandidateAccepted(uint256 indexed reportId, uint256 candidatePrice, uint256 canonicalPrice, uint256 observationTimestamp, bool canonicalUpdated)",
@@ -140,7 +149,8 @@
 		"PriceReported": "PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)",
 		"PriceRequested": "PriceRequested(uint256 indexed reportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas)",
 		"ReportFundingAssigned": "ReportFundingAssigned(uint256 indexed reportId, address indexed sponsor)",
-		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success)"
+		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success)",
+		"SettlementBountyPaid": "SettlementBountyPaid(uint256 indexed reportId, address indexed settler, uint256 paidAttoEth, uint256 refundedAttoEth)"
 	},
 	"enumValues": {
 		"PriceReportRejectionReason": {

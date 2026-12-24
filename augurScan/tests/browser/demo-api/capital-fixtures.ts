@@ -1,3 +1,5 @@
+import { capitalPositionRisk } from '../../../src/operations.ts'
+
 // Capital positions of the demo security pool's genesis-universe ledger: one owner open to take-over, one in the
 // scanner's warning band, one without commitment, and the take-over, removal of unbacked commitment and report operation between them.
 export const demoUnderwriterLedger = `0x${'5'.repeat(40)}`
@@ -73,11 +75,10 @@ const positionStates = [
 	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0', ownerConservativePrice: price(210n) }),
 ]
 
-const risks = [
-	{ protocol_state: 'takeover-preconditions-met', scanner_severity: 'critical', scanner_reason: 'The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.' },
-	{ protocol_state: 'healthy', scanner_severity: 'warning', scanner_reason: 'Health factor is below the scanner warning threshold of 12000 bps.' },
-	{ protocol_state: 'uncommitted', scanner_severity: 'healthy', scanner_reason: 'No commitment is authorized, so no principal backs open interest' },
-]
+const risks = positionStates.map(state => {
+	const risk = capitalPositionRisk(state)
+	return { protocol_state: risk.protocolState, scanner_severity: risk.scannerSeverity, scanner_reason: risk.scannerReason }
+})
 
 export const demoCapitalPositions = (blockNumber: string) =>
 	positionStates.map((state, index) => ({
@@ -92,6 +93,7 @@ export const demoCapitalPositions = (blockNumber: string) =>
 		...risks[index],
 	}))
 
+// The first pledge backs 12,350 / (210 × 1.5) USDC, rounded down to six decimals. The second backs all 40 USDC.
 export const demoUnderwriterLedgers = (blockNumber: string) => [
 	{
 		ledger_address: demoUnderwriterLedger,
@@ -99,7 +101,7 @@ export const demoUnderwriterLedgers = (blockNumber: string) => [
 		universe_id: '0',
 		owner_count: positionStates.length,
 		block_number: blockNumber,
-		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentRawCollateral: usdcUnits(90n), healthyCommitmentRawCollateral: usdcUnits(40n), demandRawCollateral: usdcUnits(60n), priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
+		read_result: { ...ledgerFields, pledgedAttoRep: rep(25_350n), commitmentRawCollateral: usdcUnits(90n), healthyCommitmentRawCollateral: '79206349', demandRawCollateral: usdcUnits(60n), priceFeed: `0x${'7'.repeat(40)}`, lastPositionId: '12' },
 	},
 ]
 

@@ -1201,6 +1201,13 @@
 	background: var(--surface-inset);
 }
 
+@media (max-width: 40rem) {
+	.view-tabs.statoblast-stress-drops .view-tab {
+		padding-inline: var(--space-1);
+		min-inline-size: 2.75rem;
+	}
+}
+
 .statoblast-capital-layout {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.4fr);
@@ -2677,6 +2684,9 @@
 .statoblast-liquidation-lookup .actions {
 	margin: 0;
 }
+.actions.statoblast-takeover-actions {
+	align-items: flex-start;
+}
 .statoblast-liquidation-timeline,
 .statoblast-liquidation-reward-values {
 	display: grid;
@@ -2708,6 +2718,28 @@
 .statoblast-liquidation-comparison dd,
 .statoblast-liquidation-reward-values dd {
 	margin: 0;
+}
+.statoblast-report-takeover {
+	display: grid;
+	gap: var(--space-4);
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.statoblast-report-takeover .statoblast-choice-confirmation {
+	margin: 0;
+	min-block-size: 0;
+	padding-block: var(--space-1);
+}
+.statoblast-report-takeover-heading {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+.statoblast-report-takeover .statoblast-liquidation-comparison {
+	display: grid;
+	gap: var(--space-2);
 }
 .statoblast-liquidation-limits {
 	display: grid;

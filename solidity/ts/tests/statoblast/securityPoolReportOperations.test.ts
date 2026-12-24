@@ -36,7 +36,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		}
 		await fixture.mint(BigInt(targets) * 100n * unit)
 		if (targets === 2) await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
-		await fixture.base.mockWindow.advanceTime(3601n)
+		await fixture.base.mockWindow.advanceTime(targets === 2 ? 7201n : 3601n)
 		const sponsor = fixture.other()
 		await fixture.deposit(3000n * unit, sponsor)
 		const address = await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
@@ -179,12 +179,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		}
 		const operations = [{ gasLimit: (benign * 125n) / 100n, data: encodeFunctionData(deposit) }]
 		// The report moves the price to 1.5, which the sponsor's position still backs. At the issue's price of 4 the
-		// position is liquidating, and a deposit is refused whatever its gas, so it cannot undo the adverse condition.
-		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([!adverse])
+		// position starts liquidating and the sponsor supplies enough backing to restore it.
+		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
-		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe((adverse ? 400n : 3400n) * unit)
-		expect((await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })) !== 0n).toBe(adverse)
+		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
+		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
 	test('#1340 equal-time rival settlements cannot suppress a funded sponsor operation', async () => {
@@ -313,7 +313,10 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const { context, third, operations } = await prepareTakeovers()
 		expect((await run(context, operations, 4n * unit)).map(event => event.success)).toEqual([true, true])
 		const receiver = await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)
-		expect(receiver[0]).toBe(3800n * unit)
+		// The first provider funded the report that exposed both positions, so it earns the fee from the other one.
+		const reporterFee = (await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })).freeAttoRep
+		expect(reporterFee).toBeGreaterThan(0n)
+		expect(receiver[0]).toBe(3800n * unit - reporterFee)
 		expect(receiver[1]).toBeGreaterThan(100n * unit)
 		expect(receiver[1]).toBe(200n * unit)
 		let remaining = 0n

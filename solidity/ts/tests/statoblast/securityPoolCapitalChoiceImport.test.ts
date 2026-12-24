@@ -45,7 +45,8 @@ describe('Statoblast: funded fork choice imports', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 252n * E] }))
 		expect(await capacity()).toBe(0n)
 		await finish()
-		expect(await capacity()).toBe(100n * E)
+		// 252 REP backs 240 of commitment, or 192 with the safety buffer. The import already carries 100 of demand.
+		expect(await capacity()).toBe(92n * E)
 	})
 
 	test('imported choices preserve personal collateral, reduction batches without ETH funding', async () => {
@@ -70,8 +71,8 @@ describe('Statoblast: funded fork choice imports', () => {
 			[buyer.account.address, 20n],
 			[owner.account.address, 10n],
 		] as const)
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, { rep: 126n * E, commitment: 100n * E, batch: 1n, targetCommitment: 60n * E, reductionOrder }, 12_000n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 252n * E] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, { rep: 210n * E, commitment: 100n * E, batch: 1n, targetCommitment: 60n * E, reductionOrder }, 12_000n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 420n * E] }))
 		await finish()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [120n * E] }))
 		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'reductionOrder', args: [1n] })).toBe(20n)
@@ -114,5 +115,26 @@ describe('Statoblast: funded fork choice imports', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [0n] }))
 		expect(await position(1n)).toMatchObject({ rep: 126n * E, commitment: 60n * E, batch: 0n })
 		expect((await account(buyer.account.address)).targetHealthFactorBps).toBe(12_000n)
+	})
+	test.each([false, true])('fees after activation follow backing at the last accepted preparation price (expired=%s)', async expired => {
+		const until = (await owner.getBlock()).timestamp + 1_000n
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(until)] }))
+		// At a price of 2 the first owner backs half of its commitment and the second backs all of it.
+		for (const [holder, rep] of [
+			[buyer.account.address, 105n * E],
+			[owner.account.address, 210n * E],
+		] as const) {
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, { rep, commitment: 100n * E, batch: 0n, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, rep] }))
+		}
+		if (expired) await getAnvilWindowEthereum().setTime(until + 1n)
+		await finish()
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundResolutionFees', value: E }))
+		await getAnvilWindowEthereum().advanceTime(4n * 86_400n)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
+		const [half, full] = [(await position(1n)).feesRawCollateral, (await position(2n)).feesRawCollateral]
+		expect(half).toBeGreaterThan(0n)
+		expect(full - 2n * half).toBeGreaterThanOrEqual(-1n)
+		expect(full - 2n * half).toBeLessThanOrEqual(1n)
 	})
 })

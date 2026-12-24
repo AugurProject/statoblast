@@ -21,13 +21,17 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await fixture.mint(100n * unit)
 		const owner = fixture.owner()
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
-		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [340n * unit, owner.account.address] }))
+		const withdraw = () => writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [330n * unit, owner.account.address] }))
 		await expect(withdraw()).rejects.toThrow('Owner collateral too low')
 		await fixture.refreshPrice(fixture.base.questionId, unit / 4n)
 		await withdraw()
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(60n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(70n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
-		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[2]).toBe(0n)
+		const [, , backed] = await owner.readContract({ ...capital, functionName: 'totals' })
+		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
+		const conservative = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		expect(backed).toBe((((70n * unit * 10_000n) / multiplier) * unit) / conservative)
+		expect(backed).toBeLessThan(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }))
 	})
 
 	test('an undisputed wrong-high closing price still increases a winning bid’s REP allocation', async () => {

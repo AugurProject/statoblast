@@ -5,7 +5,6 @@ import {
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
 } from '../../types/contractArtifact'
-import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
@@ -54,11 +53,11 @@ describe('Statoblast: owner-set capital commitment', () => {
 		ledger = deployment.ledger
 		index = deployment.index
 		await fundCapitalOwners(alice, deployment, [alice, bob, carol], 10_000n * E)
-		await price(E)
+		await price((3n * E) / 5n)
 		await setBaselineSnapshot()
 	})
 
-	test('only the owner can shrink its commitment: the ledger has no third-party removal of unbacked commitment', async () => {
+	test('setCommitment can only reduce the caller’s own commitment', async () => {
 		const names = new Set<string>(artifact.abi.flatMap(item => (item.type === 'function' ? [item.name] : [])))
 		for (const removed of ['removeUnbackedCommitment', 'removeUnbackedCommitmentFromAuctionBid', 'authorize', 'authorizeWithReport', 'requestReduction', 'cancelReduction']) expect(names.has(removed)).toBe(false)
 		const id = await commit(alice, 105n * E, 100n * E)
@@ -69,28 +68,28 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect((await position(id)).commitment).toBe(100n * E)
 	})
 
-	test('an underwater owner cuts its unbacked commitment at once, which adds to the healthy spare an earlier request waits for', async () => {
+	test('an owner’s cut preserves backed capacity without releasing a queued exit early', async () => {
 		const aliceId = await commit(alice, 105n * E, 100n * E)
 		const bobId = await commit(bob, 210n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(200n * E)
 		await price(2n * E)
-		// Bob and carol remain healthy and exactly cover demand, so bob's full exit has no spare and waits.
+		// The 50 ETH surplus cannot cover Bob’s 100 ETH exit.
 		await setCommitment(bob, 0n)
 		expect((await position(bobId)).batch).not.toBe(0n)
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		const healthyBefore = await healthy()
-		expect(healthyBefore).toBe(200n * E)
+		expect(healthyBefore).toBe(250n * E)
 		// Alice's 105 REP backs 50 ETH at this price, so her 50 ETH deficit is removed without queueing.
 		await setCommitment(alice, 50n * E)
 		const reduced = await position(aliceId)
 		expect(reduced.commitment).toBe(50n * E)
 		expect(reduced.batch).toBe(0n)
 		expect(reduced.rep).toBe(105n * E)
-		// The reduced remainder adds 50 spare, but Bob's full request remains all-or-nothing and queued for that position.
+		// Settlement neither adds backing nor gives Bob priority.
 		expect((await position(bobId)).commitment).toBe(100n * E)
-		expect(await healthy()).toBe(250n * E)
-		await demand(150n * E)
+		expect(await healthy()).toBe(healthyBefore)
+		await demand(125n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [bobId] }))
 		expect((await position(bobId)).commitment).toBe(0n)
 		expect(await healthy()).toBe(150n * E)
@@ -123,7 +122,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await expect(setCommitment(carol, 100n * E - MINIMUM / 2n)).rejects.toThrow('Reduction below economic minimum')
 	})
 
-	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and a takeover call removes what is left for free', async () => {
+	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and anyone can cut what is left because it is queued', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		// Spare is 60 ETH, more than the 50 ETH deficit plus the sub-minimum rest.
@@ -136,8 +135,8 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.commitment).toBe(target + MINIMUM)
 		expect(account.targetCommitment).toBe(target)
 		expect(account.rep).toBe(105n * E)
-		// The shorter cut leaves half a minimum uncovered. Anyone can remove it without a takeover reward.
-		await writeContractAndWait(bob, async () => bob.sendTransaction(await takeoverRequest(bob, ledger, id, 1n, 0n, 0n)))
+		// The shorter cut leaves half a minimum uncovered. Anyone can remove it for a queued position at a fresh price.
+		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [id] }))
 		expect(await position(id)).toMatchObject({ commitment: 50n * E, targetCommitment: target, rep: 105n * E })
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})

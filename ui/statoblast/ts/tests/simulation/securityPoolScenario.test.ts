@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import { parseAbi, zeroAddress, getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
+import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { securityPoolReadClient } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
 import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 
 const abi = parseAbi([
@@ -49,6 +51,13 @@ test(
 			}
 			expect(securityPoolQuestions).toBe(2)
 			expect(feeds.size).toBe(1)
+			const snapshot = () => loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(client), securityPool: seed.address })
+			const fresh = await snapshot()
+			expect(fresh.availableMintCapacityRawCollateral).toBe(fresh.healthyCommitmentRawCollateral - fresh.demandRawCollateral)
+			await backend.advanceTime(fresh.priceValidUntil - fresh.timestamp + 1n)
+			const stale = await snapshot()
+			expect(stale.priceValid).toBeFalse()
+			expect(stale.availableMintCapacityRawCollateral).toBe(stale.healthyCommitmentRawCollateral - stale.demandRawCollateral)
 		} finally {
 			await backend.dispose()
 			resetActiveEnvironmentForTesting()

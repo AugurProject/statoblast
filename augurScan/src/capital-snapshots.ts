@@ -1,3 +1,4 @@
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
 import { abiForKind } from './abi-catalog.ts'
@@ -7,6 +8,7 @@ import type { StateRead } from './snapshots.ts'
 import type { SystemContractKind } from './system-interfaces.ts'
 
 const BPS = 10_000n
+const PRICE_PRECISION = 10n ** 18n
 
 // viem returns a uint48 as a number and wider integers as bigint.
 const quantity = (value: unknown, name: string): bigint => {
@@ -203,7 +205,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		commitmentRawCollateral: quantity(totals[1], 'totals.commitment').toString(),
 		healthyCommitmentRawCollateral: quantity(totals[2], 'totals.healthy').toString(),
 		demandRawCollateral: quantity(demand, 'demandRawCollateral').toString(),
-		// Commitment above demand. While it covers a position's deficit, the ledger restores that position by removing its unbacked commitment instead of allowing a take-over.
+		// Commitment above demand. While it covers a position's deficit, the ledger rejects take-overs and lets the owner remove the unbacked commitment.
 		spareCommitmentRawCollateral: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandRawCollateral') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandRawCollateral') : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
 		pendingCreditAttoRep: quantity(pendingCredit, 'pendingCreditAttoRep').toString(),
@@ -325,9 +327,8 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			targetCommitmentRawCollateral: quantity(indexed['targetCommitment'], 'accountOf.targetCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,
-			// What a take-over needs before the ledger removes unbacked commitment: an open universe and a started clock, even after price expiry.
-			// The ledger first removes unbacked commitment without payment; if that restores health, the call succeeds with zero transfer.
-			// The removal also depends on the public minimum commitment. An unclaimed auction position is taken over per bid, never as a whole.
+			// What a take-over needs from the position: an open universe and a started clock, even after price expiry.
+			// The ledger also rejects the call while pool backing covers demand. An unclaimed auction position is taken over per bid, never as a whole.
 			takeoverPreconditionsMet: auctionPositionId === 0n && liquidationStartedAt !== 0n && !state.frozen && !state.importing && !state.universeForked,
 		}
 	} else if (pending !== undefined) {
@@ -348,8 +349,9 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 			repairAuctionPendingCommitmentRawCollateral: pending.commitment.toString(),
 			repairAuctionPendingEarnedRawCollateral: pending.earnedRawCollateral.toString(),
 		}
-	// The pure index formula at the protocol health floor; it rejects a zero price, so it is read only once a price exists.
-	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : quantity(await call(state.index, 'securityPoolCommitmentIndex', 'requiredRep', [commitment, state.liquidationPrice, state.multiplier, BPS]), 'requiredRep')
+	// Match SecurityPoolCapitalMath.requiredRepOf at the protocol health floor.
+	// Price and multiplier conversions each round up before the health ratio rounds down.
+	const required = commitment === 0n || state.liquidationPrice === 0n ? undefined : ceilDiv(ceilDiv(commitment * state.liquidationPrice, PRICE_PRECISION) * state.multiplier, BPS)
 	return {
 		...ledgerFields(state),
 		ledger: ledger.toLowerCase(),

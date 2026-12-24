@@ -321,6 +321,10 @@
 			"bun": "./ts/features/security-pools/lib/capital.ts",
 			"default": "./js/features/security-pools/lib/capital.js"
 		},
+		"./features/security-pools/lib/reportTakeover.js": {
+			"bun": "./ts/features/security-pools/lib/reportTakeover.ts",
+			"default": "./js/features/security-pools/lib/reportTakeover.js"
+		},
 		"./features/security-pools/lib/priceWarning.js": {
 			"bun": "./ts/features/security-pools/lib/priceWarning.ts",
 			"default": "./js/features/security-pools/lib/priceWarning.js"
@@ -400,6 +404,10 @@
 		"./copy/securityPoolPrice.js": {
 			"bun": "./ts/copy/securityPoolPrice.ts",
 			"default": "./js/copy/securityPoolPrice.js"
+		},
+		"./copy/securityPoolReportTakeover.js": {
+			"bun": "./ts/copy/securityPoolReportTakeover.ts",
+			"default": "./js/copy/securityPoolReportTakeover.js"
 		},
 		"./protocol/securityPoolRepairAuction.js": {
 			"bun": "./ts/protocol/securityPoolRepairAuction.ts",

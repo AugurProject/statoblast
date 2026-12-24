@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_tokens_ShareToken_ShareToken as sharesArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
@@ -181,13 +182,16 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await fixture.prepare()
 		const buyer = fixture.other()
 		const end = fixture.base.questionData.endTime
-		await fixture.base.mockWindow.setTime(end - 86_400n)
+		// Settle just before the boundary so price expiry cannot mask the question deadline.
+		const settlementTime = await buyer.readContract({ abi: feedArtifact.abi, address: fixture.poolFor(fixture.base.questionId).priceFeed, functionName: 'settlementTime' })
+		await fixture.base.mockWindow.setTime(end - BigInt(settlementTime) - 60n)
 		await fixture.refreshPrice()
 		await approveToken(buyer, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
 		await approveToken(buyer, await buyer.readContract({ ...securityPool(), functionName: 'collateralToken' }), (await service()).address)
 		const mint = () => buyer.simulateContract({ ...securityPool(), functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, unit, buyer.account.address, 0n, 2n * unit] })
 		const open = () => buyer.simulateContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit] })
 		await fixture.base.mockWindow.setTime(end - 1n)
+		expect(await buyer.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'priceValidUntil' })).toBeGreaterThan(end)
 		await mint()
 		await expect(open()).rejects.toThrow('Question active')
 		await fixture.base.mockWindow.setTime(end)

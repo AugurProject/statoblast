@@ -264,8 +264,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect((await loadOpenOracleEventState(owner, reportId)).latest.game.currentAmount1).toBe(minimum)
 	})
 
-	test('only accepted prices change purchase capacity across questions', async () => {
-		await fixture.prepare(300n * unit, 100n * unit)
+	test('pending reports leave capacity unchanged and accepted prices share the recent high across questions', async () => {
+		await fixture.prepare(400n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const coordinator = await feed()
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
@@ -281,11 +281,22 @@ describe('Statoblast: central capital shared price feed', () => {
 		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// The 2x multiplier leaves 200 REP of backing units. The pending recovery cannot restore capacity.
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		const adversePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const afterAdverse = await capacity()
+		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
+		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
 		await openOracleSettle(owner, normal)
-		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
-		expect(await capacity()).toBeLessThan(100n * unit)
+		// The latest accepted report restores capacity immediately.
+		expect(await capacity()).toBe(100n * unit - (await demand()))
+		await fixture.base.mockWindow.advanceTime(4n * 3_600n)
+		// Expiry leaves capacity at the last accepted price.
+		expect(await capacity()).toBe(100n * unit - (await demand()))
+		await fixture.refreshPrice()
+		expect(await capacity()).toBe(100n * unit - (await demand()))
 	})
 
 	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {
@@ -568,6 +579,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
+		// Purchases continue at the last accepted price, but a new commitment needs a fresh one.
 		await fixture.mint(unit)
 		await expect(fixture.authorize(300n * unit)).rejects.toThrow('Capital price stale')
 	})
@@ -753,7 +765,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await mock.setBalance(canonicalFeed, unit)
 		const epoch = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'acceptedEpoch' })
 		const uncertainty = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'targetPriceErrorForDispute' })
-		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty] }))
+		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty, 1n, zeroAddress, 0n] }))
 		// A purchase pays its fee to the underwriter ledger before services asks the ledger to vest it.
 		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [fixture.underwriterLedger, unit] }))
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })

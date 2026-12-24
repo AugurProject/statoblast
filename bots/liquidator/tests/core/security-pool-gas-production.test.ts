@@ -10,6 +10,7 @@ import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/a
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { capitalUnit as E, useCapitalTestFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolCapitalTestFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
+import { executeSecurityPoolBatch } from '#execution/security-pool-batch'
 import { executeSecurityPoolTakeover, type refreshSecurityPoolExecution } from '../../src/execution/security-pool-executor.ts'
 import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { submitCall } from '../../src/execution/submit-call.ts'
@@ -24,7 +25,7 @@ import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-
 // Factory authentication is covered separately by security-pool-production.test.ts.
 describe('security pool operator production gas execution', () => {
 	const fixture = useCapitalTestFixture()
-	test('a funded fragmented-book takeover estimates, signs and completes with its required upfront gas', async () => {
+	test.each(['single', 'batch'])('a funded fragmented-book %s takeover estimates, signs and completes with its required upfront gas', async mode => {
 		const ethereum = fixture.getAnvilWindowEthereum()
 		const sender = fixture.client()
 		const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
@@ -145,7 +146,21 @@ describe('security pool operator production gas execution', () => {
 			const target = await refresh(wallet, settings, [], pool, securityPoolObservation(), sourceId)
 			state.securityPoolScopes = [target.observation.nextScope]
 			const source = await fixture.position(sourceId)
-			await executeSecurityPoolTakeover(wallet, settings, state, pool, target.observation, sourceId, async () => true, { refresh, submit: submitCall })
+			const extra = mode === 'batch' ? await fixture.position(37n) : undefined
+			if (extra !== undefined) {
+				await executeSecurityPoolBatch(wallet, settings, state, pool, target.observation, [37n, sourceId], async () => true, {
+					refresh: async (wallet, settings, scopes, pool, target, ids) => {
+						const current = await refresh(wallet, settings, scopes, pool, target, ids[0])
+						const second = await refresh(wallet, settings, scopes, pool, target, ids[1])
+						current.observation.positions.push(...second.observation.positions)
+						return current
+					},
+					submit: submitCall,
+				})
+				expect(await fixture.position(37n)).toMatchObject({ rep: 0n, commitment: 0n })
+			} else {
+				await executeSecurityPoolTakeover(wallet, settings, state, pool, target.observation, sourceId, async () => true, { refresh, submit: submitCall })
+			}
 			const confirmed = state.activities.find(activity => activity.status === 'confirmed')
 			if (confirmed?.hash === undefined) throw new Error('Production takeover did not finalize')
 			const transaction = await sender.getTransaction({ hash: confirmed.hash })
@@ -160,8 +175,8 @@ describe('security pool operator production gas execution', () => {
 			expect((await fixture.position(sourceId)).commitment).toBe(0n)
 			const receiver = await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [account.address] })
 			const repaired = await fixture.position(receiver.positionId)
-			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep, batch: source.batch })
-			expect(repaired.commitment + (await fixture.position(sourceId)).commitment).toBe(source.commitment)
+			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep + (extra?.rep ?? 0n), batch: source.batch })
+			expect(repaired.commitment + (await fixture.position(sourceId)).commitment).toBe(source.commitment + (extra?.commitment ?? 0n))
 			expect(state.pendingTransactions).toHaveLength(0)
 			expect(state.paused).toBe(false)
 			const durable: unknown = JSON.parse(await readFile(settings.runtime.stateFile, 'utf8'))
@@ -193,7 +208,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.token, functionName: 'approve', args: [fixture.capital.address, 200n * E] }))
 			await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'depositAndSetHealthTarget', args: [200n * E, 15_000n] }))
 			await fixture.price(2n * E)
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			const wallet = createWalletClient({ account, chain: mainnet, transport: custom(ethereum) })
 			const settings = securityPoolSettings()
 			settings.runtime.execute = true
@@ -258,6 +273,7 @@ describe('direct takeover against a holding-fee security pool', () => {
 		const source = fixture.owner()
 		const buyer = fixture.other()
 		await fixture.prepare(300n * E, 100n * E)
+		await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 		await fixture.mint(90n * E)
 		await fixture.deposit(900n * E, buyer)
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
@@ -283,6 +299,7 @@ describe('direct takeover against a holding-fee security pool', () => {
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(first, target, settings, first.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
+		// The reward grows from zero, so the quote taken as the clock starts promises none.
 		expect(plan.minimumTakeoverReward).toBe(0n)
 		expect(plan.requestedCommitment).toBeGreaterThan(plan.commitment)
 		expect(plan.ownFunding).toBe(0n)
@@ -317,6 +334,7 @@ for (const annualFeeBps of [100n, 1_000n])
 		test('the signed amount remains valid when included at the end of its window (#2030)', async () => {
 			const buyer = fixture.other()
 			await fixture.prepare(220n * E, 100n * E)
+			await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
 			await fixture.mint(95n * E)
 			// Enough principal for a partial, but not for the full repair.
 			await fixture.deposit(100n * E, buyer)
@@ -357,7 +375,12 @@ for (const annualFeeBps of [100n, 1_000n])
 			}
 			const wallet = createWalletClient({ account: buyer.account, chain: mainnet, transport: custom(fixture.base.mockWindow) })
 			await executeSecurityPoolTakeover(wallet, settings, initialRuntimeState(false, buyer.account.address, 1), createRpcEndpointPool(['https://unused.example']), first, 1n, async () => true, { refresh, submit })
-			expect((await observe()).snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+			const settled = await observe()
+			expect(settled.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
+			const removed = first.snapshot.totalCommitmentRawCollateral - settled.snapshot.totalCommitmentRawCollateral
+			expect(removed).toBeGreaterThan(0n)
+			expect(removed).toBeLessThan(first.snapshot.totalCommitmentRawCollateral - settled.snapshot.demandRawCollateral)
+			expect(settled.positions.find(position => position.id === target.id)?.commitment).toBe(target.commitment - plan.commitment - removed)
 		})
 	})
 
@@ -366,13 +389,14 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 
 	test('a keeper without funds for the full repair restores a small vault (#2045)', async () => {
 		const buyer = fixture.other()
-		await fixture.prepare((612n * E) / 100n, (25n * E) / 10n)
-		await fixture.mint((24n * E) / 10n)
+		await fixture.prepare(6n * E, (25n * E) / 10n)
+		await fixture.refreshPrice(fixture.base.questionId, (3n * E) / 5n)
+		await fixture.mint((245n * E) / 100n)
 		// Enough principal to restore the source, but not to take its whole commitment.
 		await fixture.deposit(5n * E, buyer)
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
 		await fixture.refreshPrice(fixture.base.questionId, (15n * E) / 10n)
-		await fixture.base.mockWindow.advanceTime(2_100n)
+		await fixture.base.mockWindow.advanceTime(7_200n)
 		const settings = securityPoolSettings()
 		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
 		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
@@ -390,7 +414,11 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		if (target === undefined) throw new Error('Missing keeper target')
 		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
 		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
-		expect(plan).toMatchObject({ commitment: (15n * E) / 10n, ownFunding: 0n })
+		// The old largest affordable partial took 1.45. Just over 1.05 restores
+		// the source with the same prefunded principal, allowing for integer floors.
+		expect(plan.ownFunding).toBe(0n)
+		expect(plan.commitment).toBeGreaterThanOrEqual((105n * E) / 100n)
+		expect(plan.commitment).toBeLessThanOrEqual((105n * E) / 100n + 10n)
 		await writeContractAndWait(buyer, () =>
 			buyer.writeContract({
 				abi: securityPoolUnderwriterLedgerAbi,
@@ -409,7 +437,9 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 		const source = after.positions.find(position => position.id === 1n)
 		if (source === undefined) throw new Error('Missing source position')
 		expect(after.snapshot.ownerCommitmentRawCollateral).toBe(plan.commitment)
-		expect(source.commitment).toBe(E)
+		// This partial removes the same fraction of the available 0.05 as it fills of the 2.45 repair.
+		const cut = ((E / 20n) * plan.commitment) / ((245n * E) / 100n)
+		expect(source.commitment).toBe(target.commitment - plan.commitment - cut)
 		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(observation.snapshot.conservativePrice)
 	})
 })

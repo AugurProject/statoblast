@@ -1,5 +1,16 @@
+export { loadSecurityPoolStress, securityPoolPreventiveOpportunity, type SecurityPoolStress } from './securityPoolStress.js'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_ESCALATION_HALT_MULTIPLIER_BPS } from '../initialReport/oracleInitialReport.js'
-export { securityPoolTakeoverSource, securityPoolTakeoverFill } from './securityPoolTakeover.js'
+export {
+	securityPoolReporterFeeBps,
+	securityPoolSettlementBountyRampSeconds,
+	securityPoolSettlementPaymentAttoEth,
+	securityPoolReporterBudgetAttoRep,
+	type SecurityPoolReporterBudget,
+	securityPoolTakeoverSource,
+	securityPoolTakeoverFill,
+	securityPoolFillRestoresSource,
+	securityPoolRestorativeFill,
+} from './securityPoolTakeover.js'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, formatUnits, isAddress, isHex, getAddress, parseAbi, parseAbiItem, parseAbiParameters, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 
@@ -139,13 +150,15 @@ export {
 	buildSecurityPoolCapitalClaimEarningsRequest,
 	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolUnclaimedRepairAuctionBids,
+	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
+	securityPoolSafetyBufferBps,
 	loadSecurityPoolClaimableEarnings,
 	type SecurityPoolCapitalSnapshot,
 } from './securityPoolCapital.js'
 /** @public Explicitly bounded commitment takeovers for external keeper implementations. */
-export { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
-export { buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from './securityPoolCapital.js'
+export { buildSecurityPoolCapitalSettleFreeCutRequest } from './securityPoolCapital.js'
 export { buildSecurityPoolMintRequest, loadSecurityPoolMintQuote } from './securityPoolMint.js'
 /** @public External clients can register an admitted question independently of purchasing shares. */
 export { buildSecurityPoolAddQuestionRequest } from './securityPoolMint.js'
@@ -161,11 +174,22 @@ export {
 /** @public Schemas for external clients that attach owner operations to price reports. */
 export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
-	/** @public Price-report sponsorship with attached owner operations, for external clients. */
-	buildSecurityPoolPriceOperationsRequest,
+	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
+	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	buildSecurityPoolPriceTakeoverRequest,
+	securityPoolReportCanSettleFirst,
+	securityPoolReportedPosition,
+	securityPoolReportedPrices,
+	securityPoolTakeoverRewardFloor,
+	securityPoolReportedRewardFloor,
+} from './securityPoolReportedTakeover.js'
+export {
+	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,
 	buildSecurityPoolPricePreparationRequest,
+	/** @internal Production callers attach takeovers. Tests also send other operation batches. */
+	buildSecurityPoolPriceOperationsRequest,
 	buildSecurityPoolPriceRequest,
 	buildSecurityPoolPriceApprovalRequest,
 	buildSecurityPoolPriceWrapRequest,

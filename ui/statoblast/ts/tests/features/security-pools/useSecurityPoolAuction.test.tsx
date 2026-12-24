@@ -236,6 +236,30 @@ test('winners expose live principal and fees until their bid is claimed', async 
 	expect(state.hook.state().bidClaimReason(firstBid(state, 'claimed bid'))).toBe('This bid is claimed.')
 })
 
+test('a direct repeat claim reviews adoption and rejects a change of effect before submission', async () => {
+	const state = await setup(({ values }) => {
+		Object.assign(values, { finalized: true, ownerAccount: [0n, 0n, 12_000n, 0n], repairAuctionPositions: [[owner, unit, unit, 30n, false, 7n]], isolatedBidPosition: 5n })
+	})
+	await act(() => state.hook.state().claimBid(firstBid(state, 'first claim')))
+	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(firstBid(state, 'isolated win').repeatClaim).toBe('primary'))
+	expect(state.hook.state().claimAllReason).toContain('Claim bid')
+	await act(() => state.hook.state().claimBid(firstBid(state, 'isolated win')))
+	expect(last(state.requests).reviewDescription).toContain('liquidation continues')
+	await last(state.requests).validateBeforeSubmit?.()
+	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], ownerConservativePrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(firstBid(state, 'merge').repeatClaim).toBe('merge'))
+	await act(() => state.hook.state().claimBid(firstBid(state, 'merge')))
+	expect(last(state.requests).reviewDescription).toContain('surplus')
+	await last(state.requests).validateBeforeSubmit?.()
+	state.values['isPriceValid'] = false
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('fresh price')
+})
+
 test('#1999 rechecks the reviewed claim batch when liquidation blocks a winning merge', async () => {
 	const state = await setup(({ values }) => {
 		values['finalized'] = true

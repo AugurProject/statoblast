@@ -1,10 +1,10 @@
 import { capital, newPriceRequired } from '../../../copy/securityPoolTransactions.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
-import { minimumSecurityPoolHealthFactorBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
-export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps' | 'ownerAccount'>, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
+export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
 	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
 	const health = targetHealthFactorBps ?? (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const value = ceilDivide(commitment * price, 10n ** 18n)
@@ -68,6 +68,24 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	return undefined
 }
 
+/** REP that could leave after a change to an active position's commitment, target or pledge. `required` is what the target
+ * needs. Counts only the capacity still for sale as spare buffer, so it can understate but not overstate the contract's limit.
+ */
+export function withdrawableAfterChange(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint, principal: bigint, required: bigint) {
+	if (snapshot.healthyCommitmentRawCollateral + commitment - snapshot.ownerCommitmentRawCollateral < snapshot.demandRawCollateral) return 0n
+	const price = ceilDivide(snapshot.conservativePrice * 10_000n, 10_000n - securityPoolSafetyBufferBps)
+	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
+	const backedNow = price === 0n ? 0n : (((pledged * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / price
+	const contribution = backedNow < snapshot.ownerCommitmentRawCollateral ? backedNow : snapshot.ownerCommitmentRawCollateral
+	const spare = snapshot.availableMintCapacityRawCollateral > 2n ? snapshot.availableMintCapacityRawCollateral - 2n : 0n
+	let retained = commitment
+	if (snapshot.demandRawCollateral === 0n) retained = 0n
+	else if (spare > 0n) retained = contribution > spare ? contribution - spare : 0n
+	const buffered = requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: price }, retained, undefined, minimumSecurityPoolHealthFactorBps)
+	const kept = buffered > required ? buffered : required
+	return principal > kept ? principal - kept : 0n
+}
+
 export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, amount: bigint | undefined) {
 	if (amount === undefined || amount === 0n) return capital.positiveAmountRequired
 	if (amount <= snapshot.withdrawableAttoRep) return undefined
@@ -79,5 +97,30 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 }
 
 export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions'>) {
-	return snapshot.positions.some(position => position.liquidationStarted !== 0n) ? copy.liquidationActive : undefined
+	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
+	return position !== undefined && position.liquidationTerms === undefined ? copy.liquidationActive : undefined
+}
+
+type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securityMultiplierBps' | 'ownerAccount'>
+
+/** REP that would end the owner's liquidation at the last accepted price, or undefined outside liquidation. */
+function recoveryRep(snapshot: RecoverySnapshot) {
+	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
+	if (position?.liquidationTerms === undefined) return undefined
+	const required = requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: position.liquidationTerms[1] }, position.commitment, undefined, minimumSecurityPoolHealthFactorBps)
+	return required > position.rep ? required - position.rep : 0n
+}
+
+/** Whether a deposit ends the owner's liquidation. Undefined outside liquidation. */
+export function endsLiquidation(snapshot: RecoverySnapshot, amount: bigint) {
+	const needed = recoveryRep(snapshot)
+	return needed === undefined ? undefined : amount >= needed
+}
+
+/** What a deposit does during liquidation, as guidance beside the input or as the outcome of a reviewed amount. The last accepted price can be out of date once it expires. */
+export function recoveryDepositNotice(snapshot: RecoverySnapshot & Pick<SecurityPoolCapitalSnapshot, 'priceValid'>, amount: bigint | undefined, partialNotice = copy.partialRecoveryDeposit) {
+	const needed = recoveryRep(snapshot)
+	if (needed === undefined) return undefined
+	const effect = amount !== undefined && amount >= needed ? copy.fullRecoveryDeposit : partialNotice(needed)
+	return snapshot.priceValid ? effect : `${effect} ${copy.recoveryPriceExpired}`
 }

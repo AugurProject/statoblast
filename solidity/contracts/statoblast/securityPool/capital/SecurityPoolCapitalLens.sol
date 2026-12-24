@@ -8,6 +8,7 @@ import { SecurityPoolCollateralCustody } from '../settlement/SecurityPoolCollate
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 
@@ -103,39 +104,59 @@ contract SecurityPoolCapitalLens {
 	/// @dev accruedFeesRawCollateral includes only fees credited to the account or index, not future checkpoint income.
 	/// Reduction readiness describes this state; execution may checkpoint matured demand first.
 	function ownerState(SecurityPoolUnderwriterLedger host, address holder) external view returns (OwnerState memory result) {
-		result.account = host.ownerAccount(holder);
-		SecurityPoolCommitmentIndex index = host.commitmentIndex();
-		result.position = index.accountOf(result.account.positionId);
-		result.ownerConservativePrice = host.ownerConservativePrice(holder);
-		(result.principal, result.commitment, result.withdrawable, result.reduction) = _collateral(host, holder, index, result.account, result.position, result.ownerConservativePrice);
+		result = _ownerCollateral(host, holder);
 		result.accruedFeesRawCollateral = result.account.feesRawCollateral + result.position.feesRawCollateral;
 		result.forkChoiceExported = host.forkChoiceExported(holder);
 		result.unclaimedRepairAuctionBids = host.unclaimedRepairAuctionBids(holder);
-		if (result.account.positionId != 0) {
-			result.liquidationStarted = index.liquidationStarted(result.account.positionId);
-			result.liquidationElapsed = index.liquidationElapsed(result.account.positionId);
-			result.takeoverRewardPaidAttoRep = index.takeoverRewardPaidAttoRep(result.account.positionId);
-		}
 	}
 	/// @notice Account principal and withdrawable REP in attoREP, and commitment in raw collateral.
 	/// Unclaimed winning lots remain in the unclaimed auction position. Read them separately with repairAuctionPositions.
 	function ownerCollateral(SecurityPoolUnderwriterLedger host, address holder) external view returns (uint256 principal, uint256 commitment, uint256 withdrawable) {
-		SecurityPoolCapitalState.Owner memory owner = host.ownerAccount(holder);
-		SecurityPoolCommitmentIndex index = host.commitmentIndex();
-		(principal, commitment, withdrawable, ) = _collateral(host, holder, index, owner, index.accountOf(owner.positionId), host.ownerConservativePrice(holder));
+		OwnerState memory result = _ownerCollateral(host, holder);
+		return (result.principal, result.commitment, result.withdrawable);
 	}
-	function _collateral(SecurityPoolUnderwriterLedger host, address holder, SecurityPoolCommitmentIndex index, SecurityPoolCapitalState.Owner memory owner, SecurityPoolCommitmentIndex.Account memory position, uint256 ownerPrice) private view returns (uint256 principal, uint256 commitment, uint256 withdrawable, SecurityPoolCommitmentIndex.ReductionPreview memory reduction) {
-		if (position.batch != 0 && position.commitment != 0) reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
-		withdrawable = owner.freeAttoRep + position.releasedRep;
-		principal = withdrawable + position.rep;
-		commitment = position.commitment;
-		if (commitment == 0) return (principal, 0, principal, reduction);
-		if (index.liquidationStarted(owner.positionId) != 0 || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return (principal, commitment, withdrawable, reduction);
+
+	function _ownerCollateral(SecurityPoolUnderwriterLedger host, address holder) private view returns (OwnerState memory result) {
+		result.account = host.ownerAccount(holder);
+		SecurityPoolCommitmentIndex index = host.commitmentIndex();
+		result.position = index.accountOf(result.account.positionId);
+		result.ownerConservativePrice = host.ownerConservativePrice(holder);
+		if (result.account.positionId != 0) {
+			(result.liquidationStarted, result.takeoverRewardPaidAttoRep) = index.liquidationStatus(result.account.positionId);
+			if (result.liquidationStarted != 0) result.liquidationElapsed = block.timestamp - result.liquidationStarted;
+		}
+		SecurityPoolCapitalState.Owner memory owner = result.account;
+		SecurityPoolCommitmentIndex.Account memory position = result.position;
+		if (position.batch != 0 && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
+		result.withdrawable = owner.freeAttoRep + position.releasedRep;
+		result.principal = result.withdrawable + position.rep;
+		result.commitment = position.commitment;
+		if (result.commitment == 0) return result;
+		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return result;
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
-		uint256 withdrawalCommitment = commitment;
-		if (position.batch != 0 && reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment -= position.commitment - position.targetCommitment;
-		uint256 required = CapitalMath.requiredRepOf(withdrawalCommitment, ownerPrice, host.securityMultiplierBps(), target);
-		if (position.rep > required) withdrawable += position.rep - required;
+		uint256 withdrawalCommitment = result.commitment;
+		bool queued = position.batch != 0;
+		if (queued && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) {
+			withdrawalCommitment = position.targetCommitment;
+			queued = false;
+		}
+		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, result.ownerConservativePrice, host.securityMultiplierBps(), target), _bufferedRep(host, index, position.rep, withdrawalCommitment, queued));
+		if (position.rep > required) result.withdrawable += position.rep - required;
+	}
+	/// @dev Pledge that must stay so a withdrawal leaves the safety buffer; see the ledger's withdrawPrincipal. An owner may
+	/// use the pool's spare buffer unless its own reduction stays queued. Two raw units cover the pool's
+	/// rounding. With nothing to spare, even the rounding dust of a partly covered pledge must stay.
+	function _bufferedRep(SecurityPoolUnderwriterLedger host, SecurityPoolCommitmentIndex index, uint256 rep, uint256 commitment, bool queued) private view returns (uint256) {
+		uint256 price = CapitalMath.bufferedPrice(host.conservativePrice());
+		uint256 multiplier = host.securityMultiplierBps();
+		uint256 retained = commitment;
+		uint256 capacity = index.healthyCommitmentForNewDemand(price);
+		uint256 demand = host.demandRawCollateral();
+		if (!queued && (capacity > demand || demand == 0)) {
+			uint256 backed = Math.min(commitment, CapitalMath.repBackedAmount(rep, multiplier, price));
+			retained = Math.saturatingSub(backed, Math.saturatingSub(capacity - demand, 2));
+		}
+		return CapitalMath.requiredRepOf(retained, price, multiplier, SecurityPoolUtils.BPS_DENOMINATOR);
 	}
 	/// @notice Original principal and commitment per winning bid. Claimed bids retain
 	/// that allocation and report zero earnedRawCollateral and liquidationStarted.

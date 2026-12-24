@@ -33,7 +33,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('oracle', 'arbitrage-executor', ['HedgeAndDisputeExecuted', 'LifecycleExecuted', 'ReplacementCreditWithdrawn']),
 	...definitions('oracle', 'price-coordinator', ['PendingReportRecovered', 'PriceReportDeferred', 'PriceReportRejected', 'PriceReported', 'PriceRequested']),
 	...definitions('oracle', 'open-oracle', ['InternalApproval']),
-	...definitions('oracle', 'price-feed', ['PriceCandidateAccepted', 'ReportFundingAssigned', 'ReportOperationAttempted']),
+	...definitions('oracle', 'price-feed', ['PriceCandidateAccepted', 'ReportFundingAssigned', 'ReportOperationAttempted', 'SettlementBountyPaid']),
 	...definitions('escalation', 'escalation', [
 		'ClaimDeposit',
 		'WinningHaircutPrepaid',
@@ -56,6 +56,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'vault', ['PrincipalDeposited', 'PrincipalWithdrawn', 'CommitmentAuthorized', 'FreePrincipalPledged', 'HealthTargetSet', 'EarningsClaimed'], ['owner']),
 	// The bidder owns both a separate liquidating position and the claim into their account.
 	...definitions('risk', 'vault', ['RepairAuctionBidClaimed', 'RepairAuctionBidIsolated'], ['bidder']),
+	...definitions('risk', 'vault', ['ReporterFeePaid', 'ReporterFeeReassigned'], ['reporter']),
 	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
 	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),

@@ -250,6 +250,15 @@ export function OpenOracleReportDetailsCard({
 		{ label: openOracleCopy.tokenPair, value: openOracleCopy.formatTokenPairSuffix(openOracleReportDetails.token1Symbol, openOracleReportDetails.token2Symbol) },
 		{ label: openOracleCopy.oracleAddress, value: <AddressValue address={openOracleReportDetails.openOracleAddress} /> },
 	]
+	const { feedSettlement } = openOracleReportDetails
+	const settlerRewardField = () => {
+		// A shared feed pays its settlers from the bounty it holds, so OpenOracle's own zero reward would mislead.
+		if (!openOracleReportDetails.trustedSettlementCallback) return [{ label: openOracleCopy.settlerReward, value: <CurrencyValue value={openOracleReportDetails.settlerRewardAttoEth} suffix={commonCopy.eth} /> }]
+		if (feedSettlement === undefined || feedSettlement.bountyAttoEth === 0n) return []
+		const bounty = <CurrencyValue value={feedSettlement.bountyAttoEth} suffix={commonCopy.eth} />
+		const { paymentAttoEth } = feedSettlement
+		return [{ label: openOracleCopy.settlerReward, value: paymentAttoEth === undefined ? openOracleCopy.formatFeedSettlerBounty(bounty) : openOracleCopy.formatFeedSettlerReward(<CurrencyValue value={paymentAttoEth} suffix={commonCopy.eth} />, bounty) }]
+	}
 	return (
 		<>
 			<StickyObjectContext
@@ -329,10 +338,7 @@ export function OpenOracleReportDetailsCard({
 							label: openOracleCopy.price,
 							value: <CurrencyValue value={openOracleReportDetails.price} suffix={formatOpenOracleReportPriceUnit(openOracleReportDetails)} units={OPEN_ORACLE_PRICE_UNITS} />,
 						},
-						{
-							label: openOracleCopy.settlerReward,
-							value: <CurrencyValue value={openOracleReportDetails.settlerRewardAttoEth} suffix={commonCopy.eth} />,
-						},
+						...settlerRewardField(),
 						{
 							label: openOracleCopy.escalationHalt,
 							value: <CurrencyValue value={openOracleReportDetails.escalationHalt} suffix={openOracleReportDetails.token1Symbol} units={openOracleReportDetails.token1Decimals} />,

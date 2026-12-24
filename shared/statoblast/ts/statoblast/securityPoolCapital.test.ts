@@ -7,10 +7,14 @@ import {
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
-	buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest,
+	buildSecurityPoolCapitalSettleFreeCutRequest,
+	buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest,
 	buildSecurityPoolCapitalTakeOverWithBoundsRequest,
 	buildSecurityPoolCapitalWithdrawPrincipalRequest,
 	loadSecurityPoolCapitalSnapshot,
+	loadSecurityPoolStress,
+	securityPoolPreventiveOpportunity,
+	securityPoolBackingOpportunity,
 	type SecurityPoolReadClient,
 } from './securityPool.js'
 
@@ -29,8 +33,10 @@ const abi = parseAbi([
 	'function setCommitment(uint256 commitment)',
 	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function tryExecuteReduction(uint96 id)',
+	'function settleFreeCut(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
+	'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
 ])
 
 function fixture(overrides: Record<string, unknown> = {}) {
@@ -98,6 +104,33 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe('personal security pool capital SDK', () => {
+	test('the backing gap uses demand and backed commitment, independent of mint capacity and collateral decimals', async () => {
+		const { client } = fixture({ demandRawCollateral: 51n, availableMintCapacity: 0n, minimumCommitmentRawCollateral: 10n, acceptedExposureLimitRawCollateral: 61n })
+		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+		expect(securityPoolBackingOpportunity(snapshot)).toEqual({ shortageRawCollateral: 1n, suggestedCommitmentRawCollateral: 21n, requiresFundedReport: false })
+		expect(securityPoolBackingOpportunity({ ...snapshot, demandRawCollateral: 50n })).toBeUndefined()
+		expect(securityPoolBackingOpportunity({ ...snapshot, demandRawCollateral: 49n })).toBeUndefined()
+		const newcomer = { ...snapshot, ownerAccount: { ...snapshot.ownerAccount, positionId: 0n }, positions: [], ownerCommitmentRawCollateral: 0n }
+		expect(securityPoolBackingOpportunity(newcomer)).toEqual({ shortageRawCollateral: 1n, suggestedCommitmentRawCollateral: 10n, requiresFundedReport: true })
+	})
+
+	test('commitment suggestions require an open pool, a fresh price and a fully backed owner without a queued reduction', async () => {
+		const { client } = fixture({ demandRawCollateral: 57n })
+		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+		expect(securityPoolBackingOpportunity(snapshot)?.suggestedCommitmentRawCollateral).toBe(27n)
+		const primary = snapshot.positions[0]
+		if (!primary) throw new Error('Expected an owner position')
+		const other = { ...primary, id: primary.id + 1n }
+		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other, { ...primary, batch: 9n }] })).toBeUndefined()
+		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other] })).toBeUndefined()
+		for (const overrides of [{ priceValid: false }, { conservativePrice: 0n }, { forkTime: 1n }, { frozen: true }, { importing: true }, { forkChoiceExported: true }]) {
+			expect(securityPoolBackingOpportunity({ ...snapshot, ...overrides })).toBeUndefined()
+		}
+		for (const updates of [{ liquidationStarted: 10n }, { batch: 9n }, { maxHealthyPrice: snapshot.conservativePrice - 1n }]) {
+			expect(securityPoolBackingOpportunity({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, ...updates })) })).toBeUndefined()
+		}
+	})
+
 	test('deposits and withdrawals operate exact REP and preserve recipient and owner identities', () => {
 		const deposit = buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 123n })
 		expect(deposit).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
@@ -134,11 +167,22 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID is out of range.')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, maximumOwnerPrincipal: -1n } })).toThrow('Maximum pledged REP is out of range.')
 	})
-	test('an unpaid removal of unbacked commitment asks for no takeover reward and consents to no exposure', () => {
-		const request = buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 3n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })
+	test('auction takeovers preserve full-width bid IDs and enforce the same receiver limits', () => {
+		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }
+		const bidId = (1n << 256n) - 1n
+		const parameters = { ...base, bidId, commitment: 20n, minimumTakeoverReward: 1n, maximumOwnAttoRep: 30n, bounds }
+		const request = buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest(parameters)
 		expect(request).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverWithBounds', args: [3n, 20n, 0n, 0n, { maximumOwnerPrincipal: 0n, maximumOwnerCommitment: 0n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }] })
-		expect(() => buildSecurityPoolCapitalRemoveUnbackedCommitmentRequest({ ...base, positionId: 0n, commitment: 20n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n })).toThrow('Position ID')
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverRepairAuctionBid', args: [bidId, 20n, 1n, 30n, bounds] })
+		for (const invalid of [0n, 1n << 256n]) expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bidId: invalid })).toThrow('Bid ID')
+		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedTargetHealthFactorBps: 9999n } })).toThrow('100%')
+		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID')
+	})
+	test('settling a free cut targets one position without any takeover authorization', () => {
+		const request = buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId: 3n })
+		expect(request).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
+		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'settleFreeCut', args: [3n] })
+		for (const positionId of [0n, 1n << 96n]) expect(() => buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId })).toThrow('Position ID')
 	})
 	test('reduction service requires the owner position instead of global processing', () => {
 		expect(() => buildSecurityPoolCapitalTryExecuteReductionRequest({ ...base, positionId: 0n })).toThrow('Position ID')
@@ -330,3 +374,35 @@ for (const rejectedRead of ['annualFeeBps', 'minimumOutcomeExchangeRate', 'accep
 		expect({ output: output.trim(), errors: errors.trim(), exitCode }).toEqual({ output: 'RPC failed', errors: '', exitCode: 0 })
 	})
 }
+
+test('stress reads use the same block, round REP per collateral upwards and preserve the queue bound', async () => {
+	const { client, calls } = fixture({ healthyCommitment: 35n, healthyCommitmentForNewDemand: 28n })
+	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+	expect(calls.some(call => call.functionName === 'healthyCommitment')).toBe(false)
+	const scenarios = await loadSecurityPoolStress(client, snapshot)
+	expect(scenarios.map(row => row.price)).toEqual([5n, 5n, 6n, 8n, 12n])
+	expect(scenarios[1]?.dropPercent).toBe(40)
+	expect(scenarios[2]).toEqual({ dropPercent: 50, price: 6n, backingRawCollateral: 35n, retainedRawCollateral: 28n, shortageRawCollateral: 5n })
+	expect(calls.slice(-10).every(call => call.address === index && call.blockNumber === 42n)).toBe(true)
+	await expect(loadSecurityPoolStress(client, { ...snapshot, priceValid: false })).rejects.toThrow('fresh price')
+	await expect(loadSecurityPoolStress(client, { ...snapshot, chainId: 2 })).rejects.toThrow('Chain changed')
+	await expect(loadSecurityPoolStress(fixture({ healthyCommitment: 20n, healthyCommitmentForNewDemand: 25n }).client, snapshot)).rejects.toThrow('Inconsistent')
+})
+
+test('preventive guidance sizes the owner contribution, counting idle REP only on commitment growth', async () => {
+	const unit = 10n ** 18n
+	const { client } = fixture({ conservativePrice: unit, ownerConservativePrice: unit, securityMultiplierBps: 10000n, acceptedExposureLimitRawCollateral: 63n })
+	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
+	const primary = snapshot.positions[0]
+	if (!primary) throw new Error('Missing primary')
+	const active = { ...primary, maxHealthyPrice: (15n * unit) / 10n, rep: 30n }
+	const funded = { ...snapshot, positions: [active], ownerPrincipalAttoRep: 32n }
+	const row = { dropPercent: 50, price: 2n * unit, backingRawCollateral: 35n, shortageRawCollateral: 5n, retainedRawCollateral: 28n }
+	expect(securityPoolPreventiveOpportunity(funded, row)).toEqual({ depositOnly: true, additionalAttoRep: 10n, suggestedCommitmentRawCollateral: 20n, requiresFundedReport: false })
+	const larger = { ...row, shortageRawCollateral: 10n, backingRawCollateral: 30n }
+	expect(securityPoolPreventiveOpportunity(funded, larger)).toEqual({ depositOnly: false, additionalAttoRep: 18n, suggestedCommitmentRawCollateral: 25n, requiresFundedReport: true })
+	expect(securityPoolPreventiveOpportunity({ ...funded, ownerAccount: { ...funded.ownerAccount, targetHealthFactorBps: 30000n } }, larger)?.additionalAttoRep).toBe(43n)
+	for (const change of [{ positions: [] }, { positions: [{ ...active, batch: 1n }] }, { positions: [{ ...active, liquidationStarted: 1n }] }, { healthyCommitmentRawCollateral: 39n }, { frozen: true }, { priceValid: false }]) expect(securityPoolPreventiveOpportunity({ ...funded, ...change }, row)).toBeUndefined()
+	const newcomer = { ...funded, ownerAccount: { ...funded.ownerAccount, positionId: 0n }, positions: [], ownerCommitmentRawCollateral: 0n, ownerPrincipalAttoRep: 0n, economics: { ...funded.economics, minimumCommitmentRawCollateral: 8n } }
+	expect(securityPoolPreventiveOpportunity(newcomer, row)).toEqual({ depositOnly: false, additionalAttoRep: 12n, suggestedCommitmentRawCollateral: 8n, requiresFundedReport: true })
+})

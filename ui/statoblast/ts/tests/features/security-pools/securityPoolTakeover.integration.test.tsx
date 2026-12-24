@@ -8,6 +8,7 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { SecurityPoolTakeover } from '@zoltar/ui-statoblast-shared/features/security-pools/components/SecurityPoolTakeover.js'
 import { changedSinceReview } from '@zoltar/ui-statoblast-shared/copy/app.js'
 import type { SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
+import { ceilDiv } from '@zoltar/core-shared/math/bigint'
 import { loadSecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { useSecurityPoolFixture, unit } from '../../../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../../../../../solidity/ts/testSupport/simulator/utils/clients'
@@ -33,7 +34,7 @@ describe('manual takeover against native security pool contracts', () => {
 			if (initialSource === undefined) throw new Error('Missing distressed position')
 			expect(initialSource.liquidationStarted).toBeGreaterThan(0n)
 			// Let the triggering quote expire without renewal while the auction reaches full terms.
-			await fixture.base.mockWindow.advanceTime(3601n)
+			await fixture.base.mockWindow.advanceTime(7201n)
 			if (scenario !== 'expired') await fixture.refreshPrice(fixture.base.questionId, 3n * unit)
 			const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
 			const original = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
@@ -41,7 +42,7 @@ describe('manual takeover against native security pool contracts', () => {
 			if (source === undefined) throw new Error('Missing distressed position')
 			expect(source.liquidationStarted).toBe(initialSource.liquidationStarted)
 			expect(source.liquidationTerms).toEqual(initialSource.liquidationTerms)
-			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(3600n)
+			expect(source.liquidationElapsed).toBeGreaterThanOrEqual(7200n)
 			expect(snapshot.priceValid).toBe(scenario !== 'expired')
 			expect(snapshot.timestamp >= snapshot.priceValidUntil).toBe(scenario === 'expired')
 			const backend = { ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper }
@@ -108,11 +109,15 @@ describe('manual takeover against native security pool contracts', () => {
 			)
 			const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
 			expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
-			expect(acquired.ownerCommitmentRawCollateral).toBe(200n * unit)
+			const required = ceilDiv(ceilDiv(source.commitment * original.conservativePrice, unit) * original.securityMultiplierBps, 10_000n)
+			const reward = 2n * (required - source.rep)
+			const supported = ((((source.rep - reward) * 10_000n) / original.securityMultiplierBps) * unit) / original.conservativePrice
+			expect(acquired.ownerCommitmentRawCollateral).toBe(source.commitment - supported)
 			const retained = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })
-			expect(retained.ownerPrincipalAttoRep).toBe(0n)
+			expect(retained.ownerPrincipalAttoRep).toBe(original.ownerPrincipalAttoRep - reward)
+			expect(retained.ownerPrincipalAttoRep).toBeGreaterThan(0n)
 			expect(retained.ownerCommitmentRawCollateral + acquired.ownerCommitmentRawCollateral).toBe(original.ownerCommitmentRawCollateral)
-			expect(acquired.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep + original.ownerPrincipalAttoRep)
+			expect(acquired.ownerPrincipalAttoRep).toBe(snapshot.ownerPrincipalAttoRep + reward)
 		}, 300_000)
 	test('#2072 takes over a position whose pending reduction the takeover itself fulfils', async () => {
 		await fixture.prepare()

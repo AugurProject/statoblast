@@ -209,7 +209,7 @@ test('the wallet returns its OpenOracle balance whatever the current report’s 
 	})
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
 	expect(state.hook.state().report?.state.settled).toBe(false)
-	expect(state.hook.state().balance).toEqual({ collateral: 2n * unit, rep: 4n * unit })
+	expect(state.hook.state().balance).toEqual({ collateral: 2n * unit, rep: 4n * unit, eth: 0n })
 	expect(state.hook.state().withdrawCollateralReason).toBeUndefined()
 	expect(state.hook.state().withdrawRepReason).toBeUndefined()
 	const withdrawTo = parseAbi(['function withdrawTo(address token,uint256 amount,address to) returns (uint256)'])
@@ -227,7 +227,7 @@ test('each token’s return names that token when its balance is empty', async (
 	const state = await setup(f => {
 		f.setHoldings(1n, 5n)
 	})
-	await waitFor(() => expect(state.hook.state().balance).toEqual({ collateral: 0n, rep: 4n }))
+	await waitFor(() => expect(state.hook.state().balance).toEqual({ collateral: 0n, rep: 4n, eth: 0n }))
 	expect(state.hook.state().withdrawCollateralReason).toBe(priceCopy.noTokenFunding('WETH'))
 	expect(state.hook.state().withdrawRepReason).toBeUndefined()
 	state.setHoldings(1n, 1n)
@@ -304,18 +304,25 @@ test('an older report remains readable on a cold open while its RPC reads are un
 	expect(state.requests).toHaveLength(0)
 })
 
-test('settlement can complete OpenOracle above the price-acceptance ceiling', async () => {
+test('settlement waits for the base fee to fall to the ceiling and checks it again before signing', async () => {
+	let setHead = (_blockNumber: bigint, _fee: bigint) => {}
 	const state = await setup(fixture => {
 		fixture.values['pendingReportId'] = 9n
 		fixture.source.setSnapshot(capitalSnapshot({ timestamp: 1_200n }))
+		;({ setHead } = fixture)
 		fixture.setBaseFee(2n)
 	})
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
-	expect(state.hook.state().settleReason).toBeUndefined()
+	expect(state.hook.state().settleReason).toContain('ceiling')
+	setHead(11n, 1n)
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().settleReason).toBeUndefined())
 	await act(() => state.hook.state().settle())
 	const transaction = lastRequest(state.requests)
 	expect(transaction.reviewDescription).toContain('base fee')
 	await expect(transaction.validateBeforeSubmit?.()).resolves.toBeUndefined()
+	setHead(12n, 2n)
+	await expect(transaction.validateBeforeSubmit?.()).rejects.toThrow('ceiling')
 })
 
 test('high-base-fee recovery follows the exact candidate simulation and rechecks before signing', async () => {
@@ -501,4 +508,34 @@ test('a collateral approval over an existing allowance is one approval with the 
 	await lastRequest(state.requests).validateBeforeSubmit?.()
 	expect(state.actionIds).toEqual(['approveSecurityPoolPriceCollateral:universe'])
 	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data }).args).toEqual([priceFeed, 2_000_000n])
+})
+
+test('an attached takeover survives a block reload and clears with the pool, and a fork branch never offers one', async () => {
+	const account = capitalSnapshot()
+	const state = await setup(undefined, account)
+	const plain = async () => {
+		await act(() => state.hook.state().setPrice('2'))
+		return state.hook.state().funding?.bounty ?? 0n
+	}
+	const plainBounty = await plain()
+	await act(() => {
+		state.hook.state().takeover.setAttached(true)
+		state.hook.state().takeover.setPosition('7')
+	})
+	expect(state.hook.state().takeover).toMatchObject({ available: true, attached: true, positionInput: '7' })
+	// Settlement must also pay for the takeover's gas.
+	expect(state.hook.state().funding?.bounty).toBeGreaterThan(plainBounty)
+	// A failed pool read is reported instead of an endless check.
+	state.set(securityPool, 'priceFeed', token)
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().error).toBeDefined())
+	expect(state.hook.state().takeover).toMatchObject({ loading: false, reason: state.hook.state().error, estimate: undefined })
+	state.set(securityPool, 'priceFeed', priceFeed)
+	await act(() => state.hook.state().refresh())
+	await state.hook.setProps({ target: undefined, displayTarget: state.target })
+	expect(state.hook.state().takeover).toMatchObject({ attached: true, positionInput: '7' })
+	await state.hook.setProps({ target: { ...state.target, owner: token }, displayTarget: undefined, bidder: token })
+	expect(state.hook.state().takeover).toMatchObject({ attached: false, positionInput: '' })
+	const branch = await setup()
+	expect(branch.hook.state().takeover).toMatchObject({ available: false, ready: false })
 })

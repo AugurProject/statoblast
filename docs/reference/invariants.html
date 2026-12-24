@@ -347,7 +347,7 @@
 							<td>
 								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
 							</td>
-							<td>Irreversible liquidation</td>
+							<td>Liquidation terms and recovery</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1324,7 +1324,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
+							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">queued reductions</a>. They cannot count backing needed for those reductions. Neither a purchase, a withdrawal of pledged REP nor a completed reduction can take backing that live demand needs once REP loses the <a href="../explanation/liquidations.html#safety-buffer">safety buffer’s</a> 20%. Such an action also cannot leave demand short at the accepted conservative price.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1337,7 +1337,9 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a
+										>,
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSafetyBuffer.test.ts"><code>securityPoolSafetyBuffer.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1346,7 +1348,7 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots retain the first adverse observation when split. Before a fork, a claim cannot combine a liquidating position with another position or add free REP to its reward. A separate bid position must settle before fork export.</div>
+							<div class="invariant-property">Splitting winning lots preserves their current distress interval. A covering report ends that interval even for unclaimed lots. Before a fork, only the bidder can <a href="./contracts/questionforker.html#auction-claims">claim again to combine a distressed bid</a> with a healthy position that fully backs the combined commitment at the required target. Free REP stays outside the reward. A separate bid position must settle before fork export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1389,9 +1391,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-liquidation-lock">
-						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Irreversible liquidation</span></summary>
+						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation terms and recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. Deposits cannot rescue it. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
+							<div class="invariant-property">A continuously underbacked position in an underbacked pool keeps its auction clock and cumulative payouts through expiry and adverse reports. A new report changes the repair price. Full backing at that price ends liquidation even without a position update. A deposit can also restore the remainder at the last accepted price, even after it expires. A smaller deposit keeps the clock and payouts and cannot raise the maximum payout under that clock. Earlier transfers remain final. A later breach starts a new auction. If the pool covers demand and a later report creates a shortage, the clock restarts, the cumulative payouts start again from zero and earlier deposits count as pledge.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1405,7 +1407,8 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolPartialRepair.test.ts"><code>securityPoolPartialRepair.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1833,7 +1836,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. A bidder with a healthy position can claim distressed lots early when the combined position meets the required backing at a fresh price. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

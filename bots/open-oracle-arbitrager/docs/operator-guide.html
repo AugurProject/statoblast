@@ -236,7 +236,7 @@ bun run run</code></pre>
 				<ul>
 					<li>Entry gas reserves <code>1,200,000 × gas price</code>; private mode replaces the gas amount with the largest successful relay simulation.</li>
 					<li>The slippage reserve is the complete distance between the quote and the signed Uniswap limit, not merely expected slippage.</li>
-					<li>Settlement and withdrawal reserve <code>900,000 × gas price</code> plus any callback cost above the settler reward. The configured lifecycle floor still applies. The daily gas budget counts the full callback cost.</li>
+					<li>Settlement and withdrawal reserve <code>900,000 × gas price</code> plus any callback cost above the settler reward. Security pool reports carry no settler reward, because their price feed holds the bounty. The configured lifecycle floor still applies. The daily gas budget counts the full callback cost.</li>
 					<li>A sponsor who attaches operations can raise the callback limit from 4 million up to 10 million gas. The bot still settles these reports itself, but the larger projection can exceed the daily gas budget at a lower base fee. A report that still meets the profit thresholds then shows <strong>risk limit</strong> and stays uncorrected. Raise <code>runtime.riskLimits.maxDailyGasSpendWeth</code> to cover higher base fees.</li>
 					<li>Open hedged net uses actual executor hedge evidence and gas recorded so far. Realized net adds the exact ETH settler reward emitted by the lifecycle executor and requires exact withdrawal evidence. It closes only when the configured reader requirement returns the same twelfth-descendant finality evidence and every available response agrees. The primary reader is sufficient by default; quorum 2 requires at least two available readers.</li>
 				</ul>

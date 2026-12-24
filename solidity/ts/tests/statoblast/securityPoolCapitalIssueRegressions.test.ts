@@ -4,7 +4,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 describe('capital issue regressions', () => {
-	const f = useCapitalTestFixture()
+	const f = useCapitalTestFixture((3n * E) / 5n)
 	for (const pledged of [false, true]) {
 		test(`#1738 rejects capital self-recipient with pledged=${pledged}`, async () => {
 			await f.fundOwners()
@@ -29,36 +29,32 @@ describe('capital issue regressions', () => {
 		expect(await f.owner(0)).toEqual(before)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'claimEarnings', args: [f.client().account.address] }))
 	})
-	const setup = async (small = false) => {
+	const setup = async (small = false, demand = 150n * E) => {
 		await f.fundOwners()
 		await f.deposit(0, small ? 105n * 10n ** 13n : 105n * E)
 		const id = await f.authorize(0, small ? 10n ** 15n : 100n * E)
 		await f.deposit(1, 105n * E)
 		await f.authorize(1, 100n * E)
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [small ? 100n * E : 150n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [small ? 100n * E : demand] }))
 		return id
 	}
-	for (const { offset, amount } of [
-		{ offset: 0, amount: 100n },
-		{ offset: 1, amount: 100n },
-		{ offset: 0, amount: 50n },
-	])
-		test(`#1245 takeover preserves a successful removal of unbacked commitment for owner ${offset} amount ${amount}`, async () => {
-			await setup()
+	for (const offset of [0, 1])
+		test(`#1245 owner ${offset} removes its unbacked commitment without a takeover`, async () => {
+			await setup(false, 99n * E)
 			const id = (await f.owner(offset)).positionId
 			await f.price(2n * E)
 			await f.getAnvilWindowEthereum().advanceTime(3601n)
-			await writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, amount * E, 0n, 0n)))
+			await writeContractAndWait(f.client(offset), () => f.client(offset).writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [id] }))
 			expect((await f.position(id)).commitment).toBe(50n * E)
 			expect((await f.position(id)).rep).toBe(105n * E)
 			expect((await f.owner(2)).positionId).toBe(0n)
 		})
-	test('a positive minimum reward rejects an unpaid removal atomically', async () => {
-		const id = await setup()
+	test('a takeover never removes commitment without a transfer, whatever its minimum reward', async () => {
+		const id = await setup(false, 99n * E)
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(3601n)
 		const before = await f.position(id)
-		await expect(writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, 100n * E, 1n, 0n)))).rejects.toThrow('Takeover reward below minimum')
+		for (const amount of [100n, 50n]) for (const minimum of [0n, 1n]) await expect(writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, amount * E, minimum, 0n)))).rejects.toThrow('Backing already covers demand')
 		expect(await f.position(id)).toEqual(before)
 		expect((await f.owner(2)).positionId).toBe(0n)
 	})
@@ -71,7 +67,7 @@ describe('capital issue regressions', () => {
 	})
 	test('#1253 renewal preserves eligibility history and wall-clock auction age', async () => {
 		const id = await setup()
-		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [200n * E] }))
+		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [200n * E] }))
 		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		await f.price(2n * E)

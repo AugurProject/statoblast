@@ -110,6 +110,8 @@ export type OpenOracleReportDetails = OpenOracleReportSummary & {
 	callbackGasLimit: number
 	/** True only when the callback is the settlement relay of the factory-registered shared price feed that opened this report, so settlement needs no return-data gas allowance. */
 	trustedSettlementCallback: boolean
+	/** The bounty a shared price feed holds for this report and what settling pays now, if the base fee allows settling. */
+	feedSettlement?: { bountyAttoEth: bigint; paymentAttoEth: bigint | undefined } | undefined
 	protocolFeeRecipient: Address
 	trackDisputes: boolean
 	/** OpenOracle FLAG_FEES_ONLY_AT_HALT: disputes pay no fees until the current base amount reaches escalationHalt. */

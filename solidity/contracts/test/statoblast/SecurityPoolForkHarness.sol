@@ -155,7 +155,7 @@ contract SecurityPoolForkHarness {
 		require(msg.sender == forkController && knownUniverses[u], 'Only fork coordinator');
 	}
 	function setPrice(uint256 u, uint256 price, uint48 expiry) external {
-		underwriterLedger[u].acceptPrice(price, expiry, 1, 0);
+		underwriterLedger[u].acceptPrice(price, expiry, 1, 0, 1, address(0), 0);
 	}
 	function priceFeed(uint256) external view returns (address) {
 		return address(this);

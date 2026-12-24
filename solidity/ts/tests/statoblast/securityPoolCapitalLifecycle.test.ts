@@ -22,7 +22,12 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
-		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] })])
+		for (const data of [
+			...ownerUpdates,
+			encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n, 1n, sender.account.address, 0n] }),
+			encodeFunctionData({ abi: delegateAbi, functionName: 'creditEarlierReport', args: [E, 0n, 1n, sender.account.address] }),
+			encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] }),
+		])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [
@@ -124,6 +129,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				let feesEth = 0n
 				let healthy = 0n
 				let active = 0n
+				let requested = 0n
 				let totalK = 0n
 				for (let i = 0; i < expected.length; i++) {
 					const entry = expected[i]
@@ -137,17 +143,21 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					if (entry.commitment !== 0n) expect(position.batch !== 0n).toBe(entry.queued)
 					feesEth += owner.feesRawCollateral + position.feesRawCollateral
 					totalK += entry.commitment
-					if (entry.commitment !== 0n && (((entry.principal * 10_000n) / 10_500n) * E) / entry.commitment >= price) {
-						healthy += entry.commitment
-						active += entry.queued ? entry.remaining : entry.commitment
-					}
+					// Only Alice can be underbacked in this trace, so there is no aggregate rounding loss.
+					const supported = (((entry.principal * 10_000n) / 10_500n) * E) / price
+					const backed = supported < entry.commitment ? supported : entry.commitment
+					healthy += backed
+					if (entry.queued) {
+						requested += entry.commitment - entry.remaining
+						active += backed === entry.commitment ? entry.remaining : -1n
+					} else active += backed
 				}
 				// Schedule 0 holds the purchase fees this ledger custodies.
 				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
 				const custodyRep = (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })) + (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] }))
 				expect((await sender.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(totalK)
 				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })).toBe(healthy)
-				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(active)
+				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe([0n, active, healthy - requested].reduce((a, b) => (a > b ? a : b)))
 				// REP custody is principal only, and no path burns REP.
 				expect(custodyRep).toBe(principal)
 				expect(await sender.readContract({ ...fixture.token, functionName: 'totalSupply' })).toBe(initialSupply)
@@ -200,6 +210,10 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					alice.commitment = 100n * U
 				},
 			)
+			// A fresh lower report after two buckets retires the adverse quote.
+			await ethereum.advanceTime(14_400n)
+			price = (3n * E) / 5n
+			await action('renew before selling full capacity', () => fixture.price(price))
 			await action('demand 300', () => demand(300n * U))
 			await action(
 				'fund ETH fees',
@@ -233,7 +247,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			await action(
 				'takeover transfers queued reduction and inherited residual intent',
 				async () => writeContractAndWait(fixture.client(2), async () => fixture.client(2).sendTransaction(await takeoverRequest(fixture.client(2), fixture.capital.address, aliceId, 50n * U, 0n, 500n * U))),
@@ -282,7 +296,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			await action('freeze parent', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [forkTime] })))
 			const child = await fixture.deploy()
 			const childHarness = { abi: harnessArtifact.abi, address: child.address }
-			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [E, Number(forkTime + 1_000_000n)] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [(price * 4n) / 5n, Number(forkTime + 1_000_000n)] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'beginImport' }))
 			const current = await sender.readContract({ ...fixture.commitments, functionName: 'currentBatch' })
 			for (let i = 0; i < expected.length; i++) {

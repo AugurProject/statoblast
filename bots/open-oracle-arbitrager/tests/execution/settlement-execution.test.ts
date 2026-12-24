@@ -161,7 +161,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 	}
 
 	function settlementPlan(report: OpenOracleStatePreimage) {
-		return { coordinator: report.helper.creator, gas: 250_000n, projectedGasCostAttoEth: 10n ** 15n, report, rewardAttoEth: REWARD, token: token2, tokenSymbol: 'TK2' }
+		return { coordinator: report.helper.creator, gas: 250_000n, projectedGasCostAttoEth: 10n ** 15n, report, rewardAttoEth: REWARD, target: openOracle, token: token2, tokenSymbol: 'TK2' }
 	}
 
 	/** A live, public-mempool settlement stage whose risk limits never bind unless a test tightens them. */
@@ -543,7 +543,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 		const report = await submitReport()
 		await pastSettlementWindow()
 		const records: SettlementRecord[] = []
-		const confirmed = await executeSettlement(await context(records, []), { coordinator: report.helper.creator, gas: 250_000n, projectedGasCostAttoEth: 10n ** 15n, report, rewardAttoEth: REWARD, token: token2, tokenSymbol: 'TK2' })
+		const confirmed = await executeSettlement(await context(records, []), { coordinator: report.helper.creator, gas: 250_000n, projectedGasCostAttoEth: 10n ** 15n, report, rewardAttoEth: REWARD, target: openOracle, token: token2, tokenSymbol: 'TK2' })
 		const pending = (transactionHash: Hex, overrides: Partial<SettlementRecord> = {}): SettlementRecord => ({ ...confirmed, actualGasCostEth: undefined, finalized: false, includedAt: undefined, receiptBlock: undefined, status: 'pending', transactionHash, ...overrides })
 		// The settle consumed its nonce more than a reorg window ago, so nonce-based recovery may judge it.
 		await node.anvilWindowEthereum.request({ method: 'anvil_mine', params: ['0x28'] })
@@ -610,8 +610,8 @@ describe('third-party settlement execution against OpenOracle', () => {
 			expect(base.maxFeePerGas).toBe(50n * NANO_ETH)
 			// Inclusion two blocks later at a doubled base fee pays the base fee plus the tip, well under the cap.
 			// The plan comes from the queue's economics so the assertion ties the reserved exposure to the actual signature.
-			const economics = settlementEconomics({ callbackGasLimit: report.game.callbackGasLimit, gasPrice: 42n * NANO_ETH, maxFeePerGas: base.maxFeePerGas, rewardAttoEth: REWARD, settings: settlement })
-			const settle = await submitted(executeSettlement(base, { coordinator: report.helper.creator, gas: economics.gas, projectedGasCostAttoEth: economics.projectedGasCostAttoEth, report, rewardAttoEth: REWARD, token: token2, tokenSymbol: 'TK2' }), 0)
+			const economics = settlementEconomics({ callbackGasLimit: report.game.callbackGasLimit, gasPrice: 42n * NANO_ETH, maxFeePerGas: base.maxFeePerGas, rewardAttoEth: REWARD, settings: settlement, throughFeed: false })
+			const settle = await submitted(executeSettlement(base, { coordinator: report.helper.creator, gas: economics.gas, projectedGasCostAttoEth: economics.projectedGasCostAttoEth, report, rewardAttoEth: REWARD, target: openOracle, token: token2, tokenSymbol: 'TK2' }), 0)
 			expect((await client.getTransaction({ hash: settle.record.transactionHash })).gas).toBe(signedSettlementGasLimit(economics.gas))
 			await advanceBlocks(40n)
 			expect((await settle.execution).status).toBe('confirmed')

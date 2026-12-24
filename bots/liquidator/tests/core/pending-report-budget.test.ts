@@ -9,6 +9,8 @@ import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { decodeFunctionResult, encodeAbiParameters, mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { executePendingSecurityPoolReport } from '../../src/execution/security-pool-report.ts'
 import { SecurityPoolOpportunityExpired } from '../../src/execution/security-pool-executor.ts'
+import { FinalizedTakeoverExpired } from '../../src/execution/execution-safety.ts'
+import { EarlySimulationFailed } from '../../src/execution/submit-call.ts'
 import { initialRuntimeState } from '../../src/state/operator-state.ts'
 import { securityPoolClient } from '../support/security-pool-client.ts'
 import type { SecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
@@ -16,18 +18,12 @@ import { ownerAddress, securityPoolAddress, targetAddress } from '../support/sec
 
 // The feed binds this settlement callback relay into its reports.
 const reportCallback = targetAddress
-// The fixture snapshot is at timestamp 3700 and the report observation at 1 + 480.
+// The fixture snapshot is at timestamp 7300 and the report observation at 1 + 480.
 const freshWindow = 10_000n
 const staleWindow = 780n
 
-test.each([
-	{ settledAt: 0n, baseFee: 1n, validityWindow: freshWindow },
-	{ settledAt: 3600n, baseFee: 1n, validityWindow: freshWindow },
-	{ settledAt: 0n, baseFee: 11n, validityWindow: freshWindow },
-	{ settledAt: 3600n, baseFee: 11n, validityWindow: freshWindow },
-	{ settledAt: 3600n, baseFee: 11n, validityWindow: staleWindow },
-])('sponsored report gas budget defers settlement or recovery without a safety pause (settled %s)', async ({ settledAt, baseFee, validityWindow }) => {
-	const stale = settledAt !== 0n && 1n + 480n + validityWindow <= 3700n
+/** A sponsored report the operator could settle, seen by a wallet that must not send anything itself. */
+function pendingReport({ settledAt, baseFee, validityWindow, stale = false, reportedAt = 1n }: { settledAt: bigint; baseFee: bigint; validityWindow: bigint; stale?: boolean; reportedAt?: bigint }) {
 	const gameAbi = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
 	if (gameAbi === undefined || gameAbi.type !== 'function') throw new Error('Stored game ABI missing')
 	const pending: NonNullable<SecurityPoolObservation['pendingOperationReport']> = {
@@ -37,14 +33,14 @@ test.each([
 		exposureKnown: true,
 		maxSettlementBaseFee: 10n,
 
-		game: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [1n, 1n, ownerAddress, 1n, settledAt, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
+		game: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [1n, 1n, ownerAddress, reportedAt, settledAt, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
 		helper: Object.assign([securityPoolAddress, 0n, 0n] as const, { creator: securityPoolAddress, blockTimestamp: 0n, blockNumber: 0n }),
 	}
 	const f = securityPoolClient({
 		recoveryAllowed: stale,
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		baseFeePerGas: baseFee,
 		openOracle: targetAddress,
 		reportCallback,
@@ -65,10 +61,22 @@ test.each([
 		}),
 	})
 	// The approved owner must match the indexed report sponsor.
-	f.values['reportCandidates'] = [account.address, 10n]
+	f.values['reportCandidates'] = [account.address, 10n, 101n]
 	const state = initialRuntimeState(false, account.address, 1)
 	state.securityPoolScopes = [f.observation.nextScope]
 	f.observation.pendingOperationReport = pending
+	return { f, state, wallet }
+}
+
+test.each([
+	{ settledAt: 0n, baseFee: 1n, validityWindow: freshWindow },
+	{ settledAt: 3600n, baseFee: 1n, validityWindow: freshWindow },
+	{ settledAt: 0n, baseFee: 11n, validityWindow: freshWindow },
+	{ settledAt: 3600n, baseFee: 11n, validityWindow: freshWindow },
+	{ settledAt: 3600n, baseFee: 11n, validityWindow: staleWindow },
+])('sponsored report gas budget defers settlement or recovery without a safety pause (settled %s)', async ({ settledAt, baseFee, validityWindow }) => {
+	const stale = settledAt !== 0n && 1n + 480n + validityWindow <= 7300n
+	const { f, state, wallet } = pendingReport({ settledAt, baseFee, validityWindow, stale })
 	let submitted = false
 	const execution = executePendingSecurityPoolReport(
 		wallet,
@@ -98,13 +106,37 @@ test.each([
 	expect(state.paused).toBe(false)
 })
 
+test.each([
+	{ name: 'the next block cannot be simulated', error: new EarlySimulationFailed('early', { cause: new Error('too many arguments') }), result: 'waiting' },
+	{ name: 'the report changed during simulation', error: new EarlySimulationFailed('early', { cause: new SecurityPoolOpportunityExpired('changed') }), result: 'changed' },
+	{ name: 'a mined settlement reverted without explanation', error: new Error('Finalized transaction reverted'), result: 'Finalized transaction reverted' },
+	{ name: 'another settler was first', error: new FinalizedTakeoverExpired('Lost the race'), result: 'Lost the race' },
+])('an early settlement waits only for a failed simulation: $name', async ({ error, result }) => {
+	// The snapshot at 7300 is five seconds before this report becomes eligible.
+	const { f, state, wallet } = pendingReport({ settledAt: 0n, baseFee: 1n, validityWindow: freshWindow, reportedAt: 6825n })
+	const execution = executePendingSecurityPoolReport(
+		wallet,
+		f.settings,
+		state,
+		createRpcEndpointPool(['https://read.example']),
+		f.observation,
+		async (_wallet, _settings, _state, _pool, call) => {
+			expect(call.simulationTimestamp).toBe(7305n)
+			throw error
+		},
+		[{ endpoint: 'https://read.example', client: f.client }],
+	)
+	if (result === 'waiting') expect(await execution).toBe('waiting')
+	else await expect(execution).rejects.toThrow(result)
+})
+
 test('#1645 unpriced first-report WETH makes aggregate exposure unknown and blocks another pool acquisition', async () => {
 	const gameAbi = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
 	if (gameAbi === undefined || gameAbi.type !== 'function') throw new Error('Stored game ABI missing')
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n ** 18n, 1n, ownerAddress, 1n, 0n, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
@@ -134,7 +166,7 @@ test.each([0n, 99n])('#1631 counts live stakes once and excludes settled history
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n, 20n, ownerAddress, 1n, settledAt, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
@@ -153,7 +185,7 @@ test.each([7n, 8n])('#1632 discovers older sponsored reports when report %s comp
 	const f = securityPoolClient({
 		sponsorOperationReport: 8n,
 		reportOutcome: ([id]: readonly bigint[]) => (id === completed ? 1n : 0n),
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		reportLogs: [7n, 8n].map(reportId => ({ args: { reportId, sponsor: ownerAddress } })),
@@ -180,7 +212,7 @@ test('the sponsor’s withdrawable OpenOracle balance reserves nothing and keeps
 	const f = securityPoolClient({
 		sponsorOperationReport: 7n,
 		reportOutcome: 0n,
-		reportCandidates: [ownerAddress, 10n],
+		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
 		storedGame: game(targetAddress),

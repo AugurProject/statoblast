@@ -1,13 +1,14 @@
-import { loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
+import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
+import { loadReportAccount, loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
-import { loadSecurityPoolCheckpoint, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
+import { loadSecurityPoolCheckpoint, projectHoldingFees, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
 import { authenticateSecurityPoolAuction, loadSecurityPoolAuctionPosition, securityPoolAuctionPage, type SecurityPoolAuctionTarget, type SecurityPoolTarget } from './security-pool-auction.ts'
 import type { OperatorSettings } from '#config/settings'
 import type { SecurityPoolSelection } from '#config/security-pool-policy'
 import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { getAddress, parseAbiItem, zeroAddress, type Address } from '@zoltar/bot-shared/ethereum'
-import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { loadSecurityPoolCapitalSnapshot, type SecurityPoolCapitalSnapshot, type SecurityPoolReporterBudget } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { ReadClient } from './read-client.ts'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 
@@ -36,10 +37,8 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function getRepToken(uint256 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
-	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256,uint256)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
-	parseAbiItem('function takeoverRewardPaidAttoRep(uint96 id) view returns (uint256)'),
-	parseAbiItem('function liquidationElapsed(uint96 id) view returns (uint256)'),
 	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
@@ -56,13 +55,19 @@ export type SecurityPoolPosition = {
 	liquidationTerms?: readonly [bigint, bigint, bigint]
 	liquidationStarted: bigint
 	takeoverRewardPaidAttoRep?: bigint
+	/** REP the owner added during this liquidation without ending it. */
+	repairDepositsAttoRep?: bigint
 	liquidationElapsed?: bigint
+	/** Fee still owed to the sponsor of the report that started this position's reward clock. */
+	reporterBudget?: SecurityPoolReporterBudget
 	reductionStatus: string
 	stalledReduction: boolean
 }
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
 	pendingOperationReport?: Awaited<ReturnType<typeof loadSponsoredOperationReport>>
+	/** Read once the signer has sponsored an operations report. */
+	reportAccount?: Awaited<ReturnType<typeof loadReportAccount>>
 	selected: boolean
 	managedPrincipalAttoRep?: bigint
 	pendingAuction?: { address: Address; principal: bigint } | undefined
@@ -104,14 +109,12 @@ export function securityPoolPositionPage(scope: SecurityPoolScope, lastPositionI
 
 async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, id: bigint): Promise<SecurityPoolPosition> {
 	const blockNumber = snapshot.blockNumber
-	const [rawAccount, started, takeoverRewardPaidAttoRep, elapsed, terms] = await Promise.all([
+	const [rawAccount, started, terms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'takeoverRewardPaidAttoRep', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationElapsed', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
-	if (!Array.isArray(terms) || terms.length !== 3) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 8) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const owner = address(account['owner'])
 	let reductionStatus = 'No pending reduction'
@@ -120,7 +123,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
-		const label = ['No pending reduction', 'Child preparation in progress', 'Demand exceeds healthy capacity', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
+		const label = ['No pending reduction', 'Child preparation in progress', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
 		if (label === undefined) throw new Error('Invalid reduction preview status')
 		reductionStatus = label
 	}
@@ -136,8 +139,10 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		targetCommitment: uint(account['targetCommitment']),
 		liquidationTerms: [uint(terms[0]), uint(terms[1]), uint(terms[2])],
 		liquidationStarted: uint(started),
-		takeoverRewardPaidAttoRep: uint(takeoverRewardPaidAttoRep),
-		liquidationElapsed: uint(elapsed),
+		takeoverRewardPaidAttoRep: uint(terms[4]),
+		liquidationElapsed: uint(terms[3]),
+		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
+		repairDepositsAttoRep: uint(terms[7]),
 	}
 }
 
@@ -216,13 +221,20 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		reductionObservations.set(position.id, progress)
 	}
 	page.nextScope.reductionObservations = [...reductionObservations.values()].slice(-256)
+	const horizon = settings.securityPoolPolicy.takeoverIncomeHorizonSeconds
+	if (horizon > 0 && snapshot.economics.annualFeeBps > 0n && snapshot.demandRawCollateral - holdingFees.accruedRawCollateral > snapshot.healthyCommitmentRawCollateral && positions.some(position => position.liquidationStarted > 0n)) {
+		const projection = await projectHoldingFees(client, snapshot, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
+		if (projection) holdingFees.projection = projection
+	}
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
 	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
 	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)
-	if (reportCursor.blockHash !== undefined) page.nextScope.sponsoredReports = reportCursor
+	const sponsored = reportCursor.blockHash !== undefined
+	if (sponsored) page.nextScope.sponsoredReports = reportCursor
 	return {
 		...(chosenChildUniverseId === undefined ? {} : { chosenChildUniverseId }),
 		pendingOperationReport,
+		...(sponsored ? { reportAccount: await loadReportAccount(client, snapshot, settings.deployment.weth) } : {}),
 		pendingAuction: pending.pendingAuction,
 		managedPrincipalAttoRep: (pendingOperationReport?.reservedRep ?? 0n) + snapshot.ownerPrincipalAttoRep + pending.pendingPrincipal,
 		managedCommitmentRawCollateral: snapshot.ownerCommitmentRawCollateral + pending.pendingCommitment,

@@ -351,6 +351,8 @@ describe('state projections', () => {
 
 	test('a materialized auction bid belongs to the bidder whose account received its lots', () => {
 		expect(projectionsFrom(log('RepairAuctionBidClaimed', { bidId: '4', bidder: vault, positionId: '3', principal: '70', commitment: '10' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+		expect(projectionsFrom(log('ReporterFeePaid', { sourceId: '3', reporter: vault, amountAttoRep: 1n.toString() })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+		expect(projectionsFrom(log('ReporterFeeReassigned', { reportId: '7', epoch: '2', reporter: vault })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		expect(projectionsFrom(log('RepairAuctionBidIsolated', { bidId: '4', bidder: vault, positionId: '3' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		// The auction position is the auction adapter's aggregate position, identified by its position id.
 		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })

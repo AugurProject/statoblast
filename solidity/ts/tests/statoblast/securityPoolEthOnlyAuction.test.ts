@@ -1,3 +1,4 @@
+import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
@@ -10,7 +11,7 @@ import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMi
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
@@ -170,7 +171,8 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const grid = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'repGrid' })
 		const price = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'openingConservativePrice' })
 		const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
-		const required = await context.owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'requiredRep', args: [unit, price, multiplier, 10_000n] })
+		const { harness: math } = await deployCommitmentIndexHarness(context.owner)
+		const required = await context.owner.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [unit, price, multiplier, 10_000n] })
 		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumCollateralAttoRepPerLot' })
 		expect(minimum).toBe(((required + grid - 1n) / grid) * grid)
 		const bid = await context.bid(context.other, 3n, minimum - grid)

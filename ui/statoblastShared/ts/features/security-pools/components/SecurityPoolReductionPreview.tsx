@@ -5,7 +5,7 @@ import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { formatRoundedCurrencyBalance, formatValueWithUnit } from '@zoltar/ui-core-shared/lib/formatters.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
 
-export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot: SecurityPoolAccountSnapshot; position: SecurityPoolAccountSnapshot['positions'][number] }) {
+export function SecurityPoolReductionPreview({ snapshot, position, reasonId }: { snapshot: SecurityPoolAccountSnapshot; position: SecurityPoolAccountSnapshot['positions'][number]; reasonId?: string | undefined }) {
 	const preview = position.reductionPreview
 	const closed = snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported
 	const current = !closed && snapshot.priceValid
@@ -45,7 +45,7 @@ export function SecurityPoolReductionPreview({ snapshot, position }: { snapshot:
 				</>
 			)}
 			{current && preview?.status === 'ready' && <Badge tone='ok'>{copy.readyToRelease}</Badge>}
-			{(!current || preview?.status !== 'ready') && reason !== copy.waitingForFreeCapacity && <UserMessage tone='warning' detail={reason} />}
+			{(!current || preview?.status !== 'ready') && <UserMessage id={reasonId} tone='warning' detail={reason} />}
 		</>
 	)
 }

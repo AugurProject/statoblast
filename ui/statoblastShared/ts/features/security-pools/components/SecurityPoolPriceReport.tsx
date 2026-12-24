@@ -1,5 +1,6 @@
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { securityPoolSettlementBountyRampSeconds, securityPoolSettlementPaymentAttoEth } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import * as collateralCopy from '../../../copy/collateral.js'
@@ -18,8 +19,10 @@ import { UpdatedAgo } from '@zoltar/ui-core-shared/components/UpdatedAgo.js'
 import { TokenApprovalControl } from '@zoltar/ui-core-shared/components/TokenApprovalControl.js'
 import { SecurityPoolButton, SecurityPoolInput } from './SecurityPoolControls.js'
 import { useSecurityPoolPrice, type SecurityPoolPriceParameters } from '../hooks/useSecurityPoolPrice.js'
+import { ReportTakeoverFields } from './ReportTakeoverFields.js'
 import { getSecurityPoolPriceWarning } from '../lib/priceWarning.js'
 import * as copy from '../../../copy/securityPoolPrice.js'
+import * as takeoverCopy from '../../../copy/securityPoolReportTakeover.js'
 import { deadlineChecking, followWithAutoRefresh } from '../../../copy/questionPage.js'
 import { priceWindowEndedChecking, tryAgain } from '../../../copy/securityPoolPage.js'
 import { deadlineRetryDelays } from '../../../lib/deadlineRefresh.js'
@@ -127,7 +130,8 @@ export function SecurityPoolPriceReport({
 	)
 	const prepare = <SecurityPoolButton model={parameters.actions} action={model.actionId('prepare')} label={model.prepareReason === scoped.prepared ? copy.preparedStep : copy.prepare} pendingLabel={copy.preparing} reason={model.prepareReason} onClick={model.prepare} />
 	const wrap = <SecurityPoolButton model={parameters.actions} action={model.actionId('wrap')} label={copy.wrap} pendingLabel={copy.wrapping} reason={model.wrapReason} onClick={model.wrap} />
-	const reportPrice = <SecurityPoolButton model={parameters.actions} action={model.actionId('request')} label={scoped.request} pendingLabel={scoped.requesting} reason={model.requestReason} onClick={model.request} />
+	const requestLabel = model.takeover.attached ? takeoverCopy.request : scoped.request
+	const reportPrice = <SecurityPoolButton model={parameters.actions} action={model.actionId('request')} label={requestLabel} pendingLabel={scoped.requesting} reason={model.requestReason} onClick={model.request} />
 	const priceField = (
 		<div className='initial-price-input'>
 			<SecurityPoolInput
@@ -155,7 +159,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.allowanceRawCollateral}
@@ -176,7 +180,7 @@ export function SecurityPoolPriceReport({
 		<TokenApprovalControl
 			compact
 			customAmountDisclosureLabel={copy.adjustAmount}
-			actionLabel={scoped.request}
+			actionLabel={requestLabel}
 			allowanceError={model.fundingReadError}
 			allowanceLoading={model.loading}
 			approvedAmount={observation?.repAllowanceAttoRep}
@@ -241,12 +245,22 @@ export function SecurityPoolPriceReport({
 			<PriceActionStep title={copy.approveStep(common.rep)} complete={repApproved}>
 				{repApproval}
 			</PriceActionStep>
-			<PriceActionStep title={scoped.request}>{reportPrice}</PriceActionStep>
+			<PriceActionStep title={requestLabel}>{reportPrice}</PriceActionStep>
 		</ol>
 	)
+	const settleElapsed = report === undefined || now === undefined || now < report.eligibleAt ? undefined : now - report.eligibleAt
+	const settleDetail = () => {
+		if (report?.bounty === undefined || report.state.settled) return undefined
+		const bounty = <CurrencyValue value={report.bounty} suffix={common.eth} />
+		const payable = model.settleReason !== copy.waitForBaseFee
+		if (payable && settleElapsed !== undefined && settleElapsed >= securityPoolSettlementBountyRampSeconds) return copy.settleEarnsAll(bounty)
+		const growth = copy.settleEarns(bounty, formatDuration(securityPoolSettlementBountyRampSeconds))
+		if (!payable || settleElapsed === undefined) return growth
+		return [...growth, ...copy.settleEarnsNow(<CurrencyValue value={securityPoolSettlementPaymentAttoEth(report.bounty, settleElapsed)} suffix={common.eth} />)]
+	}
 	const recoverySteps = (
 		<ol className='statoblast-price-actions'>
-			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={report?.bounty === undefined || report.state.settled ? undefined : copy.settleEarns(<CurrencyValue value={report.bounty} suffix={common.eth} />)}>
+			<PriceActionStep title={report === undefined ? copy.settleStep : copy.settleReportStep(report.reportId)} complete={report?.state.settled} detail={settleDetail()}>
 				{settleReport}
 			</PriceActionStep>
 			<PriceActionStep title={copy.recoverStep} complete={recoveryComplete}>
@@ -265,11 +279,15 @@ export function SecurityPoolPriceReport({
 				<MetricField label={scoped.releasedRep} loading={model.loading}>
 					<CurrencyValue value={model.balance?.rep} suffix={common.rep} />
 				</MetricField>
+				<MetricField label={copy.releasedToken(common.eth)} loading={model.loading}>
+					<CurrencyValue value={model.balance?.eth} suffix={common.eth} />
+				</MetricField>
 			</MetricGrid>
 			<SecurityPoolInput label={copy.withdrawalRecipient} hint={copy.withdrawalRecipientHint} error={model.recipientError} value={model.recipientInput} onChange={model.setRecipient} disabled={disabled} />
 			<div className='actions'>
 				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawCollateral')} label={copy.withdrawToken(model.collateral.symbol)} pendingLabel={copy.withdrawingToken(model.collateral.symbol)} reason={model.withdrawCollateralReason} onClick={() => model.withdrawToken('collateral')} />
 				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawRep')} label={copy.withdrawToken(common.rep)} pendingLabel={copy.withdrawingToken(common.rep)} reason={model.withdrawRepReason} onClick={() => model.withdrawToken('rep')} />
+				<SecurityPoolButton model={parameters.actions} action={model.actionId('withdrawEth')} label={copy.withdrawToken(common.eth)} pendingLabel={copy.withdrawingToken(common.eth)} reason={model.withdrawEthReason} onClick={() => model.withdrawToken('eth')} />
 			</div>
 		</SectionBlock>
 	)
@@ -301,6 +319,7 @@ export function SecurityPoolPriceReport({
 				{priceField}
 				{stakeField}
 			</MetricGrid>
+			{model.takeover.available && <ReportTakeoverFields takeover={model.takeover} collateral={model.collateral} disabled={disabled} />}
 			<PriceCoverage exposure={observation?.currentExposureRawCollateral} coverage={model.funding?.coveredExposureRawCollateral} headroom={model.funding?.growthHeadroomRawCollateral} collateral={model.collateral} />
 			<dl className='statoblast-price-bounty'>
 				<dt>{copy.bountyPaidByYou}</dt>
@@ -361,6 +380,7 @@ export function SecurityPoolPriceReport({
 						{reportDetails}
 						{reportAge > 60n && <p className='detail'>{formatOldDataCheck(formatDuration(reportAge))}</p>}
 						{recoverySteps}
+						{model.takeoverOutcome !== undefined && <UserMessage tone={takeoverTones[model.takeoverOutcome]} announcement='polite' detail={takeoverCopy[model.takeoverOutcome]} />}
 						<details>
 							<summary>{copy.olderReports}</summary>
 							{olderReports}
@@ -372,6 +392,8 @@ export function SecurityPoolPriceReport({
 		</div>
 	)
 }
+
+const takeoverTones = { waiting: 'neutral', settled: 'neutral', recover: 'warning', succeeded: 'success', failed: 'warning' } as const
 
 function elapsedSeconds(now: number, readAt: number | undefined) {
 	return readAt === undefined ? 0n : BigInt(Math.max(0, Math.floor((now - readAt) / 1000)))

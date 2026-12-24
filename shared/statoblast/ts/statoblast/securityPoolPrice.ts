@@ -43,8 +43,11 @@ const abi = parseAbi([
 ])
 type PriceReadClient = SecurityPoolReadClient & { getBalance(parameters: { address: Address; blockNumber: bigint }): Promise<bigint> }
 
-/** Read one branch feed directly, without a question coordinator or history scan. */
-export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceReadClient; securityPool: Address; owner: Address; universeId: bigint; blockNumber?: bigint }) {
+/**
+ * Read one branch feed directly, without a question coordinator or history scan. The quoted bounty covers inclusion in
+ * the next block, or at any base fee up to `bountyBaseFeePerGas` when the caller allows a longer wait.
+ */
+export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceReadClient; securityPool: Address; owner: Address; universeId: bigint; blockNumber?: bigint; bountyBaseFeePerGas?: bigint }) {
 	const { client } = parameters
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
 	const owner = decodeAddress(parameters.owner, 'Report funder')
@@ -144,7 +147,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 			minimumRawCollateral: minimum === undefined ? undefined : decodeUint(minimum, 'Minimum collateral', 128),
 			minimumRepAttoRep: minimumRep === undefined ? undefined : decodeUint(minimumRep, 'Minimum REP', 128),
 			bounty: bountyAt(baseFeePerGas),
-			nextBlockBounty: bountyAt(nextBlockBaseFee),
+			nextBlockBounty: bountyAt(parameters.bountyBaseFeePerGas ?? nextBlockBaseFee),
 			lastPrice: decodeUint(price, 'Last price'),
 			lastSettlementTimestamp: decodeUint(settled, 'Last settlement'),
 			validitySeconds: decodeUint(validity, 'Price validity'),
@@ -196,12 +199,12 @@ export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolP
 	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
 }
 // Anchor both sponsor paths to the reviewed block, including time spent waiting for a signature.
-const REPORT_INCLUSION_SECONDS = 120n
+export const SECURITY_POOL_REPORT_INCLUSION_SECONDS = 120n
 
 export function buildSecurityPoolPriceRequest(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral = 0n) {
 	const funding = quoteSecurityPoolPriceFunding(snapshot, proposedRepPerCollateral, requestedRawCollateral)
 	if (!snapshot.reportingOpen) throw new Error('The branch price reporting window is closed.')
-	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS] }) }
+	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS] }) }
 }
 export function buildSecurityPoolPriceApprovalRequest(snapshot: SecurityPoolPriceSnapshot, token: 'collateral' | 'rep', amount: bigint) {
 	if (snapshot.observation === undefined) throw new Error('Prepare the branch price feed first.')
@@ -255,5 +258,5 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 	}
 	if (requiredGas > batch.gasLimit) throw new Error('Operation gas budget insufficient.')
 	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for operation settlement bounty.')
-	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS, batch] }) }
+	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS, batch] }) }
 }

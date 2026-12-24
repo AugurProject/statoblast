@@ -16,13 +16,13 @@
 					<p class="lede">Canonical REP/collateral reporting and price source for every question in one security pool and universe. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol">SharedPoolPriceFeed source contract</a></p>
 				</header>
 				<h2 id="read-surface">Read surface</h2>
-				<p><code>canonicalObservation()</code> returns the shared observation and epoch. Check a specific report with <code>previewReportAuthorization(reportId, newExposure)</code> before using its proof. Accepted price and freshness: <code>lastPrice</code>, <code>lastSettlementTimestamp</code>, <code>priceValidUntil</code> and <code>isPriceValid</code>. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. Every report names <code>reportCallback</code> as its OpenOracle callback. Configuration, exposure and candidate getters: <code>reportCandidates</code>, <code>reportOutcome</code>, <code>universeId</code>, <code>reputationToken</code>, <code>aggregateExposureRawCollateral</code>, <code>validateExposure</code>, <code>conservativePrice</code>, <code>liquidationPrice</code>, <code>minimumToken1ReportRawCollateral</code>, <code>minimumToken2ReportAttoRep</code>, <code>minimumToken1ReportRawCollateralForPrice</code>, <code>getSettlementCallbackGasLimit</code>, <code>getRequestPriceCostAttoEth</code>, <code>reportAuthorization</code>, <code>priceValidityWindowSeconds</code>, <code>timeType</code>, <code>trackDisputes</code>, <code>OPEN_INTEREST_DIVIDER</code>, <code>REPORT_OPERATION_GAS_OVERHEAD</code>, <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code>, <code>FEED_SETTLEMENT_GAS_OVERHEAD</code>, <code>securityPool</code>, <code>openOracle</code>, <code>collateralToken</code>, <code>minimumReportCollateral</code>, <code>weth</code>, <code>initialReportPriorityFeeAttoEthPerGas</code>, <code>maximumReportPriorityFeeAttoEthPerGas</code>, <code>targetPriceErrorForDispute</code>, <code>settlementTime</code>, <code>disputeDelay</code>, <code>protocolFee</code>, <code>feePercentage</code>, <code>multiplier</code>, <code>protocolFeeRecipient</code>, <code>escalationHaltMultiplierBps</code>, <code>maxSettlementBaseFeeMultiplierBps</code>, <code>pendingReportId</code>, <code>acceptedExposureLimitRawCollateral</code>, <code>acceptedRepExposureLimitAttoRep</code>, <code>acceptedEpoch</code>, <code>sponsorOperationReport</code>.</p>
+				<p><code>canonicalObservation()</code> returns the shared observation and epoch. Check a specific report with <code>previewReportAuthorization(reportId, newExposure)</code> before using its proof. Accepted price and freshness: <code>lastPrice</code>, <code>lastSettlementTimestamp</code>, <code>priceValidUntil</code> and <code>isPriceValid</code>. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. <code>reportCandidates</code> also returns the bounty the feed still holds, and <code>settlementPayment</code> previews what completing the report would pay now. Every report names <code>reportCallback</code> as its OpenOracle callback. Configuration, exposure and candidate getters: <code>reportCandidates</code>, <code>settlementPayment</code>, <code>reportOutcome</code>, <code>universeId</code>, <code>reputationToken</code>, <code>aggregateExposureRawCollateral</code>, <code>validateExposure</code>, <code>conservativePrice</code>, <code>liquidationPrice</code>, <code>minimumToken1ReportRawCollateral</code>, <code>minimumToken2ReportAttoRep</code>, <code>minimumToken1ReportRawCollateralForPrice</code>, <code>getSettlementCallbackGasLimit</code>, <code>getRequestPriceCostAttoEth</code>, <code>reportAuthorization</code>, <code>priceValidityWindowSeconds</code>, <code>timeType</code>, <code>trackDisputes</code>, <code>OPEN_INTEREST_DIVIDER</code>, <code>REPORT_OPERATION_GAS_OVERHEAD</code>, <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code>, <code>FEED_SETTLEMENT_GAS_OVERHEAD</code>, <code>securityPool</code>, <code>openOracle</code>, <code>collateralToken</code>, <code>minimumReportCollateral</code>, <code>weth</code>, <code>initialReportPriorityFeeAttoEthPerGas</code>, <code>maximumReportPriorityFeeAttoEthPerGas</code>, <code>targetPriceErrorForDispute</code>, <code>settlementTime</code>, <code>disputeDelay</code>, <code>protocolFee</code>, <code>feePercentage</code>, <code>multiplier</code>, <code>protocolFeeRecipient</code>, <code>escalationHaltMultiplierBps</code>, <code>maxSettlementBaseFeeMultiplierBps</code>, <code>pendingReportId</code>, <code>acceptedExposureLimitRawCollateral</code>, <code>acceptedRepExposureLimitAttoRep</code>, <code>acceptedEpoch</code>, <code>sponsorOperationReport</code>.</p>
 				<h2 id="security-assumptions">Security assumptions</h2>
 				<p>Timely settlement needs <a href="../security-model.html#a-submission">A-SUBMISSION</a>, <a href="../security-model.html#a-inclusion">A-INCLUSION</a> and a <a href="../security-model.html#a-dispute-limit">round without another dispute</a>. Assess <a href="../security-model.html#correction-test">correction capability and price accuracy</a> separately.</p>
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.</p>
-				<!-- Validated read ABI fingerprint: 17a3f3465cec07f9809d3cda1474a2f93e68a480b323c333dd7c3f15de55a457 -->
-				<!-- Validated complete compiled ABI fingerprint: 807779dc3a6e3ff8b39c263eaab034a1128e4e02879463b2909d5967e3e0b806 -->
+				<!-- Validated read ABI fingerprint: b041d86a1a5e2b3b39a9f9db68b662698c89d12ac64eb7845b403cdbed37030c -->
+				<!-- Validated complete compiled ABI fingerprint: 384bdaae1f95c67e35aeb9f06e2ac9c082530ae51388640890a7708b2396e046 -->
 				<table>
 					<thead>
 						<tr>
@@ -49,25 +49,32 @@
 							<td><code>PriceRequested</code>, <code>ReportFundingAssigned</code>, <code>ReportOperationAttempted</code></td>
 						</tr>
 						<tr>
+							<td><code>settle(reportId, game, helper)</code><wbr /></td>
+							<td>Anyone</td>
+							<td>Report created by this feed and eligible for settlement; <code>game</code> and <code>helper</code> match the stored OpenOracle state; base fee at or below the report’s cap.</td>
+							<td>Settles the report in OpenOracle and splits its <a href="../open-oracle.html#settlement-incentive">bounty</a> between the caller and the sponsor as OpenOracle ETH balances.</td>
+							<td><code>SettlementBountyPaid</code> and report outcome events</td>
+						</tr>
+						<tr>
 							<td><code>settleReport(reportId, amount1, amount2)</code><wbr /></td>
 							<td>This feed’s <code>reportCallback</code> only, for a report this feed created</td>
 							<td>Known pending candidate; relayed by <code>SharedPoolReportCallback</code> after its settlement gas check.</td>
 							<td>Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the candidate and canonical prices before sponsor operations use the canonical price.</td>
-							<td><code>PriceCandidateAccepted</code>, <code>PriceReported</code>, <code>PriceReportRejected</code>, <code>PriceReportDeferred</code>, <code>ReportOperationAttempted</code></td>
+							<td><code>PriceCandidateAccepted</code>, <code>PriceReported</code>, <code>PriceReportRejected</code>, <code>PriceReportDeferred</code>, <code>ReportOperationAttempted</code>, <code>SettlementBountyPaid</code></td>
 						</tr>
 						<tr>
 							<td><code>recoverReport(reportId)</code></td>
 							<td>Anyone</td>
 							<td>Known unprocessed report with nonzero settlement timestamp. Accepting its price or attempting operations under a fresh canonical price requires base fee at or below its cap; other invalid candidates can retire above the cap.</td>
-							<td>Retries a settled candidate using stored OpenOracle amounts and timestamps. Funding withdrawal remains separate.</td>
-							<td><code>PendingReportRecovered</code> and report outcome events</td>
+							<td>Retries a settled candidate using stored OpenOracle amounts and timestamps. Completing it pays the caller from the bounty and refunds the rest to the sponsor. Funding withdrawal remains separate.</td>
+							<td><code>PendingReportRecovered</code>, <code>SettlementBountyPaid</code> and report outcome events</td>
 						</tr>
 						<tr>
 							<td><code>recoverSettledPendingReport()</code></td>
 							<td>Anyone</td>
 							<td>Latest candidate is settled and recoverable.</td>
 							<td>Recovers the latest pending candidate through recoverReport.</td>
-							<td><code>PendingReportRecovered</code> and report outcome events</td>
+							<td><code>PendingReportRecovered</code>, <code>SettlementBountyPaid</code> and report outcome events</td>
 						</tr>
 					</tbody>
 				</table>
