@@ -45,3 +45,7 @@ export const notCreatedYet = 'Not created yet'
 export const noMigrationDeadline = 'There is no REP migration deadline.'
 
 export const forkHelp = 'How to move shares and capital'
+
+export const parentRepUnavailable = 'Couldn’t check parent REP. Reopen this menu to check for REP to migrate.'
+export const repCheckFailed = 'REP unknown'
+export const formatRepCheckFailed = (label: string) => `${formatUniverses(label)}. ${repCheckFailed}`

@@ -1,3 +1,4 @@
+import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { createActiveEnvironmentGuard, getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
@@ -17,7 +18,15 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 		return securityPoolPriceFundsCache(backend.profile, pool, universeId)
 	}, [backend, pool, universeId])
 	const saved = useMemo(() => cache?.read()?.value, [cache])
-	const [confirmed, setConfirmed] = useState<{ cache: typeof cache; reports: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
+	const scope = useMemo(() => (enabled && cache !== undefined && wallet !== undefined && wallet !== zeroAddress ? { cache, wallet } : undefined), [enabled, cache, wallet])
+	const [failed, setFailed] = useState<typeof scope>()
+	const unavailable = scope !== undefined && failed === scope
+	useEffect(() => {
+		if (!unavailable) return
+		const timer = setTimeout(() => emitFlowAlert('oracle_refund_status_unknown'), 60_000)
+		return () => clearTimeout(timer)
+	}, [scope, unavailable])
+	const [confirmed, setConfirmed] = useState<{ scope: typeof scope; cache: typeof cache; reports: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
 	useEffect(() => {
 		if (!enabled || cache === undefined || snapshot === undefined || snapshot.forkTime === 0n || snapshot.securityPool !== pool || snapshot.universeId !== universeId) return
 		const guard = createActiveEnvironmentGuard()
@@ -27,12 +36,15 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 			.then(reports => {
 				if (abort.signal.aborted || !guard.isCurrent()) return
 				cache.write(reports.reports, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
-				setConfirmed({ cache, reports })
+				setFailed(undefined)
+				setConfirmed({ scope, cache, reports })
 			})
-			.catch(() => undefined)
+			.catch(() => {
+				if (!abort.signal.aborted && guard.isCurrent()) setFailed(scope)
+			})
 		return () => abort.abort()
-	}, [backend, cache, enabled, snapshot, wallet])
-	if (confirmed?.cache === cache) return confirmed?.reports
+	}, [backend, cache, enabled, snapshot, wallet, scope])
+	if (confirmed !== undefined && confirmed.cache === cache && confirmed.scope === scope) return { ...confirmed.reports, unavailable }
 	// Saved reports belong to the device, not the wallet, so only a confirmed read reports wallet funds.
-	return saved === undefined ? undefined : { reports: saved, walletFunds: false }
+	return { reports: saved ?? [], walletFunds: false, unavailable }
 }
