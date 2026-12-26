@@ -258,6 +258,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 	const documentationDirectory = join(projectDirectory, 'docs')
 	const browserFormatSource = join(directory, 'dashboard-format.ts')
 	const server = startBotDashboardServer({
+		guardMutations: true,
 		directory,
 		exposure: { password: controller.password, publicAuthority: controller.publicAuthority },
 		hostname: controller.hostname ?? '127.0.0.1',
@@ -271,7 +272,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 		],
 		port,
 		// The shared server rejects cross-origin mutations before routing, so every non-GET route below is same-origin.
-		route: async (request, { url }) => {
+		route: async (request, { url, mutationIsCurrent }) => {
 			if (request.method === 'GET' && url.pathname === '/documentation') {
 				return new Response(Bun.file(join(documentationDirectory, 'operator-guide.html')), { headers: securityHeaders('text/html; charset=utf-8') })
 			}
@@ -477,6 +478,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 					const value = await boundedDashboardJson(request)
 					if (typeof value !== 'object' || value === null || !('paused' in value) || typeof value['paused'] !== 'boolean') throw new Error('paused must be a boolean')
 					if (!value['paused']) await requireConfiguredChain(controller)
+					if (!value['paused'] && !mutationIsCurrent()) return json({ error: 'A newer pause superseded this request.' }, 409)
 					await controller.setPaused(value['paused'])
 					return json({ paused: value['paused'] })
 				} catch (error) {

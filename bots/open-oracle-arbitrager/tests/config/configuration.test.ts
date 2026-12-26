@@ -396,7 +396,7 @@ describe('file-only startup configuration', () => {
 			['/api/deployment', {}],
 			['/api/paused', { paused: false }],
 		] as const) {
-			const blocked = await fetch(`${origin}${endpoint}`, { body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin }, method: 'PUT' })
+			const blocked = await fetch(`${origin}${endpoint}`, { body: JSON.stringify(body), headers: await mutationHeaders(origin), method: 'PUT' })
 			expect(blocked.status, `${endpoint}: ${await blocked.clone().text()}`).toBe(400)
 		}
 		const deploymentPrivateKey = `0x${'33'.repeat(32)}` as Hex
@@ -409,7 +409,7 @@ describe('file-only startup configuration', () => {
 		const activeBeforeBlockedSwitch = await Bun.file(path).text()
 		const blockedProfile = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'sepolia' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(blockedProfile.status).toBe(400)
@@ -432,7 +432,7 @@ describe('file-only startup configuration', () => {
 		await clearExecutorDeploymentIntent(dormantDeploymentIntentPath)
 		const profileResponse = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'sepolia' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(profileResponse.status, await profileResponse.clone().text()).toBe(200)
@@ -453,7 +453,7 @@ describe('file-only startup configuration', () => {
 		const initialMinimumProfitBps = Reflect.get(initialStrategy, 'minimumProfitBps')
 		const response = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'sepolia', rpcQuorum: 1 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(response.status, await response.clone().text()).toBe(200)
@@ -476,13 +476,13 @@ describe('file-only startup configuration', () => {
 		const sepoliaStrategy = { ...configuredStrategy, minimumProfitBps: 901 }
 		const savedSepoliaStrategy = await fetch(`${origin}/api/settings`, {
 			body: JSON.stringify(sepoliaStrategy),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(savedSepoliaStrategy.status, await savedSepoliaStrategy.clone().text()).toBe(200)
 		const resume = await fetch(`${origin}/api/paused`, {
 			body: JSON.stringify({ paused: false }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(resume.status, await resume.clone().text()).toBe(200)
@@ -490,7 +490,7 @@ describe('file-only startup configuration', () => {
 		const noOpConfiguration = await waitForJson(origin, '/api/configuration')
 		const noOpSave = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(noOpConfiguration),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(noOpSave.status, await noOpSave.clone().text()).toBe(200)
@@ -507,7 +507,7 @@ describe('file-only startup configuration', () => {
 		await writeFile(mainnetProfilePath, JSON.stringify(incompatibleMainnetProfile), { encoding: 'utf8', mode: 0o600 })
 		const incompatibleSwitch = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(incompatibleSwitch.status, await incompatibleSwitch.clone().text()).toBe(400)
@@ -516,7 +516,7 @@ describe('file-only startup configuration', () => {
 		expect((await waitForJson(origin, '/api/state'))['paused']).toBe(false)
 		const mutationAfterRejectedSwitch = await fetch(`${origin}/api/settings`, {
 			body: JSON.stringify(sepoliaStrategy),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(mutationAfterRejectedSwitch.status, await mutationAfterRejectedSwitch.clone().text()).toBe(200)
@@ -524,7 +524,7 @@ describe('file-only startup configuration', () => {
 		await savePositionJournal(join(directory, 'positions.json'), [], 11_155_111)
 		const wrongStateSwitch = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(wrongStateSwitch.status, await wrongStateSwitch.clone().text()).toBe(400)
@@ -535,7 +535,7 @@ describe('file-only startup configuration', () => {
 		try {
 			const lockedSwitch = await fetch(`${origin}/api/network-profile`, {
 				body: JSON.stringify({ network: 'mainnet' }),
-				headers: { 'content-type': 'application/json', origin },
+				headers: await mutationHeaders(origin),
 				method: 'PUT',
 			})
 			expect(lockedSwitch.status, await lockedSwitch.clone().text()).toBe(400)
@@ -564,7 +564,7 @@ describe('file-only startup configuration', () => {
 			await writeFile(mainnetProfilePath, JSON.stringify(invalidProfile), { encoding: 'utf8', mode: 0o600 })
 			const rejectedExecutableSwitch = await fetch(`${origin}/api/network-profile`, {
 				body: JSON.stringify({ network: 'mainnet' }),
-				headers: { 'content-type': 'application/json', origin },
+				headers: await mutationHeaders(origin),
 				method: 'PUT',
 			})
 			expect(rejectedExecutableSwitch.status, await rejectedExecutableSwitch.clone().text()).toBe(400)
@@ -577,7 +577,7 @@ describe('file-only startup configuration', () => {
 		await writeFile(mainnetIntentPath, '{', { encoding: 'utf8', mode: 0o600 })
 		const malformedIntentSwitch = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(malformedIntentSwitch.status, await malformedIntentSwitch.clone().text()).toBe(400)
@@ -597,7 +597,7 @@ describe('file-only startup configuration', () => {
 		})
 		const wrongChainIntentSwitch = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(wrongChainIntentSwitch.status, await wrongChainIntentSwitch.clone().text()).toBe(400)
@@ -617,7 +617,7 @@ describe('file-only startup configuration', () => {
 		})
 		const alteredIntentSwitch = await fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(alteredIntentSwitch.status, await alteredIntentSwitch.clone().text()).toBe(400)
@@ -628,7 +628,7 @@ describe('file-only startup configuration', () => {
 		await clearExecutorDeploymentIntent(mainnetIntentPath)
 		const oppositeChain = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'mainnet', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(oppositeChain.status).toBe(400)
@@ -640,33 +640,34 @@ describe('file-only startup configuration', () => {
 		Reflect.deleteProperty(configuredDocument, 'connectivity')
 		const removal = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(configuredEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(removal.status).toBe(400)
 		expect(await Bun.file(path).text()).toBe(configuredContents)
+		const reviewedHeaders = await mutationHeaders(origin)
 		const mainnetProfileRequest = fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'mainnet' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: reviewedHeaders,
 			method: 'PUT',
 		})
 		await Bun.sleep(5)
 		const racingStrategyRequest = fetch(`${origin}/api/settings`, {
 			body: JSON.stringify(sepoliaStrategy),
-			headers: { 'content-type': 'application/json', origin },
+			headers: reviewedHeaders,
 			method: 'PUT',
 		})
 		const opposingProfileRequest = fetch(`${origin}/api/network-profile`, {
 			body: JSON.stringify({ network: 'sepolia' }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: reviewedHeaders,
 			method: 'PUT',
 		})
 		const [mainnetProfileResult, racingStrategyResult, opposingProfileResult] = await Promise.allSettled([mainnetProfileRequest, racingStrategyRequest, opposingProfileRequest])
 		if (mainnetProfileResult.status !== 'fulfilled') throw mainnetProfileResult.reason
 		expect(mainnetProfileResult.value.status, await mainnetProfileResult.value.clone().text()).toBe(200)
-		if (racingStrategyResult.status === 'fulfilled') expect(racingStrategyResult.value.status, await racingStrategyResult.value.clone().text()).toBe(400)
+		if (racingStrategyResult.status === 'fulfilled') expect(racingStrategyResult.value.status, await racingStrategyResult.value.clone().text()).toBe(409)
 		else expect(racingStrategyResult.reason).toBeInstanceOf(Error)
-		if (opposingProfileResult.status === 'fulfilled') expect(opposingProfileResult.value.status, await opposingProfileResult.value.clone().text()).toBe(400)
+		if (opposingProfileResult.status === 'fulfilled') expect(opposingProfileResult.value.status, await opposingProfileResult.value.clone().text()).toBe(409)
 		else expect(opposingProfileResult.reason).toBeInstanceOf(Error)
 		await waitForStateValue(origin, 'network', 'mainnet')
 		let restoredProfile: Record<string, unknown> | undefined
@@ -706,7 +707,7 @@ describe('file-only startup configuration', () => {
 		const rpcUrl = `http://127.0.0.1:${rpc.port.toString()}/`
 		const response = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'sepolia', rpcQuorum: 1 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(response.status).toBe(400)
@@ -756,14 +757,14 @@ describe('file-only startup configuration', () => {
 		await waitForStateValue(origin, 'consecutivePollFailures', 1)
 		const saveResponse = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'mainnet', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(saveResponse.status, await saveResponse.clone().text()).toBe(200)
 		expect((await loadOperatorSettings(path))?.connectivity.rpcQuorum).toBe(2)
 		const deploymentResponse = await fetch(`${origin}/api/executor-deployment`, {
 			body: JSON.stringify({}),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'POST',
 		})
 		expect(deploymentResponse.status).toBe(400)
@@ -827,7 +828,7 @@ describe('file-only startup configuration', () => {
 		const activeRpcUrl = `http://127.0.0.1:${rpc.port.toString()}/`
 		const developmentQuorumResponse = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [activeRpcUrl], readRpcUrl: activeRpcUrl }, network: 'mainnet', rpcQuorum: 1 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(developmentQuorumResponse.status, await developmentQuorumResponse.clone().text()).toBe(200)
@@ -835,7 +836,7 @@ describe('file-only startup configuration', () => {
 		expect((await loadOperatorSettings(path))?.connectivity.rpcQuorum).toBe(1)
 		const restoreProductionQuorumResponse = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [activeRpcUrl], readRpcUrl: activeRpcUrl }, network: 'mainnet', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(restoreProductionQuorumResponse.status, await restoreProductionQuorumResponse.clone().text()).toBe(200)
@@ -851,7 +852,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(runtime, 'logLookbackBlocks', 123)
 		const pauseResponse = await fetch(`${origin}/api/paused`, {
 			body: JSON.stringify({ paused: true }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(pauseResponse.status).toBe(200)
@@ -859,7 +860,7 @@ describe('file-only startup configuration', () => {
 		if (staleBody === undefined) throw new Error('Configuration must serialize')
 		const staleResponse = await fetch(`${origin}/api/configuration`, {
 			body: staleBody,
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(staleResponse.status, await staleResponse.clone().text()).toBe(409)
@@ -875,7 +876,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(collisionRuntime, 'positionFile', path)
 		const collisionResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(collisionEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(collisionResponse.status).toBe(400)
@@ -892,7 +893,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(wrongChainConnectivity, 'quorumRpcUrls', [`http://127.0.0.1:${quorumRpc.port.toString()}/`])
 		const wrongChainResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(wrongChainEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(wrongChainResponse.status).toBe(400)
@@ -906,7 +907,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(wrongRelayConfiguration, 'submission', { minimumBundleRelaySuccesses: 1, mode: 'private', relayUrls: [`http://127.0.0.1:${quorumRpc.port.toString()}/`] })
 		const wrongRelayResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(wrongRelayEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(wrongRelayResponse.status).toBe(400)
@@ -937,7 +938,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(liveSwitchConnectivity, 'quorumRpcUrls', [`http://127.0.0.1:${quorumRpc.port.toString()}/`, `http://127.0.0.1:${secondQuorumRpc.port.toString()}/`])
 		const liveSwitchResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(liveSwitchEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(liveSwitchResponse.status).toBe(400)
@@ -959,27 +960,27 @@ describe('file-only startup configuration', () => {
 		Reflect.deleteProperty(noSignerConfiguration, 'privateKey')
 		const noSignerResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(noSignerEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(noSignerResponse.status).toBe(400)
 		expect(await noSignerResponse.json()).toEqual({ error: 'Configuration could not be saved. Review the submitted values and protected bot logs.' })
 		const executeResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(executeEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(executeResponse.status, await executeResponse.clone().text()).toBe(200)
 		const executeSavedEnvelope = (await executeResponse.json()) as Record<string, unknown>
 		const queuedReplacementSigner = await fetch(`${origin}/api/signer`, {
 			body: JSON.stringify({ privateKey: `0x${'44'.repeat(32)}`, rememberSigner: false }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(queuedReplacementSigner.status, await queuedReplacementSigner.clone().text()).toBe(200)
 		const queuedSignerClear = await fetch(`${origin}/api/signer`, {
 			body: JSON.stringify({ privateKey: null, rememberSigner: false }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(queuedSignerClear.status).toBe(400)
@@ -987,7 +988,7 @@ describe('file-only startup configuration', () => {
 		const beforePersistedLiveSwitch = await Bun.file(path).text()
 		const persistedLiveSwitchResponse = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: ['https://sepolia.example/'], readRpcUrl: 'https://sepolia.example/' }, network: 'sepolia', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(persistedLiveSwitchResponse.status).toBe(400)
@@ -1003,7 +1004,7 @@ describe('file-only startup configuration', () => {
 		Reflect.set(savedExecuteConnectivity, 'quorumRpcUrls', [])
 		const restoreResponse = await fetch(`${origin}/api/configuration`, {
 			body: JSON.stringify(executeSavedEnvelope),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(restoreResponse.status, await restoreResponse.clone().text()).toBe(200)
@@ -1024,7 +1025,7 @@ describe('file-only startup configuration', () => {
 		if (currentBody === undefined) throw new Error('Current configuration must serialize')
 		const response = await fetch(`${origin}/api/configuration`, {
 			body: currentBody,
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(response.status, await response.clone().text()).toBe(200)
@@ -1038,7 +1039,7 @@ describe('file-only startup configuration', () => {
 		if (replacementStrategyBody === undefined) throw new Error('Replacement strategy must serialize')
 		const strategyResponse = await fetch(`${origin}/api/settings`, {
 			body: replacementStrategyBody,
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(strategyResponse.status, await strategyResponse.clone().text()).toBe(200)
@@ -1067,7 +1068,7 @@ describe('file-only startup configuration', () => {
 		const relayUrl = `http://127.0.0.1:${quorumRpc.port.toString()}/`
 		const privateSubmissionResponse = await fetch(`${origin}/api/submission`, {
 			body: JSON.stringify({ minimumBundleRelaySuccesses: 1, mode: 'private', relayUrls: [relayUrl] }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(privateSubmissionResponse.status, await privateSubmissionResponse.clone().text()).toBe(200)
@@ -1075,21 +1076,21 @@ describe('file-only startup configuration', () => {
 		const beforeRelayBlockedSwitch = await Bun.file(path).text()
 		const relayBlockedSwitch = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'sepolia', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(relayBlockedSwitch.status).toBe(400)
 		expect(await Bun.file(path).text()).toBe(beforeRelayBlockedSwitch)
 		const publicSubmissionResponse = await fetch(`${origin}/api/submission`, {
 			body: JSON.stringify({ minimumBundleRelaySuccesses: 1, mode: 'public', relayUrls: [] }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(publicSubmissionResponse.status, await publicSubmissionResponse.clone().text()).toBe(200)
 		const beforeDryRunSwitch = await Bun.file(path).text()
 		const networkResponse = await fetch(`${origin}/api/connectivity`, {
 			body: JSON.stringify({ connectivity: { publicRpcUrls: [rpcUrl], readRpcUrl: rpcUrl }, network: 'sepolia', rpcQuorum: 2 }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(networkResponse.status).toBe(400)
@@ -1100,13 +1101,13 @@ describe('file-only startup configuration', () => {
 		const rememberedBeforeBoundary = `0x${'55'.repeat(32)}` as Hex
 		const rememberBeforeBoundaryResponse = await fetch(`${origin}/api/signer`, {
 			body: JSON.stringify({ privateKey: rememberedBeforeBoundary, rememberSigner: true }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(rememberBeforeBoundaryResponse.status, await rememberBeforeBoundaryResponse.clone().text()).toBe(200)
 		const forgetBeforeBoundaryResponse = await fetch(`${origin}/api/signer`, {
 			body: JSON.stringify({ forgetSavedSigner: true }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(forgetBeforeBoundaryResponse.status, await forgetBeforeBoundaryResponse.clone().text()).toBe(200)
@@ -1116,7 +1117,7 @@ describe('file-only startup configuration', () => {
 		const memoryOnlySigner = `0x${'66'.repeat(32)}` as Hex
 		const memoryOnlySignerResponse = await fetch(`${origin}/api/signer`, {
 			body: JSON.stringify({ privateKey: memoryOnlySigner, rememberSigner: false }),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(memoryOnlySignerResponse.status, await memoryOnlySignerResponse.clone().text()).toBe(200)
@@ -1130,7 +1131,7 @@ describe('file-only startup configuration', () => {
 		if (removalBody === undefined) throw new Error('Removal configuration must serialize')
 		const removalResponse = await fetch(`${origin}/api/configuration`, {
 			body: removalBody,
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 		expect(removalResponse.status, await removalResponse.clone().text()).toBe(200)
@@ -1138,3 +1139,8 @@ describe('file-only startup configuration', () => {
 		expect((await waitForJson(origin, '/api/state'))['savedWallet']).toBeUndefined()
 	})
 })
+
+async function mutationHeaders(origin: string) {
+	const state = await fetch(origin + '/api/state')
+	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
+}

@@ -76,7 +76,8 @@ export function LocateReportingDeposits({ details, wallet, refresh, openOnEntry 
 					setProgress(undefined)
 				}
 				deposits.add(result.matches.map(match => match.deposit))
-				if (result.confirmed !== undefined) cursors.write(result.confirmed)
+				if (result.confirmed !== undefined) await cursors.write(result.confirmed)
+				if (!active()) return
 				cursor = result.position
 				setInspected(cursor.nextIndex)
 				const count = result.totalDeposits
@@ -155,9 +156,9 @@ export function LocateReportingDeposits({ details, wallet, refresh, openOnEntry 
 			if (guard.isCurrent()) setCheckingIndex(false)
 		}
 	}
-	const searchAgain = () => {
+	const searchAgain = async () => {
 		if (status === 'exhausted') {
-			reportingDepositCursorStore(getActiveNetworkProfile(), { pool: reportingDepositPool, questionId: reportingQuestionId, universeId, depositor: wallet, outcome: missingOutcome }).write(undefined)
+			await reportingDepositCursorStore(getActiveNetworkProfile(), { pool: reportingDepositPool, questionId: reportingQuestionId, universeId, depositor: wallet, outcome: missingOutcome }).write(undefined)
 			setInspected(0n)
 			setProgress(undefined)
 		}

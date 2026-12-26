@@ -85,13 +85,20 @@ function createActivityWatch() {
 }
 
 function persist(state: TransactionActivityState) {
-	if (state.storageKey === undefined) return
-	try {
-		getBrowserStorage('localStorage')?.setItem(state.storageKey, serializeTransactionActivity(state.entries))
-	} catch (error) {
-		// A full or blocked storage keeps the in-memory list; the next successful write stores it.
-		if (!(error instanceof DOMException)) throw error
+	const key = state.storageKey
+	if (key === undefined) return
+	const commit = () => {
+		try {
+			const entries = mergeStoredTransactionActivity(state.entries, readStored(key))
+			getBrowserStorage('localStorage')?.setItem(key, serializeTransactionActivity(entries))
+		} catch (error) {
+			if (!(error instanceof DOMException)) throw error
+		}
 	}
+	// Keep the synchronous in-memory state. Re-read under the origin-wide writer
+	// lock so a concurrent receipt, replacement or submission survives reload.
+	if (typeof navigator === 'undefined' || navigator.locks == null) commit()
+	else void navigator.locks.request(key, commit).catch(() => undefined)
 }
 
 function readStored(storageKey: string | undefined) {

@@ -95,9 +95,9 @@ test('a fresh device finds a wallet deposit on the second page and Search again 
 	expect(first.restarted).toBe(false)
 	expect(first.totalDeposits).toBe(31n)
 	expect(first.matches.map(match => match.deposit.index)).toEqual([30n])
-	cursor.write(first.confirmed)
+	await cursor.write(first.confirmed)
 	expect(cursor.read()?.nextIndex).toBe(31n)
-	cursor.write(undefined)
+	await cursor.write(undefined)
 	await searchReportingDepositsPage(client, game, side, cursor.read())
 	expect(starts).toEqual([0n, 30n, 0n, 30n])
 })
@@ -144,4 +144,50 @@ test('a lagging head retries without scanning or treating a newer search positio
 	const side = { pool: other, questionId: 5n, universeId: 0n, outcome: 'yes' as const, depositor: wallet }
 	await expect(searchReportingDepositsPage(client, game, side, { block: 9n, hash, nextIndex: 30n })).rejects.toThrow('Try again')
 	expect(reads).toEqual([undefined])
+})
+
+test('an overlapping deposit save cannot replace a different index', () => {
+	const side = { pool: other, questionId: 5n, universeId: 0n, outcome: 'yes' as const, depositor: wallet }
+	const storage = window.localStorage
+	const set = storage.setItem.bind(storage)
+	let nested = false
+	Object.defineProperty(window, 'localStorage', {
+		configurable: true,
+		value: {
+			get length() {
+				return storage.length
+			},
+			key: storage.key.bind(storage),
+			getItem: storage.getItem.bind(storage),
+			setItem: (key: string, value: string) => {
+				if (!nested) {
+					nested = true
+					reportingDepositStore(MAINNET_NETWORK_PROFILE).add([{ ...side, index: 2n }])
+				}
+				set(key, value)
+			},
+		},
+	})
+	const store = reportingDepositStore(MAINNET_NETWORK_PROFILE)
+	store.add([{ ...side, index: 1n }])
+	expect(nested).toBe(true)
+	expect(
+		store
+			.read()
+			.map(item => item.index)
+			.sort(),
+	).toEqual([1n, 2n])
+})
+
+test('an older search cannot regress a confirmed deposit cursor', async () => {
+	const side = { pool: other, questionId: 5n, universeId: 0n, outcome: 'yes' as const, depositor: wallet }
+	const first = reportingDepositCursorStore(MAINNET_NETWORK_PROFILE, side)
+	const second = reportingDepositCursorStore(MAINNET_NETWORK_PROFILE, side)
+	const hash = keccak256('0x03')
+	first.read()
+	second.read()
+	await first.write({ block: 10n, hash, nextIndex: 60n })
+	await second.write({ block: 10n, hash, nextIndex: 30n })
+	await first.write({ block: 10n, hash, nextIndex: 30n })
+	expect(first.read()?.nextIndex).toBe(60n)
 })

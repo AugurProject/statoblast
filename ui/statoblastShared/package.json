@@ -361,6 +361,10 @@
 			"bun": "./ts/features/security-pools/lib/creation.ts",
 			"default": "./js/features/security-pools/lib/creation.js"
 		},
+		"./features/security-pools/lib/deploymentProgress.js": {
+			"bun": "./ts/features/security-pools/lib/deploymentProgress.ts",
+			"default": "./js/features/security-pools/lib/deploymentProgress.js"
+		},
 		"./features/security-pools/lib/deploymentWallet.js": {
 			"bun": "./ts/features/security-pools/lib/deploymentWallet.ts",
 			"default": "./js/features/security-pools/lib/deploymentWallet.js"

@@ -30,10 +30,10 @@ function startServer(overrides: Partial<DashboardControls> = {}) {
 }
 
 /** Sends a same-origin JSON mutation to the dashboard. */
-function putJson(server: ReturnType<typeof startDashboardServer>, pathname: string, body: unknown) {
+async function putJson(server: ReturnType<typeof startDashboardServer>, pathname: string, body: unknown) {
 	const encoded = JSON.stringify(body)
 	if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
-	return fetch(new URL(pathname, server.url), { body: encoded, headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
+	return fetch(new URL(pathname, server.url), { body: encoded, headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) }, method: 'PUT' })
 }
 
 describe('liquidator dashboard server', () => {
@@ -465,7 +465,7 @@ describe('liquidator dashboard server', () => {
 			if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
 			return await fetch(new URL(pathname, server.url), {
 				body: encoded,
-				headers: { 'content-type': 'application/json', origin: server.url.origin },
+				headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) },
 				method: 'PUT',
 			})
 		}
@@ -509,7 +509,7 @@ describe('liquidator dashboard server', () => {
 			},
 		})
 		const request = async (endpoint = '/api/execution') => {
-			const response = await fetch(new URL(endpoint, server.url), { body: JSON.stringify({ execute: true }), headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
+			const response = await fetch(new URL(endpoint, server.url), { body: JSON.stringify({ execute: true }), headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) }, method: 'PUT' })
 			expect(response.status).toBe(400)
 			return Reflect.get(Object(await response.json()), 'error')
 		}
@@ -582,7 +582,7 @@ test('bounds factory browsing, gates network setup, sanitizes failures, and prot
 	const mutation = new URL('/api/supported-security-pool', server.url)
 	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: 'https://foreign.example', 'content-type': 'application/json' } })).status).toBe(403)
 	expect(selections).toEqual([])
-	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: server.url.origin, 'content-type': 'application/json' } })).status).toBe(200)
+	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url), 'content-type': 'application/json' } })).status).toBe(200)
 	expect(selections).toEqual([request])
 })
 
@@ -636,3 +636,7 @@ test('publishes wallet REP separately for each token and filters arbitrary map e
 	expect(body).not.toContain(secretMarker)
 	expect(body).not.toContain('"walletRep":"5"')
 })
+
+async function operatorRevision(url: URL) {
+	return (await fetch(new URL('/api/state', url))).headers.get('x-operator-revision') ?? ''
+}

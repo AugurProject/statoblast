@@ -117,11 +117,11 @@ async function startControlPlane(parameters: { deploymentRecovery?: DeploymentRe
 	const put = async (pathname: string, body: unknown) =>
 		await fetch(`${origin}${pathname}`, {
 			body: JSON.stringify(body),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 	const publicState = async () => (await (await fetch(`${origin}/api/state`)).json()) as Record<string, unknown>
-	return { config, fixedState, locks, pending, publicState, put, settingsFile, state }
+	return { config, fixedState, locks, origin, pending, publicState, put, settingsFile, state }
 }
 
 test('focused settlement, risk-limit, and market-source forms persist their section and queue it for the scan boundary', async () => {
@@ -409,4 +409,22 @@ test('resume names the missing chain configuration instead of the generic run-st
 	expect(state.paused).toBe(true)
 	// Pausing never needs a configured chain.
 	expect((await put('/api/paused', { paused: true })).status).toBe(200)
+})
+
+async function mutationHeaders(origin: string) {
+	const state = await fetch(origin + '/api/state')
+	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
+}
+
+test('replaying a reviewed resume cannot undo an emergency pause', async () => {
+	const { origin, pending, state, settingsFile } = await startControlPlane({})
+	const headers = await mutationHeaders(origin)
+	const send = (paused: boolean) => fetch(origin + '/api/paused', { method: 'PUT', headers, body: JSON.stringify({ paused }) })
+	expect((await send(false)).status).toBe(200)
+	expect(pending.paused).toBe(false)
+	expect((await send(true)).status).toBe(200)
+	expect((await send(false)).status).toBe(409)
+	expect(pending.paused).toBe(true)
+	expect(state.paused).toBe(true)
+	expect((await loadOperatorSettings(settingsFile))?.paused).toBe(true)
 })

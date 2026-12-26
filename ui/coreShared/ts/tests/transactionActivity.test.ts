@@ -445,3 +445,30 @@ describe('transaction activity store', () => {
 		}
 	})
 })
+
+test('concurrent activity commits merge the latest durable list inside the writer lock', async () => {
+	const restore = installActiveEnvironmentForTesting(createFakeBackend())
+	try {
+		const account = '0x00000000000000000000000000000000000000a1'
+		setTransactionActivityOwner(account)
+		const key = transactionActivity.value.storageKey
+		if (key === undefined) throw new Error('Missing activity owner')
+		let release: (() => void) | undefined
+		Object.defineProperty(navigator, 'locks', {
+			configurable: true,
+			value: {
+				request: async (_name: string, work: () => void) => {
+					release = work
+				},
+			},
+		})
+		recordTransactionSubmitted({ hash: hashOf(8), scope: [], title: 'Pending transaction' })
+		window.localStorage.setItem(key, serializeTransactionActivity([{ ...entry(7, 'pending'), submittedAt: Date.now() }]))
+		release?.()
+		resetTransactionActivityForTesting()
+		setTransactionActivityOwner(account)
+		expect(transactionActivity.value.entries.map(item => item.hash).sort()).toEqual([hashOf(7), hashOf(8)])
+	} finally {
+		restore()
+	}
+})
