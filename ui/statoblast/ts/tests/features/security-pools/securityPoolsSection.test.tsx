@@ -21,9 +21,11 @@ import { poolTabLabels, returnFundsOnly } from '@zoltar/ui-statoblast-shared/cop
 import { rememberSecurityPoolPriceReport, securityPoolPriceReportCache } from '@zoltar/ui-statoblast-shared/protocol/securityPoolPrice.js'
 import { capitalSnapshot, owner, securityPool } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
+import { installDeploymentLocks } from './deploymentLocks.js'
 import { priceFeed, priceFixture, priceOracle, priceReportCallback, priceWeth } from './priceFixture.js'
 
 const lifecycle = installDomTestLifecycle({
+	beforeTest: installDeploymentLocks,
 	url: `https://example.test/#/security-pools?securityPool=${securityPool}&owner=${owner}`,
 	afterTest: () => {
 		resetActiveEnvironmentForTesting()
