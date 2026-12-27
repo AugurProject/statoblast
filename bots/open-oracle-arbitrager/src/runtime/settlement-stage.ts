@@ -8,7 +8,7 @@ import type { TrackTransaction } from '#execution/transaction-tracker'
 import type { ActiveReport } from '#monitoring/oracle-log-state'
 import { recordOperation, type OperatorState } from '#state/operator-state'
 import { appendSettlementRecord, loadSettlementJournal, mergeSettlementRecord, rewardWithdrawalInFlight, settlementGasSpentAttoEthOnUtcDay, settlementJournalPath, settlementSnapshot, type RewardWithdrawalDecision, type SettlementCandidateSnapshot, type SettlementRecord } from '#state/settlement-store'
-import { isExecutionPausedError } from '#execution/execution-orchestration'
+import { attemptHasFinality, isExecutionPausedError } from '#execution/execution-orchestration'
 import { dateFromBlockTimestamp } from '#execution/recovery-support'
 import type { Address } from '@zoltar/bot-shared/ethereum'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
@@ -116,6 +116,21 @@ export async function recoverPendingSettlements(parameters: Pick<SettlementStage
 			level: record.status === 'confirmed' || adoptedAs !== undefined ? 'info' : 'warning',
 			message: 'Settlement attempt recovered',
 			reason: `Transaction ${record.transactionHash}`,
+			reportId: record.reportId,
+		})
+	}
+	// The public mempool has no expiry. Surface ambiguity once per attempt without freeing its nonce or budget.
+	for (const record of journal.records) {
+		if (record.status !== 'pending' || record.submissionMode !== 'public' || !attemptHasFinality(parameters.blockNumber, BigInt(record.lastValidBlockNumber))) continue
+		const reason = `Transaction ${record.transactionHash}`
+		const message = 'Public settlement needs review'
+		if (state.operationLog.some(entry => entry.message === message && entry.reason === reason)) continue
+		recordOperation(state, {
+			category: 'transaction',
+			details: `Check the receipt and signer nonce ${record.nonce} before resolving this ${record.kind}. The public transaction may still land. Do not retry at a new nonce.`,
+			level: 'warning',
+			message,
+			reason,
 			reportId: record.reportId,
 		})
 	}

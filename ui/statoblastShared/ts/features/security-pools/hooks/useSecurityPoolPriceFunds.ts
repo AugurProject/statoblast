@@ -17,7 +17,8 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 		return securityPoolPriceFundsCache(backend.profile, pool, universeId)
 	}, [backend, pool, universeId])
 	const saved = useMemo(() => cache?.read()?.value, [cache])
-	const [confirmed, setConfirmed] = useState<{ cache: typeof cache; reports: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
+	const request = useMemo(() => ({ cache, snapshot, wallet, enabled }), [cache, snapshot, wallet, enabled])
+	const [result, setResult] = useState<{ request: typeof request; funds?: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
 	useEffect(() => {
 		if (!enabled || cache === undefined || snapshot === undefined || snapshot.forkTime === 0n || snapshot.securityPool !== pool || snapshot.universeId !== universeId) return
 		const guard = createActiveEnvironmentGuard()
@@ -27,12 +28,14 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 			.then(reports => {
 				if (abort.signal.aborted || !guard.isCurrent()) return
 				cache.write(reports.reports, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
-				setConfirmed({ cache, reports })
+				setResult({ request, funds: reports })
 			})
-			.catch(() => undefined)
+			.catch(() => {
+				if (!abort.signal.aborted && guard.isCurrent()) setResult({ request })
+			})
 		return () => abort.abort()
-	}, [backend, cache, enabled, snapshot, wallet])
-	if (confirmed?.cache === cache) return confirmed?.reports
-	// Saved reports belong to the device, not the wallet, so only a confirmed read reports wallet funds.
-	return saved === undefined ? undefined : { reports: saved, walletFunds: false }
+	}, [backend, cache, enabled, snapshot, wallet, request])
+	// Device reports can seed the selector. Only this wallet's current snapshot can supply the tab label.
+	const current = result?.request === request ? result : undefined
+	return { reports: current?.funds?.reports ?? saved ?? [], walletFunds: current?.funds?.walletFunds, failed: current !== undefined && current.funds === undefined }
 }

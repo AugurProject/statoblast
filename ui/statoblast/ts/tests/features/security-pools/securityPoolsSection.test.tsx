@@ -398,9 +398,10 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 	failFundingRead = true
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(failedReads).toBeGreaterThan(0))
-	expect(priceTab()?.textContent).toContain(returnFundsOnly)
+	await waitFor(() => expect(view.container.textContent).toContain('Could not check funds'))
+	expect(priceTab()?.textContent).not.toContain(returnFundsOnly)
 	failFundingRead = false
-	walletCredit = 1n
+	walletCredit = 0n
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(priceTab()?.textContent).toContain(poolTabLabels.price))
 	expect(priceTab()?.textContent).not.toContain(returnFundsOnly)

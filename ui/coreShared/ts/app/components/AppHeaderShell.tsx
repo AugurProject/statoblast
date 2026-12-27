@@ -1,3 +1,5 @@
+import { storageWarnings, dismissStorageWarning } from '../../lib/browserStorage.js'
+import { UserMessage } from '../../components/UserMessage.js'
 import * as appCopy from '../../copy/app.js'
 import { SimulationBanner } from '../../components/SimulationBanner.js'
 import { NavigationBar, TabNavigation, TabNavigationUnavailableReasons } from '../../components/TabNavigation.js'
@@ -94,6 +96,9 @@ export function AppHeaderShell({ mainElementId = 'app-content', renderOverview, 
 				{renderOverview({ navigation, renderSettingsMenu, settingsMenu })}
 				<TabNavigationUnavailableReasons tabs={allTabs} />
 			</div>
+			{storageWarnings.value.map(detail => (
+				<UserMessage key={detail} placement='page' tone='warning' announcement='polite' title={appCopy.deviceStorage} detail={detail} dismiss={{ label: appCopy.dismissStorageNotice, onDismiss: () => dismissStorageWarning(detail) }} />
+			))}
 			{routeViews}
 		</>
 	)

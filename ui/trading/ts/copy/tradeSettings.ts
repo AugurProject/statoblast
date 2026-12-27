@@ -29,3 +29,5 @@ export function protectionTitle(slippagePercent: string, minutes: bigint) {
 }
 
 export const validityEndsAtQuestionClose = 'A transaction is never valid past question close.'
+
+export const settingsUnsaved = 'Trade settings apply only to this session. Check browser storage and save them again before reloading.'

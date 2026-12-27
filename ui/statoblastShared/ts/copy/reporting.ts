@@ -204,3 +204,5 @@ export const reportingRepApprovalFailed = 'Failed to approve REP for reporting'
 export const reportOutcomeFailed = 'Failed to report on outcome'
 export const validReportingOutcomeRequired = 'Select a valid reporting outcome.'
 export const selectedSideAlreadyFull = (threshold: string) => `Selected side is already full at ${threshold}.`
+
+export const depositCaptureIncomplete = 'Report confirmed. This device could not verify the saved deposit. Use Locate deposits to find it again.'

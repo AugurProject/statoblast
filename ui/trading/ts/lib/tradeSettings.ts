@@ -1,4 +1,5 @@
-import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
+import { settingsUnsaved } from '../copy/tradeSettings.js'
+import { dismissStorageWarning, getBrowserStorage, warnAboutStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { formatCurrencyInputBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { MAXIMUM_SLIPPAGE_BPS, MINIMUM_SLIPPAGE_BPS } from '../protocol/tradeQuote.js'
@@ -75,9 +76,16 @@ export function loadTradeSettings() {
 
 export function saveTradeSettings(settings: TradeSettings) {
 	try {
-		getBrowserStorage('localStorage')?.setItem(TRADE_SETTINGS_STORAGE_KEY, serializeTradeSettings(settings))
+		const storage = getBrowserStorage('localStorage')
+		if (storage !== undefined) {
+			storage.setItem(TRADE_SETTINGS_STORAGE_KEY, serializeTradeSettings(settings))
+			dismissStorageWarning(settingsUnsaved)
+			return true
+		}
 	} catch (error) {
 		// Storage can be full or blocked; the settings still apply for this session.
 		if (!(error instanceof DOMException)) throw error
 	}
+	warnAboutStorage(settingsUnsaved)
+	return false
 }

@@ -29,6 +29,13 @@ test('#1907 publishes attribution as a warning without claiming execution failed
 	expect(snapshot.operationLog[0]?.details).toBeUndefined()
 })
 
+test('publishes a recovery action for stalled public settlements without journal diagnostics', () => {
+	const state = operatorStateFixture({ operationLog: [{ category: 'transaction', level: 'warning', message: 'Public settlement needs review', reason: 'internal reason', details: 'internal details', reportId: '7', timestamp: new Date().toISOString() }] })
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	expect(snapshot.operationLog[0]?.reason).toContain('Check the receipt')
+	expect(snapshot.operationLog[0]?.details).toBeUndefined()
+})
+
 const temporaryDirectories: string[] = []
 const address = '0x0000000000000000000000000000000000000001' as Address
 const submission = { minimumBundleRelaySuccesses: 1, mode: 'public', relayUrls: ['https://relay.flashbots.net/'] } as const

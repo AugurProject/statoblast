@@ -138,3 +138,5 @@ export const formatMultiplier = (value: string) => `${value}%`
 export const limitedCapital = 'Limited'
 export const forkActionRequired = 'Action'
 export const poolTabWithStatus = (tab: string, status: string) => `${tab} · ${status}`
+
+export const fundsUnavailable = 'Could not check funds to return for this wallet.'
