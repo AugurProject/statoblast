@@ -734,6 +734,10 @@
 			"bun": "./ts/lib/assert.ts",
 			"default": "./js/lib/assert.js"
 		},
+		"./lib/flowAlerts.js": {
+			"bun": "./ts/lib/flowAlerts.ts",
+			"default": "./js/lib/flowAlerts.js"
+		},
 		"./lib/browserStorage.js": {
 			"bun": "./ts/lib/browserStorage.ts",
 			"default": "./js/lib/browserStorage.js"
@@ -1101,6 +1105,10 @@
 		"./tests/fixtures/userMessageShowcase.js": {
 			"bun": "./ts/tests/fixtures/userMessageShowcase.tsx",
 			"default": "./js/tests/fixtures/userMessageShowcase.js"
+		},
+		"./tests/app/flowAlerts.test.js": {
+			"bun": "./ts/tests/app/flowAlerts.test.tsx",
+			"default": "./js/tests/app/flowAlerts.test.js"
 		},
 		"./tests/app/appSettingsMenu.test.js": {
 			"bun": "./ts/tests/app/appSettingsMenu.test.tsx",

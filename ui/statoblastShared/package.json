@@ -381,6 +381,10 @@
 			"bun": "./ts/features/security-pools/components/SecurityPoolPriceReport.tsx",
 			"default": "./js/features/security-pools/components/SecurityPoolPriceReport.js"
 		},
+		"./features/security-pools/hooks/useSecurityPoolPriceFunds.js": {
+			"bun": "./ts/features/security-pools/hooks/useSecurityPoolPriceFunds.ts",
+			"default": "./js/features/security-pools/hooks/useSecurityPoolPriceFunds.js"
+		},
 		"./features/security-pools/hooks/useSecurityPoolPrice.js": {
 			"bun": "./ts/features/security-pools/hooks/useSecurityPoolPrice.ts",
 			"default": "./js/features/security-pools/hooks/useSecurityPoolPrice.js"

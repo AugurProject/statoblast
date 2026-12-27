@@ -95,7 +95,7 @@ function decodeReportingDepositReceipt(receipt: Pick<TransactionReceipt, 'logs'>
 
 /** Derive the trusted game and deposit identity from chain state at the user's confirmed report. */
 export async function captureReportingDeposits(client: Pick<WriteClient, 'account' | 'readContract'>, profile: NetworkProfile, ledger: Address, universeId: bigint, receipt: Pick<TransactionReceipt, 'blockNumber' | 'logs'>) {
-	if (typeof window === 'undefined' || !receipt.logs?.some(log => log.topics[0] === depositEventSelector)) return
+	if (typeof window === 'undefined' || !receipt.logs?.some(log => log.topics[0] === depositEventSelector)) return false
 	const blockNumber = receipt.blockNumber
 	const ledgerRead = { abi: ledgerArtifact.abi, address: ledger, blockNumber }
 	const [game, questionId, pool] = await Promise.all([
@@ -103,8 +103,13 @@ export async function captureReportingDeposits(client: Pick<WriteClient, 'accoun
 		client.readContract({ ...ledgerRead, functionName: 'questionId' }),
 		client.readContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses(profile).securityPoolFactory, functionName: 'securityPoolOf', args: [ledger], blockNumber }),
 	])
-	if (sameAddress(game, zeroAddress) || sameAddress(pool, zeroAddress)) return
+	if (sameAddress(game, zeroAddress) || sameAddress(pool, zeroAddress)) return false
 	const depositor = getAddress(client.account.address)
 	const deposits = decodeReportingDepositReceipt(receipt, game, depositor)
-	reportingDepositStore(profile).add(deposits.map(deposit => ({ ...deposit, pool, questionId, universeId, depositor })))
+	if (deposits.length === 0) return false
+	const store = reportingDepositStore(profile)
+	const expected = deposits.map(deposit => ({ ...deposit, pool, questionId, universeId, depositor }))
+	store.add(expected)
+	const saved = new Set(store.read().map(locatedDepositKey))
+	return expected.every(deposit => saved.has(locatedDepositKey(deposit)))
 }

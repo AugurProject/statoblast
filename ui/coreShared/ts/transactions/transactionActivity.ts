@@ -154,18 +154,26 @@ function parseEntry(value: unknown): TransactionActivityEntry | undefined {
 }
 
 /** Reads stored activity, dropping malformed records instead of failing the whole list. */
-export function parseStoredTransactionActivity(raw: string | null | undefined): TransactionActivityEntry[] {
-	if (raw === null || raw === undefined || raw === '') return []
+export function parseStoredTransactionActivity(raw: string | null | undefined, onInvalid?: () => void): TransactionActivityEntry[] {
+	if (raw === null || raw === undefined) return []
 	let parsed: unknown
 	try {
 		parsed = JSON.parse(raw)
 	} catch (error) {
 		// Corrupt storage starts a fresh list rather than breaking the page.
-		if (error instanceof SyntaxError) return []
+		if (error instanceof SyntaxError) {
+			onInvalid?.()
+			return []
+		}
 		throw error
 	}
-	if (!Array.isArray(parsed)) return []
-	return retainActivity(parsed.flatMap(value => parseEntry(value) ?? []))
+	if (!Array.isArray(parsed)) {
+		onInvalid?.()
+		return []
+	}
+	const entries = parsed.flatMap(value => parseEntry(value) ?? [])
+	if (entries.length !== parsed.length) onInvalid?.()
+	return retainActivity(entries)
 }
 
 export function serializeTransactionActivity(entries: readonly TransactionActivityEntry[]) {

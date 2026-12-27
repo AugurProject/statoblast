@@ -1,3 +1,4 @@
+import { dismissFlowWarning, emitFlowAlert, showFlowWarning } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { tryParseNonNegativeDecimalInput } from '@zoltar/ui-core-shared/forms/decimal.js'
 import { formatCurrencyInputBalance } from '@zoltar/ui-core-shared/lib/formatters.js'
@@ -43,20 +44,20 @@ export function formatSlippagePercent(slippageBps: bigint) {
 }
 
 /** Stored settings are user-editable browser state, so anything malformed or out of range falls back to the defaults field by field. */
-function parseStoredTradeSettings(raw: string | null | undefined): TradeSettings {
-	if (raw === null || raw === undefined) return DEFAULT_TRADE_SETTINGS
+function parseStoredTradeSettings(raw: string): TradeSettings {
 	let parsed: unknown
 	try {
 		parsed = JSON.parse(raw)
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error
-		return DEFAULT_TRADE_SETTINGS
+		return warnSettings()
 	}
-	if (typeof parsed !== 'object' || parsed === null) return DEFAULT_TRADE_SETTINGS
+	if (typeof parsed !== 'object' || parsed === null) return warnSettings()
 	const slippage = Reflect.get(parsed, 'slippageBps')
 	const validity = Reflect.get(parsed, 'validityMinutes')
 	const slippageBps = typeof slippage === 'string' && /^\d+$/.test(slippage) && slippageInRange(BigInt(slippage)) ? BigInt(slippage) : DEFAULT_TRADE_SETTINGS.slippageBps
 	const validityMinutes = typeof validity === 'string' ? (parseValidityMinutes(validity) ?? DEFAULT_TRADE_SETTINGS.validityMinutes) : DEFAULT_TRADE_SETTINGS.validityMinutes
+	if (slippage !== slippageBps.toString() || validity !== validityMinutes.toString()) warnSettings()
 	return { slippageBps, validityMinutes }
 }
 
@@ -64,20 +65,35 @@ function serializeTradeSettings(settings: TradeSettings) {
 	return JSON.stringify({ slippageBps: settings.slippageBps.toString(), validityMinutes: settings.validityMinutes.toString() })
 }
 
+const mismatch = 'trade_settings_persistence_mismatch'
+
+function warnSettings() {
+	showFlowWarning(mismatch)
+	emitFlowAlert(mismatch)
+	return DEFAULT_TRADE_SETTINGS
+}
+
 export function loadTradeSettings() {
 	try {
-		return parseStoredTradeSettings(getBrowserStorage('localStorage')?.getItem(TRADE_SETTINGS_STORAGE_KEY))
+		const raw = getBrowserStorage('localStorage')?.getItem(TRADE_SETTINGS_STORAGE_KEY)
+		if (raw === undefined) return warnSettings()
+		return raw === null ? DEFAULT_TRADE_SETTINGS : parseStoredTradeSettings(raw)
 	} catch (error) {
 		if (!(error instanceof DOMException)) throw error
-		return DEFAULT_TRADE_SETTINGS
+		return warnSettings()
 	}
 }
 
 export function saveTradeSettings(settings: TradeSettings) {
 	try {
-		getBrowserStorage('localStorage')?.setItem(TRADE_SETTINGS_STORAGE_KEY, serializeTradeSettings(settings))
+		const storage = getBrowserStorage('localStorage')
+		const raw = serializeTradeSettings(settings)
+		storage?.setItem(TRADE_SETTINGS_STORAGE_KEY, raw)
+		if (storage?.getItem(TRADE_SETTINGS_STORAGE_KEY) !== raw) warnSettings()
+		else dismissFlowWarning(mismatch)
 	} catch (error) {
 		// Storage can be full or blocked; the settings still apply for this session.
 		if (!(error instanceof DOMException)) throw error
+		warnSettings()
 	}
 }
