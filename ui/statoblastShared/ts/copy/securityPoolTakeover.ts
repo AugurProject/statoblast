@@ -76,3 +76,5 @@ export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
 export const noDepositNeeded = 'No deposit needed.'
 export const receiverLiquidating = 'A liquidating position cannot receive a takeover.'
+
+export const timingUnavailable = 'Full reward time is unavailable. Refresh the pool before deciding when to take over.'

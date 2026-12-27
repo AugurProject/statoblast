@@ -52,6 +52,24 @@ async function openTypedPosition(view: { container: HTMLElement }) {
 	await act(() => button.click())
 }
 
+test('warns on missing auction timing and alerts only after two distinct active pool snapshots', async () => {
+	const snapshot = capitalSnapshot({ timestamp: 10000n, demandRawCollateral: 20n * unit })
+	installTakeoverReader(snapshot)
+	const alerts: unknown[] = []
+	window.addEventListener('zoltar:flow-alert', event => {
+		if (event instanceof CustomEvent) alerts.push(event.detail)
+	})
+	const panel = (current: SecurityPoolAccountSnapshot) => <SecurityPoolTakeover positionId={2n} model={{ snapshot: current }} wallet={snapshot.owner} actions={idleActions} />
+	const view = lifecycle.trackRendered(await renderIntoDocument(panel(snapshot)))
+	await waitFor(() => expect(view.container.textContent).toContain('Full reward time is unavailable'))
+	await act(() => render(panel(snapshot), view.container))
+	expect(alerts).toEqual([])
+	await act(() => render(panel({ ...snapshot, timestamp: 10001n }), view.container))
+	await waitFor(() => expect(alerts).toEqual(['liquidation_timing_unavailable']))
+	await act(() => render(panel({ ...snapshot, liquidationDuration: 3600n }), view.container))
+	await waitFor(() => expect(view.container.textContent).not.toContain('Full reward time is unavailable'))
+})
+
 test('the liquidation timeline and position comparison reflect the selected takeover', async () => {
 	const base = capitalSnapshot({ timestamp: 10_000n, liquidationDuration: 3_600n, demandRawCollateral: 20n * unit })
 	const snapshot = { ...base, ownerAccount: { ...base.ownerAccount, freeAttoRep: 2n * unit } }

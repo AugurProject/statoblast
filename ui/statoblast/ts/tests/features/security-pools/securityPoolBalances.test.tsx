@@ -190,10 +190,12 @@ test('earnings show what claiming pays, and the credited amounts when that previ
 			?.getAttribute('title')
 			?.replaceAll(/\s/g, '')
 	const credited = await renderIntoDocument(<Harness snapshot={snapshot} />)
+	expect(credited.container.textContent).toContain('Only credited fees are shown')
 	expect(metric(credited, copy.ethEarnings)).toBe('1WETH')
 	await credited.cleanup()
 	const claimable = await renderIntoDocument(<Harness snapshot={{ ...snapshot, claimableEarnings: { feesRawCollateral: 5n * unit } }} />)
 	lifecycle.trackRendered(claimable)
+	expect(claimable.container.textContent).not.toContain('Only credited fees are shown')
 	expect(metric(claimable, copy.ethEarnings)).toBe('5WETH')
 })
 

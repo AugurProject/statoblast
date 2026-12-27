@@ -322,6 +322,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						<CurrencyValue value={snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
 					</MetricField>
 				</MetricGrid>
+				{snapshot !== undefined && snapshot.claimableEarnings === undefined && <UserMessage tone='warning' announcement='polite' detail={copy.creditedOnly} />}
 				<SecurityPoolButton model={actions} action='claimSecurityPoolEarnings' label={copy.claim} pendingLabel={copy.claiming} reason={model.claimReason} onClick={model.claim} />
 			</SectionBlock>
 		</div>

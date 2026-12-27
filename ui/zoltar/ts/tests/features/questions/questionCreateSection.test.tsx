@@ -266,6 +266,12 @@ describe('QuestionCreateSection', () => {
 		expect(within(document.body).queryByText('Existing question')).toBeNull()
 	})
 
+	test('warns when a duplicate check fails without locking the question draft', async () => {
+		await renderSection({ existingQuestionCheck: { status: 'unavailable' } })
+		expect(document.body.textContent).toContain('Could not check for a duplicate')
+		expect(within(document.body).getByRole('button', { name: 'Create question' }).hasAttribute('disabled')).toBe(false)
+	})
+
 	test('locks the draft while its question is being created', async () => {
 		await renderSection({ questionCreating: true })
 		expect(document.querySelector<HTMLFieldSetElement>('fieldset.question-create-editor')?.disabled).toBe(true)

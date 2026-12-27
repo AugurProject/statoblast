@@ -1,5 +1,6 @@
 /// <reference types='bun-types' />
 
+import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
 import { readFavoriteEntries, setEntityFavorite } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
 import { getLocalEntityScope } from '@zoltar/ui-core-shared/hooks/useLocalEntities.js'
 import { marketDownloadStore } from '../../lib/favoriteMarkets.js'
@@ -91,6 +92,46 @@ test('only missing pool identity reads are classified as a missing question ledg
 		}
 		expect(failure).toBeInstanceOf(Error)
 		expect(isQuestionLedgerNotFoundError(failure)).toBe(failedFunction === 'securityPoolFactory')
+	}
+})
+
+test('discovery preserves a previously confirmed market only when the factory independently confirms it at the new head', async () => {
+	const dom = installDomEnvironment()
+	try {
+		const configuration = deploymentConfigurationFixture()
+		const alerts: unknown[] = []
+		window.addEventListener('zoltar:flow-alert', event => {
+			if (event instanceof CustomEvent) alerts.push(event.detail)
+		})
+		const history: TradingPairIndex = createQuestionLedgerDeploymentIndex()
+		history.key = `${configuration.chainId}:${configuration.factory}:${configuration.rpcUrl}:0`
+		history.anchor = { blockNumber: 1n, blockHash: '0x01' }
+		history.deployments = [{ questionLedger: configuration.zoltar, shareToken: configuration.factory, universeId: 0n, pair: configuration.securityPoolFactory }]
+		let verified = true
+		const client = testDouble<ReturnType<typeof createPublicClient>>({
+			getBlock: async ({ blockNumber = 2n } = {}) => ({ number: blockNumber, hash: blockNumber === 1n ? '0x01' : '0x02' }),
+			readContract: async ({ functionName, blockNumber, args }: { functionName: string; blockNumber: bigint; args: unknown[] }) => {
+				if (functionName === 'getRepToken') return configuration.zoltar
+				if (functionName === 'questionLedgerDeploymentCount') return 1n
+				if (functionName === 'questionLedgerDeploymentsRange') return [{ questionLedger: configuration.zoltar, shareToken: configuration.factory, universeId: 0n }]
+				if (functionName === 'getPair') return '0x0000000000000000000000000000000000000000'
+				if (functionName === 'isPair') {
+					expect(blockNumber).toBe(2n)
+					expect(args).toEqual([configuration.securityPoolFactory])
+					return verified
+				}
+				throw new Error('Unexpected read')
+			},
+		})
+		const discover = async () => await discoverTradingMarketPage(client, configuration, 0n, 0n, 25n, history)
+		await expect(discover()).rejects.toThrow('previously confirmed market')
+		expect(alerts).toEqual(['confirmed_pair_missing_from_discovery'])
+		expect(history.deployments).toHaveLength(1)
+		verified = false
+		expect((await discover()).total).toBe(0n)
+		expect(alerts).toHaveLength(1)
+	} finally {
+		dom.cleanup()
 	}
 })
 
@@ -327,7 +368,7 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 				const pairIndex: TradingPairIndex = createQuestionLedgerDeploymentIndex()
 				pairIndex.key = `${configuration.chainId}:${configuration.factory}:${configuration.rpcUrl}:0`
 				pairIndex.anchor = await latestBlockIdentity(client)
-				pairIndex.deployments = Array.from({ length: 1_001 }, (_value, i) => ({ questionLedger: getAddress(`0x${(i + 100_000).toString(16).padStart(40, '0')}`), shareToken: addressedPool, universeId: 0n }))
+				pairIndex.deployments = Array.from({ length: 1_001 }, (_value, i) => ({ questionLedger: getAddress(`0x${(i + 100_000).toString(16).padStart(40, '0')}`), shareToken: addressedPool, pair: addressedPool, universeId: 0n }))
 				const attemptedPools = new Set<Address>()
 				const boundedRead: typeof client.readContract = async parameters => {
 					if (parameters.functionName === 'getRepToken') return await client.readContract(parameters)

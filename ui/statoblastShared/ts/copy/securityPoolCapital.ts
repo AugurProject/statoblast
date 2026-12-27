@@ -150,3 +150,5 @@ export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required
 export const amountAboveWithdrawable = 'Amount exceeds withdrawable REP. Reduce commitment to release more pledged REP.'
 export const lockedReduction = 'Only spare capacity left from the triggering price can remove unbacked commitment. The queue cannot release REP during liquidation.'
 export const auctionInProgress = 'Liquidation is in progress. Current health can improve, but the auction keeps its original prices and start time.'
+
+export const creditedOnly = 'Only credited fees are shown. The claim preview is unavailable. You can still claim all fees due.'
