@@ -249,6 +249,7 @@ contract QuestionLedger {
 		require(address(escalationGame) == address(0), 'Escalation mint closed');
 		require(!hasInheritedForkOutcome, 'Settlement unavailable');
 		require(block.timestamp < questionData.getQuestionEndDate(questionId()), 'Question ended');
+		SecurityPoolUtils.requireMinimumRepSupply(zoltar.getUniverseTheoreticalSupplyAttoRep(universeId()));
 	}
 
 	/// @notice Settlement applies a funded complete-set mint's final accounting before funding fees and minting.
