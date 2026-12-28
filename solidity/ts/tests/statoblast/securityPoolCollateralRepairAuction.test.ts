@@ -2,7 +2,8 @@ import { writeForkChoice, readOwnerCollateral, readRepairAuctionPositions } from
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
-import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, keccak256, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { boundCloneRuntimeCode, buildSecurityPoolAuctionBidRequest, buildSecurityPoolAuctionOpenRequest, loadSecurityPoolAuctionSnapshot, MAX_REPAIR_AUCTION_CLAIM_BATCH, quoteSecurityPoolAuctionBid, repairAuctionCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
@@ -536,9 +537,13 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await approveToken(other, game.token2, oracle.address)
 		await writeContractAndWait(other, () => other.writeContract({ ...oracle, functionName: 'dispute', args: [id, amount1, amount1 / 2n, other.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), [0n, 0n, 0n, 0n]] }))
 		await context.mock.advanceTime(481n)
-		await openOracleSettle(owner, id)
-		expect(await owner.readContract({ ...feed, functionName: 'reportOutcome', args: [id] })).toBe(2n)
-		await expect(context.open()).rejects.toThrow()
+		const receipt = await owner.waitForTransactionReceipt({ hash: await openOracleSettle(owner, id) })
+		const rejections = receipt.logs
+			.filter(log => log.address.toLowerCase() === context.feed.toLowerCase() && log.topics[0] === keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)'))
+			.map(log => decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data }))
+			.map(event => (event.eventName === 'PriceReportRejected' ? priceReportRejectionReason(event.args.reason) : undefined))
+		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
+		await expect(context.open()).rejects.toThrow('quote is not funded and fresh')
 	})
 
 	test('the feed quote has an exact unrounded two-asset security frontier', async () => {
