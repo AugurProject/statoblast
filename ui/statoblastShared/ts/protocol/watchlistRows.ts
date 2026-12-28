@@ -306,7 +306,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 		read([{ abi: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
 		price.status === 'success' && price.result
 			? read([
-					{ abi: capitalAbi, address: ledger, functionName: 'ownerConservativePrice', args: [owner] },
+					{ abi: capitalAbi, address: ledger, functionName: 'conservativePrice' },
 					{ abi: capitalAbi, address: ledger, functionName: 'securityMultiplierBps' },
 				])
 			: undefined,
@@ -316,10 +316,10 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	row.commitment = position.result.commitment
 	row.pledged = position.result.rep
 	if (healthReads === undefined) return row
-	const [ownerPrice, multiplier] = healthReads
-	if (ownerPrice.status === 'success' && multiplier.status === 'success') {
+	const [conservativePrice, multiplier] = healthReads
+	if (conservativePrice.status === 'success' && multiplier.status === 'success') {
 		// Match the underwriter ledger's nested upward rounding for full backing.
-		const value = (row.commitment * ownerPrice.result + 10n ** 18n - 1n) / 10n ** 18n
+		const value = (row.commitment * conservativePrice.result + 10n ** 18n - 1n) / 10n ** 18n
 		const backing = (value * multiplier.result + 9_999n) / 10_000n
 		if (backing > 0n) row.healthBps = (row.pledged * 10_000n) / backing
 	}

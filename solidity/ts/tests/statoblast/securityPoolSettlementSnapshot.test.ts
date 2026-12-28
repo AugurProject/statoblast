@@ -50,8 +50,10 @@ describe('#1507 question settlement checkpoint semantics', () => {
 	test('complete-set redemption checkpoints before burning, pays before demand sync and refreshes the surviving stream', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		await fixture.base.mockWindow.advanceTime(60n)
 		const client = fixture.other()
+		// Pin the interval since mint. Wall-clock drift can turn redemption dust into
+		// a whole fee unit and legitimately add a second collectFees to the trace.
+		await fixture.base.mockWindow.setTime((await client.getBlock()).timestamp + 60n)
 		const root = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const question = fixture.poolFor(fixture.base.questionId).questionLedger
 		const token = await client.readContract({ abi: poolArtifact.abi, address: question, functionName: 'shareToken' })
@@ -120,7 +122,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const credit = call(capital.address, 'applySettlement(uint256,uint256)')
 		const sync = call(capital.address, 'reduceDemandTo(uint256)')
 		const index = await client.readContract({ ...capital, functionName: 'commitmentIndex' })
-		const allocate = call(index, 'creditProportionalFees(uint256)')
+		const allocate = call(index, 'creditProportionalFees(uint256,uint256,uint256)')
 		const collect = call(claimLedger.address, 'collectFees(uint64,uint256)')
 		const observed = [pause, accrue, collect, credit, sync, allocate]
 		// The ledger receives one result and applies the credit locally. Neither

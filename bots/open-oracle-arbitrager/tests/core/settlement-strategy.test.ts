@@ -12,8 +12,10 @@ const timedGame = { currentReporter: coordinator, flags: 7n, reportTimestamp: 1_
 describe('settlement gas plan', () => {
 	test('carries the callback limit plus the 1/63 slack OpenOracle requires after the callback', () => {
 		const settings = parseSettlementSettings(undefined)
-		expect(settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 1n, settings }).gas).toBe(250_000n + 4_000_000n + 63_492n)
-		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 1n, settings }).gas).toBe(250_000n)
+		expect(settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 1n, settings, throughFeed: false }).gas).toBe(250_000n + 4_000_000n + 63_492n)
+		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 1n, settings, throughFeed: false }).gas).toBe(250_000n)
+		// Relaying through a shared feed adds a fixed cost and the 1/64 that call keeps back.
+		expect(settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 1n, settings, throughFeed: true }).gas).toBe(4_313_492n + 68_468n + 60_000n)
 		expect(rewardWithdrawalGasPlan()).toBe(60_000n)
 	})
 })
@@ -41,7 +43,7 @@ describe('settlement economics and decision', () => {
 	const settings = { ...parseSettlementSettings(undefined), maxGasPriceAttoEthPerGas: 10n * NANO_ETH, minimumProfitAttoWeth: 10n ** 15n }
 
 	test('nets the reward against the padded settle and reward-withdrawal limits the signatures carry, at the signed fee ceiling', () => {
-		const economics = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 2n * NANO_ETH, maxFeePerGas: 2n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings })
+		const economics = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 2n * NANO_ETH, maxFeePerGas: 2n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings, throughFeed: false })
 		expect(economics.gas).toBe(4_313_492n)
 		// The signer adds 20% and 10,000 gas to every estimate; the budget reserves exactly what the two signatures can spend.
 		expect(signedSettlementGasLimit(economics.gas)).toBe(paddedTransactionGas(4_313_492n))
@@ -52,18 +54,18 @@ describe('settlement economics and decision', () => {
 		expect(economics.profitable).toBeTrue()
 		expect(economics.withinGasPriceCap).toBeTrue()
 		// The projected price only gates the cap; the cost is what the signature can pay when inclusion is delayed.
-		const exposed = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 2n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings })
+		const exposed = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 2n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings, throughFeed: false })
 		expect(exposed.projectedGasCostAttoEth).toBe((5_186_190n + 82_000n) * 4n * NANO_ETH)
 		expect(exposed.profitable).toBeFalse()
 		expect(exposed.withinGasPriceCap).toBeTrue()
 	})
 
 	test('rejects rewards that do not clear the minimum net and gas prices above the cap', () => {
-		const thin = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 4n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings })
+		const thin = settlementEconomics({ callbackGasLimit: 4_000_000n, gasPrice: 4n * NANO_ETH, maxFeePerGas: 4n * NANO_ETH, rewardAttoEth: 17_043_310_270_400_101n, settings, throughFeed: false })
 		expect(thin.netAttoEth).toBeLessThan(settings.minimumProfitAttoWeth)
 		expect(thin.profitable).toBeFalse()
-		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 0n, settings }).profitable).toBeFalse()
-		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 11n * NANO_ETH, maxFeePerGas: 10n * NANO_ETH, rewardAttoEth: 10n ** 18n, settings }).withinGasPriceCap).toBeFalse()
+		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 1n, maxFeePerGas: 1n, rewardAttoEth: 0n, settings, throughFeed: false }).profitable).toBeFalse()
+		expect(settlementEconomics({ callbackGasLimit: 0n, gasPrice: 11n * NANO_ETH, maxFeePerGas: 10n * NANO_ETH, rewardAttoEth: 10n ** 18n, settings, throughFeed: false }).withinGasPriceCap).toBeFalse()
 	})
 
 	test('signs at the validity-horizon maximum but never above the operator gas price cap', () => {

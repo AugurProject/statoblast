@@ -44,7 +44,6 @@ export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown
 		principal: collateral[0],
 		commitment: collateral[1],
 		withdrawable: collateral[2],
-		ownerConservativePrice: values['ownerConservativePrice'],
 		accruedFeesRawCollateral: decodeUint(fees, 'Fixture account fees') + decodeUint(position[6], 'Fixture position fees'),
 		forkChoiceExported: values['forkChoiceExported'],
 		unclaimedRepairAuctionBids: values['unclaimedRepairAuctionBids'] ?? 0n,

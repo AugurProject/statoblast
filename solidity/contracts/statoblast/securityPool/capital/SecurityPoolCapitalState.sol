@@ -11,7 +11,6 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { Zoltar } from '../../../Zoltar.sol';
-import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Exact shared storage for the custody ledger and its delegates.
 /// Under delegatecall the delegates read their bindings from the clone's code; only the
@@ -25,6 +24,15 @@ abstract contract SecurityPoolCapitalState {
 		uint96 expectedSourceBatch;
 	}
 
+	// The three amounts and exposure bounds have the same static ABI layout
+	// after either a uint96 position ID or a full-width auction bid ID.
+	struct TakeoverRequest {
+		uint256 commitment;
+		uint256 minimumReward;
+		uint256 maximumOwnAttoRep;
+		TakeoverBounds bounds;
+	}
+
 	// The ledger and its underwriter operations delegate share these events: the delegate
 	// emits them in the ledger's context, and the ledger's ABI carries them.
 	event HealthTargetSet(address indexed owner, uint256 targetHealthFactorBps);
@@ -36,6 +44,8 @@ abstract contract SecurityPoolCapitalState {
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
+	/// @dev Not emitted when the reporter is the receiver: takeoverRewardAttoRep then includes the fee.
+	event ReporterFeePaid(uint96 indexed sourceId, address indexed reporter, uint256 amountAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
@@ -69,17 +79,11 @@ abstract contract SecurityPoolCapitalState {
 		uint64 reductionOrder;
 	}
 
-	struct FundingPrice {
-		uint256 floor;
-		uint256 epoch;
-	}
-
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids
 	/// not yet claimed; an owner cannot export a fork choice while any remain.
 	/// It shares `forkChoiceExported`'s slot.
 	struct OwnerState {
 		Owner account;
-		FundingPrice fundingPrice;
 		bool forkChoiceExported;
 		uint64 unclaimedRepairAuctionBids;
 	}
@@ -132,12 +136,6 @@ abstract contract SecurityPoolCapitalState {
 		return block.timestamp < priceValidUntil;
 	}
 
-	/// @notice A funded growth proof keeps its collateral floor until a newer
-	/// canonical report covers the enlarged security pool. No owner scan is needed.
-	function ownerConservativePrice(address owner) public view returns (uint256) {
-		return owners[owner].fundingPrice.epoch == acceptedPriceEpoch ? Math.max(conservativePrice, owners[owner].fundingPrice.floor) : conservativePrice;
-	}
-
 	struct UnclaimedAuctionPosition {
 		ISecurityPoolRepairAuctionCapital adapter;
 		uint96 positionId;
@@ -162,13 +160,6 @@ abstract contract SecurityPoolCapitalState {
 	mapping(uint256 bidId => uint96 positionId) public isolatedBidPosition;
 	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
-
-	/// @dev Owner changes must check the old threshold before replacing it.
-	function _replaceAndClear(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice) internal {
-		require(commitmentIndex.liquidationStarted(id) == 0, 'Liquidation active');
-		commitmentIndex.updatePosition(id, rep, commitment, maxPrice);
-		if (commitment == 0 || maxPrice >= liquidationPrice) commitmentIndex.clearLiquidation(id);
-	}
 
 	function _creditOwner(address owner) internal {
 		require(owner != address(unclaimedAuctionPosition.adapter), 'Claim an individual repair auction bid');

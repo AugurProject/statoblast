@@ -9,7 +9,7 @@ import { settleInterruptedCycle } from '../../src/runtime/scan-cycle.ts'
 import { unit } from '../support/security-pool-observation.ts'
 import { securityPoolTakeoverFixture } from '../support/security-pool-execution.ts'
 
-type Mode = 'success' | 'budget' | 'malformed' | 'zero' | 'revert' | 'reorg' | 'transport'
+type Mode = 'gas-cap' | 'success' | 'budget' | 'malformed' | 'zero' | 'revert' | 'reorg' | 'transport'
 async function fixture(mode: Mode) {
 	const { directory, observation, settings, state, wallet } = await securityPoolTakeoverFixture('security-pool-estimate-')
 	settings.strategy.maximumGasCostAttoEth = mode === 'budget' ? unit / 1000n : unit / 10n
@@ -34,6 +34,7 @@ async function fixture(mode: Mode) {
 					if (mode === 'revert' && index === 1) return Response.json({ id, jsonrpc: '2.0', error: { code: -32000, message: 'execution reverted: bad source' } })
 					if (mode === 'malformed' && index === 1) result = 'invalid'
 					else if (mode === 'zero' && index === 1) result = '0x0'
+					else if (mode === 'gas-cap') result = `0x${(12_000_000n).toString(16)}`
 					else result = `0x${estimate.toString(16)}`
 				} else if (method === 'eth_call') {
 					const gas = BigInt(params[0].gas)
@@ -156,6 +157,19 @@ test('the mining-time checkpoint reserve is included in the spend ceiling before
 	f.settings.strategy.maximumGasCostAttoEth = unit / 100n
 	try {
 		await expect(f.run()).rejects.toThrow('strategy.maximumGasCostEth')
+		expect(f.signedGas()).toBeUndefined()
+		expect(f.state.pendingTransactions).toHaveLength(0)
+	} finally {
+		await f.close()
+	}
+})
+
+test('a takeover exceeding the transaction gas limit after padding is skipped even at affordable gas prices', async () => {
+	const f = await fixture('gas-cap')
+	try {
+		await expect(f.run()).rejects.toBeInstanceOf(SecurityPoolOpportunityExpired)
+		expect(f.estimates).toHaveLength(2)
+		expect(f.simulatedGas).toHaveLength(0)
 		expect(f.signedGas()).toBeUndefined()
 		expect(f.state.pendingTransactions).toHaveLength(0)
 	} finally {

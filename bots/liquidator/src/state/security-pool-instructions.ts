@@ -21,14 +21,20 @@ export function parseCompletedInstructions(value: unknown): Record<string, strin
 	)
 }
 
-export type SecurityPoolFunding = { amount: bigint; target: SecurityPoolTarget }
-export type SecurityPoolFundingEffect = { key: string; operation: 'fund' | 'consume' | 'withdraw'; amount: bigint; target?: SecurityPoolTarget | undefined }
+/** `reportFundedAt` is the chain time when the bot last deposited this funding for a takeover attached to its own price report. */
+export type SecurityPoolFunding = { amount: bigint; target: SecurityPoolTarget; reportFundedAt?: bigint | undefined }
+export type SecurityPoolFundingEffect = { key: string; operation: 'fund' | 'consume' | 'withdraw'; amount: bigint; target?: SecurityPoolTarget | undefined; reportFundedAt?: bigint | undefined }
 function parseTarget(value: unknown): SecurityPoolTarget {
 	if (typeof value === 'string' && /^[1-9]\d*$/.test(value) && BigInt(value) < 2n ** 96n) return BigInt(value)
 	const data = record(value, 'Funding target')
 	const bidId = data['bidId']
 	if (typeof bidId !== 'string' || !/^[1-9]\d*$/.test(bidId) || BigInt(bidId) >= 2n ** 256n || typeof data['auction'] !== 'string' || typeof data['bidder'] !== 'string') throw new Error('Invalid funding target')
 	return { auction: getAddress(data['auction']), bidder: getAddress(data['bidder']), bidId: BigInt(bidId) }
+}
+function parseReportFundedAt(value: unknown) {
+	if (value === undefined) return {}
+	if (typeof value !== 'string' || !/^[1-9]\d{0,14}$/.test(value)) throw new Error('Invalid report funding time')
+	return { reportFundedAt: BigInt(value) }
 }
 export function parseFundingEffect(value: unknown): SecurityPoolFundingEffect | undefined {
 	if (value === undefined) return undefined
@@ -37,16 +43,16 @@ export function parseFundingEffect(value: unknown): SecurityPoolFundingEffect | 
 	const operation = data['operation']
 	const amount = data['amount']
 	if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{40}:0x[0-9a-fA-F]{40}$/.test(key) || (operation !== 'fund' && operation !== 'consume' && operation !== 'withdraw') || typeof amount !== 'string' || !/^(0|[1-9]\d*)$/.test(amount) || BigInt(amount) >= 2n ** 256n) throw new Error('Invalid security pool funding effect')
-	return { key, operation, amount: BigInt(amount), ...(operation === 'fund' ? { target: parseTarget(data['target']) } : {}) }
+	return { key, operation, amount: BigInt(amount), ...(operation === 'fund' ? { target: parseTarget(data['target']), ...parseReportFundedAt(data['reportFundedAt']) } : {}) }
 }
 export function parseSecurityPoolFunding(value: unknown): Record<string, SecurityPoolFunding> {
 	if (value === undefined) return {}
 	return Object.fromEntries(
 		Object.entries(record(value, 'Security pool funding')).map(([key, entry]) => {
 			const data = record(entry, 'Security pool funding entry')
-			const parsed = parseFundingEffect({ key, operation: 'fund', amount: data['amount'], target: data['target'] })
+			const parsed = parseFundingEffect({ key, operation: 'fund', amount: data['amount'], target: data['target'], reportFundedAt: data['reportFundedAt'] })
 			if (parsed?.target === undefined) throw new Error('Missing funding target')
-			return [key, { amount: parsed.amount, target: parsed.target }]
+			return [key, { amount: parsed.amount, target: parsed.target, ...(parsed.reportFundedAt === undefined ? {} : { reportFundedAt: parsed.reportFundedAt }) }]
 		}),
 	)
 }
@@ -60,7 +66,8 @@ export function applySecurityPoolFundingEffect(current: Readonly<Record<string, 
 	else {
 		const target = effect.target ?? previous?.target
 		if (target === undefined) throw new Error('Funding target is missing')
-		next[effect.key] = { amount, target }
+		const reportFundedAt = effect.operation === 'fund' ? effect.reportFundedAt : previous?.reportFundedAt
+		next[effect.key] = { amount, target, ...(reportFundedAt === undefined ? {} : { reportFundedAt }) }
 	}
 	return next
 }

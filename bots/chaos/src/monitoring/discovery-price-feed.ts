@@ -7,7 +7,7 @@ import type { PoolSnapshot, OracleRequestFundingSnapshot } from '../operations/t
 import type { ChaosReadClient } from './discovery-client.ts'
 import type { CanonicalCoordinatorReportRoute } from './protocol-index.ts'
 
-export async function discoverPoolPriceFeed(client: ChaosReadClient, coordinator: Address, blockNumber: bigint, funding: OracleRequestFundingSnapshot, baseFee: bigint, pendingReportId: bigint, retainedReportIds: readonly bigint[] = []) {
+export async function discoverPoolPriceFeed(client: ChaosReadClient, coordinator: Address, blockNumber: bigint, funding: OracleRequestFundingSnapshot, baseFee: bigint, pendingReportId: bigint) {
 	const priceFeed = coordinator
 	const oracleExposureRawCollateral = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'aggregateExposureRawCollateral' })
 	const collateralToken = getAddress(await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'collateralToken' }))
@@ -24,28 +24,22 @@ export async function discoverPoolPriceFeed(client: ChaosReadClient, coordinator
 	const requestCost = oracleRequestPriceCostAttoEth({ baseFeePerGas: baseFee.toString(), coordinator: oracleRequestFunding })
 	assertAnchoredOracleRequestFunding({ baseFeePerGas: baseFee.toString(), coordinator: oracleRequestFunding, minimumToken1ReportRawCollateral: minimumReport.toString(), requestPriceCostAttoEth: requestCost, settlementRawCollateral: oracleExposureRawCollateral.toString(), subject: `Coordinator ${coordinator}` })
 	const reportCallback = getAddress(await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'reportCallback' }))
-	const reportSponsors: Record<string, Address> = {}
-	for (const reportId of new Set([pendingReportId, ...retainedReportIds])) {
-		if (reportId === 0n) continue
-		const [sponsor] = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'reportCandidates', args: [reportId] })
-		if (!sameAddress(sponsor, zeroAddress)) reportSponsors[reportId.toString()] = getAddress(sponsor)
-		else if (reportId === pendingReportId) throw new Error('Shared feed pending report is not a registered candidate')
+	if (pendingReportId !== 0n) {
+		const [sponsor] = await client.readContract({ abi: sharedPoolPriceFeedAbi, address: priceFeed, blockNumber, functionName: 'reportCandidates', args: [pendingReportId] })
+		if (sameAddress(sponsor, zeroAddress)) throw new Error('Shared feed pending report is not a registered candidate')
 	}
-	return { minimumToken1ReportRawCollateral: minimumReport.toString(), requestPriceCostAttoEth: requestCost, priceFeed: getAddress(priceFeed), oracleExposureRawCollateral: oracleExposureRawCollateral.toString(), oracleRequestFunding, reportCallback, reportSponsors }
+	return { minimumToken1ReportRawCollateral: minimumReport.toString(), requestPriceCostAttoEth: requestCost, priceFeed: getAddress(priceFeed), oracleExposureRawCollateral: oracleExposureRawCollateral.toString(), oracleRequestFunding, reportCallback }
 }
 
 /** Collapse identical question aliases before authenticating canonical report routes. */
 export function canonicalPoolReportRoutes(pools: readonly PoolSnapshot[]): CanonicalCoordinatorReportRoute[] {
 	const routes = new Map<string, CanonicalCoordinatorReportRoute>()
 	for (const pool of pools) {
-		if (pool.pendingReportId !== '0' && pool.reportSponsors?.[pool.pendingReportId] === undefined) throw new Error('Shared feed pending report is not a registered candidate')
-		if (pool.pendingReportId !== '0' && pool.reportCallback === undefined) throw new Error('Shared feed pending report has no authenticated settlement callback')
-		// The shared feed creates every candidate and binds its implementation's settlement callback.
-		for (const reportId of Object.keys(pool.reportSponsors ?? {})) {
-			if (pool.reportCallback === undefined) throw new Error('Shared feed candidate has no authenticated settlement callback')
-			const route = { callback: pool.reportCallback, coordinator: pool.priceFeed, pendingReportId: reportId, repToken: pool.repToken }
-			routes.set(`${pool.priceFeed.toLowerCase()}:${reportId}:${pool.repToken.toLowerCase()}`, route)
-		}
+		if (pool.pendingReportId === '0') continue
+		if (pool.reportCallback === undefined) throw new Error('Shared feed pending report has no authenticated settlement callback')
+		// The shared feed creates its report and binds its implementation's settlement callback.
+		const route = { callback: pool.reportCallback, coordinator: pool.priceFeed, pendingReportId: pool.pendingReportId, repToken: pool.repToken }
+		routes.set(`${pool.priceFeed.toLowerCase()}:${pool.pendingReportId}:${pool.repToken.toLowerCase()}`, route)
 	}
 	return [...routes.values()]
 }

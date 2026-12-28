@@ -106,7 +106,6 @@ describe('oracle request funding bounds', () => {
 		const { pool, snapshot } = requestPriceSnapshot()
 		expect(requestPricePlan(snapshot)).toBeDefined()
 		pool.pendingReportId = '1'
-		pool.reportSponsors = { '1': address(81) }
 		expect(requestPricePlan(snapshot)).toBeUndefined()
 	})
 

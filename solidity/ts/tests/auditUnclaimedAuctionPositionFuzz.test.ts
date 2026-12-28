@@ -130,7 +130,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, totalLots * repPerLot] }))
 			expect(await reasonOf(() => caller.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot + 1n, LOT] }))).toContain('Auction collateral ratio rounds per vault')
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'installRepairAuction', args: [adapter, totalLots, repPerLot, LOT] }))
-			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [exactFees ? totalLots * LOT : 0n] }))
+			await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [exactFees || scenarios % 4 === 0 ? totalLots * LOT : 0n] }))
 			const auctionPositionId = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedAuctionPosition' }))[1]
 			let credited = 0n
 			let keeperDeposit = 0n
@@ -199,7 +199,8 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				}
 				const keeperPrincipal = await readOwnerCollateral(caller, capital, keeper.account.address)
 				expect(keeperPrincipal[0]).toBe(keeperDeposit + owners.reduce((sum, holder) => sum + holder.takeoverReward, 0n))
-				if (earned > credited) throw new Error(`${label}: winners are owed ${earned} of ${credited} credited: ${context()}`)
+				const quarantined = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })
+				if (earned + quarantined > credited) throw new Error(`${label}: winners are owed ${earned} with ${quarantined} quarantined of ${credited} credited: ${context()}`)
 				const [ledgerCash, deferredCash] = await Promise.all([capital, harness].map(address => caller.readContract({ abi: wethArtifact.abi, address: weth, functionName: 'balanceOf', args: [address] })))
 				if (ledgerCash === undefined || deferredCash === undefined) throw new Error('Missing capital fee custody balances')
 				const wethBalanceAttoEth = ledgerCash + deferredCash
@@ -210,7 +211,8 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				const reduction = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingCreditAttoRep' })
 				const balance = await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
 				if (balance !== totals[0] + free + reduction || balance !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance} != pledged ${totals[0]} + free ${free} + reduction ${reduction} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
-				if (!owners.some(holder => holder.takenOver) && totals[1] !== totalLots * LOT) throw new Error(`${label}: total commitment ${totals[1]} != ${totalLots * LOT}: ${context()}`)
+				const expectedCommitment = totalLots * LOT - owners.reduce((sum, holder) => sum + holder.removed, 0n)
+				if (!owners.some(holder => holder.takenOver) && totals[1] !== expectedCommitment) throw new Error(`${label}: total commitment ${totals[1]} != ${expectedCommitment}: ${context()}`)
 			}
 			let forked = false
 			// Anyone claims any batch of bids, already claimed ones included; each claim moves only its own bid.
@@ -219,6 +221,23 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				const client = below(2) === 0 ? keeper : bid.owner.client
 				await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [batch.map(entry => entry.id)] }))
 				for (const entry of batch) entry.claimed = true
+			}
+			const removal = toEventSelector(parseAbiItem('event UnbackedCommitmentRemoved(uint96 indexed positionId,uint256 removedCommitment)'))
+			// Only a bidder may cut its own position. The unclaimed auction position has no caller that can cut it.
+			const cutOwn = async (holder: Holder) => {
+				const { positionId } = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
+				for (const id of [auctionPositionId, positionId]) {
+					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'settleFreeCut', args: [id] }))).toContain('Only the owner can cut commitment')
+				}
+				if (positionId === 0n) return
+				const before = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [positionId] })
+				await writeContractAndWait(holder.client, () => holder.client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'settleFreeCut', args: [positionId] }))
+				const after = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [positionId] })
+				if (after.commitment === before.commitment) return
+				expect(after.rep).toBe(before.rep)
+				expect(after.commitment).toBeGreaterThanOrEqual(LOT)
+				expect(after.commitment).toBe((after.rep * 10_000n) / 10_500n / 10n)
+				holder.removed += before.commitment - after.commitment
 			}
 			await check('installed')
 			const operations = 15 + below(30)
@@ -234,7 +253,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					for (const winner of bids) if (!winner.owner.takenOver) winner.expectedAttoEthScaled += value * winner.lots
 				} else if (choice === 3 && !forked) await setPrice(pick([UNIT, UNIT / 2n, (UNIT * 3n) / 4n, UNIT - 1n]))
 				else if (choice === 4) {
-					// Third parties cannot act on the shared auction position. A deposit credits only its caller.
+					// Third parties cannot take over or execute a reduction on the shared auction position.
 					expect(await reasonOf(async () => keeper.call(await takeoverRequest(keeper, capital, auctionPositionId, LOT, 0n, 0n)))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [auctionPositionId] }))).not.toBe('no revert')
 					expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'registerRepairAuctionBidder', args: [keeper.account.address] }))).toContain('Only the repair auction')
@@ -264,7 +283,12 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 						takeoverHash = await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [bid.id, bid.lots * LOT, 0n, keeperDeposit, bounds] }))
 					})
 					if (outcome !== 'no revert') {
-						if (!outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
+						// An earlier cut can already have ended this holder's liquidation.
+						const alreadyCut = holder.removed > 0n && outcome.includes('Adverse observation missing')
+						if (outcome.includes('Backing already covers demand')) {
+							expect(scenarios % 4).toBe(2)
+							await cutOwn(holder)
+						} else if (!alreadyCut && !outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
 						await check('minimum repair remains atomic')
 						continue
 					}
@@ -286,7 +310,10 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					bid.claimed = true
 					holder.takenOver = true
 					// The taken-over bidder's account stays usable.
-					await writeContractAndWait(holder.client, () => holder.client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'checkpoint' }))
+					const hash = await writeContractAndWait(holder.client, () => holder.client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'checkpoint' }))
+					const checkpoint = await holder.client.waitForTransactionReceipt({ hash })
+					expect(checkpoint.logs.some(log => getAddress(log.address) === getAddress(capital) && log.topics[0] === removal)).toBe(false)
+					await cutOwn(pick(owners))
 				} else if (choice === 6 && !forked && step > 2) {
 					const timestamp = (await caller.getBlock()).timestamp
 					await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
@@ -316,7 +343,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				if (holder.takenOver) continue
 				const owner = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
 				const position = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [owner.positionId] })
-				if (position.rep !== lotsOf(holder) * repPerLot || position.commitment !== lotsOf(holder) * LOT || owner.freeAttoRep !== 0n || (owner.targetHealthFactorBps !== 0n && owner.targetHealthFactorBps !== 10_000n))
+				if (position.rep !== lotsOf(holder) * repPerLot || position.commitment !== lotsOf(holder) * LOT - holder.removed || owner.freeAttoRep !== 0n || (owner.targetHealthFactorBps !== 0n && owner.targetHealthFactorBps !== 10_000n))
 					throw new Error(`bidder ${holder.address} holds rep ${position.rep} commitment ${position.commitment} free ${owner.freeAttoRep}: ${context()}`)
 			}
 			await revert(saved)

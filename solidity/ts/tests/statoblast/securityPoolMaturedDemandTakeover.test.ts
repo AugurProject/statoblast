@@ -23,8 +23,8 @@ import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
 
-// Spare commitment is total commitment minus demand. Accepting a price fixes how much of it takeovers may use to
-// remove unbacked commitment without a reward, so a question that is already final must not shrink it.
+// Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
+// removable without a reward, so a question that is already final must not shrink it or enable a takeover.
 describe('Statoblast: takeover demand excludes matured claims', () => {
 	const fixture = useSecurityPoolFixture()
 	const e2e = createE2E(fixture)
@@ -35,11 +35,31 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		const position = await who.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })
 		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep + position.releasedRep, commitment: position.commitment }
 	}
+	const cutOwn = (capital: ReturnType<typeof capitalAt>, who: WriteClient, id: bigint) => writeContractAndWait(who, () => who.writeContract({ ...capital, functionName: 'settleFreeCut', args: [id] }))
 	const bounds = (epoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n })
 
+	test('an exit attempt releases matured demand even before a fresh price report', async () => {
+		const admin = fixture.owner()
+		const reporter = e2e.account(3)
+		const universe = fixture.base.genesisUniverse
+		await fixture.prepare(2_000n * unit, 100n * unit)
+		const capital = capitalAt(fixture.underwriterLedger)
+		await fixture.mint(90n * unit, fixture.base.questionId)
+		const owner = await principalOf(capital, admin)
+		await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'setCommitment', args: [0n] }))
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+		await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+		await fixture.base.mockWindow.advanceTime(60n * DAY)
+		const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		expect(await demand()).toBeGreaterThan(0n)
+		await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'tryExecuteReduction', args: [owner.positionId] }))
+		expect(await demand()).toBe(0n)
+		expect((await principalOf(capital, admin)).commitment).toBe(100n * unit)
+	})
+
 	for (const { price, secondCash, laterCash, maturedQuestions } of [
-		{ price: (16n * unit) / 10n, secondCash: 90n * unit, laterCash: 0n, maturedQuestions: 1 },
-		{ price: (12n * unit) / 10n, secondCash: 99n * unit, laterCash: 18n * unit, maturedQuestions: 2 },
+		{ price: (32n * unit) / 10n, secondCash: 90n * unit, laterCash: 0n, maturedQuestions: 1 },
+		{ price: (24n * unit) / 10n, secondCash: 99n * unit, laterCash: 18n * unit, maturedQuestions: 2 },
 	])
 		test(`#2078 ${maturedQuestions} resolved question(s) cannot cost a provider its pledge at price ${price}`, async () => {
 			const universe = fixture.base.genesisUniverse
@@ -55,7 +75,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			for (const to of [victim, keeper]) await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 1_000n * unit] }))
 			await fixture.prepare(2_000n * unit, 100n * unit)
 			const capital = capitalAt(fixture.underwriterLedger)
-			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 10_000n] })
+			// A 2x pledge clears the initial reserve. The later prices leave 1/1.6 or 1/1.2 of the commitment backed.
+			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] })
 			await fixture.deposit(pledged, victim)
 			await fixture.authorize(100n * unit, victim)
 			await fixture.deposit(1_000n * unit, keeper)
@@ -77,15 +98,17 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const redemption = (questionId: bigint) => admin.readContract({ ...services, functionName: 'previewRedemptionNow', args: [fixture.poolFor(questionId).questionLedger, unit] })
 			const payouts = await Promise.all(resolved.map(redemption))
 			const before = await principalOf(capital, victim)
-			// Accepting the price reserved every final claim, and the UI and the bots quote the same free removal.
+			// Accepting the price reserved every final claim, and the UI and the bots quote the same free cut.
 			const snapshot = await loadSecurityPoolCapitalSnapshot({ client: victim, securityPool: fixture.securityPool, owner: victim.account.address })
 			const [target] = snapshot.positions
 			if (target === undefined) throw new Error('Missing takeover target')
 			const quoted = securityPoolTakeoverSource(snapshot, target)
 			expect(quoted).toMatchObject({ healthy: true, maximumTakeoverReward: 0n })
 			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-			const hash = await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch)] }))
-			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ maturedQuestions, takeoverGas: (await keeper.getTransactionReceipt({ hash })).gasUsed })
+			await expect(writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch)] }))).rejects.toThrow('Backing already covers demand')
+			expect(await principalOf(capital, victim)).toEqual(before)
+			const hash = await cutOwn(capital, victim, before.positionId)
+			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ maturedQuestions, cutGas: (await keeper.getTransactionReceipt({ hash })).gasUsed })
 
 			const after = await principalOf(capital, victim)
 			expect(after.rep).toBe(pledged)
@@ -111,7 +134,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 	// The fork question is final from activation, so its inherited claims are the matured demand.
 	for (const funded of [true, false])
 		for (const path of ['position', 'auction bid', 'reported position', 'reported auction bid'] as const)
-			test(`#2078 a ${path} takeover in ${funded ? 'a funded' : 'an underfunded'} child removes commitment for free because acceptance reserved the fork question`, async () => {
+			test(`#2078 a ${path} takeover in ${funded ? 'a funded' : 'an underfunded'} child is rejected because acceptance reserved the fork question`, async () => {
 				const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 				const { owner, other } = context
 				await context.report()
@@ -159,8 +182,13 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 					const reportId = await keeper.readContract({ ...feed, functionName: 'pendingReportId' })
 					await context.mock.advanceTime(481n)
 					await openOracleSettle(other, reportId)
-				} else await writeContractAndWait(keeper, () => keeper.sendTransaction({ to: context.capital, data }))
+				} else await expect(writeContractAndWait(keeper, () => keeper.sendTransaction({ to: context.capital, data }))).rejects.toThrow('Backing already covers demand')
 
+				if (byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
+				const kept = await principalOf(capital, other)
+				expect(kept.rep).toBe(pledged)
+				expect(kept.commitment).toBeGreaterThanOrEqual(3n * unit)
+				await cutOwn(capital, other, kept.positionId)
 				const source = await principalOf(capital, other)
 				expect(source.rep).toBe(pledged)
 				expect(source.commitment).toBeGreaterThan(0n)
@@ -201,17 +229,20 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const [, totalCommitment] = await owner.readContract({ ...capital, functionName: 'totals' })
 			const [, , freeAllowance] = await owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'liquidationTerms', args: [before.positionId] })
 			// Every claim is on the fork question, so nothing uses the commitment.
-			expect(freeAllowance).toBe(totalCommitment)
+			expect(freeAllowance).toBeGreaterThan(0n)
+			expect(freeAllowance).toBeLessThanOrEqual(before.commitment)
+			expect(before.commitment).toBeLessThanOrEqual(totalCommitment)
 			expect(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBe(0n)
 			const { pool } = await e2e.materialize(fixture.poolFor(fixture.base.questionId).questionLedger, context.child)
 			await context.mock.advanceTime(3_601n)
 			const keeper = e2e.account(2)
 			const epoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-			await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 0n, bounds(epoch)] }))
+			await expect(writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 0n, bounds(epoch)] }))).rejects.toThrow('Backing already covers demand')
+			await cutOwn(capital, owner, before.positionId)
 			const after = await principalOf(capital, owner)
 			expect(after.rep).toBe(before.rep)
 			expect(after.commitment).toBeGreaterThan(0n)
-			expect(after.commitment).toBeLessThan(before.commitment)
+			expect(after.commitment).toBe(before.commitment - freeAllowance)
 			await e2e.migrateShares(other, context.source, YES, [YES])
 			expect((await e2e.redeemShares(other, pool)).cash).toBeGreaterThan(0n)
 		})

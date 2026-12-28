@@ -17,6 +17,8 @@ import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 
 const E = 10n ** 18n
+// Every commitment then keeps the 20% safety buffer.
+const price = (4n * E) / 5n
 const week = 7n * 24n * 60n * 60n
 
 describe('Statoblast: chosen underwriting carries its own reduction', () => {
@@ -64,7 +66,7 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		const pool = await deploy(`0x${poolArtifact.evm.bytecode.object}`)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [0n, 1n, pool] }))
 		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [0n, E, Number(now + 100n * 24n * 60n * 60n)] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [0n, price, Number(now + 100n * 24n * 60n * 60n)] }))
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [0n] })
 		for (const [client, principal, commitment] of [
 			[owner, 10000n * E, E],
@@ -117,7 +119,7 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		const first = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })
 		const second = await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [bob.account.address] })
 		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, E, Number(now + 86_400n)] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, price, Number(now + 86_400n)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		const repBalance = (address: Address) => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [address] })
@@ -161,7 +163,7 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, E, Number(now + 86_400n)] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [child, price, Number(now + 86_400n)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'tryExecuteReduction', args: [holder.positionId] }))

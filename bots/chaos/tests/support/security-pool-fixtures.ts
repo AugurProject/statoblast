@@ -53,7 +53,7 @@ export function capitalFixture(snapshot: EcosystemSnapshot) {
 		targetHealthFactorBps: '15000',
 		minimumCommitmentRawCollateral: 100n.toString(),
 		securityMultiplierBps: '12000',
-		ownerConservativePrice: '1000000000000000000',
+		conservativePrice: '1000000000000000000',
 		ownerLiquidating: false,
 		priceValid: true,
 		priceValidUntil: '9999999999',

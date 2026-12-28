@@ -305,7 +305,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Could not verify how this market’s security pool was created.')
 			expect(send).toHaveBeenCalledTimes(1)
 		} else {
-			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Insufficient shared REP')
+			await expect(createCompleteSetInQuestionLedger(client, pool, 100n)).rejects.toThrow('Not enough capacity')
 			expect(send).not.toHaveBeenCalled()
 		}
 	})
@@ -449,7 +449,7 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 	await createCompleteSetInQuestionLedger(client, pool, amount)
 	// Exhausting the remaining capacity prevents another purchase.
 	capacity = 0n
-	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Insufficient shared REP')
+	await expect(createCompleteSetInQuestionLedger(client, pool, amount)).rejects.toThrow('Not enough capacity')
 	expect(await loadMaximumTradingMintAmount(client, funding, pool)).toBeUndefined()
 	expect(send).toHaveBeenCalledTimes(1)
 })

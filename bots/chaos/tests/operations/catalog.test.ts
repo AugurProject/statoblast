@@ -184,7 +184,6 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports = [
 			{
 				currentAmount1: '1000',
@@ -217,7 +216,6 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportSponsors = { '42': address(87) }
 		const candidate = {
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -358,9 +356,8 @@ describe('chaos operation catalog', () => {
 		const firstPool = snapshot.pools[0]
 		if (firstPool === undefined) throw new Error('OpenOracle dispute fixture is missing its first pool')
 		firstPool.pendingReportId = '41'
-		firstPool.reportSponsors = { '41': address(87) }
 		const secondCoordinator = address(91)
-		snapshot.pools.push({ ...firstPool, address: address(90), coordinator: secondCoordinator, priceFeed: address(81), pendingReportId: '42', reportSponsors: { '42': address(88) } })
+		snapshot.pools.push({ ...firstPool, address: address(90), coordinator: secondCoordinator, priceFeed: address(81), pendingReportId: '42' })
 		const report = {
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -869,7 +866,6 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports.push({
 			currentAmount1: '1000',
 			currentAmount2: '1000',
@@ -1108,7 +1104,6 @@ describe('chaos operation catalog', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Pool fixture missing')
 		pool.pendingReportId = '42'
-		pool.reportSponsors = { '42': address(87) }
 		snapshot.reports.push({
 			currentAmount1: '1000',
 			currentAmount2: '1000',

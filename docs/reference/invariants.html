@@ -347,7 +347,7 @@
 							<td>
 								<a href="#i-liquidation-lock"><code>I-LIQUIDATION-LOCK</code></a>
 							</td>
-							<td>Irreversible liquidation</td>
+							<td>Liquidation terms and recovery</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -612,14 +612,6 @@
 								<a href="#i-report-recovery"><code>I-REPORT-RECOVERY</code></a>
 							</td>
 							<td>Deferred report recovery</td>
-							<td>Safety</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="#i-growth-floor"><code>I-GROWTH-FLOOR</code></a>
-							</td>
-							<td>Growth-proof withdrawal floor</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1202,7 +1194,7 @@
 					<details class="invariant-entry" id="i-price-acceptance">
 						<summary><code>I-PRICE-ACCEPTANCE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Independent report candidates cannot reserve exclusive access. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry.</div>
+							<div class="invariant-property">A feed never has more than one pending report, and accepting or rejecting it lets the next one open. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1324,7 +1316,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A reduction request for part of an owner’s commitment removes only the requested reduction from eligibility for new purchases. The healthy retained part stays eligible. Completing a reduction cannot withdraw capital already needed to back live demand.</div>
+							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">queued reductions</a>. They cannot count backing needed for those reductions. Neither a purchase, a withdrawal of pledged REP nor a completed reduction can take backing that live demand needs once REP loses the <a href="../explanation/liquidations.html#safety-buffer">safety buffer’s</a> 20%. Such an action also cannot leave demand short at the accepted conservative price.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1337,7 +1329,9 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCommitmentIndex.test.ts"><code>securityPoolCommitmentIndex.test.ts</code></a
+										>,
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSafetyBuffer.test.ts"><code>securityPoolSafetyBuffer.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1346,7 +1340,7 @@
 					<details class="invariant-entry" id="i-distress-age">
 						<summary><code>I-DISTRESS-AGE</code><span class="invariant-title">Distress age after a bid claim</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots retain the first adverse observation when split. Before a fork, a claim cannot combine a liquidating position with another position or add free REP to its reward. A separate bid position must settle before fork export.</div>
+							<div class="invariant-property">Splitting winning lots preserves their current distress interval. A covering report ends that interval even for unclaimed lots. Before a fork, only the bidder can <a href="./contracts/questionforker.html#auction-claims">claim again to combine a distressed bid</a> with a healthy position that fully backs the combined commitment at the required target. Free REP stays outside the reward. A separate bid position must settle before fork export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1389,9 +1383,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-liquidation-lock">
-						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Irreversible liquidation</span></summary>
+						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation terms and recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">After the initial free removal, an unresolved auction retains its triggering prices, clock and cumulative payouts through expiry and subsequent reports. Deposits cannot rescue it. Later spare cannot fund another cut after a paid fill, and a pending reduction cannot release its backing.</div>
+							<div class="invariant-property">A continuously underbacked position in an underbacked pool keeps its auction clock and cumulative payouts through expiry and adverse reports. A new report changes the repair price. Full backing at that price ends liquidation even without a position update. A deposit can also restore the remainder at the last accepted price, even after it expires. A smaller deposit keeps the clock and payouts and cannot raise the maximum payout under that clock. Earlier transfers remain final. A later breach starts a new auction. If the pool covers demand and a later report creates a shortage, the clock restarts, the cumulative payouts start again from zero and earlier deposits count as pledge.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1405,7 +1399,8 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolPartialRepair.test.ts"><code>securityPoolPartialRepair.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1833,7 +1828,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is liquidating or if the lots are distressed and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. A bidder with a healthy position can claim distressed lots early when the combined position meets the required backing at a fresh price. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s released REP and accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2117,7 +2112,7 @@
 						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Outward price bounds</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">With raw uint256 price <code>p</code>, percentage precision <code>D = 10,000,000</code> and uncertainty <code>0 ≤ e &lt; D</code>, the liquidation bound is <code>⌊pD/(D+e)⌋</code>. The conservative bound is <code>⌈pD/(D−e)⌉</code> when <code>p ≤ ⌊M(D−e)/D⌋</code>, where <code>M = 2²⁵⁶−1</code>; larger prices revert with <code>Conservative oracle price exceeds uint256</code>. These domain expressions use mathematical integers. Both helpers reject <code>e ≥ D</code>. Increasing only uncertainty weakly widens the interval while both conservative bounds remain representable. At zero uncertainty both equal <code>p</code>, including <code>M</code>.</div>
-							<p>Funded reports derive <code>p = ⌊amount2 × 10¹⁸ / amount1⌋</code> from positive collateral <code>amount1</code> and uint128 REP <code>amount2</code>. Thus <code>p ≤ (2¹²⁸−1) × 10¹⁸</code>, and even <code>pD</code> fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters and report authorization inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain.</p>
+							<p>Funded reports derive <code>p = ⌊amount2 × 10¹⁸ / amount1⌋</code> from positive collateral <code>amount1</code> and uint128 REP <code>amount2</code>. Thus <code>p ≤ (2¹²⁸−1) × 10¹⁸</code>, and even <code>pD</code> fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2139,7 +2134,7 @@
 					<details class="invariant-entry" id="i-price-updates">
 						<summary><code>I-PRICE-UPDATES</code><span class="invariant-title">Canonical observation updates</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together on a strictly newer accepted observation. An equal-time accepted report may authorize its sponsor’s operations but cannot overwrite that tuple or extend expiry. With different prices at the same timestamp, the first accepted observation matters.</div>
+							<div class="invariant-property">Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together whenever a report is accepted.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2162,28 +2157,6 @@
 						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run the local batch a second time.</div>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Safety</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-growth-floor">
-						<summary><code>I-GROWTH-FLOOR</code><span class="invariant-title">Growth-proof withdrawal floor</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">A secondary accepted growth proof can constrain the sponsoring owner’s withdrawals during that accepted epoch. The owner’s minimum price reflects the higher applicable price. A later accepted epoch invalidates the earlier overlay.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2699,9 +2672,9 @@
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/priceOracleSecurity.test.ts"><code>priceOracleSecurity.test.ts</code></a>
 					</dd>
-					<dt>Candidate independence</dt>
+					<dt>One pending report</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSinglePendingReport.test.ts"><code>securityPoolSinglePendingReport.test.ts</code></a>
 					</dd>
 				</dl>
 				<h3>Arithmetic, integrations and progress</h3>

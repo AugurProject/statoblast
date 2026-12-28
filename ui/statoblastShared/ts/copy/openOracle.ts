@@ -18,6 +18,8 @@ export const reportId = 'Report ID'
 export const settlementDelay = 'Settlement delay'
 export const settlementDelaySeconds = 'Settlement delay (seconds)'
 export const settlerReward = 'Settler reward'
+export const formatFeedSettlerReward = <Amount>(now: Amount, bounty: Amount) => [now, ' now, up to ', bounty]
+export const formatFeedSettlerBounty = <Amount>(bounty: Amount) => ['Up to ', bounty]
 export const tokenPair = 'Token pair'
 export const baseToken = 'Base token'
 export const quoteToken = 'Quote token'
@@ -187,16 +189,12 @@ export const staleSettlementWarning = 'Settlement will clear this report, but th
 export const staleSettledReportWarning = 'Report a new price.'
 export const expiredReportPrice = 'This report’s price has expired.'
 export const reportPriceRejected = 'Report settled; price rejected'
-export const poolPriceAccepted = 'Security pool accepted the report.'
-export const candidatePrice = 'Candidate price'
-export const canonicalPrice = 'Pool price'
+export const poolPrice = 'Pool price'
 export const rawPriceUnits = 'raw price units'
-export const poolPriceObservationUpdated = 'Report accepted. The pool price was updated.'
-export const poolPriceObservationRetained = 'Report accepted. The pool price stayed the same.'
+export const poolPriceUpdated = 'Report accepted. The pool price was updated.'
 
 export function formatPriceSettlementRejection(reason: string) {
 	if (reason === 'Security pool reporting window closed') return 'Reporting is closed in this security pool universe. Check its fork and branch status.'
-	if (reason === 'Report timestamp not newer') return 'This report did not replace the newer accepted price. Check the accepted price and any attached operation results.'
 	return reason === 'Report stale' ? 'Price expired before settlement. Report a new price.' : `Security pool rejected this price: ${reason}. Report a new price.`
 }
 

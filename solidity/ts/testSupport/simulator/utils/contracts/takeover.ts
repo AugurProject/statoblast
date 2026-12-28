@@ -1,4 +1,4 @@
-import { buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolCapitalTakeOverWithBoundsRequest, securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact } from '../../../../types/contractArtifact'
 import type { WriteClient } from '../clients'
@@ -16,9 +16,17 @@ export async function takeoverRequest(client: WriteClient, underwriterLedger: Ad
 		client.readContract({ ...capital, functionName: 'securityMultiplierBps' }),
 		client.readContract({ ...capital, functionName: 'minimumCommitmentRawCollateral' }),
 	])
-	const [triggerPrice, conservativePrice] = liquidationTerms
-	// The ledger checks the batch after its own removal of unbacked commitment, which can fulfil the pending reduction. Without an auction the call reverts first.
-	const expectedSourceBatch = triggerPrice === 0n ? position.batch : securityPoolTakeoverSource({ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } }, { ...position, liquidationTerms }).batch
+	const [triggerPrice, conservativePrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, repairDepositsAttoRep] = liquidationTerms
+	// Even a partial fill can fulfil the pending reduction before the batch check.
+	let expectedSourceBatch = position.batch
+	if (triggerPrice !== 0n) {
+		const source = securityPoolTakeoverSource(
+			{ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral, demandRawCollateral, economics: { minimumCommitmentRawCollateral } },
+			{ ...position, liquidationTerms: [triggerPrice, conservativePrice, spare], liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, repairDepositsAttoRep },
+			client.account.address,
+		)
+		expectedSourceBatch = securityPoolTakeoverFill(source, commitment, minimumCommitmentRawCollateral).batch
+	}
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		owner: client.account.address,
 		underwriterLedger,

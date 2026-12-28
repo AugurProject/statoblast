@@ -60,8 +60,8 @@ function settlementAttemptHoldsFlow(record: Pick<SettlementRecord, 'lastValidBlo
  * recovery and gas accounting, but an attempt sent to another OpenOracle (before a contract change) says nothing about
  * that contract's report of the same id, so it must not hold it.
  */
-export function inFlightSettlementReportIds(records: readonly SettlementRecord[], blockNumber: bigint, openOracle: Address) {
-	return new Set(records.filter(record => record.kind === 'settlement' && record.reportId !== undefined && record.transactionIntent.to.toLowerCase() === openOracle.toLowerCase() && settlementAttemptHoldsFlow(record, blockNumber)).map(record => record.reportId))
+export function inFlightSettlementReportIds(records: readonly SettlementRecord[], blockNumber: bigint, target: Address) {
+	return new Set(records.filter(record => record.kind === 'settlement' && record.reportId !== undefined && record.transactionIntent.to.toLowerCase() === target.toLowerCase() && settlementAttemptHoldsFlow(record, blockNumber)).map(record => record.reportId))
 }
 
 /**

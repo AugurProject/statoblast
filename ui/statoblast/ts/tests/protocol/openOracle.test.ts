@@ -4,7 +4,7 @@ import { transactionSteps } from '@zoltar/ui-core-shared/transactions/transactio
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from 'bun:test'
-import { createWalletClient, custom, publicActions, encodeAbiParameters, encodeEventTopics, parseAbiParameters, decodeFunctionData, parseAbi, getAddress, toHex, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { createWalletClient, custom, publicActions, encodeAbiParameters, encodeEventTopics, parseAbiParameters, decodeFunctionData, getAddress, toHex, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_TIME_TYPE, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { createOpenOracleReportInstance, disputeOracleReport, getOpenOracleSettleGasLimit, loadOpenOracleReportDetails, loadOpenOracleWithdrawableBalances, loadOpenOracleReportSummaries, settleOracleReport, withdrawOpenOracleBalance } from '@zoltar/ui-statoblast-shared/protocol/openOracle.js'
 import { getOpenOracleAddress } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
@@ -61,6 +61,9 @@ function readStoredOracleFixture(functionName: string, preimage: OpenOracleState
 			return [100n, 10n, 0n, 1n]
 		case 'oracleGame':
 			return hashOpenOracleStatePreimage(preimage)
+		case 'reportCandidates':
+		case 'settlementPayment':
+			throw new Error('execution reverted')
 		default:
 			throw new Error(`Unexpected read: ${functionName}`)
 	}
@@ -416,7 +419,7 @@ describe('openOracle protocol client', () => {
 							return [{ status: 'success', result: [vaultAddress, 0n, 0n] }]
 						case 'reportCandidates':
 							return [
-								{ status: 'success', result: [initialReporter, 0n] },
+								{ status: 'success', result: [initialReporter, 0n, 0n] },
 								{ status: 'success', result: reportRelayAddress },
 								{ status: 'success', result: alternateQuestionLedgerAddress },
 								{ status: 'success', result: 0n },
@@ -448,7 +451,7 @@ describe('openOracle protocol client', () => {
 					case 'reportCallback':
 						return success(preimage.game.callbackContract)
 					case 'reportCandidates':
-						return success([initialReporter, 0n])
+						return success([initialReporter, 0n, 0n])
 					case 'securityPool':
 						return success(alternateQuestionLedgerAddress)
 					case 'universeId':
@@ -470,8 +473,8 @@ describe('openOracle protocol client', () => {
 		)
 
 	const settlementOutcomes = {
-		accepted: { eventName: 'PriceReported', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [123n, 11n]), expected: { status: 'accepted' } },
-		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,uint256,uint256'), [3, 0n, 0n, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
+		accepted: { eventName: 'PriceReported', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [123n, 11n]), expected: { status: 'accepted', price: 123n } },
+		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [3, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
 		deferred: { eventName: 'PriceReportDeferred', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [34n, 33n]), expected: { status: 'deferred', maxSettlementBaseFee: 33n } },
 	} as const
 	for (const status of ['accepted', 'rejected', 'deferred'] as const) {
@@ -489,20 +492,15 @@ describe('openOracle protocol client', () => {
 	}
 
 	for (const registered of [true, false]) {
-		test(`settlement requires the registered feed for candidate and canonical receipt evidence: ${registered}`, async () => {
+		test(`settlement requires the registered feed for receipt evidence: ${registered}`, async () => {
 			const preimage = createOpenOraclePreimage(7n)
 			const feedAddress = alternateQuestionLedgerAddress
 			preimage.game.callbackContract = reportRelayAddress
-			const abi = parseAbi(['event PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)', 'event PriceCandidateAccepted(uint256 indexed reportId, uint256 candidatePrice, uint256 canonicalPrice, uint256 observationTimestamp, bool canonicalUpdated)'])
-			const makeCandidateLog = (address: Address, reportId: bigint, amount: bigint) => ({
-				address,
-				data: encodeAbiParameters(parseAbiParameters('uint256,uint256,uint256,bool'), [amount, 100n, 11n, false]),
-				topics: encodedLogTopics({ abi, eventName: 'PriceCandidateAccepted', args: { reportId } }),
-			})
-			const reported = { address: feedAddress, data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [100n, 11n]), topics: encodedLogTopics({ abi, eventName: 'PriceReported', args: { reportId: 7n } }) }
-			const logs = [makeCandidateLog(token1Address, 7n, 900n), makeCandidateLog(feedAddress, 8n, 800n), reported, makeCandidateLog(feedAddress, 7n, 200n)]
+			const abi = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi
+			const reported = (address: Address, reportId: bigint, price: bigint) => ({ address, data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [price, 11n]), topics: encodedLogTopics({ abi, eventName: 'PriceReported', args: { reportId } }) })
+			const logs = [reported(token1Address, 7n, 900n), reported(feedAddress, 8n, 800n), reported(feedAddress, 7n, 200n)]
 			const client = { ...createMockWriteClient(() => {}), multicall: verifiedSettlementFeed(preimage, feedAddress, registered), waitForTransactionReceipt: async () => ({ status: 'success' as const, logs }) }
-			expect((await settleOracleReport(client, getOpenOracleAddress(), 7n, preimage)).priceSettlement).toEqual(registered ? { status: 'accepted', candidate: { candidatePrice: 200n, canonicalPrice: 100n, observationTimestamp: 11n, canonicalUpdated: false } } : undefined)
+			expect((await settleOracleReport(client, getOpenOracleAddress(), 7n, preimage)).priceSettlement).toEqual(registered ? { status: 'accepted', price: 200n } : undefined)
 		})
 	}
 
@@ -512,7 +510,7 @@ describe('openOracle protocol client', () => {
 		const abi = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi
 		const rejection = {
 			address: vaultAddress,
-			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,uint256,uint256'), [6, 0n, 0n, 0n, 0n]),
+			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [5, 0n, 0n]),
 			topics: encodedLogTopics({ abi, eventName: 'PriceReportRejected', args: { reportId: 7n } }),
 		}
 		const client = {
@@ -643,10 +641,24 @@ describe('openOracle protocol client', () => {
 	})
 })
 
-for (const change of ['settlement preimage', 'settled report', 'withdraw balance', 'create ETH', 'settlement unchanged', 'settlement price expiry', 'settlement stale unchanged', 'withdraw unchanged', 'create unchanged', 'create expired time', 'create expired block'] as const) {
+for (const change of [
+	'settlement preimage',
+	'settled report',
+	'withdraw balance',
+	'create ETH',
+	'settlement unchanged',
+	'settlement price expiry',
+	'settlement stale unchanged',
+	'settlement base fee',
+	'settlement base fee unchanged',
+	'withdraw unchanged',
+	'create unchanged',
+	'create expired time',
+	'create expired block',
+] as const) {
 	test(`refreshes OpenOracle ${change} after application review`, async () => {
 		const preimage = createOpenOraclePreimage()
-		const coordinatorReport = change === 'settlement price expiry' || change === 'settlement stale unchanged'
+		const coordinatorReport = change === 'settlement price expiry' || change === 'settlement stale unchanged' || change.startsWith('settlement base fee')
 		if (coordinatorReport) preimage.game.callbackContract = vaultAddress
 		let changed = false
 		let submitted = 0
@@ -661,6 +673,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 1000n
 				if (request.functionName === 'symbol') return 'REP'
 				if (request.functionName === 'decimals') return 18
+				if (request.functionName === 'reportCandidates') return [initialReporter, 5n, 0n]
 				return readStoredOracleFixture(request.functionName, preimage)
 			},
 		)
@@ -678,7 +691,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 						const name = getContractFunctionName(contract)
 						if (name === 'sharedPriceFeeds' || name === 'reportCallback') return success(vaultAddress)
 						if (name === 'storedHelper') return success([vaultAddress, 0n, 0n])
-						if (name === 'reportCandidates') return success([initialReporter, 0n])
+						if (name === 'reportCandidates') return success([initialReporter, 0n, 0n])
 						if (name === 'securityPool') return success(alternateQuestionLedgerAddress)
 						if (name === 'universeId') return success(0n)
 						if (name === 'openOracle') return success(getOpenOracleAddress())
@@ -691,6 +704,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				getBlock: async () => {
 					if (change === 'settlement stale unchanged' || (changed && change === 'settlement price expiry')) return createBlockWithTimestamp(3611n)
 					if (!changed) return { ...createBlockWithTimestamp(1000n), number: 10n }
+					if (change.startsWith('settlement base fee')) return { ...createBlockWithTimestamp(1012n), baseFeePerGas: change === 'settlement base fee' ? 6n : 5n, number: 11n }
 					return { ...createBlockWithTimestamp(change === 'create expired time' ? 2200n : 1012n), number: change === 'create expired block' ? 110n : 11n }
 				},
 				getBalance: async () => (changed && change === 'create ETH' ? 0n : 1000n),
@@ -746,6 +760,7 @@ for (const change of ['settlement preimage', 'settled report', 'withdraw balance
 				expect(submitted).toBe(0)
 				if (change.startsWith('create expired')) expect(result.message).toContain('Changed since you reviewed')
 				if (change === 'settlement price expiry') expect(result.message).toContain('Price expired while reviewing')
+				if (change === 'settlement base fee') expect(result.message).toContain('Wait for the block base fee to fall')
 			}
 		} finally {
 			scope.abort()
@@ -976,6 +991,24 @@ describe('settlement gas for feed-authenticated callbacks', () => {
 	}
 	const tokens = { [token1Address]: { decimals: 18n, symbol: 'ONE' }, [token2Address]: { decimals: 18n, symbol: 'TWO' } }
 	const transactionGasCap = 16_777_216n
+
+	test('a shared feed report carries the bounty its feed holds, and an unreadable bounty is absent rather than zero', async () => {
+		const preimage = createFeedPreimage(4_000_000n)
+		const multicall = createOpenOracleMulticall({ tokens, feed: { registered: true, sponsor: initialReporter } })
+		const client = (bounty: bigint | undefined, baseFeePerGas = 1n) =>
+			createMockLoaderClient({
+				getBlock: async () => ({ baseFeePerGas, number: 2n, timestamp: 200n }),
+				multicall,
+				readContract: async request => {
+					if (bounty !== undefined && request.functionName === 'reportCandidates') return [initialReporter, 1n, bounty]
+					if (bounty !== undefined && request.functionName === 'settlementPayment') return bounty / 4n
+					return readStoredOracleFixture(request.functionName, preimage)
+				},
+			})
+		expect((await loadOpenOracleReportDetails(client(8n), getOpenOracleAddress(), 1n)).feedSettlement).toEqual({ bountyAttoEth: 8n, paymentAttoEth: 2n })
+		expect((await loadOpenOracleReportDetails(client(8n, 2n), getOpenOracleAddress(), 1n)).feedSettlement).toEqual({ bountyAttoEth: 8n, paymentAttoEth: undefined })
+		expect((await loadOpenOracleReportDetails(client(undefined), getOpenOracleAddress(), 1n)).feedSettlement).toBeUndefined()
+	})
 
 	test('a registered feed with a 10M callback is disputable while an untrusted 9M callback is not', async () => {
 		const trusted = await loadOpenOracleReportDetails(createReportClient(createFeedPreimage(10_000_000n), createOpenOracleMulticall({ tokens, feed: { registered: true, sponsor: initialReporter } })), getOpenOracleAddress(), 1n)
