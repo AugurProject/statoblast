@@ -40,6 +40,9 @@ contract SecurityPoolForkZoltarMock {
 	function getRepToken(uint256 u) external view returns (ReputationToken) {
 		return universes[u].token;
 	}
+	function getUniverseTheoreticalSupplyAttoRep(uint256 u) external view returns (uint256) {
+		return universes[u].token.getTotalTheoreticalSupply();
+	}
 	function genesisReputationToken() external view returns (ReputationToken) {
 		return universes[0].token;
 	}

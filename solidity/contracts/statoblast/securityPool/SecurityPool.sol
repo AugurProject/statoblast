@@ -240,6 +240,7 @@ contract SecurityPool is ISecurityPool {
 		require(SecurityPoolUtils.repairRepGrid(origin.securityMultiplierBps) <= Constants.MAX_ATTO_REP, 'Repair grid exceeds REP supply');
 		require(address(zoltar.getRepToken(origin.universeId)) != address(0), 'Universe REP token missing');
 		require(zoltar.getForkTime(origin.universeId) == 0, 'Origin universe forked');
+		SecurityPoolUtils.requireMinimumRepSupply(zoltar.getUniverseTheoreticalSupplyAttoRep(origin.universeId));
 	}
 
 	function _validateCollateral(address token) private view {

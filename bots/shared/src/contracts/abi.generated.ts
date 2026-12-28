@@ -5243,72 +5243,72 @@ export const deployQuestionLedgerEvent = {
 
 export const securityPoolRuntimeIdentities = {
 	SecurityPool: {
-		runtimeCodeHash: '0x1d34b450878b8f681bdcb571e3055b2f7fe6c033d927eb7b50b388eb1042ff05',
-		runtimeCodeLength: 15608,
+		runtimeCodeHash: '0x57c2d3c5915a1da3f9e7d0e660a65d3db43cf763cd5f4a81eb38a168a6f31482',
+		runtimeCodeLength: 15791,
 		immutableReferences: {
-			'30863': [
+			'30898': [
 				{ length: 32, start: 2203 },
 				{ length: 32, start: 2355 },
 				{ length: 32, start: 3692 },
-				{ length: 32, start: 8554 },
-				{ length: 32, start: 11474 },
-				{ length: 32, start: 11997 },
+				{ length: 32, start: 8737 },
+				{ length: 32, start: 11657 },
+				{ length: 32, start: 12180 },
 			],
-			'30866': [
+			'30901': [
 				{ length: 32, start: 4602 },
-				{ length: 32, start: 8636 },
-				{ length: 32, start: 9740 },
-				{ length: 32, start: 10091 },
-				{ length: 32, start: 12120 },
-				{ length: 32, start: 12586 },
+				{ length: 32, start: 8819 },
+				{ length: 32, start: 9923 },
+				{ length: 32, start: 10274 },
+				{ length: 32, start: 12303 },
+				{ length: 32, start: 12769 },
 			],
-			'30890': [
-				{ length: 32, start: 7457 },
-				{ length: 32, start: 10022 },
+			'30925': [
+				{ length: 32, start: 7640 },
+				{ length: 32, start: 10205 },
 			],
-			'30892': [
+			'30927': [
 				{ length: 32, start: 4275 },
-				{ length: 32, start: 12956 },
+				{ length: 32, start: 13139 },
 			],
-			'30894': [
-				{ length: 32, start: 7751 },
-				{ length: 32, start: 12793 },
+			'30929': [
+				{ length: 32, start: 7934 },
+				{ length: 32, start: 12976 },
 			],
-			'30896': [
-				{ length: 32, start: 7709 },
-				{ length: 32, start: 13033 },
+			'30931': [
+				{ length: 32, start: 7892 },
+				{ length: 32, start: 13216 },
 			],
-			'30898': [
-				{ length: 32, start: 7667 },
-				{ length: 32, start: 13157 },
+			'30933': [
+				{ length: 32, start: 7850 },
+				{ length: 32, start: 13340 },
 			],
-			'30900': [
-				{ length: 32, start: 5420 },
-				{ length: 32, start: 7625 },
-				{ length: 32, start: 14909 },
+			'30935': [
+				{ length: 32, start: 5480 },
+				{ length: 32, start: 7808 },
+				{ length: 32, start: 15092 },
 			],
-			'30902': [
-				{ length: 32, start: 5101 },
-				{ length: 32, start: 7583 },
+			'30937': [
+				{ length: 32, start: 5161 },
+				{ length: 32, start: 7766 },
 			],
-			'30904': [
-				{ length: 32, start: 5199 },
-				{ length: 32, start: 7541 },
+			'30939': [
+				{ length: 32, start: 5259 },
+				{ length: 32, start: 7724 },
 			],
-			'30906': [
-				{ length: 32, start: 5304 },
-				{ length: 32, start: 7499 },
+			'30941': [
+				{ length: 32, start: 5364 },
+				{ length: 32, start: 7682 },
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x654ce0abc71b57907e10ab49097cb0ea367a4127848deaba17217a01e9b03a6e', runtimeCodeLength: 21651, immutableReferences: { '36206': [{ length: 32, start: 12203 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x654ce0abc71b57907e10ab49097cb0ea367a4127848deaba17217a01e9b03a6e', runtimeCodeLength: 21651, immutableReferences: { '36268': [{ length: 32, start: 12203 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x928203cc9e0987ed04182c3457e3cc02599c480976ed78e9c3b99439dc660ab7', runtimeCodeLength: 22886, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0xc1e6aa334ec64d61a4a4907763eaf221e20e93abf18d3c8223d8338f5f203ebc', runtimeCodeLength: 3349, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'59757': [
+			'59819': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5337,7 +5337,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0xef3385dad2ea12f0c80bc952904bcca3500db35644d767759935b9cbef6d0c86',
 		runtimeCodeLength: 17577,
 		immutableReferences: {
-			'38911': [
+			'38973': [
 				{ length: 32, start: 461 },
 				{ length: 32, start: 1166 },
 				{ length: 32, start: 5363 },

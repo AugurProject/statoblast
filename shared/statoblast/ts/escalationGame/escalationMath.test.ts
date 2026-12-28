@@ -24,7 +24,16 @@ describe('escalation math', () => {
 		expect(minimumFirstReportAttoRep(5n, 5n)).toBe(5n)
 		expect(minimumFirstReportAttoRep(5n, 1n)).toBeUndefined()
 	})
-	test('finality uses the strict forward crossing through quantized and flat curves', () => {
+	test('zero-log support interpolates down to whole attoREP and preserves the first nonzero log', () => {
+		const bond = 999_999n * 10n ** 12n
+		const gap = 2n * 10n ** 12n
+		const quarter = ESCALATION_DURATION / 4n
+		expect(computeEscalationAttritionCostAttoRep(bond, bond + gap - 1n, quarter)).toBe(bond + gap / 4n - 1n)
+		expect(computeEscalationAttritionCostAttoRep(bond, bond + gap, quarter)).toBe(bond)
+		expect(computeEscalationFinalityElapsed(bond, bond + 1n, bond)).toBe(ESCALATION_DURATION - 1n)
+	})
+
+	test('finality uses the strict forward crossing through quantized and linear curves', () => {
 		const bond = 10n ** 18n
 		for (const [start, threshold, binding] of [
 			[1n, 8n, 1n],
@@ -53,16 +62,16 @@ describe('escalation math', () => {
 		expect(computeEscalationFinalityElapsed(bond, 8n * bond, 4n * bond)).toBe((ESCALATION_DURATION * 2n) / 3n + 2n)
 	})
 
-	test('maps a zero-log curve to its terminal step without an early projected deadline', () => {
+	test('projects the last open second on a linear zero-log curve', () => {
 		const bond = 10n ** 18n
 		const threshold = bond + 10n ** 12n
-		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_DURATION - 1n)).toBe(bond)
+		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_DURATION / 2n)).toBe(bond + 5n * 10n ** 11n)
 		expect(computeEscalationAttritionCostAttoRep(bond, threshold, ESCALATION_DURATION)).toBe(threshold)
 		for (const [cost, expectedTime] of [
 			[0n, 0n],
-			[bond, ESCALATION_DURATION - 1n],
-			[bond + 1n, ESCALATION_DURATION - 1n],
-			[bond + 10n ** 11n, ESCALATION_DURATION - 1n],
+			[bond, 0n],
+			[bond + 1n, 0n],
+			[bond + 10n ** 11n, ESCALATION_DURATION / 10n],
 			[threshold - 1n, ESCALATION_DURATION - 1n],
 			[threshold, ESCALATION_DURATION],
 			[threshold + 1n, ESCALATION_DURATION],
