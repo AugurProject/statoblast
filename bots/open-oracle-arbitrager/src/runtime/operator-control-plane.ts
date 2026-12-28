@@ -25,9 +25,10 @@ import type { ExclusiveProcessLock } from '#state/position-store'
 import { checkIndependentRpcChains, updateOperatorConnectivity } from './connectivity-update.ts'
 import { canonicalZoltar, networkConfiguration } from '#config/network'
 import { requireSafeDeploymentTransition } from './deployment-transition.ts'
-import { EXECUTOR_DEPLOYMENT_MESSAGES, RESUME_REQUIRES_CONFIGURED_CHAIN } from '#state/executor-deployment-recovery'
+import { EXECUTOR_DEPLOYMENT_MESSAGES } from '#state/executor-deployment-recovery'
 import { deployExecutorFromConnectivity, requireActivePersistedNetwork, requireActivePersistedRpcQuorum, requireNoPendingExecutorDeployment, requirePausedExecutorDeployment } from './executor-deployment-control.ts'
 import { acquireConfigurationSignerOperation, clearDeploymentRecovery, executorDeploymentRecoveryStatus, persistExecutorDeploymentIntentForRecovery, runConfigurationSignerOperation, type DeploymentRecoveryState } from './signer-operations.ts'
+import { createPauseControls } from './pause-controls.ts'
 import { createOperatorSettingsControls, queuedSettingsSections } from './operator-settings-controls.ts'
 import { emptyPendingOperatorUpdates } from './pending-operator-updates.ts'
 import { preflightOperatorProfile } from './profile-preflight.ts'
@@ -57,7 +58,11 @@ export function startOperatorControlPlane(parameters: {
 	// A queued switch to live execution is reported as live so Resume already routes through the readiness check; a queued
 	// switch back to dry run keeps reporting live because the running scan can still sign until the boundary.
 	const snapshotFixedState = () => ({ ...fixedState, execute: fixedState.execute || pending.execute === true, executorDeploymentRecovery: executorDeploymentRecoveryStatus(parameters.deploymentRecovery) })
-	const persistSettings = (settings: PersistedOperatorSettings, expectedRevision?: string) => saveOperatorSettings(config.settingsFile, settings, undefined, expectedRevision)
+	const persistSettings = async (settings: PersistedOperatorSettings, expectedRevision?: string) => {
+		const revision = await saveOperatorSettings(config.settingsFile, settings, undefined, expectedRevision)
+		if (settings.paused) pauseControls.pauseSaved()
+		return revision
+	}
 	const persistFocusedSettings = async (update: (settings: PersistedOperatorSettings) => PersistedOperatorSettings) => {
 		const latest = await loadOperatorSettingsWithRevision(config.settingsFile)
 		if (latest === undefined) throw operatorConfigurationRevisionConflict()
@@ -89,6 +94,7 @@ export function startOperatorControlPlane(parameters: {
 		)
 		return result
 	}
+	const pauseControls = createPauseControls({ config, getCursor: parameters.getCursor, pending, persistFocusedSettings, queueSettingsUpdate, state })
 	if (!config.ui) return { dashboard: undefined, pending }
 	const dashboard = startDashboardServer(config.uiPort, {
 		getConfiguration: async () => {
@@ -129,7 +135,9 @@ export function startOperatorControlPlane(parameters: {
 				const revision = value.revision
 				const latest = await loadOperatorSettingsWithRevision(config.settingsFile)
 				if (latest === undefined || latest.revision !== revision) throw operatorConfigurationRevisionConflict()
-				const next = parseOperatorSettings(value.configuration, latest.settings.privateKey)
+				const submitted = parseOperatorSettings(value.configuration, latest.settings.privateKey)
+				// Only Resume lifts a pause the file does not hold yet: this document was loaded without it.
+				const next = pauseControls.pauseIsUnsaved() ? { ...submitted, paused: true } : submitted
 				assertDistinctPersistentPaths(config.settingsFile, next.runtime)
 				if (latest.settings.networkConfigured && (!next.networkConfigured || next.network !== latest.settings.network)) throw new Error('Switch chain profiles with the Chain selector before editing that profile')
 				if (
@@ -189,7 +197,8 @@ export function startOperatorControlPlane(parameters: {
 						pending.network = networkConfiguration(next.network)
 					}
 					pending.operatorSettings = normalizedNext
-					pending.paused = next.paused
+					// A pause requested while this save was under way still wins.
+					pending.paused = next.paused || pauseControls.pauseIsUnsaved()
 					pending.persistedPrivateKey = next.privateKey
 					pending.persistedTokenAddresses = tokens.persisted
 					pending.privateKey = signer.privateKey
@@ -223,25 +232,7 @@ export function startOperatorControlPlane(parameters: {
 					revision: savedRevision,
 				}
 			}),
-		setPaused: paused =>
-			queueSettingsUpdate(async () => {
-				if (!paused && !config.networkConfigured) throw new Error(RESUME_REQUIRES_CONFIGURED_CHAIN)
-				if (!paused) await requireNoPendingExecutorDeployment(config.settingsFile, config.network.name)
-				await persistFocusedSettings(settings => ({ ...settings, paused }))
-				pending.paused = paused
-				if (paused) {
-					state.paused = true
-					state.status = operatorStatusAfterPause(true, parameters.getCursor()?.initial === false, state.lastError !== undefined)
-				}
-				recordOperation(state, {
-					category: 'configuration',
-					details: undefined,
-					level: 'info',
-					message: paused ? 'Operator paused' : 'Operator resume queued',
-					reason: paused ? 'Execution stopped immediately and the preference was saved' : 'Saved and queued for the next scan boundary',
-					reportId: undefined,
-				})
-			}),
+		setPaused: pauseControls.setPaused,
 		updateConnectivity: async value => {
 			return queueSettingsUpdate(async () => {
 				const latest = await loadOperatorSettingsWithRevision(config.settingsFile)

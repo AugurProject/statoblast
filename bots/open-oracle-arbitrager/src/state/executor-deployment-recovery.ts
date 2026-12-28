@@ -9,6 +9,9 @@ export type ExecutorDeploymentRecoveryStatus = { transactionHash: Hex }
  */
 export const EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED = 'Recover the pending executor deployment before resuming execution'
 export const RESUME_REQUIRES_CONFIGURED_CHAIN = 'Configure the chain and RPC endpoints before resuming'
+/** The pause already holds in the running bot; only the preference a restart reads is missing. */
+export const PAUSE_NOT_SAVED = 'The pause could not be saved, so a restart may start the bot again. Check the operator settings file and protected bot logs.'
+export const RESUME_SUPERSEDED = 'A newer pause replaced this resume'
 export const EXECUTOR_DEPLOYMENT_MESSAGES = {
 	intentMismatch: 'Pending executor deployment intent does not match the active signer, chain, address, and salt',
 	notIncludedBeforeDeadline: 'Executor deployment was not included in a block before the confirmation deadline',
