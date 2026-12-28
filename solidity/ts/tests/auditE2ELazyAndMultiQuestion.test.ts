@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, NONE, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, NONE, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 
@@ -67,7 +67,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(await owner.readContract({ ...g, functionName: 'winnerHaircutPaidByFork' })).toBe(true)
 		const leaves = await e2e.lineageLeaves([game0], YES)
 		const supplyA = await e2e.supply(A)
-		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
+		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		expect(supplyA - (await e2e.supply(A))).toBe(0n)
 		const residual = await e2e.gameBalance(child.game)
 		expect(residual).toBe(backing - paid)
@@ -129,7 +129,7 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		const loser = losing[0]
 		if (loser !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, NO, loser)).rejects.toThrow('Not winning outcome')
 		const supplyA = await e2e.supply(A)
-		const { paid, burn } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
+		const { paid, burn } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		// 70k principal, 30k reward and 20k burn spend the whole 120k that survived the origin's surplus release.
 		expect(100n * K - paid).toBeLessThanOrEqual(2n)
 		expect(supplyA - (await e2e.supply(A))).toBe(burn)
@@ -207,12 +207,12 @@ describe('auditE2E: lazy materialization and a second escalated question keep re
 		expect(await owner.readContract({ ...g2, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(NO))
 		const supplyA = await e2e.supply(A)
 		// Question one: haircut already paid, no burn.
-		const first = await e2e.claimEveryWinner(r6, child1.pool, YES, await e2e.lineageLeaves([game1], YES), median(balances1), balances1[YES])
+		const first = await e2e.claimEveryWinner(r6, child1.pool, YES, await e2e.lineageLeaves([game1], YES), secondLargest(balances1), balances1[YES])
 		expect(supplyA - (await e2e.supply(A))).toBe(0n)
 		const residual1 = await e2e.gameBalance(child1.game)
 		expect(residual1).toBe(live1 - haircut - first.paid)
 		// Question two: an inherited and a local winner, with the ordinary burn.
-		const second = await e2e.claimEveryWinner(r6, child2.pool, NO, await e2e.lineageLeaves([game2], NO), median(balances2), balances2[NO])
+		const second = await e2e.claimEveryWinner(r6, child2.pool, NO, await e2e.lineageLeaves([game2], NO), secondLargest(balances2), balances2[NO])
 		const localPaid = await e2e.claimLocal(r6, child2.pool, NO, [0n], r3.account.address)
 		expect(second.paid + localPaid).toBe(90n * K + 36n * K)
 		const burn2 = supplyA - (await e2e.supply(A))

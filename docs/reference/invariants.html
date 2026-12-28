@@ -569,9 +569,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-median-outcome"><code>I-MEDIAN-OUTCOME</code></a>
+								<a href="#i-binding-capital"><code>I-BINDING-CAPITAL</code></a>
 							</td>
-							<td>Median and provisional outcome</td>
+							<td>Binding capital and provisional outcome</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -2042,10 +2042,10 @@
 			<section id="reporting-and-price-observations">
 				<h2>Reporting and price observations</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="i-median-outcome">
-						<summary><code>I-MEDIAN-OUTCOME</code><span class="invariant-title">Median and provisional outcome</span></summary>
+					<details class="invariant-entry" id="i-binding-capital">
+						<summary><code>I-BINDING-CAPITAL</code><span class="invariant-title">Binding capital and provisional outcome</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For three ordinary outcome balances, reaching the non-decision threshold is equivalent to the median reaching it. At current cost at or below the median, the provisional result is None. Above the median a strict leader wins, a top tie remains None, and an empty game at positive cost gives Invalid.</div>
+							<div class="invariant-property">For three ordinary outcome balances, reaching the non-decision threshold is equivalent to binding capital, the second-largest balance, reaching it. At current cost at or below binding capital, the provisional result is None. Above binding capital a strict leader wins, a top tie remains None, and an empty game at positive cost gives Invalid.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2067,7 +2067,7 @@
 					<details class="invariant-entry" id="i-curve-close">
 						<summary><code>I-CURVE-CLOSE</code><span class="invariant-title">Last open curve second</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">On an ordinary increasing attrition curve with an interior median, the last open second <code>t</code> satisfies <code>cost(t) ≤ median &lt; cost(t+1)</code>. Changing the leader’s excess while preserving the median and all curve parameters cannot move that boundary. Fixed outcomes and endpoint cases have separate rules.</div>
+							<div class="invariant-property">On an ordinary increasing attrition curve with interior binding capital, the last open second <code>t</code> satisfies <code>cost(t) ≤ binding capital &lt; cost(t+1)</code>. Changing the leader’s excess while preserving binding capital and all curve parameters cannot move that boundary. Fixed outcomes and endpoint cases have separate rules.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

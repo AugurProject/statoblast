@@ -95,7 +95,7 @@
 					<dt id="start-bond">Start bond</dt>
 					<dd>The starting point of the Escalation Game curve and the basis of the first report’s minimum. The configured bond is the larger of 1 REP and theoretical REP supply at question ledger deployment divided by 10<sup>7</sup>. The effective bond is that amount, capped at one attoREP below the <a href="#non-decision-threshold">non-decision threshold</a> when the game deploys. The opening minimum is 1.3 times the effective start bond, rounded up to the nearest attoREP and capped at the threshold. Later deposits have no minimum. See <a href="./contracts/escalationgame.html">Escalation Game deposit rules</a>.</dd>
 					<dt id="binding-capital">Binding capital</dt>
-					<dd>The median of the three outcome balances. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for its role in finality.</dd>
+					<dd>The second-largest outcome balance. When outcomes tie for the lead, it equals the leading balance. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for its role in finality.</dd>
 					<dt id="required-support">Required support</dt>
 					<dd>The rising REP level that closes the Escalation Game when it exceeds binding capital. See <a href="../explanation/escalation-game.html#lifecycle-first">Escalation Game deadlines</a> for the clock and <code>requiredSupportAttoRep</code> for the contract value.</dd>
 					<dt id="non-decision-threshold">Non-decision threshold</dt>

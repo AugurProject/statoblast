@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { deployEscalationGameMath } from '../testSupport/simulator/utils/contracts/escalationGame'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, median, NO, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit
@@ -25,7 +25,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		for (let round = 0; round < 40; round++) {
 			const nonDecision = 2n + next(10n ** (3n + next(24n)))
 			const winning = 1n + next(nonDecision)
-			// Binding capital is the median: any value up to the threshold, above or below the winner in a fixed-outcome child.
+			// Binding capital is the second-largest balance: any value up to the threshold, above or below the winner in a fixed-outcome child.
 			const binding = next(nonDecision + 1n)
 			const parts = 1 + Number(next(7n))
 			const cuts = new Set<bigint>([winning])
@@ -85,7 +85,7 @@ describe('audit4: escalation payouts conserve escrow whatever the fork threshold
 		expect(await e2e.deposit(r3, child.pool, NO, 15n * K)).toBe(15n * K)
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([130n * K, 70n * K, 65n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		const backing = 120n * K + 105n * K
 		expect(await e2e.gameBalance(child.game)).toBe(backing)
 		const g = e2e.game(child.game)

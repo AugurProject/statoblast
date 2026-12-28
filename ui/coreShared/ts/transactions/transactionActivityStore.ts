@@ -1,3 +1,4 @@
+import { showFlowWarning, emitFlowAlert } from '../lib/flowAlerts.js'
 import { signal } from '@preact/signals'
 import type { Address, Hash, ReplacementReason } from '@zoltar/core-shared/evm/ethereum'
 import { useEffect } from 'preact/hooks'
@@ -84,18 +85,34 @@ function createActivityWatch() {
 	return { isCurrent: () => environment.isCurrent() && transactionActivity.peek().ownerKey === ownerKey }
 }
 
+function warnActivity() {
+	showFlowWarning('transaction_tracking_persistence_failed')
+	emitFlowAlert('transaction_tracking_persistence_failed')
+}
+
 function persist(state: TransactionActivityState) {
 	if (state.storageKey === undefined) return
 	try {
-		getBrowserStorage('localStorage')?.setItem(state.storageKey, serializeTransactionActivity(state.entries))
+		const storage = getBrowserStorage('localStorage')
+		if (!storage) return warnActivity()
+		storage.setItem(state.storageKey, serializeTransactionActivity(state.entries))
 	} catch (error) {
 		// A full or blocked storage keeps the in-memory list; the next successful write stores it.
 		if (!(error instanceof DOMException)) throw error
+		warnActivity()
 	}
 }
 
 function readStored(storageKey: string | undefined) {
-	return storageKey === undefined ? [] : parseStoredTransactionActivity(getBrowserStorage('localStorage')?.getItem(storageKey))
+	if (storageKey === undefined) return []
+	try {
+		const storage = getBrowserStorage('localStorage')
+		if (storage) return parseStoredTransactionActivity(storage.getItem(storageKey), warnActivity)
+	} catch (error) {
+		if (!(error instanceof DOMException)) throw error
+	}
+	warnActivity()
+	return []
 }
 
 function update(change: (entries: readonly TransactionActivityEntry[]) => readonly TransactionActivityEntry[]) {
