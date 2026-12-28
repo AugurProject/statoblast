@@ -168,7 +168,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		acceptedPriceEpoch: observation.acceptedPriceEpoch,
 		lastPositionId: 1n,
 		balanceOf: observation.walletRep,
-		liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral, snapshot.timestamp - 100n, 0n, zeroAddress, 0n, 1n],
+		liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral, snapshot.timestamp - 100n, 0n, zeroAddress, 0n, 1n, 1n],
 		liquidationStarted: 100n,
 		repairSource: ([, named]: readonly unknown[]) => ({ epoch: named }),
 		takeoverRewardPaidAttoRep: 0n,

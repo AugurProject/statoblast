@@ -127,7 +127,7 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		multicallAddress: multicall3,
 	})
 	const terms = merged[3]
-	if (!Array.isArray(terms) || terms.length !== 8) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const queued = account['queued']

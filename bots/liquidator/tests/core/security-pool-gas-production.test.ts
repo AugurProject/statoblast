@@ -85,7 +85,6 @@ describe('security pool operator production gas execution', () => {
 		const state = initialRuntimeState(false, account.address, 1)
 		// The importer alternates backing and queues two of every three positions.
 		const queuedId = 33n
-		const activeId = 31n
 		// Only authenticated discovery is injected. Every changing quote field is
 		// reread from the deployed contracts before the real submission path runs.
 		const refresh: typeof refreshSecurityPoolExecution = async (_wallet, _settings, _scopes, _pool, _target, sourceId) => {
@@ -139,13 +138,12 @@ describe('security pool operator production gas execution', () => {
 			return { observation, totalPrincipal: snapshot.ownerPrincipalAttoRep, allowance: await sender.readContract({ ...fixture.token, functionName: 'allowance', args: [account.address, fixture.capital.address] }) }
 		}
 		try {
-			const queued = await refresh(wallet, settings, [], pool, securityPoolObservation(), queuedId)
-			await expect(executeSecurityPoolTakeover(wallet, settings, state, pool, queued.observation, queuedId, async () => true, { refresh, submit: submitCall })).rejects.toThrow('A target queued for reduction requires an existing receiver position')
-			expect(estimates).toHaveLength(0)
-			const sourceId = activeId
+			const sourceId = queuedId
 			const target = await refresh(wallet, settings, [], pool, securityPoolObservation(), sourceId)
 			state.securityPoolScopes = [target.observation.nextScope]
 			const source = await fixture.position(sourceId)
+			// A new receiver can take over a queued position without joining the queue.
+			expect(source.queued).toBe(true)
 			const extra = mode === 'batch' ? await fixture.position(37n) : undefined
 			if (extra !== undefined) {
 				await executeSecurityPoolBatch(wallet, settings, state, pool, target.observation, [37n, sourceId], async () => true, {
@@ -175,7 +173,7 @@ describe('security pool operator production gas execution', () => {
 			expect((await fixture.position(sourceId)).commitment).toBe(0n)
 			const receiver = await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [account.address] })
 			const repaired = await fixture.position(receiver.positionId)
-			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep + (extra?.rep ?? 0n), queued: source.queued })
+			expect(repaired).toMatchObject({ owner: account.address, rep: 100n * E + source.rep + (extra?.rep ?? 0n), queued: false })
 			expect(repaired.commitment + (await fixture.position(sourceId)).commitment).toBe(source.commitment + (extra?.commitment ?? 0n))
 			expect(state.pendingTransactions).toHaveLength(0)
 			expect(state.paused).toBe(false)
