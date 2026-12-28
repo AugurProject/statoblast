@@ -70,7 +70,7 @@
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
 					<dd>An owner’s authorized amount of collateral obligations. It earns a share of <a href="../explanation/fees.html#security-pool-fees">fees</a> while its owner’s REP backs all of it, or while no vault in the pool is fully backed, at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a>. Losses from a distressed position stay with its owner.</dd>
 					<dt id="commitment-reduction">Commitment reduction</dt>
-					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Earlier requests keep priority over later ones. A position with a queued reduction can take over another only if that one is queued too.</dd>
+					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Earlier requests keep priority over later ones. A position with a queued reduction cannot take over another.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
 					<dt id="vault-health">Vault health</dt>
