@@ -82,7 +82,9 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 	const listedUnreadableIds = directory.collection === 'downloaded' ? directory.unreadableIds : []
 	const unreadableIds = listedUnreadableIds.filter(id => matchesLocalSearch(directory.normalizedSearchText, [id]))
 	const listIsEmpty = entries.length === 0 && listedUnreadableIds.length === 0
-	const loadError = zoltarQuestionsError ?? getFailedPagesMessage(discovery.failedPageIndexes, discovery.totalCount)
+	const failedPagesMessage = getFailedPagesMessage(discovery.failedPageIndexes, discovery.totalCount)
+	// The latest error only says that questions could not be loaded; name the failed ones and keep its reason.
+	const loadError = failedPagesMessage === undefined ? zoltarQuestionsError : (zoltarQuestionsError?.replace(marketCopy.questionPageLoadError, failedPagesMessage) ?? failedPagesMessage)
 	// A reason that blocks every question (universe details or chain time unavailable) is stated once above the list.
 	const sharedForkReasonId = useId()
 	let sharedForkReason: string | undefined
@@ -167,7 +169,7 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 					<SectionBlock className='workflow-subsection' description={marketCopy.unreadableQuestionsDetail} title={marketCopy.unreadableQuestions} variant='embedded'>
 						<div className='entity-card-list'>
 							{unreadableIds.map(id => (
-								<EntityCard surface='flat' className='directory-record' badge={<Badge tone='warning'>{marketCopy.unreadableQuestionBadge}</Badge>} key={id} title={<IdentifierValue value={id} />} variant='compact' />
+								<EntityCard surface='flat' className='directory-record' key={id} title={<IdentifierValue value={id} />} variant='compact' />
 							))}
 						</div>
 					</SectionBlock>

@@ -320,7 +320,7 @@ describe('QuestionsView', () => {
 	})
 
 	/** Renders the browser over a registry whose pages load through `readPage`, recording every page it asks for. */
-	async function renderRegistry(readPage: (pageIndex: number) => MarketDetailsPage) {
+	async function renderRegistry(readPage: (pageIndex: number) => MarketDetailsPage, overrides: ViewOverrides = {}) {
 		const requests: number[] = []
 		const Harness = () => {
 			const [page, setPage] = useState<MarketDetailsPage>()
@@ -330,6 +330,7 @@ describe('QuestionsView', () => {
 					setPage(readPage(pageIndex))
 				},
 				zoltarQuestionPage: page,
+				...overrides,
 			})
 		}
 		const renderedComponent = await renderIntoDocument(<Harness />)
@@ -388,6 +389,21 @@ describe('QuestionsView', () => {
 		expect(requests).toEqual([0, 1])
 		expect(getRenderedQuestionTitles()).toEqual(['Numbered question 11', 'Numbered question 12'])
 		expect(document.body.textContent).toContain('Questions 1–10 could not be loaded.')
+	})
+
+	test('names the failed questions together with the reason of the latest failure', async () => {
+		const zoltarQuestionsError = 'Questions could not be loaded. Reason: The network RPC is busy.'
+		const { press } = await renderRegistry(
+			pageIndex => {
+				if (pageIndex > 0) throw new Error('Page read failed')
+				return registryPage(pageIndex)
+			},
+			{ zoltarQuestionsError },
+		)
+		await press('Show more')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded. Reason: The network RPC is busy.')
+		await press('Show more')
+		expect(document.body.textContent).toContain('Questions 11–20, 21–25 could not be loaded. Reason: The network RPC is busy.')
 	})
 
 	test('reads the last page again when retrying an earlier page shows that the registry grew', async () => {

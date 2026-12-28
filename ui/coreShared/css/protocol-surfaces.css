@@ -1733,9 +1733,11 @@ html:has(.global-transaction-dialog-nonblocking) {
 	font-size: 1rem;
 	overflow-wrap: anywhere;
 }
-/* The default max-content width would keep a full ID on one line past the edge of a narrow card. */
+/* The default max-content width would keep a full ID on one line past the edge of a narrow card. The margin offsets the control's padding so the ID lines up with other titles. */
 .directory-record .entity-card-copy .identifier-value.copyable {
 	width: auto;
+	max-width: calc(100% + 0.25rem);
+	margin-inline-start: -0.25rem;
 }
 .directory-record .entity-card-body > .detail {
 	margin: 0;
