@@ -248,6 +248,13 @@ describe('liquidator dashboard server', () => {
 		expect(mutationBody).not.toContain('rpc.example')
 	})
 
+	test('cleans a long alert even when only its removed end marks it as sensitive', async () => {
+		const server = startServer({ getState: () => ({ alerts: [{ message: `rpc rejected https://rpc.example/v3/url-key ${'word '.repeat(400)}password=hidden`, severity: 'warning' }] }) })
+		const body = await (await fetch(new URL('/api/state', server.url))).text()
+		expect(body).toContain('rpc rejected https://rpc.example')
+		expect(body).not.toContain('url-key')
+	})
+
 	test('answers state requests quickly while an endpoint error and the activity log hold long repetitive text', async () => {
 		const flood = `rpc rate limited ${'='.repeat(10_000)}`
 		const state = initialRuntimeState(false, undefined, 1)

@@ -55,6 +55,10 @@ const SECRET_TEXTS = [
 	'open "/home/LEAK1/LEAK2 LEAK3/LEAK4" failed',
 	"open 'LEAK1 LEAK2 LEAK3/LEAK4' failed",
 	'open "C:\\LEAK1 LEAK2\\LEAK3" failed',
+	'open "/home/LEAK1 LEAK2 LEAK3/" failed',
+	'open "C:\\Users\\LEAK1 LEAK2 LEAK3\\" failed',
+	"open '/srv/LEAK1 LEAK2 (LEAK3)' failed",
+	'open "LEAK1 LEAK2/LEAK3." failed',
 	'path=LEAK1/LEAK2',
 	'/home/LEAK1/LEAK2',
 ]

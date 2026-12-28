@@ -7,7 +7,7 @@ import { publicOperatorFailure } from '@zoltar/bot-shared/dashboard/public-failu
 import { logDashboardFailure, publicDashboardError } from '@zoltar/bot-shared/dashboard/public-error'
 import { getAddress, type Address } from '@zoltar/bot-shared/ethereum'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
-import { boundedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
+import { boundedErrorText, isShortenedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import { optionalRecord as record } from '@zoltar/bot-shared/infrastructure/json-validation'
 import type { PoolCatalogPage } from '../monitoring/pool-catalog.ts'
 import { PENDING_INTENT_MODE_CHANGE, PENDING_SIGNER_RECOVERY } from '#core/go-live-controls'
@@ -135,10 +135,9 @@ function publicAlert(value: unknown) {
 	const source = record(value)
 	if (source === undefined) return {}
 	const alert = publicFields(source, ['message', 'severity'])
-	// A connectivity alert repeats the error text of an RPC endpoint.
+	// A connectivity alert repeats the error text of an RPC endpoint. The removed part of a long one was not checked, so it is always cleaned.
 	const message = typeof source['message'] === 'string' ? boundedErrorText(source['message']) : undefined
-	if (message !== undefined) alert['message'] = message
-	if (message !== undefined && containsSensitiveOperatorDetail(message)) alert['message'] = publicOperatorFailure(message, 'An operator alert requires attention. Check protected bot logs for details.')
+	if (message !== undefined && (isShortenedErrorText(message) || containsSensitiveOperatorDetail(message))) alert['message'] = publicOperatorFailure(message, 'An operator alert requires attention. Check protected bot logs for details.')
 	return alert
 }
 

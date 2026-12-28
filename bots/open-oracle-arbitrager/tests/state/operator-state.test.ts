@@ -770,13 +770,17 @@ test('publishes a log of failed scans quickly when an endpoint answered with lon
 	expect(snapshot.operationLog.map(entry => entry.reason?.includes('rpc rate limited'))).toEqual([true, true, true, true, true])
 })
 
-test('bounds recorded warnings and errors without shortening informational text', () => {
+test('bounds every recorded text and withholds informational text that was shortened', () => {
 	const state = operatorStateFixture()
 	const details = '123456789, '.repeat(200)
 	const entry = { category: 'configuration', details, message: 'Approved universe selection saved', reason: undefined, reportId: undefined } as const
 	recordOperation(state, { ...entry, level: 'info' })
 	recordOperation(state, { ...entry, level: 'warning' })
-	expect(state.operationLog[1]?.details).toBe(details)
+	recordOperation(state, { ...entry, details: details.repeat(2), level: 'info' })
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	expect(snapshot.operationLog[2]?.details).toBe(details)
+	expect(snapshot.operationLog[0]?.details).toBeUndefined()
+	state.operationLog.shift()
 	expect(state.operationLog[0]?.details?.length).toBeLessThanOrEqual(1_500)
 	expect(state.operationLog[0]?.details).toEndWith('123456789, …')
 })

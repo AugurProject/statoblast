@@ -12,6 +12,7 @@ import type { ExecutorDeploymentRecoveryStatus } from '#state/executor-deploymen
 import type { ConnectivitySettings, EndpointCheck, NetworkName } from '@zoltar/bot-shared/monitoring/connectivity'
 import type { SubmissionSettings, SubmissionTargetResult } from '#execution/transaction-submission'
 import type { OpportunitySnapshot } from '#state/opportunity-snapshot'
+import { MAXIMUM_INFORMATION_LENGTH } from '#state/public-operation-value'
 import type { SettlementSnapshot } from '#state/settlement-store'
 import { parseExecutionRecord, type ExecutionRecord } from '#state/execution-record'
 import type { MarketPricePoint, TokenMarketSnapshot } from '#monitoring/market-monitor'
@@ -290,8 +291,8 @@ export type OperatorState = PollStatus & {
 }
 
 export function recordOperation(state: Pick<OperatorState, 'operationLog'>, entry: Omit<OperationEntry, 'timestamp'> & { timestamp?: string | undefined }) {
-	// Warnings and errors can carry text an endpoint chose. Informational text is the bot's own and is published only when all of it is safe.
-	const bounded = (text: string | undefined) => (text === undefined || entry.level === 'info' ? text : boundedErrorText(text))
+	// Any entry can carry text an endpoint chose, including the quote failures behind an informational skipped report.
+	const bounded = (text: string | undefined) => (text === undefined ? undefined : boundedErrorText(text, entry.level === 'info' ? MAXIMUM_INFORMATION_LENGTH : undefined))
 	state.operationLog = [{ ...entry, details: bounded(entry.details), reason: bounded(entry.reason), timestamp: entry.timestamp ?? new Date().toISOString() }, ...state.operationLog].slice(0, 500)
 }
 
