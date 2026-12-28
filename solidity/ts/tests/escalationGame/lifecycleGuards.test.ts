@@ -74,12 +74,12 @@ describe('Escalation Game: lifecycle and guards', () => {
 		await mockWindow.setTime(activation - 1n)
 		await depositOnOutcomeViaTestQuestionLedger(pool, client.account.address, QuestionOutcome.No, 2n * reportBond)
 		assert.strictEqual((await client.getBlock()).timestamp, activation)
-		// The deadline is the curve crossing of the median (Yes's opening stake), not a fresh response period.
+		// The deadline is the curve crossing of binding capital (Yes's opening stake), not a fresh response period.
 		const end = await readEscalationGameEndDate(client, game)
-		const median = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' })
+		const bindingCapital = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' })
 		const curveAt = (elapsed: bigint) => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'computeIterativeAttritionCostAttoRep', args: [elapsed] })
-		assert.ok((await curveAt(end - activation)) <= median)
-		assert.ok((await curveAt(end - activation + 1n)) > median)
+		assert.ok((await curveAt(end - activation)) <= bindingCapital)
+		assert.ok((await curveAt(end - activation + 1n)) > bindingCapital)
 		assert.ok(end >= activation + 86_400n)
 		assert.ok(end < activation + FRESH_FORK_RESPONSE_PERIOD)
 		const finalResolution = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getFinalQuestionResolution' })

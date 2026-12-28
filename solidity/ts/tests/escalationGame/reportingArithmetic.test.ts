@@ -17,23 +17,23 @@ beforeAll(async () => {
 	address = await deployContract(client, encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))
 	await node.setBaselineSnapshot()
 })
-test('ordinary resolution follows the median boundary on every small labeled balance vector', async () => {
+test('ordinary resolution follows the binding capital boundary on every small labeled balance vector', async () => {
 	for (const a of [0n, 1n, 2n, 7n, 37n])
 		for (const b of [0n, 1n, 2n, 7n, 37n])
 			for (const c of [0n, 1n, 2n, 7n, 37n]) {
 				const v = [a, b, c] as const,
-					sorted = [...v].sort((x, y) => Number(x - y)),
-					median = sorted[1]
-				if (median === undefined || sorted[2] === undefined) throw new Error('Missing outcome balance')
-				expect(await client.readContract({ abi: artifact.abi, address, functionName: 'medianBalanceAttoRep', args: [v] })).toBe(median)
-				for (const cost of new Set([0n, median > 0n ? median - 1n : 0n, median, median + 1n, sorted[2], sorted[2] + 1n])) {
+					sorted = [...v].sort((x, y) => Number(y - x)),
+					secondLargest = sorted[1]
+				if (secondLargest === undefined || sorted[0] === undefined) throw new Error('Missing outcome balance')
+				expect(await client.readContract({ abi: artifact.abi, address, functionName: 'secondLargestBalanceAttoRep', args: [v] })).toBe(secondLargest)
+				for (const cost of new Set([0n, secondLargest > 0n ? secondLargest - 1n : 0n, secondLargest, secondLargest + 1n, sorted[0], sorted[0] + 1n])) {
 					let expected = 3
-					if (cost > median) {
-						if (sorted[2] === 0n) expected = 0
-						else if (sorted[2] > median) expected = v.indexOf(sorted[2])
+					if (cost > secondLargest) {
+						if (sorted[0] === 0n) expected = 0
+						else if (sorted[0] > secondLargest) expected = v.indexOf(sorted[0])
 					}
 					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'resolveQuestion', args: [v, cost] })).toBe(BigInt(expected))
-					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'hasReachedNonDecision', args: [v, cost] })).toBe(median >= cost)
+					expect(await client.readContract({ abi: artifact.abi, address, functionName: 'hasReachedNonDecision', args: [v, cost] })).toBe(secondLargest >= cost)
 				}
 			}
 })
@@ -63,10 +63,10 @@ test('threshold decisions preserve full-width balances, equality, and zero thres
 		for (const b of [0n, 1n, maximum / 2n, maximum])
 			for (const c of [0n, 1n, maximum / 2n, maximum]) {
 				const balances = [a, b, c] as const
-				const sorted = [...balances].sort((left, right) => (left < right ? -1 : Number(left > right)))
-				const median = sorted[1]
-				if (median === undefined) throw new Error('Missing median balance')
-				expect(await client.readContract({ abi: artifact.abi, address, functionName: 'medianBalanceAttoRep', args: [balances] })).toBe(median)
+				const sorted = [...balances].sort((left, right) => (left > right ? -1 : Number(left < right)))
+				const secondLargest = sorted[1]
+				if (secondLargest === undefined) throw new Error('Missing second-largest balance')
+				expect(await client.readContract({ abi: artifact.abi, address, functionName: 'secondLargestBalanceAttoRep', args: [balances] })).toBe(secondLargest)
 				for (const threshold of new Set([0n, 1n, a, b, c, maximum])) {
 					const nonDecision = balances.filter(balance => balance >= threshold).length >= 2
 					const maximumBalance = balances.reduce((highest, balance) => (balance > highest ? balance : highest), 0n)
