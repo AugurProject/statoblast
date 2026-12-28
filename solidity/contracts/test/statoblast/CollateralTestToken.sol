@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-/// @dev Collateral fixture with configurable transfer tax, pause and blocklist controls.
+/// @dev Collateral fixture with configurable transfer tax, pause, blocklist and zero-approval controls.
 contract CollateralTestToken {
 	string public name = 'Test collateral';
 	string public symbol = 'TEST';
@@ -9,6 +9,7 @@ contract CollateralTestToken {
 	uint256 public feeBps;
 	bool public senderPays;
 	bool public paused;
+	bool public rejectsZeroApproval;
 	mapping(address => bool) public blocked;
 	uint256 public totalSupply;
 	mapping(address => uint256) public balanceOf;
@@ -36,7 +37,11 @@ contract CollateralTestToken {
 	function setBlocked(address account, bool value) external {
 		blocked[account] = value;
 	}
+	function setRejectsZeroApproval(bool value) external {
+		rejectsZeroApproval = value;
+	}
 	function approve(address spender, uint256 amount) external returns (bool) {
+		require(!rejectsZeroApproval || amount != 0, 'Zero approval rejected');
 		allowance[msg.sender][spender] = amount;
 		emit Approval(msg.sender, spender, amount);
 		return true;

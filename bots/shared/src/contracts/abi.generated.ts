@@ -5308,7 +5308,7 @@ export const securityPoolRuntimeIdentities = {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'59819': [
+			'59823': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },
@@ -5332,7 +5332,7 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x84940a02dacccb0c04030a0ad784156569699fa9603b84907a32d87a91ce7758', runtimeCodeLength: 15197, immutableReferences: {} },
-	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x9eafb4150ac592bcff46cafee0225e5fa67f27c042d131e49dd09bb90bf16bdb', runtimeCodeLength: 18773, immutableReferences: {} },
+	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x8afef9a8807af7cdcfa6f36be6bbdaff7cd7259c44cc92990157fd60cada5700', runtimeCodeLength: 18779, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
 		runtimeCodeHash: '0xef3385dad2ea12f0c80bc952904bcca3500db35644d767759935b9cbef6d0c86',
 		runtimeCodeLength: 17577,

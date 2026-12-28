@@ -524,7 +524,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	function _initializeChildSettlement(uint256 child, Branch storage branch, uint256 parentCash, uint256 raisedCollateral) private {
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
-		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
+		// Some tokens revert on a zero approval, which would block activation forever.
+		if (raisedCollateral != 0) securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
 		SecurityPoolCollateralCustody.ChildSettlement memory terms;
 		if (!_inheritsFixedAnswer(branch)) {
