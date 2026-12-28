@@ -22,13 +22,13 @@ export async function executeSecurityPoolBatch(
 	if (!settings.securityPoolPolicy.allowFundedTakeovers || !settings.runtime.execute) throw new Error('Funded security pool automation is disabled')
 	if (state.pendingTransactions.length !== 0) throw new Error('Pending recovery blocks security pool exposure changes')
 	const expectedEpoch = target.acceptedPriceEpoch
-	const expectedPrice = target.snapshot.ownerConservativePrice
+	const expectedPrice = target.snapshot.conservativePrice
 	const underwriterLedger = target.snapshot.underwriterLedger
 	const refresh = async (pinnedRepair?: SecurityPoolTakeover) => {
 		const { observation, totalPrincipal } = await execution.refresh(wallet, settings, state.securityPoolScopes, pool, target, ids)
 		const batch = securityPoolTakeoverBatch(observation, settings, totalPrincipal, await priceAllowed(observation), pinnedRepair)
 		if (batch === undefined || batch.legs.length !== ids.length || batch.legs.some((leg, index) => leg.positionId !== ids[index])) throw new SecurityPoolOpportunityExpired('Security pool batch composition changed')
-		if (observation.acceptedPriceEpoch !== expectedEpoch || observation.snapshot.ownerConservativePrice !== expectedPrice || observation.snapshot.underwriterLedger !== underwriterLedger) throw new SecurityPoolOpportunityExpired('Security pool batch ledger, price or epoch changed')
+		if (observation.acceptedPriceEpoch !== expectedEpoch || observation.snapshot.conservativePrice !== expectedPrice || observation.snapshot.underwriterLedger !== underwriterLedger) throw new SecurityPoolOpportunityExpired('Security pool batch ledger, price or epoch changed')
 		return batch
 	}
 	const { legs: plans, restorative } = await refresh()

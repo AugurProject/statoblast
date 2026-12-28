@@ -16,7 +16,6 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	const blocked = (reason: string) => ({ reason, preview: undefined })
 	if (state.aggregateAuction) return blocked(takeoverCopy.aggregateAuction)
 	if (position.commitment === 0n || sameAddress(state.sourceOwner, funder.address)) return blocked(copy.notTransferable)
-	if (state.reportPending) return blocked(copy.reportPending)
 	if (state.alreadyOpen) return blocked(copy.alreadyLiquidating)
 	if (position.liquidationStarted === 0n) return blocked(copy.noLiquidation)
 	const source = securityPoolTakeoverSource(pool, position, funder.address)
@@ -26,7 +25,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	if (fill.commitment === 0n) return blocked(takeoverCopy.wholeCommitmentRequired)
 	const principal = funder.rep + funder.freeAttoRep + fill.takeoverReward
 	const commitment = funder.commitment + fill.commitment
-	const required = requiredSecurityPoolCollateral({ ownerConservativePrice: pool.conservativePrice, securityMultiplierBps: pool.securityMultiplierBps, ownerAccount: funder }, commitment)
+	const required = requiredSecurityPoolCollateral({ conservativePrice: pool.conservativePrice, securityMultiplierBps: pool.securityMultiplierBps, ownerAccount: funder }, commitment)
 	const minimumReward = rewardFloor ?? securityPoolReportedRewardFloor(fill.takeoverReward)
 	let reason: string | undefined
 	if (minimumReward === 0n || minimumReward > fill.takeoverReward) reason = copy.minimumRewardError

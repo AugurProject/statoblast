@@ -38,8 +38,8 @@ function pendingReport({ settledAt, baseFee, validityWindow, stale = false, repo
 	}
 	const f = securityPoolClient({
 		recoveryAllowed: stale,
+		pendingReportId: 7n,
 		sponsorOperationReport: 7n,
-		reportOutcome: 0n,
 		reportCandidates: [ownerAddress, 10n, 101n],
 		baseFeePerGas: baseFee,
 		openOracle: targetAddress,
@@ -134,8 +134,8 @@ test('#1645 unpriced first-report WETH makes aggregate exposure unknown and bloc
 	const gameAbi = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
 	if (gameAbi === undefined || gameAbi.type !== 'function') throw new Error('Stored game ABI missing')
 	const f = securityPoolClient({
+		pendingReportId: 7n,
 		sponsorOperationReport: 7n,
-		reportOutcome: 0n,
 		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
@@ -164,8 +164,8 @@ test.each([0n, 99n])('#1631 counts live stakes once and excludes settled history
 	const gameAbi = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
 	if (gameAbi === undefined || gameAbi.type !== 'function') throw new Error('Stored game ABI missing')
 	const f = securityPoolClient({
+		pendingReportId: 7n,
 		sponsorOperationReport: 7n,
-		reportOutcome: 0n,
 		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,
@@ -179,29 +179,12 @@ test.each([0n, 99n])('#1631 counts live stakes once and excludes settled history
 	expect((await loadSponsoredOperationReport(f.client, f.observation.snapshot))?.reservedRep).toBe(settledAt === 0n ? 20n : 0n)
 })
 
-test.each([7n, 8n])('#1632 discovers older sponsored reports when report %s completes first', async completed => {
-	const gameAbi = openOracleAbi.find(item => item.type === 'function' && item.name === 'storedGame')
-	if (gameAbi === undefined || gameAbi.type !== 'function') throw new Error('Stored game ABI missing')
-	const f = securityPoolClient({
-		sponsorOperationReport: 8n,
-		reportOutcome: ([id]: readonly bigint[]) => (id === completed ? 1n : 0n),
-		reportCandidates: [ownerAddress, 10n, 101n],
-		openOracle: targetAddress,
-		reportCallback,
-		reportLogs: [7n, 8n].map(reportId => ({ args: { reportId, sponsor: ownerAddress } })),
-		storedGame: decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n, 20n, ownerAddress, 1n, 0n, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 1n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) }),
-		storedHelper: Object.assign([securityPoolAddress, 0n, 0n] as const, { creator: securityPoolAddress, blockTimestamp: 0n, blockNumber: 0n }),
-		tokenHolder: 1n,
-		priceValidityWindowSeconds: 10000n,
-	})
-	f.observation.snapshot.acceptedPrice = 0n
-	const cursor = { nextBlock: 0n, reportIds: Array<bigint>() }
-	expect((await loadSponsoredOperationReport(f.client, f.observation.snapshot, cursor))?.id).toBe(completed === 7n ? 8n : 7n)
-	f.values['reportLogs'] = []
-	expect((await loadSponsoredOperationReport(f.client, f.observation.snapshot, cursor))?.id).toBe(completed === 7n ? 8n : 7n)
-	f.values['reportLogs'] = [7n, 8n].map(reportId => ({ args: { reportId, sponsor: ownerAddress } }))
-	f.values['reportOutcome'] = 0n
-	expect((await loadSponsoredOperationReport(f.client, f.observation.snapshot))?.reservedRep).toBe(40n)
+test.each([
+	{ name: 'nothing is pending', values: { pendingReportId: 0n } },
+	{ name: 'another sponsor’s report is pending', values: { pendingReportId: 7n, reportCandidates: [targetAddress, 10n, 101n] } },
+])('the signer has no sponsored report when $name', async ({ values }) => {
+	const f = securityPoolClient({ sponsorOperationReport: 7n, ...values })
+	expect(await loadSponsoredOperationReport(f.client, f.observation.snapshot)).toBeUndefined()
 })
 
 test('the sponsor’s withdrawable OpenOracle balance reserves nothing and keeps unpriced exposure known', async () => {
@@ -210,8 +193,8 @@ test('the sponsor’s withdrawable OpenOracle balance reserves nothing and keeps
 	// A disputer replaced the sponsor as current reporter, so the dispute proceeds are in the sponsor's OpenOracle balance.
 	const game = (reporter: typeof ownerAddress) => decodeFunctionResult({ abi: openOracleAbi, functionName: 'storedGame', data: encodeAbiParameters(gameAbi.outputs, [10n, 20n, reporter, 1n, 0n, ownerAddress, 0n, 480n, 0n, zeroAddress, 101n, targetAddress, 2n, 0n, 0n, 100n, reportCallback, 7_000_000n, 0n, 1n]) })
 	const f = securityPoolClient({
+		pendingReportId: 7n,
 		sponsorOperationReport: 7n,
-		reportOutcome: 0n,
 		reportCandidates: [ownerAddress, 10n, 101n],
 		openOracle: targetAddress,
 		reportCallback,

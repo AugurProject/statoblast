@@ -166,8 +166,7 @@ export async function discoverPools({
 			initialReportPriorityFeeAttoEthPerGas: initialReportPriorityFeeAttoEthPerGas.toString(),
 			settlementCallbackGasLimit: settlementCallbackGasLimit.toString(),
 		}
-		const retainedReportIds = (context.indexedReports ?? []).filter(report => report.token2.toLowerCase() === repToken.toLowerCase() && report.settlementTimestamp === '0').map(report => BigInt(report.reportId))
-		const priceFeedSnapshot = await discoverPoolPriceFeed(client, coordinator, blockNumber, oracleRequestFunding, anchorBaseFeePerGas, pendingReportId, retainedReportIds)
+		const priceFeedSnapshot = await discoverPoolPriceFeed(client, coordinator, blockNumber, oracleRequestFunding, anchorBaseFeePerGas, pendingReportId)
 		const universe = authenticatedUniverse
 		assertCanonicalPoolGraph({
 			configuredFactory: deployments.securityPoolFactory,

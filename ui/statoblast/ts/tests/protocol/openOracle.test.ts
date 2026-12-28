@@ -4,7 +4,7 @@ import { transactionSteps } from '@zoltar/ui-core-shared/transactions/transactio
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from 'bun:test'
-import { createWalletClient, custom, publicActions, encodeAbiParameters, encodeEventTopics, parseAbiParameters, decodeFunctionData, parseAbi, getAddress, toHex, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { createWalletClient, custom, publicActions, encodeAbiParameters, encodeEventTopics, parseAbiParameters, decodeFunctionData, getAddress, toHex, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, hashOpenOracleStatePreimage, OPEN_ORACLE_FLAG_STORE_ALL, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_TIME_TYPE, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { createOpenOracleReportInstance, disputeOracleReport, getOpenOracleSettleGasLimit, loadOpenOracleReportDetails, loadOpenOracleWithdrawableBalances, loadOpenOracleReportSummaries, settleOracleReport, withdrawOpenOracleBalance } from '@zoltar/ui-statoblast-shared/protocol/openOracle.js'
 import { getOpenOracleAddress } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
@@ -473,8 +473,8 @@ describe('openOracle protocol client', () => {
 		)
 
 	const settlementOutcomes = {
-		accepted: { eventName: 'PriceReported', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [123n, 11n]), expected: { status: 'accepted' } },
-		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,uint256,uint256'), [3, 0n, 0n, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
+		accepted: { eventName: 'PriceReported', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [123n, 11n]), expected: { status: 'accepted', price: 123n } },
+		rejected: { eventName: 'PriceReportRejected', data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [3, 0n, 0n]), expected: { status: 'rejected', reason: 'Report uneconomic' } },
 		deferred: { eventName: 'PriceReportDeferred', data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [34n, 33n]), expected: { status: 'deferred', maxSettlementBaseFee: 33n } },
 	} as const
 	for (const status of ['accepted', 'rejected', 'deferred'] as const) {
@@ -492,20 +492,15 @@ describe('openOracle protocol client', () => {
 	}
 
 	for (const registered of [true, false]) {
-		test(`settlement requires the registered feed for candidate and canonical receipt evidence: ${registered}`, async () => {
+		test(`settlement requires the registered feed for receipt evidence: ${registered}`, async () => {
 			const preimage = createOpenOraclePreimage(7n)
 			const feedAddress = alternateQuestionLedgerAddress
 			preimage.game.callbackContract = reportRelayAddress
-			const abi = parseAbi(['event PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)', 'event PriceCandidateAccepted(uint256 indexed reportId, uint256 candidatePrice, uint256 canonicalPrice, uint256 observationTimestamp, bool canonicalUpdated)'])
-			const makeCandidateLog = (address: Address, reportId: bigint, amount: bigint) => ({
-				address,
-				data: encodeAbiParameters(parseAbiParameters('uint256,uint256,uint256,bool'), [amount, 100n, 11n, false]),
-				topics: encodedLogTopics({ abi, eventName: 'PriceCandidateAccepted', args: { reportId } }),
-			})
-			const reported = { address: feedAddress, data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [100n, 11n]), topics: encodedLogTopics({ abi, eventName: 'PriceReported', args: { reportId: 7n } }) }
-			const logs = [makeCandidateLog(token1Address, 7n, 900n), makeCandidateLog(feedAddress, 8n, 800n), reported, makeCandidateLog(feedAddress, 7n, 200n)]
+			const abi = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi
+			const reported = (address: Address, reportId: bigint, price: bigint) => ({ address, data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [price, 11n]), topics: encodedLogTopics({ abi, eventName: 'PriceReported', args: { reportId } }) })
+			const logs = [reported(token1Address, 7n, 900n), reported(feedAddress, 8n, 800n), reported(feedAddress, 7n, 200n)]
 			const client = { ...createMockWriteClient(() => {}), multicall: verifiedSettlementFeed(preimage, feedAddress, registered), waitForTransactionReceipt: async () => ({ status: 'success' as const, logs }) }
-			expect((await settleOracleReport(client, getOpenOracleAddress(), 7n, preimage)).priceSettlement).toEqual(registered ? { status: 'accepted', candidate: { candidatePrice: 200n, canonicalPrice: 100n, observationTimestamp: 11n, canonicalUpdated: false } } : undefined)
+			expect((await settleOracleReport(client, getOpenOracleAddress(), 7n, preimage)).priceSettlement).toEqual(registered ? { status: 'accepted', price: 200n } : undefined)
 		})
 	}
 
@@ -515,7 +510,7 @@ describe('openOracle protocol client', () => {
 		const abi = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi
 		const rejection = {
 			address: vaultAddress,
-			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256,uint256,uint256'), [6, 0n, 0n, 0n, 0n]),
+			data: encodeAbiParameters(parseAbiParameters('uint8,uint256,uint256'), [5, 0n, 0n]),
 			topics: encodedLogTopics({ abi, eventName: 'PriceReportRejected', args: { reportId: 7n } }),
 		}
 		const client = {

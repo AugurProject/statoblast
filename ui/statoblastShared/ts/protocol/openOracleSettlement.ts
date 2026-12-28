@@ -115,21 +115,16 @@ export async function isFeedAuthenticatedReport(client: Pick<ReadClient, 'multic
 }
 
 export function getOpenOraclePriceSettlement(receipt: Partial<Pick<TransactionReceipt, 'logs'>>, priceSource: Address, reportId: bigint): OpenOraclePriceSettlement | undefined {
-	let canonicalPriceReported = false
 	for (const log of receipt.logs ?? []) {
 		if (!sameAddress(log.address, priceSource)) continue
 		try {
 			const decoded = decodeEventLog({ abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, data: log.data, topics: log.topics })
 			if (decoded.eventName === 'PriceReportRejected' && decoded.args.reportId === reportId) return { status: 'rejected', reason: priceReportRejectionReason(decoded.args.reason) }
 			if (decoded.eventName === 'PriceReportDeferred' && decoded.args.reportId === reportId) return { status: 'deferred', maxSettlementBaseFee: decoded.args.maxSettlementBaseFee }
-			if (decoded.eventName === 'PriceCandidateAccepted' && decoded.args.reportId === reportId) {
-				const { candidatePrice, canonicalPrice, observationTimestamp, canonicalUpdated } = decoded.args
-				return { status: 'accepted', candidate: { candidatePrice, canonicalPrice, observationTimestamp, canonicalUpdated } }
-			}
-			if (decoded.eventName === 'PriceReported' && decoded.args.reportId === reportId) canonicalPriceReported = true
+			if (decoded.eventName === 'PriceReported' && decoded.args.reportId === reportId) return { status: 'accepted', price: decoded.args.price }
 		} catch (error) {
 			if (!isIgnorableLogDecodeError(error)) throw error
 		}
 	}
-	return canonicalPriceReported ? { status: 'accepted' } : undefined
+	return undefined
 }

@@ -1,5 +1,5 @@
 import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
-import { loadReportAccount, loadSponsoredOperationReport, type SponsoredReportCursor } from './security-pool-report.ts'
+import { loadReportAccount, loadSponsoredOperationReport } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
 import { loadSecurityPoolCheckpoint, projectHoldingFees, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
@@ -42,7 +42,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
-export type SecurityPoolScope = SecurityPoolSelection & { sponsoredReports?: SponsoredReportCursor; nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
+export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
 export type SecurityPoolPosition = {
 	id: bigint
 	auctionTarget?: SecurityPoolAuctionTarget
@@ -226,15 +226,14 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		const projection = await projectHoldingFees(client, snapshot, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
 		if (projection) holdingFees.projection = projection
 	}
+	const hasPriceFeed = snapshot.priceFeed !== zeroAddress
+	const pendingOperationReport = hasPriceFeed ? await loadSponsoredOperationReport(client, snapshot) : undefined
+	const reportAccount = hasPriceFeed ? await loadReportAccount(client, snapshot, settings.deployment.weth) : undefined
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error('Security pool snapshot changed during discovery')
-	const reportCursor = { ...(scope.sponsoredReports ?? { nextBlock: 0n, reportIds: [] }) }
-	const pendingOperationReport = snapshot.priceFeed === zeroAddress ? undefined : await loadSponsoredOperationReport(client, snapshot, reportCursor)
-	const sponsored = reportCursor.blockHash !== undefined
-	if (sponsored) page.nextScope.sponsoredReports = reportCursor
 	return {
 		...(chosenChildUniverseId === undefined ? {} : { chosenChildUniverseId }),
 		pendingOperationReport,
-		...(sponsored ? { reportAccount: await loadReportAccount(client, snapshot, settings.deployment.weth) } : {}),
+		reportAccount,
 		pendingAuction: pending.pendingAuction,
 		managedPrincipalAttoRep: (pendingOperationReport?.reservedRep ?? 0n) + snapshot.ownerPrincipalAttoRep + pending.pendingPrincipal,
 		managedCommitmentRawCollateral: snapshot.ownerCommitmentRawCollateral + pending.pendingCommitment,

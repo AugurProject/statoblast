@@ -344,7 +344,7 @@ describe('security pool collateral repair auction SDK', () => {
 			ownerAccount: [unit, 0n, 12_000n, 9n],
 			liquidationStarted: 0n,
 			ownerCollateral: [pledged + unit, unit, 0n],
-			ownerConservativePrice: 2n * unit + 1n,
+			conservativePrice: 2n * unit + 1n,
 			isPriceValid: true,
 		}
 		const source = fixture(isolated, { finalized: true })

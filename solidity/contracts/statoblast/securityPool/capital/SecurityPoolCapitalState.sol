@@ -11,7 +11,6 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { Zoltar } from '../../../Zoltar.sol';
-import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 
 /// @dev Exact shared storage for the custody ledger and its delegates.
 /// Under delegatecall the delegates read their bindings from the clone's code; only the
@@ -80,17 +79,11 @@ abstract contract SecurityPoolCapitalState {
 		uint64 reductionOrder;
 	}
 
-	struct FundingPrice {
-		uint256 floor;
-		uint256 epoch;
-	}
-
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids
 	/// not yet claimed; an owner cannot export a fork choice while any remain.
 	/// It shares `forkChoiceExported`'s slot.
 	struct OwnerState {
 		Owner account;
-		FundingPrice fundingPrice;
 		bool forkChoiceExported;
 		uint64 unclaimedRepairAuctionBids;
 	}
@@ -143,12 +136,6 @@ abstract contract SecurityPoolCapitalState {
 		return block.timestamp < priceValidUntil;
 	}
 
-	/// @notice A funded growth proof keeps its collateral floor until a newer
-	/// canonical report covers the enlarged security pool. No owner scan is needed.
-	function ownerConservativePrice(address owner) public view returns (uint256) {
-		return owners[owner].fundingPrice.epoch == acceptedPriceEpoch ? Math.max(conservativePrice, owners[owner].fundingPrice.floor) : conservativePrice;
-	}
-
 	struct UnclaimedAuctionPosition {
 		ISecurityPoolRepairAuctionCapital adapter;
 		uint96 positionId;
@@ -167,20 +154,6 @@ abstract contract SecurityPoolCapitalState {
 	}
 
 	UnclaimedAuctionPosition public unclaimedAuctionPosition;
-
-	/// @dev The report behind one index observation. `order` holds the time its evidence first
-	/// became eligible above its report id. `claimedOrder` is the order of an earlier report that took over the
-	/// observation's reporter fee, or zero.
-	struct ObservationEvidence {
-		uint256 order;
-		uint256 price;
-		uint256 claimedOrder;
-	}
-
-	/// @dev Bounds the gas of one claim. Each further copy costs its sponsor another funded and settled report.
-	uint256 internal constant MAXIMUM_REASSIGNED_OBSERVATIONS = 8;
-	mapping(uint64 epoch => ObservationEvidence) internal observationEvidence;
-	event ReporterFeeReassigned(uint256 indexed reportId, uint64 indexed epoch, address indexed reporter);
 
 	/// A distressed bid cannot merge with unrelated principal. It remains
 	/// outstanding for fork export until a repeat claim settles its own leaf.

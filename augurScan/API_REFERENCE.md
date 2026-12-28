@@ -178,7 +178,7 @@ Risk endpoints return block-tagged snapshot evidence with availability, protocol
 
 ### Report detail
 
-Each report-detail round contains `comparison.state`, the previous round/block identity when available, and a sorted `changes` array. Every change identifies its dotted field path, `added|changed|removed` kind, and the available `before`/`after` values. The comparison baseline is the next older canonical evidence row, including across a page boundary. `data.coordinatorDecisions` is a separate page: follow its `nextCursor` as `decisionCursor` without advancing the report-round cursor. It lists the shared price feed's `PriceRequested`, `ReportFundingAssigned`, `PriceReported`, `PriceCandidateAccepted`, `PriceReportRejected`, `PriceReportDeferred`, and `PendingReportRecovered` for the report. `PriceCandidateAccepted` carries the report’s own `candidatePrice`, the feed’s `canonicalPrice`, the `observationTimestamp` in Unix seconds, and whether `canonicalUpdated`. A second accepted report at the same timestamp can have a different candidate price and leave the canonical price unchanged. `PriceReported.price` is the feed’s canonical price and is the source of canonical price history. Historical `PriceReported` evidence alone does not establish the candidate’s price. Both price fields use the feed’s raw attoREP-per-collateral-unit price scaled by 1e18.
+Each report-detail round contains `comparison.state`, the previous round/block identity when available, and a sorted `changes` array. Every change identifies its dotted field path, `added|changed|removed` kind, and the available `before`/`after` values. The comparison baseline is the next older canonical evidence row, including across a page boundary. `data.coordinatorDecisions` is a separate page: follow its `nextCursor` as `decisionCursor` without advancing the report-round cursor. It lists the shared price feed's `PriceRequested`, `ReportFundingAssigned`, `PriceReported`, `PriceReportRejected`, `PriceReportDeferred`, and `PendingReportRecovered` for the report. `PriceReported.price` is the accepted report’s price, which becomes the feed’s canonical price, and is the source of canonical price history. It uses the feed’s raw attoREP-per-collateral-unit price scaled by 1e18.
 
 ### Capital positions and liquidations
 
@@ -408,7 +408,7 @@ Pool history returns:
 
 - `market`: the latest indexed Augur pair at the range end, when present, with its identity and fee
 - `ammPrices`: the selected pair’s exact YES/NO reserves and complementary conditional spot prices
-- `repCollateralPrices`: canonical feed prices (`rep_per_collateral_scaled` divided by 10^(36 − collateral decimals) gives REP per collateral token) after accepted reports, each with the triggering report ID and the canonical observation time. An equal-time report can leave the canonical price unchanged.
+- `repCollateralPrices`: canonical feed prices (`rep_per_collateral_scaled` divided by 10^(36 − collateral decimals) gives REP per collateral token) after accepted reports, each with the triggering report ID and the canonical observation time. Every accepted report sets the canonical price.
 - `uniswapRepPrices`: venue-attributed REP/WETH, REP/USDC, or REP/native-ETH spot observations (`rep_per_quote_1e18` divided by 10^18 gives REP per quote token) and raw liquidity evidence
 - `openOracleHistory`: coordinator-linked OpenOracle lifecycle evidence
 

@@ -60,7 +60,6 @@ contract SecurityPoolCapitalLens {
 		uint256 principal;
 		uint256 commitment;
 		uint256 withdrawable;
-		uint256 ownerConservativePrice;
 		uint256 accruedFeesRawCollateral;
 		bool forkChoiceExported;
 		uint256 unclaimedRepairAuctionBids;
@@ -120,7 +119,6 @@ contract SecurityPoolCapitalLens {
 		result.account = host.ownerAccount(holder);
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		result.position = index.accountOf(result.account.positionId);
-		result.ownerConservativePrice = host.ownerConservativePrice(holder);
 		if (result.account.positionId != 0) {
 			(result.liquidationStarted, result.takeoverRewardPaidAttoRep) = index.liquidationStatus(result.account.positionId);
 			if (result.liquidationStarted != 0) result.liquidationElapsed = block.timestamp - result.liquidationStarted;
@@ -140,7 +138,7 @@ contract SecurityPoolCapitalLens {
 			withdrawalCommitment = position.targetCommitment;
 			queued = false;
 		}
-		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, result.ownerConservativePrice, host.securityMultiplierBps(), target), _bufferedRep(host, index, position.rep, withdrawalCommitment, queued));
+		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, host.conservativePrice(), host.securityMultiplierBps(), target), _bufferedRep(host, index, position.rep, withdrawalCommitment, queued));
 		if (position.rep > required) result.withdrawable += position.rep - required;
 	}
 	/// @dev Pledge that must stay so a withdrawal leaves the safety buffer; see the ledger's withdrawPrincipal. An owner may

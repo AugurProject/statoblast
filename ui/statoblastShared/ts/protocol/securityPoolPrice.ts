@@ -37,16 +37,7 @@ const priceReportedEvent = {
 		{ type: 'uint256', name: 'lastSettlementTimestamp' },
 	],
 } as const
-const capitalPriceAcceptedEvent = {
-	type: 'event',
-	name: 'CapitalPriceAccepted',
-	inputs: [
-		{ type: 'uint256', name: 'price' },
-		{ type: 'uint48', name: 'validUntil' },
-	],
-} as const
 const priceReportedTopic = toEventSelector(priceReportedEvent)
-const capitalPriceAcceptedTopic = toEventSelector(capitalPriceAcceptedEvent)
 export async function loadSecurityPoolBranchPrice(client: ReadClient, securityPool: Address, owner: Address, universeId: bigint) {
 	const snapshot = await loadSecurityPoolPriceSnapshot({ client: { ...securityPoolReadClient(client), getBalance: parameters => client.getBalance(parameters) }, securityPool, owner, universeId })
 	const infrastructure = getInfraContractAddresses()
@@ -284,25 +275,14 @@ export function submittedSecurityPoolPriceReport(receipt: Pick<TransactionReceip
 	return undefined
 }
 
-/** Equal-time accepted candidates also emit PriceReported. Only a matching preceding ledger checkpoint proves canonical acceptance. */
-export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address, underwriterLedger: Address, validitySeconds: bigint) {
-	let checkpoint: { price: bigint; validUntil: bigint } | undefined
-	let accepted: { reportId: bigint; price: bigint; observedAt: bigint } | undefined
+/** The report this receipt's settlement or recovery made the feed's accepted price. */
+export function acceptedSecurityPoolPriceReport(receipt: Pick<TransactionReceipt, 'logs'>, feed: Address) {
 	for (const log of receipt.logs) {
-		if (log.removed) continue
-		const address = getAddress(log.address)
-		if (address === getAddress(underwriterLedger) && log.topics[0] === capitalPriceAcceptedTopic) {
-			const decoded = decodeEventLog({ abi: [capitalPriceAcceptedEvent] as const, data: log.data, topics: log.topics })
-			checkpoint = { price: decoded.args.price, validUntil: BigInt(decoded.args.validUntil) }
-		}
-		if (address === getAddress(feed) && log.topics[0] === priceReportedTopic) {
-			const decoded = decodeEventLog({ abi: [priceReportedEvent] as const, data: log.data, topics: log.topics })
-			const { reportId, price, lastSettlementTimestamp: observedAt } = decoded.args
-			if (checkpoint !== undefined && checkpoint.price === price && checkpoint.validUntil === observedAt + validitySeconds) accepted = { reportId, price, observedAt }
-			checkpoint = undefined
-		}
+		if (log.removed || getAddress(log.address) !== getAddress(feed) || log.topics[0] !== priceReportedTopic) continue
+		const { reportId, price, lastSettlementTimestamp: observedAt } = decodeEventLog({ abi: [priceReportedEvent] as const, data: log.data, topics: log.topics }).args
+		return { reportId, price, observedAt }
 	}
-	return accepted
+	return undefined
 }
 
 export function acceptedSecurityPoolPriceCache(profile: NetworkProfile, pool: Address, universeId: bigint) {

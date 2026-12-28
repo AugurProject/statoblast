@@ -4,8 +4,8 @@ import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps, type S
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
-export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
-	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
+export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, targetHealthFactorBps?: bigint) {
+	const price = snapshot.conservativePrice
 	const health = targetHealthFactorBps ?? (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const value = ceilDivide(commitment * price, 10n ** 18n)
 	const backing = ceilDivide(value * snapshot.securityMultiplierBps, 10_000n)
@@ -13,8 +13,8 @@ export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapita
 }
 
 /** Reverse the contract's nested upward rounding, preserving the exact maximum. */
-export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>, health: bigint | undefined, proofPrice?: bigint) {
-	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
+export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>, health: bigint | undefined) {
+	const price = snapshot.conservativePrice
 	if (health === undefined || health < minimumSecurityPoolHealthFactorBps || health >= 1n << 256n || price <= 0n || snapshot.securityMultiplierBps <= 0n) return undefined
 	const backing = (snapshot.ownerPrincipalAttoRep * 10_000n) / health
 	const value = (backing * 10_000n) / snapshot.securityMultiplierBps
@@ -30,7 +30,7 @@ export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, healt
 	if (health <= saved || snapshot.ownerCommitmentRawCollateral === 0n) return undefined
 	if (!snapshot.priceValid) return copy.healthNeedsCurrentPrice
 	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, undefined, health)) return copy.healthNeedsMoreRep
+	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, health)) return copy.healthNeedsMoreRep
 	return undefined
 }
 
@@ -53,7 +53,7 @@ export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id
 	return undefined
 }
 
-export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint | undefined, proofPrice?: bigint) {
+export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint | undefined) {
 	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.newCommitmentsClosed
 	if (!snapshot.priceValid) return newPriceRequired
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
@@ -63,8 +63,8 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	if (active !== undefined && active.batch !== 0n) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
-	if (proofPrice === undefined && (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral)) return capital.priceForLargerCommitment
-	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment, proofPrice)) return copy.commitmentBelowHealthTarget
+	if (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral) return capital.priceForLargerCommitment
+	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment)) return copy.commitmentBelowHealthTarget
 	return undefined
 }
 
@@ -81,7 +81,7 @@ export function withdrawableAfterChange(snapshot: SecurityPoolCapitalSnapshot, c
 	let retained = commitment
 	if (snapshot.demandRawCollateral === 0n) retained = 0n
 	else if (spare > 0n) retained = contribution > spare ? contribution - spare : 0n
-	const buffered = requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: price }, retained, undefined, minimumSecurityPoolHealthFactorBps)
+	const buffered = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, retained, minimumSecurityPoolHealthFactorBps)
 	const kept = buffered > required ? buffered : required
 	return principal > kept ? principal - kept : 0n
 }
@@ -107,7 +107,7 @@ type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securit
 function recoveryRep(snapshot: RecoverySnapshot) {
 	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
 	if (position?.liquidationTerms === undefined) return undefined
-	const required = requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: position.liquidationTerms[1] }, position.commitment, undefined, minimumSecurityPoolHealthFactorBps)
+	const required = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: position.liquidationTerms[1] }, position.commitment, minimumSecurityPoolHealthFactorBps)
 	return required > position.rep ? required - position.rep : 0n
 }
 

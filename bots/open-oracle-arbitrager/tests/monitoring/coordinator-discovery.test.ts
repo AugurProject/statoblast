@@ -106,7 +106,7 @@ const reports = [
 	{ reportId: 7n, creator: feed },
 ]
 
-test('discovers every concurrent report without reading question registries', async () => {
+test('authenticates each watched report of a feed without reading question registries', async () => {
 	const client = reader({ sharedFeed: true, registryCount: 10_001n })
 	const policies = await discoverCoordinatorPolicies([client.client], await configuration(), 10n, hash, [], reports)
 	expect(policies.map(policy => policy.coordinator)).toEqual([feed])

@@ -30,7 +30,6 @@ export function capitalSnapshot(overrides: Partial<SecurityPoolAccountSnapshot> 
 		acceptedPrice: 2n * unit,
 		conservativePrice: 2n * unit,
 		liquidationPrice: 2n * unit,
-		ownerConservativePrice: 2n * unit,
 		oracleExposureLimitRawCollateral: 100n * unit,
 		securityMultiplierBps: 10_500n,
 		priceValidUntil: 2_000n,

@@ -67,7 +67,6 @@ export function projectReportedPool(observation: SecurityPoolObservation, report
 			acceptedPrice: reported.price,
 			conservativePrice,
 			liquidationPrice,
-			ownerConservativePrice: conservativePrice,
 			priceValid: true,
 			priceValidUntil: reported.validUntil,
 			demandRawCollateral,

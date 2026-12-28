@@ -54,7 +54,7 @@ function depositCandidates(snapshot: EcosystemSnapshot, options: PlanningOptions
 		.map(capital => {
 			// Automatic deposits should fund at least one commitment. Explicit top-ups may be smaller.
 			const ceil = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
-			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.ownerConservativePrice), ONE_TOKEN)
+			const base = ceil(amount(capital.minimumCommitmentRawCollateral) * amount(capital.conservativePrice), ONE_TOKEN)
 			const secured = ceil(base * amount(capital.securityMultiplierBps), 10_000n)
 			const required = ceil(secured * (amount(capital.targetHealthFactorBps) || 10_000n), 10_000n)
 			const minimum = options.operationInputs?.['amount'] !== undefined || required === 0n ? 1n : required
@@ -202,7 +202,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 
 /** Invert the contract's three ceil divisions with floors, preserving its rounding. */
 function affordableCommitment(capital: SecurityPoolCapitalSnapshot, health: bigint, principal = amount(capital.principalAttoRep)) {
-	const price = amount(capital.ownerConservativePrice)
+	const price = amount(capital.conservativePrice)
 	const multiplier = amount(capital.securityMultiplierBps)
 	if (price === 0n || multiplier === 0n) return 0n
 	return (((((principal * 10_000n) / health) * 10_000n) / multiplier) * 10n ** 18n) / price

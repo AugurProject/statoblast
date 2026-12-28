@@ -39,7 +39,6 @@ const abi = [
 		'function withdrawPrincipal(uint256 amount,address recipient)',
 		'function setHealthTarget(uint256 targetHealthFactorBps)',
 		'function setCommitment(uint256 commitment) returns (uint96)',
-		'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 		'function tryExecuteReduction(uint96 id)',
 		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
@@ -112,7 +111,6 @@ export type SecurityPoolCapitalSnapshot = {
 	acceptedPrice: bigint
 	conservativePrice: bigint
 	liquidationPrice: bigint
-	ownerConservativePrice: bigint
 	oracleExposureLimitRawCollateral: bigint
 	securityMultiplierBps: bigint
 	priceValidUntil: bigint
@@ -239,11 +237,10 @@ export function buildSecurityPoolCapitalDepositAndSetHealthRequest(parameters: C
 /**
  * Sets the owner's whole commitment. Raising or keeping it applies at once. Lowering can remove unbacked commitment
  * immediately at a fresh price when it meets the economic minimum and capacity permits; a smaller deficit queues the
- * whole reduction, for partial and full exits alike. A report id prices growth only.
+ * whole reduction, for partial and full exits alike.
  */
-export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: CapitalRequest & { commitment: bigint; reportId?: bigint }) {
-	const commitment = decodeUint(parameters.commitment, 'Commitment')
-	return parameters.reportId === undefined ? request(parameters, 'setCommitment', [commitment]) : request(parameters, 'setCommitmentWithReport', [decodeUint(parameters.reportId, 'Report ID'), positive(commitment, 'Commitment')])
+export function buildSecurityPoolCapitalSetCommitmentRequest(parameters: CapitalRequest & { commitment: bigint }) {
+	return request(parameters, 'setCommitment', [decodeUint(parameters.commitment, 'Commitment')])
 }
 export function buildSecurityPoolCapitalTryExecuteReductionRequest(parameters: CapitalRequest & { positionId: bigint }) {
 	return request(parameters, 'tryExecuteReduction', [positive(decodeUint(parameters.positionId, 'Position ID', 96), 'Position ID')])
@@ -395,22 +392,20 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	let principal: unknown = 0n
 	let commitment: unknown = 0n
 	let withdrawable: unknown = 0n
-	let ownerPrice: unknown = 0n
 	let exported: unknown = false
 	let unclaimedBids: unknown = 0n
 	const positions: SecurityPoolCapitalPosition[] = []
 	let accruedFeesRawCollateral = 0n
 	if (owner !== undefined) {
-		const [ownerValue, position, deposited, pledged, allowance, ownerFloor, creditedFees, isExported, unclaimed, started, elapsed, paid, reduction] = decodeFields(
+		const [ownerValue, position, deposited, pledged, allowance, creditedFees, isExported, unclaimed, started, elapsed, paid, reduction] = decodeFields(
 			ownerStateValue,
-			['account', 'position', 'principal', 'commitment', 'withdrawable', 'ownerConservativePrice', 'accruedFeesRawCollateral', 'forkChoiceExported', 'unclaimedRepairAuctionBids', 'liquidationStarted', 'liquidationElapsed', 'takeoverRewardPaidAttoRep', 'reduction'],
+			['account', 'position', 'principal', 'commitment', 'withdrawable', 'accruedFeesRawCollateral', 'forkChoiceExported', 'unclaimedRepairAuctionBids', 'liquidationStarted', 'liquidationElapsed', 'takeoverRewardPaidAttoRep', 'reduction'],
 			'Invalid capital owner snapshot.',
 		)
 		account = ownerAccount(ownerValue)
 		principal = deposited
 		commitment = pledged
 		withdrawable = allowance
-		ownerPrice = ownerFloor
 		exported = isExported
 		unclaimedBids = unclaimed
 		accruedFeesRawCollateral = decodeUint(creditedFees, 'Credited collateral fees')
@@ -479,7 +474,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		acceptedPrice: decodeUint(price, 'Accepted price'),
 		conservativePrice: decodeUint(conservative, 'Health price'),
 		liquidationPrice: decodeUint(liquidation, 'Liquidation price'),
-		ownerConservativePrice: decodeUint(ownerPrice, 'Owner collateral price'),
 		oracleExposureLimitRawCollateral: decodeUint(exposureLimit, 'Oracle exposure limit'),
 		securityMultiplierBps: decodeUint(multiplier, 'Security multiplier'),
 		priceValidUntil: decodeUint(validUntil, 'Price expiry', 48),

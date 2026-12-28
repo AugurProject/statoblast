@@ -123,7 +123,6 @@ describe('security pool operator production gas execution', () => {
 			snapshot.timestamp = block.timestamp
 			snapshot.acceptedPrice = await sender.readContract({ ...fixture.capital, functionName: 'acceptedPrice' })
 			snapshot.conservativePrice = await sender.readContract({ ...fixture.capital, functionName: 'conservativePrice' })
-			snapshot.ownerConservativePrice = snapshot.conservativePrice
 			snapshot.liquidationPrice = await sender.readContract({ ...fixture.capital, functionName: 'liquidationPrice' })
 			snapshot.priceValidUntil = await sender.readContract({ ...fixture.capital, functionName: 'priceValidUntil' })
 			snapshot.priceValid = await sender.readContract({ ...fixture.capital, functionName: 'isPriceValid' })
@@ -233,7 +232,6 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 					timestamp: block.timestamp,
 					acceptedPrice: 2n * E,
 					conservativePrice: 2n * E,
-					ownerConservativePrice: 2n * E,
 					liquidationPrice: 2n * E,
 					ownerAccount: owner,
 					ownerPrincipalAttoRep: owner.freeAttoRep,

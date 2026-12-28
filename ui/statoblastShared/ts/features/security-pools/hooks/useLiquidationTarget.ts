@@ -27,7 +27,6 @@ export type TakeoverSnapshot = Pick<
 	| 'importing'
 	| 'liquidationPrice'
 	| 'conservativePrice'
-	| 'ownerConservativePrice'
 	| 'securityMultiplierBps'
 	| 'totalCommitmentRawCollateral'
 	| 'demandRawCollateral'

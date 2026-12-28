@@ -45,7 +45,6 @@ export function securityPoolObservation(): SecurityPoolObservation {
 			acceptedPrice: unit,
 			conservativePrice: unit,
 			liquidationPrice: unit,
-			ownerConservativePrice: unit,
 			oracleExposureLimitRawCollateral: 100n * unit,
 			securityMultiplierBps: 10_500n,
 			priceValidUntil: 8600n,

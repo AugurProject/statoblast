@@ -276,7 +276,7 @@ describe('useOpenOracleOperations', () => {
 		const settleOracleReport = mock(async () => ({
 			action: 'settle' as const,
 			hash: STATE_HASH,
-			priceSettlement: { status: 'accepted' as const, candidate: { candidatePrice: 3n * 10n ** 30n, canonicalPrice: 2n * 10n ** 30n, observationTimestamp: 11n, canonicalUpdated: false } },
+			priceSettlement: { status: 'accepted' as const, price: 3n * 10n ** 30n },
 		}))
 		const dependencies = createOpenOracleOperationsDependencies({ loadOpenOracleReportDetails: async () => report, settleOracleReport })
 		const onTransactionRequested = mock((_intent: TransactionIntent) => undefined)
@@ -298,10 +298,9 @@ describe('useOpenOracleOperations', () => {
 		expect(onTransactionRequested).toHaveBeenCalledWith(expect.objectContaining({ scope: ['open-oracle-report:7'] }))
 		const receipt = onTransactionPresented.mock.calls.at(-1)?.[0]
 		expect(receipt?.title).toBe('Report #7 settled')
-		expect(receipt?.rows?.slice(-2).map(({ label, value }) => [label, isValidElement(value) ? value.props.children : value])).toEqual([
-			['Candidate price', '3 REP per USDC'],
-			['Pool price', '2 REP per USDC'],
-		])
+		const priceRow = receipt?.rows?.at(-1)
+		expect(priceRow?.label).toBe('Pool price')
+		expect(isValidElement(priceRow?.value) ? priceRow.value.props.children : priceRow?.value).toBe('3 REP per USDC')
 	})
 
 	test('distinguishes unsubmitted, missing, and failed report lookups', async () => {

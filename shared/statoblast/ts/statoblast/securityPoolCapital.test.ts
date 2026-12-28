@@ -31,7 +31,6 @@ const abi = parseAbi([
 	'function deposit(uint256 amount)',
 	'function withdrawPrincipal(uint256 amount,address recipient)',
 	'function setCommitment(uint256 commitment)',
-	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function tryExecuteReduction(uint96 id)',
 	'function settleFreeCut(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
@@ -61,7 +60,6 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		acceptedExposureLimitRawCollateral: 100n,
 		acceptedPrice: 2n,
 		conservativePrice: 3n,
-		ownerConservativePrice: 3n,
 		liquidationPrice: 1n,
 		securityMultiplierBps: 10_500n,
 		priceValidUntil: 5_000n,
@@ -143,10 +141,8 @@ describe('personal security pool capital SDK', () => {
 		expect(buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n }).value).toBe(0n)
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n }).data })).toEqual({ functionName: 'setCommitment', args: [100n] })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n }).data })).toEqual({ functionName: 'setCommitment', args: [0n] })
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 100n, reportId: 4n }).data })).toEqual({ functionName: 'setCommitmentWithReport', args: [4n, 100n] })
 		expect(() => buildSecurityPoolCapitalSetHealthRequest({ ...base, targetHealthFactorBps: 9_999n })).toThrow('100%')
 		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: -1n })).toThrow('Commitment is out of range.')
-		expect(() => buildSecurityPoolCapitalSetCommitmentRequest({ ...base, commitment: 0n, reportId: 4n })).toThrow('positive')
 		expect(() => buildSecurityPoolCapitalDepositRequest({ ...base, amountAttoRep: 0n })).toThrow('positive')
 	})
 	test('atomic health funding specifies the exact deposit and target without a second transaction', () => {
@@ -255,7 +251,7 @@ describe('personal security pool capital SDK', () => {
 			securityPool,
 		})
 		expect(snapshot).toMatchObject({ totalPledgedAttoRep: 600n, healthyCommitmentRawCollateral: 50n, ownerPrincipalAttoRep: 0n, positions: [] })
-		expect(calls.some(call => ['forkChoiceExported', 'ownerAccount', 'ownerCollateral', 'ownerConservativePrice', 'accountOf'].includes(call.functionName))).toBe(false)
+		expect(calls.some(call => ['forkChoiceExported', 'ownerAccount', 'ownerCollateral', 'accountOf'].includes(call.functionName))).toBe(false)
 		await expect(loadSecurityPoolCapitalSnapshot({ client, securityPool, owner: zeroAddress })).rejects.toThrow('Owner must be a nonzero address.')
 	})
 
@@ -391,7 +387,7 @@ test('stress reads use the same block, round REP per collateral upwards and pres
 
 test('preventive guidance sizes the owner contribution, counting idle REP only on commitment growth', async () => {
 	const unit = 10n ** 18n
-	const { client } = fixture({ conservativePrice: unit, ownerConservativePrice: unit, securityMultiplierBps: 10000n, acceptedExposureLimitRawCollateral: 63n })
+	const { client } = fixture({ conservativePrice: unit, securityMultiplierBps: 10000n, acceptedExposureLimitRawCollateral: 63n })
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
 	const primary = snapshot.positions[0]
 	if (!primary) throw new Error('Missing primary')

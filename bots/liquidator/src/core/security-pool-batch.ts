@@ -40,7 +40,7 @@ export function* securityPoolTakeoverBatches(observation: SecurityPoolObservatio
 	// Do not append dust to an otherwise profitable trade. Every leg must cover
 	// at least an equal share of one transaction budget, without projecting fees.
 	const gasBudget = settings.strategy.maximumGasCostAttoEth
-	const value = (rep: bigint) => (rep * 10n ** 18n) / snapshot.ownerConservativePrice
+	const value = (rep: bigint) => (rep * 10n ** 18n) / snapshot.conservativePrice
 	while (legs.length >= 2) {
 		const last = legs.at(-1)
 		if (last === undefined || value(reward) < gasBudget + settings.securityPoolPolicy.minimumNetRewardAttoEth) return undefined

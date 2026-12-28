@@ -82,4 +82,4 @@ export const documentedEventSchemas: Array<{ name: string; parameters: string; s
 ]
 export const delegateEventDeclarationMirrors: Array<{ name: string; sourcePath: string }> = []
 export const assemblyEventEmissions: Array<{ dataArguments: string; indexedArguments: string; name: string; signature: string; signatureConstant: string; sourcePath: string }> = []
-export const referencedEventAbiFingerprint = '20e0c5a0cdfc6226c1e01b4775c19e4ed8e97f1680b142a88055e5cb505d0fc9'
+export const referencedEventAbiFingerprint = 'eb3956dc12d8e87bf956e32149e3115369505f09890039555f79ef03fc97540a'

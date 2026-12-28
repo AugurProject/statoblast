@@ -5,7 +5,6 @@ import { decodeAddress, decodeBool, decodeFields, decodeUint } from './securityP
 
 const abi = parseAbi([
 	'function ownerCollateral(address ledger,address holder) view returns (uint256 principal,uint256 commitment,uint256 withdrawable)',
-	'function ownerConservativePrice(address owner) view returns (uint256)',
 	'function isPriceValid() view returns (bool)',
 	'function isolatedBidPosition(uint256 bidId) view returns (uint96)',
 	'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
@@ -147,9 +146,9 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	}
 
 	async function readPrimary(lens: Address) {
-		const [collateral, valid, price] = await Promise.all([read(lens, 'ownerCollateral', [underwriterLedger, bidder]), read(underwriterLedger, 'isPriceValid'), read(underwriterLedger, 'ownerConservativePrice', [bidder])])
+		const [collateral, valid, price] = await Promise.all([read(lens, 'ownerCollateral', [underwriterLedger, bidder]), read(underwriterLedger, 'isPriceValid'), read(underwriterLedger, 'conservativePrice')])
 		const values = decodeFields(collateral, ['principal', 'commitment', 'withdrawable'], 'Invalid bidder collateral.')
-		return { commitment: decodeUint(values[1], 'Bidder commitment'), principal: decodeUint(values[0], 'Bidder REP'), valid: decodeBool(valid, 'Invalid price status.'), price: decodeUint(price, 'Bidder price') }
+		return { commitment: decodeUint(values[1], 'Bidder commitment'), principal: decodeUint(values[0], 'Bidder REP'), valid: decodeBool(valid, 'Invalid price status.'), price: decodeUint(price, 'Health price') }
 	}
 
 	async function readAuction(auctionAddress: Address) {

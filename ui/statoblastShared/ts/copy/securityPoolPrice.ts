@@ -66,6 +66,8 @@ export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
 }
 export const prepare = 'Prepare price feed'
 export const preparing = 'Preparing price feed…'
+export const reportPending = (id: bigint) => `Report #${id} is still pending.`
+export const reportPendingNotice = (id: bigint) => `${reportPending(id)} You can prepare another now, but can open it only after report #${id} is accepted or rejected.`
 export const tooLate = 'Too little time remains to challenge and accept a new report before the preparation reporting window closes.'
 export const reportingDeadline = 'Preparation reporting closes'
 export const earliestSettlement = 'New report can settle from'
@@ -113,7 +115,7 @@ export const exposureNow = 'Exposure now'
 export const extraCoverage = 'Extra coverage'
 export const bountyPaidByYou = 'Settle bounty, unused part refunded'
 export const deviationLabel = (percent: string) => `±${percent}%`
-export const latestReportHint = 'Enter an older ID to settle or recover it.'
+export const latestReportHint = 'Enter an older ID to see how it ended. Leave blank for the current report.'
 export const asOf = (age: string) => `as of ${age} ago`
 export const currentReport = 'Current report'
 export const openOracleBalance = 'Your OpenOracle balance'
@@ -122,7 +124,7 @@ export const reportHeading = (id: bigint) => `Report #${id}`
 export const reportedStep = 'Reported'
 export const disputeStep = 'Dispute window'
 export const settleStep = 'Settle'
-export const olderReports = 'Older reports and exceptions'
+export const olderReports = 'Older reports'
 export const openOracleReport = 'Open it in OpenOracle ↗'
 export const liquidationsUse = 'Liquidations use'
 export const acceptedStep = 'Accepted'

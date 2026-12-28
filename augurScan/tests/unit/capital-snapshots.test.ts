@@ -61,7 +61,6 @@ const ledgerOutputs: Outputs = {
 	collateralToken: [token],
 	ownerAccount: [{ freeAttoRep: 20n, feesRawCollateral: 4n, targetHealthFactorBps: 12_000n, positionId: 7n }],
 	ownerCollateral: [520n, 10n, 30n],
-	ownerConservativePrice: [215n * 10n ** 18n],
 	unclaimedAuctionPosition: [zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 	unclaimedRepairAuctionBids: [0n],
 	annualFeeBps: [200n],
@@ -126,7 +125,6 @@ const reader =
 				'originUniverseId',
 				'ownerAccount',
 				'ownerCollateral',
-				'ownerConservativePrice',
 				'previewReduction',
 				'priceValidUntil',
 				'repToken',
@@ -276,7 +274,6 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 		targetHealthFactorBps: '12000',
 		// Account fees plus the earnings the index still holds for the position.
 		unclaimedFeesRawCollateral: '5',
-		ownerConservativePrice: (215n * 10n ** 18n).toString(),
 		requiredAttoRep: '2850',
 		healthFactorBps: '1754',
 		maxHealthyPrice: (180n * 10n ** 18n).toString(),

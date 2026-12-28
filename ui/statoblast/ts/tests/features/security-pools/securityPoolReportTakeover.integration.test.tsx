@@ -213,35 +213,51 @@ describe('a price report with an attached takeover against native security pool 
 		expect(outcome.submitted).toBe(0)
 	}, 300_000)
 
-	test('offers no second takeover while a report is pending, until that report is too old to be accepted', async () => {
+	/** The pool owner opens a report outside this app, and its ID is returned. */
+	const openRivalReport = async () => {
+		const owner = fixture.owner()
+		const address = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
+		await wrapWeth(owner, 10n * unit)
+		await approveToken(owner, await owner.readContract({ abi: feedArtifact.abi, address, functionName: 'weth' }), address)
+		await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), address)
+		const rival = await loadSecurityPoolPriceSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: fixture.base.genesisUniverse })
+		await writeContractAndWait(owner, () => owner.sendTransaction({ ...buildSecurityPoolPriceRequest(rival, 4n * unit, 10n * unit), gas: 12_000_000n }))
+		return (await loadSecurityPoolPriceSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: fixture.base.genesisUniverse })).observation?.pendingReportId ?? 0n
+	}
+
+	test('opens no second report until the pending one is completed, even after its price expires', async () => {
 		const { outcome, view, button, click, attach, renderReport } = await setup(3_000n * unit)
-		const fields = () => view.container.querySelector('.statoblast-report-takeover')?.textContent
 		await attach('4')
 		await click(copy.request)
 		if (outcome.failure !== undefined) throw outcome.failure
 		await attach('4')
-		await waitFor(() => expect(fields()).toContain(copy.reportPending), { timeout: 20_000 })
+		await waitFor(() => expect(view.container.textContent).toContain('is still pending'), { timeout: 20_000 })
 		expect(button(copy.request).disabled).toBe(true)
 		await fixture.base.mockWindow.advanceTime(20_000n)
 		await renderReport()
-		await waitFor(() => expect(fields()).toContain(copy.preview), { timeout: 20_000 })
-		expect(fields()).not.toContain(copy.reportPending)
+		await waitFor(() => expect(button(priceCopy.settle).disabled).toBe(false), { timeout: 20_000 })
+		expect(button(copy.request).disabled).toBe(true)
+		await click(priceCopy.settle)
+		if (outcome.failure !== undefined) throw outcome.failure
+		await waitFor(() => expect(button(copy.request).disabled).toBe(false), { timeout: 20_000 })
+		expect(view.container.textContent).not.toContain('is still pending')
+		// The panel follows the feed's one pending report, not the one this app opened earlier.
+		const rival = await openRivalReport()
+		expect(rival).toBeGreaterThan(0n)
+		await renderReport()
+		await waitFor(() => expect(view.container.textContent).toContain(priceCopy.reportPendingNotice(rival)), { timeout: 20_000 })
+		await waitFor(() => expect(view.container.textContent).toContain(priceCopy.settleReportStep(rival)), { timeout: 20_000 })
+		expect(button(copy.request).disabled).toBe(true)
 	}, 300_000)
 
 	test('refuses to send when another report opens after the review', async () => {
 		const { outcome, click, attach } = await setup(3_000n * unit)
 		await attach('4')
 		outcome.beforeSubmit = async () => {
-			const owner = fixture.owner()
-			const address = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
-			await wrapWeth(owner, 10n * unit)
-			await approveToken(owner, await owner.readContract({ abi: feedArtifact.abi, address, functionName: 'weth' }), address)
-			await approveToken(owner, getRepTokenAddress(fixture.base.genesisUniverse), address)
-			const rival = await loadSecurityPoolPriceSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: fixture.base.genesisUniverse })
-			await writeContractAndWait(owner, () => owner.sendTransaction({ ...buildSecurityPoolPriceRequest(rival, 4n * unit, 10n * unit), gas: 12_000_000n }))
+			await openRivalReport()
 		}
 		await click(copy.request)
-		expect(String(outcome.failure)).toContain(copy.reportPending)
+		expect(String(outcome.failure)).toContain('is still pending')
 		expect(outcome.submitted).toBe(0)
 	}, 300_000)
 

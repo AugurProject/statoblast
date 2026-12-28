@@ -286,7 +286,6 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 	const owned = struct(rawOwner, 'ownerState')
 	const account = struct(owned['account'], 'ownerState.account')
 	const collateral = [owned['principal'], owned['commitment'], owned['withdrawable']]
-	const ownerPrice = owned['ownerConservativePrice']
 	const auctionPosition = tuple(rawAuctionPosition, 8, 'unclaimedAuctionPosition')
 	// The auction adapter owns the auction position's aggregate position in the index, but the ledger keeps its id in
 	// `unclaimedAuctionPosition` and reports zero principal and commitment for the adapter itself.
@@ -365,7 +364,6 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		pledgedAttoRep: pledged.toString(),
 		targetHealthFactorBps: effectiveTargetHealthFactorBps(quantity(account['targetHealthFactorBps'], 'ownerAccount.targetHealthFactorBps')).toString(),
 		unclaimedFeesRawCollateral: unclaimedFeesRawCollateral.toString(),
-		ownerConservativePrice: quantity(ownerPrice, 'ownerConservativePrice').toString(),
 		requiredAttoRep: required?.toString(),
 		healthFactorBps: capitalHealthFactorBps(pledged, required),
 		...position,

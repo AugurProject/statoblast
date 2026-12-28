@@ -145,7 +145,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				acceptedPrice: snapshot.acceptedPrice,
 				conservativePrice: snapshot.conservativePrice,
 				liquidationPrice: snapshot.liquidationPrice,
-				ownerConservativePrice: snapshot.ownerConservativePrice,
 				priceFeed: snapshot.priceFeed,
 				acceptedExposureLimitRawCollateral: snapshot.oracleExposureLimitRawCollateral,
 				securityMultiplierBps: snapshot.securityMultiplierBps,

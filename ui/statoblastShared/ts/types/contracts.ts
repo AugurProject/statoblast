@@ -38,14 +38,7 @@ type StagedOracleQueuedResult = {
 	operationId: bigint
 }
 
-type AcceptedPriceCandidate = {
-	candidatePrice: bigint
-	canonicalPrice: bigint
-	observationTimestamp: bigint
-	canonicalUpdated: boolean
-}
-
-export type OpenOraclePriceSettlement = { status: 'accepted'; candidate?: AcceptedPriceCandidate } | { status: 'unconfirmed' } | { status: 'deferred'; maxSettlementBaseFee: bigint } | { status: 'rejected'; reason: string }
+export type OpenOraclePriceSettlement = { status: 'accepted'; price: bigint } | { status: 'unconfirmed' } | { status: 'deferred'; maxSettlementBaseFee: bigint } | { status: 'rejected'; reason: string }
 
 export type OpenOracleActionResult = ActionResult & {
 	action: 'approveToken1' | 'approveToken2' | 'createReportInstance' | 'dispute' | 'executeStagedOperation' | 'queueOperation' | 'requestPrice' | 'settle' | 'withdrawBalance' | 'wrapWeth'
