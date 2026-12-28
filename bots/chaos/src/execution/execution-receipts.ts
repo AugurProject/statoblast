@@ -21,7 +21,7 @@ export async function includedReceiptWithQuorum(environment: ExecutionEnvironmen
 			}
 		}),
 	)
-	const observations = availableSettledValues(settledObservations)
+	const observations = availableSettledValues(settledObservations, { requirement: connectivity.rpcQuorum, endpointOf: observation => observation.reader.endpoint })
 	if (observations.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError(`receipt ${hash} requires ${connectivity.rpcQuorum.toString()} available RPC endpoints with head evidence`)
 	}
