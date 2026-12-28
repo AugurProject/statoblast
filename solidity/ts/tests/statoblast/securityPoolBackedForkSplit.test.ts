@@ -222,6 +222,22 @@ describe('Statoblast: fork collateral follows backed commitment', () => {
 		await expectConserved(root)
 	})
 
+	test('a pool without spare commitment splits by nominal commitment', async () => {
+		const other = await provider(1)
+		await deposit(owner(), 4_000n * unit)
+		await deposit(other, 300n * unit)
+		await report(root, unit)
+		await commit(owner(), 100n * unit)
+		await commit(other, 100n * unit)
+		await fixture.mint(200n * unit, fixture.secondQuestionId)
+		await report(root, 10n * unit)
+		await forkUnrelated(root)
+		await e2e.choose(owner(), root, YES)
+		await e2e.choose(other, root, NO)
+		expect([await carried(root, YES), await carried(root, NO)]).toEqual([100n * unit, 100n * unit])
+		await expectConserved(root)
+	})
+
 	test('unbacked commitment does not raise the carried limit above the nominal share', async () => {
 		const weak = await provider(1)
 		const stronger = await provider(2)

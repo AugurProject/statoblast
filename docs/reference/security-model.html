@@ -419,7 +419,7 @@
 					</li>
 					<li id="excluded-guarantee-eg09">
 						<strong>EG09.</strong>
-						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them. The split weighs commitment by the REP behind it at the last accepted price. If that price overvalues REP, an underbacked owner who dissents can leave the other branches short.
+						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them. An underbacked owner who dissents can leave the other branches short if the last accepted price overvalues REP, if no price was accepted, or if the pool’s backed commitment is less than its collateral. <a href="./contracts/questionforker.html#branch-choices">Branch choices</a> defines the split.
 					</li>
 				</ul>
 			</section>
