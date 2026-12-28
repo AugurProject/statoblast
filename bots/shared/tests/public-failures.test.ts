@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createPublicClient } from '../src/ethereum.ts'
 import { createRpcEndpointPool } from '../src/ethereum/rpc-resilience.ts'
+import { boundedErrorText } from '../src/infrastructure/bounded-error-text.ts'
 import { publicOperatorFailure, publicPollFailure } from '../src/dashboard/public-failures.ts'
 
 /** Each run makes at least one redaction pattern rescan the rest of the text from every position. */
@@ -59,19 +60,35 @@ const SECRET_TEXTS = [
 	'open "C:\\Users\\LEAK1 LEAK2 LEAK3\\" failed',
 	"open '/srv/LEAK1 LEAK2 (LEAK3)' failed",
 	'open "LEAK1 LEAK2/LEAK3." failed',
+	"read b'/srv/LEAK1 LEAK2 LEAK3/x' failed",
+	'open"/srv/LEAK1 LEAK2 LEAK3/x" failed',
+	'open"LEAK1 LEAK2 LEAK3/x" failed',
+	"open './LEAK1 LEAK2 LEAK3/x' failed",
 	'path=LEAK1/LEAK2',
 	'/home/LEAK1/LEAK2',
 ]
 
 for (const secret of SECRET_TEXTS)
 	test(`never shows part of a secret, wherever the length limit cuts ${secret}`, () => {
-		// Moving the secret one character at a time puts every possible limit inside, before and after it.
-		for (let padding = 0; padding <= 480; padding += 1) {
-			const error = `rpc ${'x '.repeat(padding / 2)}${padding % 2 === 0 ? '' : ' '}${secret} ${'tail '.repeat(400)}`
-			expect(publicPollFailure(error)).not.toMatch(/LEAK|EAK\d/)
-			expect(publicOperatorFailure(error)).not.toMatch(/LEAK|EAK\d/)
-		}
+		// The endpoint address shrinks to its origin, so the limit cuts text that is still displayed. Moving the secret
+		// one character at a time puts that cut before, inside and after it.
+		const address = `https://rpc.example/${'p'.repeat(250)}`
+		for (const recordedLength of [400, 1_500])
+			for (let padding = 0; padding <= 160; padding += 1) {
+				const filler = `${'x '.repeat(padding / 2)}${padding % 2 === 0 ? '' : ' '}`
+				const error = `rpc ${address.padEnd(recordedLength - 130, 'p')} ${filler}${secret} ${'tail '.repeat(400)}`
+				for (const text of [error, boundedErrorText(error, recordedLength), boundedErrorText(error)]) {
+					expect(publicPollFailure(text)).not.toMatch(/LEAK|EAK\d/)
+					expect(publicOperatorFailure(text)).not.toMatch(/LEAK|EAK\d/)
+				}
+			}
 	})
+
+test('keeps the text after a closed quotation or an apostrophe when it shortens an error', () => {
+	const tail = 'tail '.repeat(400)
+	expect(boundedErrorText(`could not call "eth_call" on the node ${tail}`, 60)).toBe('could not call "eth_call" on the node tail tail tail tail …')
+	expect(boundedErrorText(`the node can't answer ${tail}`, 40)).toBe("the node can't answer tail tail tail …")
+})
 
 test('drops a single unbroken word that is longer than the limit', () => {
 	expect(publicPollFailure('L'.repeat(5_000), 'read a block')).toBe('The bot tried to read a block, but it failed. Automatic retry remains active.')
