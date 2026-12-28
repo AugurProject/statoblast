@@ -229,7 +229,10 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 	const walletReason =
 		fundingReason ?? (snapshot !== undefined && funding !== undefined && snapshot.ethBalanceAttoEth < funding.requiredEth ? copy.insufficientEth : undefined) ?? (snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.repBalanceAttoRep < funding.rep ? scoped.insufficientRep : undefined)
 	const wrapReason = walletReason ?? (collateral.symbol !== 'WETH' ? copy.wrappingUnavailable : undefined) ?? (funding?.wrap === 0n ? copy.noWrap : undefined)
+	const pendingReason = (observation: SecurityPoolPriceSnapshot['observation']) => (observation !== undefined && observation.pendingReportId !== 0n ? copy.reportPending(observation.pendingReportId) : undefined)
 	const requestReason =
+		reportWindowReason ??
+		pendingReason(snapshot?.observation) ??
 		walletReason ??
 		(snapshot?.observation !== undefined && funding !== undefined && snapshot.observation.balanceRawCollateral < funding.amountRawCollateral ? copy.insufficientCollateral : undefined) ??
 		(snapshot?.observation !== undefined && funding !== undefined && (snapshot.observation.allowanceRawCollateral < funding.amountRawCollateral || snapshot.observation.repAllowanceAttoRep < funding.rep) ? copy.approvalRequired : undefined) ??
@@ -283,9 +286,8 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			async () => undefined,
 			async result => {
 				if (getActiveBackend() !== backend) return
-				const ledger = target?.underwriterLedger
-				if (snapshot?.observation !== undefined && ledger !== undefined && ledger !== zeroAddress) {
-					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed, ledger, snapshot.observation.validitySeconds)
+				if (snapshot !== undefined) {
+					const accepted = acceptedSecurityPoolPriceReport(result.receipt, snapshot.feed)
 					if (accepted !== undefined) acceptedCache?.write({ ...accepted, feed: snapshot.feed }, { number: result.receipt.blockNumber, timestamp: accepted.observedAt })
 				}
 				if (snapshot !== undefined && report !== undefined && sameAddress(report.sponsor, snapshot.owner)) {
@@ -299,9 +301,11 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 				}
 				if (previous.current?.identity !== identity) return
 				if (createdReportId !== undefined) {
-					reportInput.value = createdReportId.toString()
+					// Only one report can be pending, so the blank field follows this one until the next opens.
+					reportInput.value = ''
+					if (loadedReference.current !== undefined) loadedReference.current.latestReport = createdReportId
 					if (takeover.attached) takeoverResult.value = { identity, reportId: createdReportId, outcome: 'waiting' }
-					// The report now carries this takeover, so a second report must choose its own.
+					// The report now carries this takeover, so a later report must choose its own.
 					takeover.reset()
 				}
 				version.value += 1
@@ -383,6 +387,7 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 			reportInput.value = value
 		},
 		prepareReason,
+		reportWindowReason,
 		fundingReason,
 		wrapReason,
 		requestReason,
@@ -458,8 +463,10 @@ export function useSecurityPoolPrice({ scope, target, displayTarget = target, bi
 					}
 				},
 				async (latest, client) => {
-					const fresh = freshFunding(latest, true)
 					const observation = latest.observation
+					const pending = pendingReason(observation)
+					if (pending !== undefined) throw new Error(pending)
+					const fresh = freshFunding(latest, true)
 					if (observation === undefined || observation.balanceRawCollateral < fresh.amountRawCollateral || observation.repBalanceAttoRep < fresh.rep || latest.ethBalanceAttoEth < fresh.bounty) throw new Error(copy.insufficientReportFunding)
 					if (observation.allowanceRawCollateral < fresh.amountRawCollateral || observation.repAllowanceAttoRep < fresh.rep) throw new Error(copy.approvalRequired)
 					const preview = takeoverQuote.preview

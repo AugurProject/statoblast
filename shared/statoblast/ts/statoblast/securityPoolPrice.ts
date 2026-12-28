@@ -178,7 +178,7 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	const inventoryRawCollateral = (observation.minimumRepAttoRep * 10n ** 18n + price - 1n) / price
 	const required = inventoryRawCollateral > observation.minimumRawCollateral ? inventoryRawCollateral : observation.minimumRawCollateral
 	// The feed judges the report against exposure at settlement. Its minimum covers
-	// current exposure; the margin tolerates small growth while independently accepted reports can secure later operations.
+	// current exposure; the margin tolerates small growth while the report is pending.
 	if (requestedRawCollateral > 0n && requestedRawCollateral < required) throw new Error(`Requested report funding is below the required minimum ${required.toString()}.`)
 	const suggested = requestedRawCollateral === 0n ? required + required / SECURITY_POOL_REPORT_FUNDING_HEADROOM_DIVISOR : requestedRawCollateral
 	const amountRawCollateral = decodeUint(suggested > required ? suggested : required, 'Initial collateral report', 128)
@@ -241,7 +241,6 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 			'function withdrawPrincipal(uint256 amount,address recipient)',
 			'function setHealthTarget(uint256 targetHealthFactorBps)',
 			'function setCommitment(uint256 commitment) returns (uint96)',
-			'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 			'function tryExecuteReduction(uint96 id)',
 			'function claimEarnings(address recipient)',
 			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',

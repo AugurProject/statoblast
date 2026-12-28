@@ -23,12 +23,27 @@ test('the REP price workflow keeps recovery available outside older reports and 
 	const view = await renderIntoDocument(<SecurityPoolPriceReport scope='universe' target={accountPriceTarget(capitalSnapshot())} actions={actions} bidder={owner} />)
 	lifecycle.trackRendered(view)
 	const button = (name: string) => Array.from(view.container.querySelectorAll('button')).find(candidate => candidate.textContent === name)
-	await waitFor(() => expect(view.container.textContent).toContain('Report #9'))
+	await waitFor(() => expect(view.container.textContent).toContain(copy.settleReportStep(9n)))
 	expect(view.container.querySelectorAll('.statoblast-price-progress time')).toHaveLength(2)
 	expect(button(copy.recover)?.closest('details')).toBeNull()
 	expect(button(copy.recover)?.disabled).toBe(false)
 	expect(view.container.querySelectorAll('.statoblast-price-actions > li')).toHaveLength(6)
 	expect(button('Refresh report status')).toBeUndefined()
+	const text = view.container.textContent ?? ''
+	expect(text).toContain(copy.reportPendingNotice(9n))
+	expect(text.indexOf(copy.reportPendingNotice(9n))).toBeLessThan(text.indexOf(copy.wrapAmount))
+})
+
+test('a pending report does not invite preparing another once too little time remains', async () => {
+	const fixture = priceFixture()
+	fixture.values['pendingReportId'] = 9n
+	const target = branchPriceTarget(await fixture.fork())
+	if (target === undefined) throw new Error('Missing branch price target')
+	const actions: SecurityPoolPriceParameters['actions'] = { scope: unscopedTransaction, busy: undefined, ownerReason: undefined, runSecurityPoolAction: async () => undefined }
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolPriceReport scope='branch' target={{ ...target, reportingDeadline: 1n }} actions={actions} />))
+	await waitFor(() => expect(view.container.textContent).toContain(copy.reportPending(9n)))
+	expect(view.container.textContent).toContain(copy.tooLate)
+	expect(view.container.textContent).not.toContain(copy.reportPendingNotice(9n))
 })
 
 test('a refunded bounty is returnable as released ETH', async () => {

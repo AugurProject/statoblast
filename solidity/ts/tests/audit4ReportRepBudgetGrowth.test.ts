@@ -53,7 +53,7 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		const receipt = await griefer.waitForTransactionReceipt({ hash: await openOracleSettle(griefer, report) })
 		const feedLogs = receipt.logs.filter(log => log.address.toLowerCase() === address.toLowerCase())
 		const rejections = feedLogs
-			.filter(log => log.topics[0] === keccak256('PriceReportRejected(uint256,uint8,uint256,uint256,uint256,uint256)'))
+			.filter(log => log.topics[0] === keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)'))
 			.map(log => decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data }))
 			.map(event => (event.eventName === 'PriceReportRejected' ? priceReportRejectionReason(event.args.reason) : undefined))
 		const attempts = feedLogs

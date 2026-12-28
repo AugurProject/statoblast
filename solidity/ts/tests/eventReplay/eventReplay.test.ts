@@ -324,9 +324,7 @@ describe('event-only replay', () => {
 				logIndex: 6,
 				args: {
 					reportId: 1n,
-					reason: 6,
-					pendingReportId: 0n,
-					pendingReportMaxSettlementBaseFeeAttoEthPerGas: 0n,
+					reason: 5,
 					lastPrice: 12n,
 					lastSettlementTimestamp: 20n,
 				},
@@ -356,8 +354,6 @@ describe('event-only replay', () => {
 				args: {
 					reportId: 3n,
 					settlementTimestamp: 26n,
-					pendingReportId: 0n,
-					pendingReportMaxSettlementBaseFeeAttoEthPerGas: 0n,
 					lastPrice: 15n,
 					lastSettlementTimestamp: 25n,
 				},
@@ -840,26 +836,21 @@ describe('event-only replay', () => {
 		return replayLogs
 	}
 
-	test('#1678 actual feed retains report B when the earlier report A is accepted', async () => {
+	test('replaying the actual feed matches its pending report before and after acceptance', async () => {
 		await securityPoolFixture.prepare()
 		const owner = securityPoolFixture.owner()
 		const address = questionLedgerAddresses.priceFeed
-		const feed = { address, abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi }
+		const { abi } = statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed
+		const replay = async () => replayZoltarEvents(await getContractReplayLogs(address, abi, 0n, await owner.getBlockNumber())).coordinators.get(address)
 		await requestPriceWithValue(owner, address, await getRequestPriceCostAttoEth(owner, address), unit)
-		const first = await getPendingReportId(owner, address)
-		await requestPriceWithValue(owner, address, await getRequestPriceCostAttoEth(owner, address), unit)
-		const second = await getPendingReportId(owner, address)
+		const report = await getPendingReportId(owner, address)
+		const [, ceiling] = await owner.readContract({ address, abi, functionName: 'reportCandidates', args: [report] })
+		expect(await replay()).toMatchObject({ pendingReportId: report, pendingReportMaxSettlementBaseFeeAttoEthPerGas: ceiling })
 		await mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, first)
-		const storedPending = await getPendingReportId(owner, address)
-		const [, storedCeiling] = await owner.readContract({ ...feed, functionName: 'reportCandidates', args: [storedPending] })
-		const logs = await getContractReplayLogs(address, feed.abi, 0n, await owner.getBlockNumber())
-		const replayed = replayZoltarEvents(logs).coordinators.get(address)
-		expect(storedPending).toBe(second)
-		expect(second).not.toBe(first)
-		expect(replayed?.reports.get(first)?.status).toBe('Reported')
-		expect(replayed?.pendingReportId).toBe(storedPending)
-		expect(replayed?.pendingReportMaxSettlementBaseFeeAttoEthPerGas).toBe(storedCeiling)
+		await openOracleSettle(owner, report)
+		const accepted = await replay()
+		expect(accepted).toMatchObject({ pendingReportId: 0n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 0n })
+		expect(accepted?.reports.get(report)?.status).toBe('Reported')
 	})
 
 	test('actual origin deployment pre-discovers relationships before constructor checkpoints', async () => {
@@ -1140,22 +1131,12 @@ test('retired pool event names do not invent current accounting state', () => {
 	expect(state.poolStates.has(pool)).toBe(false)
 })
 
-test('#1678 accepting an older report retains the latest pending report and fee ceiling', () => {
-	const coordinator = '0x1111111111111111111111111111111111111111'
-	const state = replayZoltarEvents([
-		createReplayLog({ emitter: coordinator, logIndex: 0, eventName: 'PriceRequested', args: { reportId: 1n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 100n } }),
-		createReplayLog({ emitter: coordinator, logIndex: 1, eventName: 'PriceRequested', args: { reportId: 2n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 200n } }),
-		createReplayLog({ emitter: coordinator, logIndex: 2, eventName: 'PriceReported', args: { reportId: 1n, price: 3n, lastSettlementTimestamp: 10n } }),
-	])
-	expect(state.coordinators.get(coordinator)).toMatchObject({ pendingReportId: 2n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 200n, lastPrice: 3n })
-})
-
 test('#1687 recovery retains a preceding decision and its price or rejection reason', () => {
 	const feed = '0x1111111111111111111111111111111111111111'
 	const logs = [
 		createReplayLog({ emitter: feed, logIndex: 0, eventName: 'PriceReported', args: { reportId: 1n, price: 7n, lastSettlementTimestamp: 10n } }),
-		createReplayLog({ emitter: feed, logIndex: 1, eventName: 'PriceReportRejected', args: { reportId: 2n, reason: 6, pendingReportId: 0n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 0n, lastPrice: 7n, lastSettlementTimestamp: 10n } }),
-		...[1n, 2n].map((reportId, index) => createReplayLog({ emitter: feed, logIndex: 2 + index, eventName: 'PendingReportRecovered', args: { reportId, settlementTimestamp: 10n, pendingReportId: 0n, pendingReportMaxSettlementBaseFeeAttoEthPerGas: 0n, lastPrice: 7n, lastSettlementTimestamp: 10n } })),
+		createReplayLog({ emitter: feed, logIndex: 1, eventName: 'PriceReportRejected', args: { reportId: 2n, reason: 5, lastPrice: 7n, lastSettlementTimestamp: 10n } }),
+		...[1n, 2n].map((reportId, index) => createReplayLog({ emitter: feed, logIndex: 2 + index, eventName: 'PendingReportRecovered', args: { reportId, settlementTimestamp: 10n, lastPrice: 7n, lastSettlementTimestamp: 10n } })),
 	]
 	const state = replayZoltarEvents(logs)
 	expect(state.coordinators.get(feed)?.reports.get(1n)).toMatchObject({ status: 'Reported', price: 7n, recovered: true })

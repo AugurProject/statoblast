@@ -36,7 +36,6 @@ enum PriceReportRejectionReason {
 	CounterSaturated,
 	Uneconomic,
 	RepBudgetInsufficient,
-	NotNewer,
 	Stale,
 	ZeroLiquidationPrice
 }

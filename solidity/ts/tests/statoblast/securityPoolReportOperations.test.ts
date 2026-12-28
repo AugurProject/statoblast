@@ -187,53 +187,6 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
-	test('#1340 equal-time rival settlements cannot suppress a funded sponsor operation', async () => {
-		const { sponsor, feed } = await prepare()
-		const mock = fixture.base.mockWindow
-		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const nonce = await sponsor.getTransactionCount({ address: sponsor.account.address })
-		const timestamp = (await sponsor.getBlock()).timestamp
-		let first: Hash | undefined
-		let second: Hash | undefined
-		const send = async (data: Hex, nonce: bigint): Promise<Hash> => {
-			const hash = await mock.requestRaw({ method: 'eth_sendTransaction', params: [{ from: sponsor.account.address, to: feed.address, data, value: toHex(bounty), gas: '0x7a1200', nonce: toHex(nonce) }] })
-			if (typeof hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new Error('Invalid report transaction hash')
-			return `0x${hash.slice(2)}`
-		}
-		await mock.requestRaw({ method: 'evm_setAutomine', params: [false] })
-		try {
-			first = await send(encodeFunctionData({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, bounty, MAX_UINT256] }), nonce)
-			second = await send(
-				encodeFunctionData({ abi: batchAbi, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1_000n, operations: [withdraw(unit, sponsor.account.address)] }] }),
-				nonce + 1n,
-			)
-			await mock.requestRaw({ method: 'evm_mine', params: [] })
-		} finally {
-			await mock.requestRaw({ method: 'evm_setAutomine', params: [true] })
-		}
-		if (first === undefined || second === undefined) throw new Error('Report request missing')
-		const ids: bigint[] = []
-		let requestBlock: bigint | undefined
-		for (const hash of [first, second]) {
-			const receipt = await sponsor.waitForTransactionReceipt({ hash })
-			expect(receipt.status).toBe('success')
-			if (requestBlock === undefined) requestBlock = receipt.blockNumber
-			else expect(receipt.blockNumber).toBe(requestBlock)
-			for (const log of receipt.logs.filter(log => log.address.toLowerCase() === feed.address.toLowerCase())) {
-				const event = decodeEventLog({ abi: feedArtifact.abi, data: log.data, topics: log.topics })
-				if (event.eventName === 'PriceRequested') ids.push(event.args.reportId)
-			}
-		}
-		const [rival, candidate] = ids
-		if (rival === undefined || candidate === undefined) throw new Error('Requested report ids missing')
-		await mock.advanceTime(481n)
-		await openOracleSettle(sponsor, rival)
-		const before = await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)
-		await openOracleSettle(sponsor, candidate)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [candidate] })).toBe(1n)
-		expect((await readOwnerCollateral(sponsor, capital().address, sponsor.account.address))[0]).toBe(before[0] - unit)
-	})
-
 	test.each([false, true])('#1248 recovery retries fresh callbacks and retires stale ones (stale: %s)', async stale => {
 		const { sponsor, feed } = await prepare()
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -337,16 +290,6 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect((await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)).slice(0, 2)).toEqual([3003n * unit, 100n * unit])
 	})
 
-	test('a report-funded commitment uses the explicit sponsor account', async () => {
-		const context = await prepare()
-		const initial = await run(context, [{ gasLimit: 600_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'tryExecuteReduction', args: [0n] }) }])
-		const report = initial[0]?.reportId
-		if (report === undefined) throw new Error('Missing accepted funding report')
-		const data = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setCommitmentWithReport', args: [report, 100n * unit] })
-		expect((await run(context, [{ gasLimit: 1_000_000n, data }])).map(event => event.success)).toEqual([true])
-		expect((await readOwnerCollateral(context.sponsor, capital().address, context.sponsor.account.address)).slice(0, 2)).toEqual([3000n * unit, 100n * unit])
-	})
-
 	test('report dispatch decodes permissionless operations and isolates malformed arguments', async () => {
 		const context = await prepare()
 		const operations = [
@@ -435,7 +378,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		await expect(context.sponsor.writeContract({ abi: batchAbi, address: context.feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, oversized], value: bounty })).rejects.toThrow('Callback gas exceeds limit')
 	})
 
-	test.each(['withdraw', 'price'] as const)('collateral earnings do not invoke a native %s reentry hook and later operations still execute', async mode => {
+	test('collateral earnings do not invoke a native withdrawal reentry hook and later operations still execute', async () => {
 		await fixture.prepare(400n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const receiver = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}` }))
@@ -460,30 +403,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		await wrapWeth(owner, 100n * unit)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: weth, functionName: 'transfer', args: [receiver, 100n * unit] }))
 		for (const token of [weth, rep]) await execute(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [feed.address, 200n * unit] }))
-		let nestedReport: bigint | undefined
-		const beforeSettlement = async () => {
-			if (mode === 'withdraw') return
-			for (const token of [weth, rep]) await approveToken(owner, token, feed.address)
-			await wrapWeth(owner, 100n * unit)
-			const bounty = 3n * (await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-			await writeContractAndWait(owner, () => owner.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [2n * unit, 100n * unit, bounty, MAX_UINT256], value: bounty }))
-			nestedReport = await owner.readContract({ ...feed, functionName: 'pendingReportId' })
-			const state = (await loadOpenOracleEventState(owner, nestedReport)).latest
-			const data = encodeFunctionData({ abi: oracleArtifact.abi, functionName: 'settle', args: [nestedReport, getOpenOracleGameTuple(state.game), getOpenOracleHelperTuple(state.helper)] })
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [getInfraContractAddresses().openOracle, data] }))
-		}
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [fixture.underwriterLedger, withdraw(unit, receiver).data] }))
 		const operations = [
 			{ gasLimit: 3_500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [receiver] }) },
 			{ ...withdraw(unit, receiver), gasLimit: 2_000_000n },
 		]
-		expect((await run({ sponsor: owner, feed }, operations, unit, (data, value) => execute(feed.address, data, value), beforeSettlement)).map(event => event.success)).toEqual([true, true])
-		if (nestedReport !== undefined) {
-			expect(await owner.readContract({ ...feed, functionName: 'lastPrice' })).toBe(unit)
-			expect(await owner.readContract({ ...feed, functionName: 'reportOutcome', args: [nestedReport] })).toBe(0n)
-			const id = nestedReport
-			await expect(owner.writeContract({ ...feed, functionName: 'recoverReport', args: [id] })).rejects.toThrow('Report not settled')
-		}
+		expect((await run({ sponsor: owner, feed }, operations, unit, (data, value) => execute(feed.address, data, value))).map(event => event.success)).toEqual([true, true])
 		expect(await owner.readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'reenterOnReceive' })).toBe(true)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: weth, functionName: 'balanceOf', args: [receiver] })).toBeGreaterThan(0n)
 		expect((await readOwnerCollateral(owner, capital().address, receiver))[0]).toBe(2999n * unit)

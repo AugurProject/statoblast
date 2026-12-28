@@ -164,7 +164,6 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 50n * E)
 		expect((await position(id)).batch).toBe(promoted)
 		for (const other of [0n, 40n * E, 60n * E, 100n * E, 120n * E]) await expect(setCommitment(alice, other)).rejects.toThrow('Reduction pending')
-		await expect(writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitmentWithReport', args: [1n, 120n * E] }))).rejects.toThrow('Reduction pending')
 		expect(await position(id)).toMatchObject({ batch: promoted, commitment: 100n * E, targetCommitment: 50n * E })
 	})
 
@@ -210,10 +209,5 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 0n)
 		expect((await position(id)).batch).not.toBe(0n)
 		expect((await position(id)).commitment).toBe(100n * E)
-	})
-
-	test('a funded report prices growth only', async () => {
-		await commit(alice, 210n * E, 100n * E)
-		await expect(writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitmentWithReport', args: [1n, 50n * E] }))).rejects.toThrow('Reports price growth only')
 	})
 })

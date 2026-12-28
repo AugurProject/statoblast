@@ -92,7 +92,7 @@ test.each([-1n, 0n, 1n])('only a started auction can be funded across price expi
 })
 
 test('a liquidation timestamp cannot substitute for missing price data', () => {
-	for (const field of ['acceptedPrice', 'ownerConservativePrice'] as const) {
+	for (const field of ['acceptedPrice', 'conservativePrice'] as const) {
 		const observation = securityPoolObservation()
 		observation.snapshot[field] = 0n
 		expect(evaluate(observation).plan).toBeUndefined()
@@ -168,7 +168,6 @@ test('atomic takeover can remove unpaid spare commitment and acquire the still u
 	position.rep = 105n * unit
 	observation.snapshot.demandRawCollateral = 90n * unit
 	observation.snapshot.liquidationPrice = 2n * unit
-	observation.snapshot.ownerConservativePrice = 2n * unit
 	observation.snapshot.conservativePrice = 2n * unit
 	observation.snapshot.ownerPrincipalAttoRep = 200n * unit
 	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
@@ -257,7 +256,7 @@ test('#1255 active keepers accept queued targets while queued keepers retain the
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
 	Object.assign(position, { rep: 105n * unit, batch: 2n, targetCommitment: 90n * unit })
-	Object.assign(observation.snapshot, { demandRawCollateral: 90n * unit, liquidationPrice: 2n * unit, ownerConservativePrice: 2n * unit, conservativePrice: 2n * unit, ownerPrincipalAttoRep: 200n * unit })
+	Object.assign(observation.snapshot, { demandRawCollateral: 90n * unit, liquidationPrice: 2n * unit, conservativePrice: 2n * unit, ownerPrincipalAttoRep: 200n * unit })
 	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
 	const result = evaluate(observation)
 	expect(result.plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 0n })
@@ -397,7 +396,7 @@ test('#1912 a free-only keeper skips a queued source and remains available for a
 test('#1911 a full repair that grows past wallet or commitment limits cannot be signed at its snapshot amount', () => {
 	const observation = securityPoolObservation()
 	const settings = securityPoolSettings()
-	Object.assign(observation.snapshot, { timestamp: 3760n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n, demandRawCollateral: 91n * unit, ownerPrincipalAttoRep: 10n * unit })
+	Object.assign(observation.snapshot, { timestamp: 3760n, conservativePrice: (11n * unit) / 10n, demandRawCollateral: 91n * unit, ownerPrincipalAttoRep: 10n * unit })
 	observation.snapshot.ownerAccount.freeAttoRep = 10n * unit
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
@@ -426,7 +425,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
 	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationTerms: [unit, (11n * unit) / 10n, 0n], takeoverRewardPaidAttoRep: 10n * unit })
-	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n, ownerConservativePrice: (11n * unit) / 10n })
+	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n })
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
 	const funding = evaluate(observation).plan
 	if (funding === undefined) throw new Error('Missing full repair funding')
@@ -468,7 +467,6 @@ function partialRepairObservation(annualFeeBps: bigint, principal = 105n * unit)
 		acceptedPrice: price,
 		liquidationPrice: price,
 		conservativePrice: (price * 10_200n) / 10_000n,
-		ownerConservativePrice: (price * 10_200n) / 10_000n,
 		totalCommitmentRawCollateral: 100n * unit,
 		demandRawCollateral: 95n * unit,
 		ownerPrincipalAttoRep: principal,

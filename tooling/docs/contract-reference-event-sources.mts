@@ -1,5 +1,4 @@
 export const eventSourceByName: Record<string, string> = {
-	PriceCandidateAccepted: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReported: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReportRejected: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 	PriceReportDeferred: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',

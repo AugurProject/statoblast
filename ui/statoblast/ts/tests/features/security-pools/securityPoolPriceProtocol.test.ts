@@ -133,27 +133,22 @@ test('receipt captures an indexed report ID while ignoring unrelated feed logs',
 	expect(submittedSecurityPoolPriceReport(receipt, token)).toBeUndefined()
 })
 
-test('an accepted report ID requires the verified ledger’s canonical price checkpoint in the same receipt', () => {
-	const abi = parseAbi(['event CapitalPriceAccepted(uint256 price,uint48 validUntil)', 'event PriceReported(uint256 indexed reportId,uint256 price,uint256 lastSettlementTimestamp)'])
-	const base = { blockHash: zeroHash, blockNumber: 10n, transactionHash: zeroHash, transactionIndex: 0n, logIndex: 0n, removed: false }
-	const checkpoint = {
-		...base,
-		address: capital,
-		topics: encodeEventTopics({ abi, eventName: 'CapitalPriceAccepted' }).filter(topic => topic !== null),
-		data: encodeAbiParameters(parseAbiParameters('uint256,uint48'), [unit, 1_700]),
-	}
+test('an accepted report ID comes from the verified feed’s receipt log', () => {
+	const abi = parseAbi(['event PriceReported(uint256 indexed reportId,uint256 price,uint256 lastSettlementTimestamp)'])
 	const reported = {
-		...base,
+		blockHash: zeroHash,
+		blockNumber: 10n,
+		transactionHash: zeroHash,
+		transactionIndex: 0n,
+		logIndex: 0n,
+		removed: false,
 		address: priceFeed,
-		logIndex: 1n,
 		topics: encodeEventTopics({ abi, eventName: 'PriceReported', args: { reportId: 9n } }).filter(topic => topic !== null),
 		data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [unit, 1_100n]),
 	}
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, priceFeed, capital, 600n)).toEqual({ reportId: 9n, price: unit, observedAt: 1_100n })
-	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, priceFeed, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [{ ...checkpoint, address: token }, reported] }, priceFeed, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, token, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, priceFeed, capital, 599n)).toBeUndefined()
+	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, priceFeed)).toEqual({ reportId: 9n, price: unit, observedAt: 1_100n })
+	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, token)).toBeUndefined()
+	expect(acceptedSecurityPoolPriceReport({ logs: [{ ...reported, removed: true }] }, priceFeed)).toBeUndefined()
 })
 test('security pool sender preserves explicit callback gas for simulation, review and sending', async () => {
 	const observed: (bigint | undefined)[] = []

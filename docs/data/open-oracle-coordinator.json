@@ -4,14 +4,14 @@
 	"source": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
 	"observablePredicates": {
 		"cache": ["fresh-price", "stale-price"],
-		"report": ["independent-candidates"],
-		"recoveryEligibility": "candidate has settled but its feed callback was not processed"
+		"report": ["one-pending-report", "no-pending-report"],
+		"recoveryEligibility": "report has settled in OpenOracle but the feed has not accepted or rejected it"
 	},
 	"outcomes": [
 		{
 			"trigger": "requestSecurityPoolPrice",
-			"preconditions": ["sponsor funding and allowance cover the exact reviewed budget", "security pool reporting window open"],
-			"outcomes": ["sponsor recorded as the candidate's OpenOracle reporter", "public bounty held by the feed until the report completes", "excess ETH refunded"]
+			"preconditions": ["sponsor funding and allowance cover the exact reviewed budget", "security pool reporting window open", "no report pending"],
+			"outcomes": ["sponsor recorded as the report's OpenOracle reporter", "public bounty held by the feed until the report completes", "excess ETH refunded"]
 		},
 		{
 			"trigger": "settle",
@@ -19,9 +19,9 @@
 			"outcomes": ["report settled in OpenOracle", "bounty split between the caller and the sponsor as OpenOracle ETH balances"]
 		},
 		{
-			"trigger": "recoverSettledPendingReport",
-			"preconditions": ["latest candidate settled and unprocessed"],
-			"outcomes": ["settled candidate processed and funding recovered; a valid candidate may publish its price"]
+			"trigger": "recoverReport",
+			"preconditions": ["pending report settled and unprocessed"],
+			"outcomes": ["settled report accepted or rejected; a valid report publishes its price", "next report can open"]
 		}
 	],
 	"functions": {
@@ -55,14 +55,11 @@
 		"multiplier": "view",
 		"openOracle": "view",
 		"pendingReportId": "view",
-		"previewReportAuthorization": "view",
 		"priceValidUntil": "view",
 		"priceValidityWindowSeconds": "view",
 		"protocolFee": "view",
 		"protocolFeeRecipient": "view",
 		"recoverReport": "nonpayable",
-		"recoverSettledPendingReport": "nonpayable",
-		"reportAuthorization": "view",
 		"reportCallback": "view",
 		"reportCandidates": "view",
 		"reportOutcome": "view",
@@ -113,14 +110,11 @@
 		"multiplier": "multiplier()",
 		"openOracle": "openOracle()",
 		"pendingReportId": "pendingReportId()",
-		"previewReportAuthorization": "previewReportAuthorization(uint256,uint256)",
 		"priceValidUntil": "priceValidUntil()",
 		"priceValidityWindowSeconds": "priceValidityWindowSeconds()",
 		"protocolFee": "protocolFee()",
 		"protocolFeeRecipient": "protocolFeeRecipient()",
 		"recoverReport": "recoverReport(uint256)",
-		"recoverSettledPendingReport": "recoverSettledPendingReport()",
-		"reportAuthorization": "reportAuthorization(uint256,uint256)",
 		"reportCallback": "reportCallback()",
 		"reportCandidates": "reportCandidates(uint256)",
 		"reportOutcome": "reportOutcome(uint256)",
@@ -140,12 +134,11 @@
 		"validateExposure": "validateExposure()",
 		"weth": "weth()"
 	},
-	"events": ["PendingReportRecovered", "PriceCandidateAccepted", "PriceReportDeferred", "PriceReportRejected", "PriceReported", "PriceRequested", "ReportFundingAssigned", "ReportOperationAttempted", "SettlementBountyPaid"],
+	"events": ["PendingReportRecovered", "PriceReportDeferred", "PriceReportRejected", "PriceReported", "PriceRequested", "ReportFundingAssigned", "ReportOperationAttempted", "SettlementBountyPaid"],
 	"eventDeclarations": {
-		"PendingReportRecovered": "PendingReportRecovered(uint256 indexed reportId, uint256 settlementTimestamp, uint256 pendingReportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas, uint256 lastPrice, uint256 lastSettlementTimestamp)",
-		"PriceCandidateAccepted": "PriceCandidateAccepted(uint256 indexed reportId, uint256 candidatePrice, uint256 canonicalPrice, uint256 observationTimestamp, bool canonicalUpdated)",
+		"PendingReportRecovered": "PendingReportRecovered(uint256 indexed reportId, uint256 settlementTimestamp, uint256 lastPrice, uint256 lastSettlementTimestamp)",
 		"PriceReportDeferred": "PriceReportDeferred(uint256 indexed reportId, uint256 baseFee, uint256 maxSettlementBaseFee)",
-		"PriceReportRejected": "PriceReportRejected(uint256 indexed reportId, uint8 reason, uint256 pendingReportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas, uint256 lastPrice, uint256 lastSettlementTimestamp)",
+		"PriceReportRejected": "PriceReportRejected(uint256 indexed reportId, uint8 reason, uint256 lastPrice, uint256 lastSettlementTimestamp)",
 		"PriceReported": "PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)",
 		"PriceRequested": "PriceRequested(uint256 indexed reportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas)",
 		"ReportFundingAssigned": "ReportFundingAssigned(uint256 indexed reportId, address indexed sponsor)",
@@ -159,9 +152,8 @@
 			"2": "CounterSaturated",
 			"3": "Uneconomic",
 			"4": "RepBudgetInsufficient",
-			"5": "NotNewer",
-			"6": "Stale",
-			"7": "ZeroLiquidationPrice"
+			"5": "Stale",
+			"6": "ZeroLiquidationPrice"
 		}
 	}
 }

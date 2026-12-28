@@ -1,13 +1,12 @@
 import { decodeEventLog, getAddress, toEventSelector, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import { minimumSecurityPoolHealthFactorBps, securityPoolReportCanSettleFirst, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReporterBudgetAttoRep, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolReportedPosition, securityPoolReportedPrices, securityPoolReporterBudgetAttoRep, type SecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 } from '../contractArtifact.js'
-import { loadOpenOracleStoredState } from './openOracleState.js'
 import { priceErrors } from '../copy/protocolErrors.js'
 
 /**
@@ -18,12 +17,7 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 	const { blockNumber, owner, observation } = snapshot
 	if (observation?.minimumRawCollateral === undefined) throw new Error(priceErrors.branchPriceUnavailable)
 	const ledger = { abi: ledgerArtifact.abi, address: underwriterLedger }
-	const pinned: Pick<ReadClient, 'readContract'> = { readContract: parameters => client.readContract({ ...parameters, blockNumber }) }
-	const [pendingReport, commitmentIndex, uncertainty] = await Promise.all([
-		observation.pendingReportId === 0n ? undefined : loadOpenOracleStoredState(pinned, observation.openOracle, observation.pendingReportId),
-		client.readContract({ ...ledger, functionName: 'commitmentIndex', blockNumber }),
-		client.readContract({ abi: feedArtifact.abi, address: snapshot.feed, functionName: 'targetPriceErrorForDispute', blockNumber }),
-	])
+	const [commitmentIndex, uncertainty] = await Promise.all([client.readContract({ ...ledger, functionName: 'commitmentIndex', blockNumber }), client.readContract({ abi: feedArtifact.abi, address: snapshot.feed, functionName: 'targetPriceErrorForDispute', blockNumber })])
 	const index = { abi: indexArtifact.abi, address: commitmentIndex }
 	const prices = securityPoolReportedPrices(funding, uncertainty)
 	const [, demandRawCollateral, [, totalCommitmentRawCollateral], account, [, auctionPositionId], started, position, securityMultiplierBps, minimumCommitmentRawCollateral, healthyCommitmentRawCollateral, currentConservativePrice] = await readRequiredMulticall(
@@ -59,8 +53,6 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 	return {
 		positionId,
 		uncertainty,
-		/** Another report could settle first and change the shortage or the funder's own position. */
-		reportPending: pendingReport !== undefined && securityPoolReportCanSettleFirst(observation, pendingReport.latest.game.reportTimestamp, snapshot.timestamp),
 		/** Without a report, the position is open to an ordinary takeover at the last accepted price. */
 		alreadyOpen: currentHealthy !== undefined && currentHealthy < demandRawCollateral,
 		aggregateAuction: positionId === auctionPositionId,

@@ -110,16 +110,18 @@ export const requestPriceWithValue = async (client: WriteClient, priceFeed: Addr
 	)
 }
 
-export const recoverSettledPendingReport = async (client: WriteClient, priceFeed: Address) =>
-	await writeContractAndWait(client, () =>
+export const recoverPendingReport = async (client: WriteClient, priceFeed: Address) => {
+	const reportId = await getPendingReportId(client, priceFeed)
+	return await writeContractAndWait(client, () =>
 		client.writeContract({
 			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'recoverSettledPendingReport',
+			functionName: 'recoverReport',
 			address: priceFeed,
-			args: [],
+			args: [reportId],
 			gas: HIGH_GAS_SIMULATOR_WRITE_GAS,
 		}),
 	)
+}
 
 export const getPendingReportId = async (client: ReadClient, priceFeed: Address) =>
 	await client.readContract({

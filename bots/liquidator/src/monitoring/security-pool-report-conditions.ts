@@ -1,8 +1,8 @@
-import { multicall3Abi, openOracleAbi, securityPoolCommitmentIndexAbi, securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
+import { multicall3Abi, securityPoolCommitmentIndexAbi, securityPoolUnderwriterLedgerAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { RpcError, type Address } from '@zoltar/bot-shared/ethereum'
 import { MAX_PRIORITY_FEE_PER_GAS, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
-import { loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding, securityPoolReportCanSettleFirst, securityPoolReportedPrices, SECURITY_POOL_REPORT_INCLUSION_SECONDS, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding, securityPoolReportedPrices, SECURITY_POOL_REPORT_INCLUSION_SECONDS, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { REPORT_INTERVAL_SECONDS, reportSettlementGas, type ReportedPoolState } from '#core/security-pool-report-strategy'
 import type { SecurityPoolObservation } from './security-pool-monitor.ts'
 import type { ReadClient } from './read-client.ts'
@@ -22,10 +22,7 @@ export async function loadReportConditions(client: ReadClient, { snapshot, repor
 	const oracle = priceSnapshot.observation
 	if (!priceSnapshot.reportingOpen || oracle === undefined) return { status: 'closed' as const }
 	if (priceSnapshot.feed !== snapshot.priceFeed || priceSnapshot.repToken !== snapshot.repToken) throw new Error('Price report feed does not match the security pool')
-	if (oracle.pendingReportId !== 0n) {
-		const game = await client.readContract({ abi: openOracleAbi, address: oracle.openOracle, functionName: 'storedGame', args: [oracle.pendingReportId], blockNumber })
-		if (securityPoolReportCanSettleFirst(oracle, BigInt(game[3]), snapshot.timestamp)) return { status: 'pending' as const }
-	}
+	if (oracle.pendingReportId !== 0n) return { status: 'pending' as const }
 	if (reportAccount !== undefined && snapshot.timestamp < reportAccount.lastReportedAt + REPORT_INTERVAL_SECONDS) return { status: 'recent' as const }
 	const funding = quoteSecurityPoolPriceFunding(priceSnapshot, price, 0n, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS)
 	if (oracle.minimumRawCollateral === undefined) return { status: 'closed' as const }

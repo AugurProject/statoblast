@@ -33,7 +33,6 @@ export const savingHealth = 'Saving target…'
 export const depositHealth = 'Deposit REP and save target'
 export const depositingHealth = 'Depositing and saving target…'
 export const optionalHealthDeposit = 'Also add REP (optional)'
-export const olderPriceReport = 'Use an older funded price report'
 export const setCommitment = 'Set commitment'
 export const increaseCommitment = 'Increase commitment'
 export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
@@ -48,7 +47,7 @@ export const backingShortage = (amount: string) => `The pool needs ${amount} mor
 export const backingSummary = (backed: string, demand: string) => `REP backs ${backed} of ${demand} in use. You risk your REP for a share of any future fees. Queued exits may still have to wait.`
 export const suggestedTotal = (amount: string, minimum: boolean) => (minimum ? `The minimum brings your total to ${amount}.` : `Suggested total commitment is ${amount}.`)
 export const useSuggestedTotal = 'Use suggested total'
-export const largerReportRequired = 'The current price report cannot cover this increase. Use a funded report or get a new price.'
+export const largerReportRequired = 'The current price report cannot cover this increase. Fund a larger price report first.'
 export const backingChanged = 'The pool’s backing needs changed. Edit the commitment or choose the latest suggestion.'
 export const currentCommitmentPreset = 'Current'
 export const howTargetWorks = 'How the target works'
@@ -105,13 +104,6 @@ export const outcomeRateHint = 'Holding fees stop before reducing backing below 
 
 export const annualFee = 'Annual holding fee (%)'
 export const annualFeeHint = 'Fixed for this security pool. While settlement is fully funded, holding fees continue even if the REP price expires.'
-
-export const reportId = 'Funded report ID (optional)'
-export const reportHint = 'Use a finalized, funded report if the current report cannot back your larger commitment. Its REP price sets your collateral floor until the next fully funded report.'
-export const reportUnavailable = 'This report cannot secure this commitment.'
-export const reportInvalid = 'Enter a positive report ID, or leave blank to use the current security pool report.'
-export const reportChecking = 'Checking report funding and freshness.'
-export const reportChanged = 'Report terms changed. Review the commitment again.'
 
 export { readUnavailable } from './securityPool.js'
 

@@ -253,11 +253,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
 	}
 
-	/// @dev The ledger found an earlier report for the shortage this observation started. Fees already paid stay paid.
-	function setReporter(uint64 epoch, address reporter) external onlyUnderwriterLedger {
-		reporterBudgets[epoch].reporter = reporter;
-	}
-
 	function _pin(uint96 id, uint64 epoch) private {
 		Position storage position = positions[id];
 		position.pinnedEpoch = epoch;

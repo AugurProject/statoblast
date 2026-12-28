@@ -50,7 +50,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 
 		await fixture.base.mockWindow.advanceTime(481n)
 		const receipt = await sponsor.waitForTransactionReceipt({ hash: await openOracleSettle(griefer, report) })
-		const rejectedTopic = keccak256('PriceReportRejected(uint256,uint8,uint256,uint256,uint256,uint256)')
+		const rejectedTopic = keccak256('PriceReportRejected(uint256,uint8,uint256,uint256)')
 		const reasons = receipt.logs
 			.filter(log => log.address.toLowerCase() === address.toLowerCase() && log.topics[0] === rejectedTopic)
 			.map(log => {
@@ -70,7 +70,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		expect(attempts).toEqual([true])
 	})
 
-	test('canonical-price operations keep an expired underfunded candidate recoverable at its fee cap', async () => {
+	test('operations that can use the earlier accepted price keep an underfunded report recoverable at its fee cap', async () => {
 		// The fixture's accepted report is funded with 100 WETH, so the accepted exposure budget has headroom.
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		const sponsor = fixture.other()
@@ -98,16 +98,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 
 		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'setCommitment', args: [100n * unit + 1n] }))
 		const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
-		await fixture.base.mockWindow.advanceTime(800n)
-		const freshFunding = await griefer.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
-		await wrapWeth(griefer, freshFunding)
-		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'weth' }), address)
-		await approveToken(griefer, await griefer.readContract({ ...feed, functionName: 'reputationToken' }), address)
-		const freshBounty = await griefer.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, freshFunding, freshBounty, MAX_UINT256], value: freshBounty }))
-		const fresh = await griefer.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(griefer, fresh)
 		const spike = ceiling + 1n
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${spike.toString(16)}`] })
 		await openOracleSettleWithGasPrice(griefer, report, spike)

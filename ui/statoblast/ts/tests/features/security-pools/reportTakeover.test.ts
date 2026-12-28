@@ -12,7 +12,6 @@ const other = getAddress('0x00000000000000000000000000000000000000aa')
 const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoolReportTakeover => ({
 	positionId: 7n,
 	uncertainty: 0n,
-	reportPending: false,
 	alreadyOpen: false,
 	aggregateAuction: false,
 	sourceOwner: other,
@@ -49,7 +48,6 @@ test('a report takeover quote earns the capped reporter fee with a floor just be
 test.each([
 	['an unclaimed auction lot', { aggregateAuction: true }, 'Choose an individual repair auction bid.'],
 	['the reporter’s own position', { sourceOwner: owner }, copy.notTransferable],
-	['another pending report', { reportPending: true }, copy.reportPending],
 	['a position already open to takeover', { alreadyOpen: true }, copy.alreadyLiquidating],
 	['a price that keeps the position healthy', { position: { ...state().position, liquidationStarted: 0n } }, copy.noLiquidation],
 	['a liquidating receiver', { funder: { ...state().funder, liquidating: true } }, 'A liquidating position cannot receive a takeover.'],

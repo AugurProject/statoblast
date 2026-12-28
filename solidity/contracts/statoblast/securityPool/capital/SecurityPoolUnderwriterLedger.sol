@@ -26,8 +26,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	using SafeERC20Ops for IERC20;
 	/// @notice Shared stateless reader, deployed once with this implementation.
 	SecurityPoolCapitalLens public immutable lens = new SecurityPoolCapitalLens();
-	bool private constant USE_FUNDED_REPORT = true;
-	bool private constant USE_ACCEPTED_PRICE = false;
 
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
 	event ReductionExecuted(uint256 releasedAttoRep, uint256 commitmentReductionRawCollateral);
@@ -200,15 +198,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// queues the whole reduction for partial and full exits alike. A pending
 	/// request accepts only its saved value, which may remove unbacked commitment in place.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
-		return _setCommitment(msg.sender, commitment, 0, USE_ACCEPTED_PRICE);
+		return _setCommitment(msg.sender, commitment);
 	}
 
-	/// @notice Raise the commitment under a funded growth report's price floor.
-	function setCommitmentWithReport(uint256 reportId, uint256 commitment) external nonReentrant returns (uint96 id) {
-		return _setCommitment(msg.sender, commitment, reportId, USE_FUNDED_REPORT);
-	}
-
-	function _setCommitment(address owner, uint256 commitment, uint256 reportId, bool useReport) private returns (uint96 id) {
+	function _setCommitment(address owner, uint256 commitment) private returns (uint96 id) {
 		_prepareOwnerOperation(owner);
 		id = owners[owner].account.positionId;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
@@ -217,9 +210,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (commitment >= position.commitment) {
 			require(liquidationStarted(id) == 0, 'Liquidation active');
 			_requireFreshPrice();
-			return _authorizeCommitment(owner, commitment, reportId, useReport, position);
+			return _authorizeCommitment(owner, commitment, position);
 		}
-		require(!useReport, 'Reports price growth only');
 		_reduceCommitment(id, position.commitment, commitment, pending);
 	}
 
@@ -237,8 +229,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @dev Authorization binds the new commitment to the position read after settlement.
-	function _authorizeCommitment(address owner, uint256 commitment, uint256 reportId, bool useReport, SecurityPoolCommitmentIndex.Account memory position) private returns (uint96) {
-		bytes memory operation = abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.authorize, (owner, commitment, reportId, useReport, position.rep, position.commitment));
+	function _authorizeCommitment(address owner, uint256 commitment, SecurityPoolCommitmentIndex.Account memory position) private returns (uint96) {
+		bytes memory operation = abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.authorize, (owner, commitment, position.rep, position.commitment));
 		return abi.decode(_invokeOperations(operation), (uint96));
 	}
 
@@ -293,16 +285,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
-	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's evidence order, its sponsor and that sponsor's fee budget.
+	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's sponsor and that sponsor's fee budget.
 	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, uint256 evidenceOrder, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, evidenceOrder, reporter, reporterBudgetAttoRep)));
-	}
-
-	/// @notice Hand the unspent fee of the shortage that a later report started to the sponsor of this fresh, earlier report.
-	function creditEarlierReport(uint256 price, uint256 uncertainty, uint256 evidenceOrder, address reporter) external onlyPriceFeed {
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.creditEarlierReport, (price, uncertainty, evidenceOrder, reporter)));
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, reporter, reporterBudgetAttoRep)));
 	}
 
 	// Settlement checkpoints and fees
@@ -457,10 +444,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		} else if (selector == this.setHealthTarget.selector) {
 			_changeHealthTarget(sponsor, abi.decode(arguments, (uint256)));
 		} else if (selector == this.setCommitment.selector) {
-			_setCommitment(sponsor, abi.decode(arguments, (uint256)), 0, USE_ACCEPTED_PRICE);
-		} else if (selector == this.setCommitmentWithReport.selector) {
-			(uint256 reportId, uint256 commitment) = abi.decode(arguments, (uint256, uint256));
-			_setCommitment(sponsor, commitment, reportId, USE_FUNDED_REPORT);
+			_setCommitment(sponsor, abi.decode(arguments, (uint256)));
 		} else if (selector == this.claimEarnings.selector) {
 			_claimEarnings(sponsor, abi.decode(arguments, (address)));
 		} else if (selector == this.tryExecuteReduction.selector) {

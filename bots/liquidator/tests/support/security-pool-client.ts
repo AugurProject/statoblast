@@ -136,6 +136,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		unclaimedRepairAuctionBids: 0n,
 		unclaimedAuctionPosition: ['0x0000000000000000000000000000000000000000', 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 		priceFeed: snapshot.priceFeed,
+		pendingReportId: 0n,
 		sponsorOperationReport: 0n,
 		...snapshot.economics,
 		minimumOutcomeExchangeRate: 1n,
@@ -144,7 +145,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		acceptedPrice: snapshot.acceptedPrice,
 		conservativePrice: snapshot.conservativePrice,
 		liquidationPrice: snapshot.liquidationPrice,
-		ownerConservativePrice: snapshot.ownerConservativePrice,
 		acceptedExposureLimitRawCollateral: snapshot.oracleExposureLimitRawCollateral,
 		securityMultiplierBps: snapshot.securityMultiplierBps,
 		priceValidUntil: snapshot.priceValidUntil,
@@ -214,7 +214,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 					if (parameters.gasPrice !== values['baseFeePerGas']) throw new Error('Recovery simulation lost the pinned BASEFEE')
 					return { result: undefined }
 				}
-			if (property === 'getLogs') return async () => values['reportLogs'] ?? []
 			if (property === 'getChainId') return async () => 1
 			if (property === 'getBlock') return async () => ({ number: snapshot.blockNumber, hash: snapshot.blockHash, timestamp: snapshot.timestamp, baseFeePerGas: values['baseFeePerGas'] ?? 0n })
 			if (property === 'getCode') return async (parameters: { address: string }) => codes.get(getAddress(parameters.address))

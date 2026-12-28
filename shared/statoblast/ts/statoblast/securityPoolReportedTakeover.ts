@@ -14,11 +14,6 @@ export const SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS = REPORT_TAKEOVER_GAS + 100
 // Holding fees keep lowering the reward while the report waits. The default floor allows a little of that.
 export const SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS = 100n
 
-/** An accepted report can start the same liquidation first. One that nobody settled while it was still fresh no longer can. */
-export function securityPoolReportCanSettleFirst(oracle: { settlementSeconds: bigint; validitySeconds: bigint }, reportTimestamp: bigint, now: bigint) {
-	return now < reportTimestamp + oracle.settlementSeconds + oracle.validitySeconds
-}
-
 /** Smallest reward to sign for a takeover quoted at `reward` before its report settles. */
 export function securityPoolReportedRewardFloor(reward: bigint) {
 	return (reward * (BPS - SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS)) / BPS

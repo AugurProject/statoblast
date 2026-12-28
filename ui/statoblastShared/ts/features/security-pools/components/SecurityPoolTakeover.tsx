@@ -388,7 +388,7 @@ export function SecurityPoolTakeover({
 	const repNeededAfter = displayedSnapshot === undefined || commitmentAfter === undefined ? undefined : requiredSecurityPoolCollateral(displayedSnapshot, commitmentAfter)
 	const healthAt = (rep: bigint | undefined, commitment: bigint | undefined) => {
 		if (displayedSnapshot === undefined || rep === undefined || commitment === undefined || commitment === 0n) return undefined
-		const backing = requiredSecurityPoolCollateral(displayedSnapshot, commitment, undefined, minimumSecurityPoolHealthFactorBps)
+		const backing = requiredSecurityPoolCollateral(displayedSnapshot, commitment, minimumSecurityPoolHealthFactorBps)
 		return backing === 0n ? undefined : copy.formatHealth(formatUnits((rep * 10_000n) / backing, 2))
 	}
 	const applySuggestedBound = () => {

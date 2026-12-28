@@ -92,7 +92,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const targetChanged = !reducing && model.healthBps !== (snapshot?.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const previewPrincipal = (snapshot?.ownerPrincipalAttoRep ?? 0n) + (model.healthDepositAttoRep ?? 0n)
 	const previewReady = priceCurrent && snapshot !== undefined && previewCommitment !== undefined && previewTarget !== undefined && previewTarget >= minimumSecurityPoolHealthFactorBps && previewTarget < 1n << 256n
-	const previewRep = previewReady ? requiredSecurityPoolCollateral(snapshot, previewCommitment, model.proofPrice, previewTarget) : undefined
+	const previewRep = previewReady ? requiredSecurityPoolCollateral(snapshot, previewCommitment, previewTarget) : undefined
 	const commitmentShortfall = increasing && previewRep !== undefined && previewRep > previewPrincipal ? previewRep - previewPrincipal : undefined
 	const defaultCommitmentHint = snapshot === undefined ? undefined : copy.newCommitmentHint(snapshot.collateral.symbol, currentPosition !== undefined && !increasing)
 	const commitmentHint = commitmentShortfall === undefined ? defaultCommitmentHint : copy.commitmentShortfall(formatCurrencyBalanceWithUnit(commitmentShortfall, common.rep))
@@ -104,7 +104,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	}
 	const currentRep = priceCurrent && snapshot !== undefined ? requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral) : undefined
 	const currentMaximum = priceCurrent && snapshot !== undefined ? maximumSecurityPoolCommitment(snapshot, snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps) : undefined
-	const previewMaximum = previewReady ? maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: previewPrincipal }, previewTarget, model.proofPrice) : undefined
+	const previewMaximum = previewReady ? maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: previewPrincipal }, previewTarget) : undefined
 	const previewRows = reducing
 		? [{ label: copy.commitment, before: collateral(snapshot?.ownerCommitmentRawCollateral), after: collateral(previewCommitment) }]
 		: [
@@ -230,7 +230,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						actionHint={
 							<>
 								{copy.suggestedTotal(collateralText(opportunity.suggestedCommitmentRawCollateral), opportunity.suggestedCommitmentRawCollateral > snapshot.ownerCommitmentRawCollateral + opportunity.shortageRawCollateral)}
-								{opportunity.requiresFundedReport && (model.proofPrice === undefined || model.commitmentRawCollateral !== opportunity.suggestedCommitmentRawCollateral) && ` ${copy.largerReportRequired}`}
+								{opportunity.requiresFundedReport && ` ${copy.largerReportRequired}`}
 							</>
 						}
 						actions={<ActionLauncherButton tone='secondary' idleLabel={copy.useSuggestedTotal} pendingLabel={copy.useSuggestedTotal} availability={{ disabled, reason: disabled ? disabledReason : undefined }} onClick={model.useSuggestedCommitment} />}
@@ -268,12 +268,6 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 								<SecurityPoolInput label={copy.optionalHealthDeposit} hint={targetShortfallHint} value={model.healthDepositAmount} onChange={model.setHealthDepositAmount} disabled={disabled} numeric />
 								{model.healthDepositNotice !== undefined && <UserMessage tone='warning' detail={model.healthDepositNotice} />}
 							</>
-						)}
-						{!queued && !reducing && (
-							<details>
-								<summary>{copy.olderPriceReport}</summary>
-								<SecurityPoolInput label={copy.reportId} hint={copy.reportHint} value={model.reportInput} onChange={model.setReportInput} disabled={disabled} />
-							</details>
 						)}
 					</div>
 					{snapshot !== undefined && !queued && (

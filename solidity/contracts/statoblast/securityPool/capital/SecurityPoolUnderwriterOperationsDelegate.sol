@@ -52,7 +52,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		if (owner.positionId != 0 && targetHealthFactorBps > _target(owner)) {
 			require(isPriceValid(), 'Capital price stale');
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(owner.positionId);
-			require(position.rep >= _requiredRep(ownerAddress, position.commitment, targetHealthFactorBps, securityMultiplierBps()), 'Chosen health target unmet');
+			require(position.rep >= _requiredRep(position.commitment, targetHealthFactorBps, securityMultiplierBps()), 'Chosen health target unmet');
 		}
 		owner.targetHealthFactorBps = targetHealthFactorBps;
 		emit HealthTargetSet(ownerAddress, targetHealthFactorBps);
@@ -61,7 +61,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
 	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
 	/// `reporter` funded the report. The index keeps its fee budget only if the pool is short at this price.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, uint256 evidenceOrder, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
+	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
 		acceptedPriceEpoch = epoch;
 		acceptedPrice = price;
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
@@ -71,45 +71,20 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// Imported positions have no operating health history until imports seal.
 		if (!importing) {
 			commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, reporter, reporterBudgetAttoRep);
-			observationEvidence[commitmentIndex.latestObservationEpoch()] = ObservationEvidence({ order: evidenceOrder, price: price, claimedOrder: 0 });
 		}
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
-	/// @dev The feed authenticated a fresh report that a later one overtook. The fee belongs to the earliest report that shows
-	/// the shortage, whatever the settlement order. A copier could split its copy over several reports, so the claim covers
-	/// the latest observations. It skips prices beyond this report's dispute tolerance, which are new evidence.
-	function creditEarlierReport(uint256 price, uint256 uncertainty, uint256 evidenceOrder, address reporter) external onlyDelegateCall {
-		if (importing || commitmentIndex.healthyCommitment(OraclePriceMath.conservativePrice(price, uncertainty)) >= demandRawCollateral) return;
-		uint64 epoch = commitmentIndex.latestObservationEpoch();
-		for (uint256 remaining = MAXIMUM_REASSIGNED_OBSERVATIONS; epoch != 0 && remaining != 0; remaining--) {
-			ObservationEvidence storage evidence = observationEvidence[epoch];
-			if (evidence.order > evidenceOrder && OraclePriceMath.liquidationPrice(evidence.price, uncertainty) <= price && (evidence.claimedOrder == 0 || evidence.claimedOrder > evidenceOrder)) {
-				evidence.claimedOrder = evidenceOrder;
-				commitmentIndex.setReporter(epoch, reporter);
-				emit ReporterFeeReassigned(uint160(evidenceOrder), epoch, reporter);
-			}
-			epoch--;
-		}
-	}
-
 	/// @dev The ledger checkpointed fees, settled the owner and required an open universe with a fresh price.
 	/// Only nondecreasing commitments reach here; an outstanding reduction fixes a smaller target and cannot enter this branch.
-	function authorize(address ownerAddress, uint256 commitment, uint256 reportId, bool useReport, uint256 oldRep, uint256 oldCommitment) external onlyDelegateCall returns (uint96 id) {
+	function authorize(address ownerAddress, uint256 commitment, uint256 oldRep, uint256 oldCommitment) external onlyDelegateCall returns (uint96 id) {
 		Owner storage owner = owners[ownerAddress].account;
 		uint256 health = _target(owner);
 		require(commitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
 		id = owner.positionId;
-		SharedPoolPriceFeed feed = SharedPoolPriceFeed(ISecurityPool(securityPool()).priceFeed(universeId()));
-		if (useReport) {
-			(, uint256 totalCommitment) = commitmentIndex.totals();
-			(uint256 reportPrice, uint256 epoch) = feed.reportAuthorization(reportId, Math.max(demandRawCollateral, totalCommitment - oldCommitment + commitment));
-			require(epoch == acceptedPriceEpoch, 'Capital price epoch changed');
-			owners[ownerAddress].fundingPrice = FundingPrice(Math.max(ownerConservativePrice(ownerAddress), reportPrice), epoch);
-		}
 		uint256 rep = owner.freeAttoRep + oldRep;
 		uint256 multiplier = securityMultiplierBps();
-		require(rep >= _requiredRep(ownerAddress, commitment, health, multiplier), 'Chosen health target unmet');
+		require(rep >= _requiredRep(commitment, health, multiplier), 'Chosen health target unmet');
 		totalFreeAttoRep -= owner.freeAttoRep;
 		owner.freeAttoRep = 0;
 		uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(rep, commitment, multiplier);
@@ -120,7 +95,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			_replaceOwnerPosition(id, rep, commitment, maxPrice);
 		}
 		// Keeping the commitment adds no exposure.
-		if (!useReport && commitment > oldCommitment) feed.validateExposure();
+		if (commitment > oldCommitment) SharedPoolPriceFeed(ISecurityPool(securityPool()).priceFeed(universeId())).validateExposure();
 		emit CommitmentAuthorized(ownerAddress, id, rep, commitment, health);
 	}
 
@@ -163,7 +138,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			require(commitmentIndex.healthyCommitment(conservativePrice) >= demandRawCollateral, 'Security pool backing insufficient');
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(owner.positionId);
 			uint256 multiplier = securityMultiplierBps();
-			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(ownerAddress, position.commitment, _target(owner), multiplier), 'Owner collateral too low');
+			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(position.commitment, _target(owner), multiplier), 'Owner collateral too low');
 			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
 			// A zero commitment prices at the maximum, so it also clears the liquidation.
 			_replaceOwnerPosition(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
@@ -244,7 +219,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// that moves commitment. A receiver pledges its idle REP up to its signed limit, plus the reward.
 	function _checkAndPriceTransfer(TakeoverPlan memory plan, address receiverOwner, SecurityPoolCommitmentIndex.Account memory existing, TakeoverRequest calldata request, uint256 multiplier, uint256 minimumCommitment) private view {
 		plan.receiverCommitment = existing.commitment + plan.commitment;
-		uint256 required = _requiredRep(receiverOwner, plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
+		uint256 required = _requiredRep(plan.receiverCommitment, _target(owners[receiverOwner].account), multiplier);
 		plan.receiverPrincipalAttoRep = existing.rep + plan.freePrincipal + plan.reward;
 		require(plan.receiverPrincipalAttoRep >= required, 'Receiver collateral insufficient');
 		require(plan.receiverCommitment >= minimumCommitment, 'Receiver commitment below minimum');
@@ -293,8 +268,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		}
 	}
 
-	function _requiredRep(address ownerAddress, uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {
-		return CapitalMath.requiredRepOf(commitment, ownerConservativePrice(ownerAddress), multiplier, health);
+	function _requiredRep(uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {
+		return CapitalMath.requiredRepOf(commitment, conservativePrice, multiplier, health);
 	}
 
 	/// @dev Permissionless claims must not combine different liquidation prices,
@@ -351,7 +326,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		if (!isPriceValid()) return false;
 		SecurityPoolCommitmentIndex.Account memory current = commitmentIndex.accountOf(account.positionId);
 		SecurityPoolCommitmentIndex.Account memory bid = commitmentIndex.accountOf(isolated);
-		return current.rep + bid.rep >= _requiredRep(bidder, current.commitment + bid.commitment, _target(account), securityMultiplierBps());
+		return current.rep + bid.rep >= _requiredRep(current.commitment + bid.commitment, _target(account), securityMultiplierBps());
 	}
 
 	/// @dev Debit a bid's lots and fees from the unclaimed auction position, which still holds the backing.

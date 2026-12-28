@@ -306,8 +306,10 @@ export function SecurityPoolPriceReport({
 			</MetricField>
 		</MetricGrid>
 	)
+	const pendingReportId = observation?.pendingReportId
 	const compactFunding = (
 		<>
+			{pendingReportId !== undefined && pendingReportId !== 0n && <UserMessage tone='neutral' detail={(model.reportWindowReason === undefined ? copy.reportPendingNotice : copy.reportPending)(pendingReportId)} />}
 			{branch && (
 				<ol className='statoblast-price-actions'>
 					<PriceActionStep title={copy.prepare} complete={model.prepareReason === scoped.prepared}>

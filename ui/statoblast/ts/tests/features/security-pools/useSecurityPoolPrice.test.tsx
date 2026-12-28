@@ -114,6 +114,26 @@ test('wrapping and editable approvals remain independent from requesting a funde
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Approve both')
 	expect(state.requests).toHaveLength(4)
 })
+test('one pending report blocks another, both before review and at signing', async () => {
+	const state = await setup(fixture => {
+		fixture.setWeth(10n * unit)
+		fixture.setAllowances(10n * unit, 10n * unit)
+	})
+	await act(() => state.hook.state().setPrice('2'))
+	expect(state.hook.state().requestReason).toBeUndefined()
+	await act(() => state.hook.state().request())
+	const request = lastRequest(state.requests)
+	await request.validateBeforeSubmit?.()
+	state.values['pendingReportId'] = 7n
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(priceCopy.reportPending(7n))
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().requestReason).toBe(priceCopy.reportPending(7n)))
+	await expect(state.hook.state().request()).rejects.toThrow(priceCopy.reportPending(7n))
+	expect(state.requests).toHaveLength(1)
+	state.values['pendingReportId'] = 0n
+	await act(() => state.hook.state().refresh())
+	await waitFor(() => expect(state.hook.state().requestReason).toBeUndefined())
+})
 test('a higher next-block bounty invalidates the price request but leaves token approvals valid', async () => {
 	const state = await setup(fixture => {
 		fixture.setWeth(10n * unit)

@@ -34,7 +34,7 @@ function takeoverWindowBlocks(funding: bigint, allowance: bigint | undefined) {
 }
 
 export function requiredPrincipal(snapshot: SecurityPoolObservation['snapshot'], commitment: bigint) {
-	const backing = ceilDiv((snapshot.ownerCommitmentRawCollateral + commitment) * snapshot.ownerConservativePrice, UNIT)
+	const backing = ceilDiv((snapshot.ownerCommitmentRawCollateral + commitment) * snapshot.conservativePrice, UNIT)
 	const secured = ceilDiv(backing * snapshot.securityMultiplierBps, BPS)
 	return ceilDiv(secured * snapshot.ownerAccount.targetHealthFactorBps, BPS)
 }
@@ -174,7 +174,7 @@ function evaluateTakeover(
 	if (!observation.selected || !observation.approvedUniverse) return reject('Security pool and universe must both be selected')
 	if (!marketAllowed) return reject('Independent REP price evidence is unavailable or disagrees')
 	if (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return reject('Security pool capital is inactive')
-	if (snapshot.acceptedPrice === 0n || snapshot.ownerConservativePrice === 0n) return reject('An accepted REP price is required for takeover')
+	if (snapshot.acceptedPrice === 0n || snapshot.conservativePrice === 0n) return reject('An accepted REP price is required for takeover')
 	if (position.owner === snapshot.owner || position.commitment === 0n || position.liquidationStarted === 0n) return reject('Position is not an external takeover target')
 	if (snapshot.ownerAccount.targetHealthFactorBps !== policy.targetHealthFactorBps) return reject('Receiver health target does not match the configured target')
 	const receiver = snapshot.positions.find(position => position.commitment > 0n)
@@ -206,7 +206,7 @@ function evaluateTakeover(
 	const gasBudget = settings.strategy.maximumGasCostAttoEth * (mode === 'batch' ? 1n : 3n)
 	const netReward = (fill: ReturnType<typeof quote>) => {
 		const projectedIncome = mode === 'batch' ? 0n : projectedFeeIncome(observation, position, source, fill, policy.takeoverIncomeHorizonSeconds)
-		return (fill.takeoverReward * UNIT) / snapshot.ownerConservativePrice + projectedIncome - gasBudget
+		return (fill.takeoverReward * UNIT) / snapshot.conservativePrice + projectedIncome - gasBudget
 	}
 	let fill = quote(requestedCommitment ?? source.maximumTakeoverCommitment)
 	if (size === 'restore') {

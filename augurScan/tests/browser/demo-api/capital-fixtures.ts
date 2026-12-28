@@ -41,7 +41,6 @@ const positionStates = [
 		pledgedAttoRep: rep(12_350n),
 		targetHealthFactorBps: '12000',
 		unclaimedFeesRawCollateral: '1500000',
-		ownerConservativePrice: price(210n),
 		requiredAttoRep: rep(14_250n),
 		healthFactorBps: '8666',
 		maxHealthyPrice: price(164n),
@@ -61,7 +60,6 @@ const positionStates = [
 		pledgedAttoRep: rep(13_000n),
 		targetHealthFactorBps: '11000',
 		unclaimedFeesRawCollateral: '0',
-		ownerConservativePrice: price(210n),
 		requiredAttoRep: rep(11_400n),
 		healthFactorBps: '11403',
 		maxHealthyPrice: price(216n),
@@ -72,7 +70,7 @@ const positionStates = [
 		belowLiquidationPrice: false,
 		takeoverPreconditionsMet: false,
 	}),
-	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0', ownerConservativePrice: price(210n) }),
+	ownerState(idle, { positionId: '0', principalAttoRep: rep(700n), commitmentRawCollateral: '0', withdrawableAttoRep: rep(700n), freeAttoRep: rep(700n), pledgedAttoRep: '0', targetHealthFactorBps: '10000', unclaimedFeesRawCollateral: '0' }),
 ]
 
 const risks = positionStates.map(state => {

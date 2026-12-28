@@ -820,10 +820,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 		const reportId = requireBigInt(log.args, 'reportId')
 		const price = requireBigInt(log.args, 'price')
 		const settlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
-		if (coordinator.pendingReportId === reportId) {
-			coordinator.pendingReportId = 0n
-			coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
-		}
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = price
 		coordinator.lastSettlementTimestamp = settlementTimestamp
 		coordinator.reports.set(reportId, { status: 'Reported', price, settlementTimestamp })
@@ -831,8 +829,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 	}
 	if (log.eventName === 'PriceReportRejected') {
 		const reportId = requireBigInt(log.args, 'reportId')
-		coordinator.pendingReportId = requireBigInt(log.args, 'pendingReportId')
-		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = requireBigInt(log.args, 'pendingReportMaxSettlementBaseFeeAttoEthPerGas')
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = requireBigInt(log.args, 'lastPrice')
 		coordinator.lastSettlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
 		coordinator.reports.set(reportId, { status: 'Rejected', reason: priceReportRejectionReason(requireNumber(log.args, 'reason')) })
@@ -841,8 +839,8 @@ export function reduceCoordinatorEvent(state: ReplayState, log: ReplayLog) {
 	if (log.eventName === 'PendingReportRecovered') {
 		const reportId = requireBigInt(log.args, 'reportId')
 		const settlementTimestamp = requireBigInt(log.args, 'settlementTimestamp')
-		coordinator.pendingReportId = requireBigInt(log.args, 'pendingReportId')
-		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = requireBigInt(log.args, 'pendingReportMaxSettlementBaseFeeAttoEthPerGas')
+		coordinator.pendingReportId = 0n
+		coordinator.pendingReportMaxSettlementBaseFeeAttoEthPerGas = 0n
 		coordinator.lastPrice = requireBigInt(log.args, 'lastPrice')
 		coordinator.lastSettlementTimestamp = requireBigInt(log.args, 'lastSettlementTimestamp')
 		const decision = coordinator.reports.get(reportId)

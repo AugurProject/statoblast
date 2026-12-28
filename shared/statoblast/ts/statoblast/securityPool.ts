@@ -177,7 +177,6 @@ export {
 	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
 	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
 	buildSecurityPoolPriceTakeoverRequest,
-	securityPoolReportCanSettleFirst,
 	securityPoolReportedPosition,
 	securityPoolReportedPrices,
 	securityPoolTakeoverRewardFloor,

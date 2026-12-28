@@ -1,0 +1,139 @@
+import { describe, expect, test } from 'bun:test'
+import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
+import { toHex } from '@zoltar/core-shared/evm/ethereum'
+import {
+	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
+	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as commitmentArtifact,
+} from '../../types/contractArtifact'
+import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
+import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
+import { loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { approveToken } from '../../testSupport/simulator/utils/utilities'
+import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+
+const SHORTAGE_PRICE = 4n * unit
+const CHALLENGE_SECONDS = 480n
+const VALIDITY_SECONDS = 780n
+const REPORT_COLLATERAL = 10n * unit
+const REPORT_PENDING = 0n
+const REPORT_ACCEPTED = 1n
+const REPORT_REJECTED = 2n
+
+describe('Statoblast: one pending price report', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+
+	/** The owner's 400 REP cannot back 100 sold collateral at a price of 4. Nobody is in liquidation yet. */
+	const prepare = async () => {
+		await fixture.prepare(400n * unit, 100n * unit)
+		await fixture.mint(100n * unit)
+		const sponsor = fixture.owner()
+		const other = fixture.other()
+		const feed = { abi: feedArtifact.abi, address: await sponsor.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] }) }
+		const [weth, rep] = [await sponsor.readContract({ ...feed, functionName: 'weth' }), await sponsor.readContract({ ...feed, functionName: 'reputationToken' })]
+		const oracle = getInfraContractAddresses().openOracle
+		for (const client of [sponsor, other]) {
+			await wrapWeth(client, 100n * unit)
+			for (const spender of [feed.address, oracle]) {
+				await approveToken(client, weth, spender)
+				await approveToken(client, rep, spender)
+			}
+		}
+		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+		const pending = () => sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		const open = async (reporter: WriteClient, price = SHORTAGE_PRICE) => {
+			await writeContractAndWait(reporter, () => reporter.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, REPORT_COLLATERAL, bounty, MAX_UINT256], value: bounty }))
+			return await pending()
+		}
+		const expectBlocked = async (id: bigint) => {
+			await expect(open(other)).rejects.toThrow('Price report already pending')
+			expect(await pending()).toBe(id)
+		}
+		const dispute = async (id: bigint, price: bigint) => {
+			const { game, helper } = (await loadOpenOracleEventState(sponsor, id)).latest
+			const amount = (game.currentAmount1 * game.multiplier) / 100n
+			await writeContractAndWait(other, () => other.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'dispute', args: [id, amount, (amount * price) / unit, other.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), [0n, 0n, 0n, 0n]] }))
+		}
+		/** Settles through OpenOracle in a block above the report's base-fee ceiling, which leaves the report pending. */
+		const settleAboveCeiling = async (id: bigint) => {
+			const [, ceiling] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [id] })
+			await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [toHex(ceiling + 1n)] })
+			await openOracleSettleWithGasPrice(sponsor, id, ceiling + 1n)
+			await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: ['0x0'] })
+		}
+		const recover = (id: bigint) => writeContractAndWait(other, () => other.writeContract({ ...feed, functionName: 'recoverReport', args: [id], gas: 5_000_000n }))
+		const outcome = (id: bigint) => sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [id] })
+		const reporter = async () => {
+			const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+			const { positionId } = await sponsor.readContract({ ...capital, functionName: 'ownerAccount', args: [sponsor.account.address] })
+			const commitments = { abi: commitmentArtifact.abi, address: await sponsor.readContract({ ...capital, functionName: 'commitmentIndex' }) }
+			const [, , , , , address, budget] = await sponsor.readContract({ ...commitments, functionName: 'liquidationTerms', args: [positionId] })
+			return { address, budget }
+		}
+		return { sponsor, other, open, expectBlocked, dispute, settleAboveCeiling, recover, outcome, reporter }
+	}
+	const wait = (seconds: bigint) => fixture.base.mockWindow.advanceTime(seconds)
+
+	test('the next report opens only after the pending one is accepted', async () => {
+		const { sponsor, other, open, expectBlocked, outcome } = await prepare()
+		const first = await open(sponsor, unit)
+		await expectBlocked(first)
+		await wait(CHALLENGE_SECONDS + 1n)
+		await expectBlocked(first)
+		await openOracleSettle(sponsor, first)
+		expect(await outcome(first)).toBe(REPORT_ACCEPTED)
+		expect(await open(other)).toBeGreaterThan(first)
+	})
+
+	test('every dispute restarts the wait, so a paid dispute holds back all other reports', async () => {
+		const { sponsor, open, expectBlocked, dispute, outcome } = await prepare()
+		const report = await open(sponsor, unit)
+		for (let round = 0; round < 3; round++) {
+			await wait(CHALLENGE_SECONDS - 50n)
+			await dispute(report, round % 2 === 0 ? (unit * 102n) / 100n : unit)
+			// The original wait has passed by the second round, but the report still cannot settle.
+			await expect(openOracleSettle(sponsor, report)).rejects.toThrow()
+			await expectBlocked(report)
+		}
+		await wait(CHALLENGE_SECONDS + 1n)
+		await openOracleSettle(sponsor, report)
+		expect(await outcome(report)).toBe(REPORT_ACCEPTED)
+	})
+
+	test('a report deferred above its base-fee ceiling keeps its place until someone recovers it', async () => {
+		const { sponsor, other, open, expectBlocked, settleAboveCeiling, recover, outcome } = await prepare()
+		const report = await open(sponsor, unit)
+		await wait(CHALLENGE_SECONDS + 1n)
+		await settleAboveCeiling(report)
+		expect(await outcome(report)).toBe(REPORT_PENDING)
+		await expectBlocked(report)
+		await recover(report)
+		expect(await outcome(report)).toBe(REPORT_ACCEPTED)
+		expect(await open(other)).toBeGreaterThan(report)
+	})
+
+	test('an expired report keeps its place until anyone settles it as stale', async () => {
+		const { sponsor, other, open, expectBlocked, outcome } = await prepare()
+		const report = await open(sponsor, unit)
+		await wait(CHALLENGE_SECONDS + VALIDITY_SECONDS + 1n)
+		await expectBlocked(report)
+		await openOracleSettle(other, report)
+		expect(await outcome(report)).toBe(REPORT_REJECTED)
+		expect(await open(other)).toBeGreaterThan(report)
+	})
+
+	test('a dispute does not take the reporter fee from the sponsor who opened the report', async () => {
+		const { sponsor, open, dispute, reporter } = await prepare()
+		const report = await open(sponsor)
+		await wait(100n)
+		await dispute(report, (SHORTAGE_PRICE * 102n) / 100n)
+		await wait(CHALLENGE_SECONDS + 1n)
+		await openOracleSettle(sponsor, report)
+		const { address, budget } = await reporter()
+		expect(address).toBe(sponsor.account.address)
+		expect(budget).toBeGreaterThan(0n)
+	})
+})

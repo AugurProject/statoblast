@@ -14,7 +14,6 @@ const abi = parseAbi([
 	'function deposit(uint256 amount)',
 	'function withdrawPrincipal(uint256 amount,address recipient)',
 	'function setCommitment(uint256 commitment)',
-	'function setCommitmentWithReport(uint256 reportId,uint256 commitment)',
 	'function setHealthTarget(uint256 targetHealthFactorBps)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 	'function claimEarnings(address recipient)',
@@ -38,21 +37,6 @@ async function setup(snapshot = capitalSnapshot()) {
 	return { hook, requests, transport }
 }
 
-/** Lets the debounced report authorization quote settle. */
-async function waitForReportQuote() {
-	await act(async () => {
-		await new Promise(resolve => setTimeout(resolve, 20))
-	})
-}
-
-/** Enters a commitment and report price together, then waits for the report authorization quote. */
-async function enterReportCommitment(hook: Awaited<ReturnType<typeof setup>>['hook'], commitmentAmount: string, reportPrice: string) {
-	await act(async () => {
-		hook.state().setCommitmentAmount(commitmentAmount)
-		hook.state().setReportInput(reportPrice)
-	})
-	await waitForReportQuote()
-}
 test('approval and deposit remain separate transactions with exact underwriter-ledger custody', async () => {
 	const { hook, requests } = await setup()
 	await act(() => hook.state().setDepositAmount('5'))
@@ -451,45 +435,6 @@ test('fully released principal can withdraw without a fresh price', async () => 
 	expect(requests).toHaveLength(1)
 })
 
-test('a selected funded report quotes collateral, authorizes explicitly, and is rechecked before sending', async () => {
-	const snapshot = capitalSnapshot({ oracleExposureLimitRawCollateral: 1n, ownerPrincipalAttoRep: 40n * unit })
-	const { hook, requests, transport } = await setup(snapshot)
-	transport.setRead('reportAuthorization', [3n * unit, 2n])
-	await enterReportCommitment(hook, '10', '7')
-	expect(hook.state().authorizeReason).toBeUndefined()
-	expect(hook.state().requiredCollateral).toBe(37_800_000_000_000_000_000n)
-	await act(() => hook.state().authorize())
-	const request = requests[0]
-	if (request === undefined) throw new Error('Missing report authorization')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitmentWithReport', args: [7n, 10n * unit] })
-	await request.validateBeforeSubmit?.()
-	transport.setRead('reportAuthorization', [4n * unit, 2n])
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Report terms changed')
-})
-
-test('a higher funded report price resizes target capacity and settles after rechecking that exposure', async () => {
-	const snapshot = capitalSnapshot({ oracleExposureLimitRawCollateral: 1n, ownerPrincipalAttoRep: 40n * unit })
-	const { hook, transport } = await setup(snapshot)
-	transport.setRead('reportAuthorization', [3n * unit, 2n])
-	await act(async () => {
-		hook.state().setReportInput('7')
-	})
-	await waitForReportQuote()
-	expect(hook.state().commitmentAmount).toBe('10')
-	await act(() => hook.state().useTargetCapacity())
-	await waitForReportQuote()
-	expect(hook.state().commitmentAmount).toBe('10.58201058201058201')
-	expect(hook.state().authorizeReason).toBeUndefined()
-	expect(transport.reads.filter(read => read.name === 'reportAuthorization')).toHaveLength(2)
-})
-test('funded authorization proofs cover existing demand when it exceeds proposed nominal capacity', async () => {
-	const snapshot = capitalSnapshot({ demandRawCollateral: 100n * unit })
-	const { hook, transport } = await setup(snapshot)
-	transport.setRead('reportAuthorization', [2n * unit, 2n])
-	await enterReportCommitment(hook, '10', '7')
-	expect(transport.reads.filter(read => read.name === 'reportAuthorization').at(-1)?.args).toEqual([7n, 100n * unit])
-})
-
 test('presentation-only balances retain position context without authorizing a write', async () => {
 	const snapshot = capitalSnapshot()
 	const transport = capitalClient(snapshot)
@@ -510,8 +455,6 @@ test('presentation-only balances retain position context without authorizing a w
 		{},
 	)
 	lifecycle.trackRendered(hook)
-	await act(() => hook.state().setReportInput('7'))
-	expect(transport.reads.some(read => read.name === 'reportAuthorization')).toBe(false)
 	expect(hook.state().showingPreviousSnapshot).toBe(true)
 	expect(hook.state().livePositions).toEqual(snapshot.positions)
 	expect(hook.state().claimReason).toBe('Position refresh pending.')
@@ -585,8 +528,8 @@ test('deposits outside liquidation carry no recovery notice', async () => {
 	expect(requests[0]?.reviewDescription).not.toContain('liquidation')
 })
 
-test('the recovery amount ignores a funded price floor above the repair price', async () => {
-	const { hook } = await setup({ ...liquidating(), ownerConservativePrice: 10n * unit })
+test('the recovery amount uses the repair price, not a higher current health price', async () => {
+	const { hook } = await setup({ ...liquidating(), conservativePrice: 10n * unit })
 	await act(() => hook.state().setDepositAmount('1'))
 	expect(hook.state().depositNotice).toContain('ends liquidation')
 })

@@ -80,7 +80,6 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 			ownerPrincipalAttoRep: 1_000n * unit,
 			ownerCommitmentRawCollateral: 100n * unit,
 			withdrawableAttoRep: 789_473_684_210_526_315_600n,
-			ownerConservativePrice: 1_052_631_578_947_368_422n,
 			priceValid: true,
 		})
 		await expect(writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: snapshot.withdrawableAttoRep + 1n })))).rejects.toThrow('Owner collateral too low')

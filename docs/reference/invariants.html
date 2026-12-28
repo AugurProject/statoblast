@@ -617,14 +617,6 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-growth-floor"><code>I-GROWTH-FLOOR</code></a>
-							</td>
-							<td>Growth-proof withdrawal floor</td>
-							<td>Safety</td>
-							<td>Tested property</td>
-						</tr>
-						<tr>
-							<td>
 								<a href="#i-sponsor-order"><code>I-SPONSOR-ORDER</code></a>
 							</td>
 							<td>Sponsor operation order</td>
@@ -1202,7 +1194,7 @@
 					<details class="invariant-entry" id="i-price-acceptance">
 						<summary><code>I-PRICE-ACCEPTANCE</code><span class="invariant-title">Shared price acceptance and exposure</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Independent report candidates cannot reserve exclusive access. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry.</div>
+							<div class="invariant-property">A feed never has more than one pending report, and accepting or rejecting it lets the next one open. Acceptance checks price freshness, funded coverage and the security pool reporting window and atomically checkpoints capital under the previous price. A rejected or disputed renewal cannot extend the accepted price’s expiry.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2120,7 +2112,7 @@
 						<summary><code>I-PRICE-BOUNDS</code><span class="invariant-title">Outward price bounds</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">With raw uint256 price <code>p</code>, percentage precision <code>D = 10,000,000</code> and uncertainty <code>0 ≤ e &lt; D</code>, the liquidation bound is <code>⌊pD/(D+e)⌋</code>. The conservative bound is <code>⌈pD/(D−e)⌉</code> when <code>p ≤ ⌊M(D−e)/D⌋</code>, where <code>M = 2²⁵⁶−1</code>; larger prices revert with <code>Conservative oracle price exceeds uint256</code>. These domain expressions use mathematical integers. Both helpers reject <code>e ≥ D</code>. Increasing only uncertainty weakly widens the interval while both conservative bounds remain representable. At zero uncertainty both equal <code>p</code>, including <code>M</code>.</div>
-							<p>Funded reports derive <code>p = ⌊amount2 × 10¹⁸ / amount1⌋</code> from positive collateral <code>amount1</code> and uint128 REP <code>amount2</code>. Thus <code>p ≤ (2¹²⁸−1) × 10¹⁸</code>, and even <code>pD</code> fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters and report authorization inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain.</p>
+							<p>Funded reports derive <code>p = ⌊amount2 × 10¹⁸ / amount1⌋</code> from positive collateral <code>amount1</code> and uint128 REP <code>amount2</code>. Thus <code>p ≤ (2¹²⁸−1) × 10¹⁸</code>, and even <code>pD</code> fits uint256 for every allowed uncertainty. The shared feed’s cached-price getters inherit this bound. Capital acceptance receives the same price through the authenticated canonical-feed callback. Before any observation, the cached zero price is also in the helper domain.</p>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2142,7 +2134,7 @@
 					<details class="invariant-entry" id="i-price-updates">
 						<summary><code>I-PRICE-UPDATES</code><span class="invariant-title">Canonical observation updates</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together on a strictly newer accepted observation. An equal-time accepted report may authorize its sponsor’s operations but cannot overwrite that tuple or extend expiry. With different prices at the same timestamp, the first accepted observation matters.</div>
+							<div class="invariant-property">Canonical price, accepted epoch, observation timestamp and both funded exposure limits update together whenever a report is accepted.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2165,28 +2157,6 @@
 						<summary><code>I-REPORT-RECOVERY</code><span class="invariant-title">Deferred report recovery</span></summary>
 						<div class="invariant-details">
 							<div class="invariant-property">Recovery of a deferred report uses its original settlement time. Running recovery later cannot buy another validity window. An upstream settlement and a terminal local result are distinct states. Once terminal, the report cannot run the local batch a second time.</div>
-							<dl class="invariant-metadata">
-								<div>
-									<dt>Type</dt>
-									<dd>Safety</dd>
-								</div>
-								<div>
-									<dt>Enforcement status</dt>
-									<dd>Tested property</dd>
-								</div>
-								<div>
-									<dt>Primary evidence</dt>
-									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a>
-									</dd>
-								</div>
-							</dl>
-						</div>
-					</details>
-					<details class="invariant-entry" id="i-growth-floor">
-						<summary><code>I-GROWTH-FLOOR</code><span class="invariant-title">Growth-proof withdrawal floor</span></summary>
-						<div class="invariant-details">
-							<div class="invariant-property">A secondary accepted growth proof can constrain the sponsoring owner’s withdrawals during that accepted epoch. The owner’s minimum price reflects the higher applicable price. A later accepted epoch invalidates the earlier overlay.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2702,9 +2672,9 @@
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a
 						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/priceOracleSecurity.test.ts"><code>priceOracleSecurity.test.ts</code></a>
 					</dd>
-					<dt>Candidate independence</dt>
+					<dt>One pending report</dt>
 					<dd>
-						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts"><code>securityPoolSharedFeed.test.ts</code></a>
+						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolSinglePendingReport.test.ts"><code>securityPoolSinglePendingReport.test.ts</code></a>
 					</dd>
 				</dl>
 				<h3>Arithmetic, integrations and progress</h3>
