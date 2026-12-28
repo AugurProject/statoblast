@@ -109,7 +109,7 @@ function createDynamicReportingDetails(overrides: Partial<ActiveReportingDetails
 	const forkThresholdAttoRep = overrides.forkThresholdAttoRep ?? nonDecisionThresholdAttoRep * 2n
 	const activationTime = overrides.activationTime ?? 120n
 	const currentTime = overrides.currentTime ?? 150n
-	// Binding capital is the median side balance; the fixture end time only needs to sit past the current time.
+	// Binding capital is the second-largest side balance; the fixture end time only needs to sit past the current time.
 	const bindingCapital = [...sides.map(side => side.balance)].sort((left, right) => Number(left - right))[1] ?? 0n
 	const escalationEndTime = activationTime + 1_000n
 

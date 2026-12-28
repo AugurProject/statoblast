@@ -291,7 +291,7 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 export const REPORT_REPLY_DAY = 86_400n
 
 /** Once this side leads, the strongest other side sets the deadline. A later
- * overtake makes our entire side the median, regardless of the challenger's size. */
+ * overtake makes our entire side the binding capital, regardless of the challenger's size. */
 export function reportingReplyWindow(details: ReportingDetails | undefined, outcome: ReportingOutcomeKey | undefined) {
 	if (details === undefined || outcome === undefined) return undefined
 	const { startBondAttoRep: bond, nonDecisionThresholdAttoRep: threshold } = details
