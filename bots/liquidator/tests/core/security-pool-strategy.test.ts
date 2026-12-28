@@ -425,7 +425,8 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
 	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationTerms: [unit, (11n * unit) / 10n, 0n], takeoverRewardPaidAttoRep: 10n * unit })
-	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n })
+	Object.assign(observation.snapshot, { ownerPrincipalAttoRep: unit / 200n, conservativePrice: (11n * unit) / 10n })
+	observation.snapshot.ownerAccount.freeAttoRep = unit / 200n
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
 	const funding = evaluate(observation).plan
 	if (funding === undefined) throw new Error('Missing full repair funding')
@@ -433,6 +434,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	expect(funding.ownFunding).toBeGreaterThan(0n)
 	expect(funding.approvalRep).toBeGreaterThanOrEqual(funding.ownFunding)
 	observation.snapshot.ownerPrincipalAttoRep += funding.ownFunding
+	observation.snapshot.ownerAccount.freeAttoRep = observation.snapshot.ownerPrincipalAttoRep
 	observation.walletRep -= funding.ownFunding
 	target.liquidationElapsed = 659n
 	const ready = evaluate(observation).plan

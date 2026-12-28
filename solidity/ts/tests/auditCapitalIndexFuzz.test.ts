@@ -92,23 +92,8 @@ const coverage = (positions: Position[], price: bigint) => {
 }
 const eligible = (m: Model, price: bigint) => coverage(live(m), price).covered
 const eligibleActive = (m: Model, price: bigint) => {
-	let retained = 0n
-	let requested = 0n
-	let activeUnits = 0n
-	let activeMembers = 0n
-	for (const p of live(m)) {
-		if (p.batch !== 0n) {
-			requested += p.k - p.remaining
-			retained += p.price >= price ? p.remaining : -1n
-		} else if (p.price >= price) retained += p.k
-		else {
-			activeUnits += unitsOf(p)
-			activeMembers += 1n
-		}
-	}
-	// Keep any negative rounding balance until after adding retained targets.
-	if (activeMembers !== 0n) retained += (activeUnits * WAD) / price - (activeMembers - 1n)
-	return max(0n, max(retained, eligible(m, price) - requested))
+	const requested = live(m).reduce((sum, p) => sum + (p.batch === 0n ? 0n : p.k - p.remaining), 0n)
+	return max(0n, eligible(m, price) - requested)
 }
 const trigger = (m: Model, p: Position) => {
 	// Equal trigger and conservative prices in this harness. Walk the
@@ -217,26 +202,16 @@ const credit = (m: Model, eth: bigint) => {
 	}
 	operational(m)
 	const price = m.history.at(-1)?.price ?? 0n
-	const batches = [...new Set(positions.map(p => p.batch))].map(batch => {
-		const members = batchMembers(m, batch)
-		return { members, ...coverage(members, price) }
-	})
-	const share = batches.reduce((sum, batch) => sum + batch.covered, 0n)
-	// The index harness reports zero demand. Any positive backing earns the entire credit.
-	const earned = eligible(m, price) === 0n ? 0n : eth
-	m.unassignedRawCollateral += eth - earned
+	const covered = positions.filter(p => p.price >= price)
+	const earning = covered.length === 0 ? positions : covered
+	const weight = earning.reduce((sum, p) => sum + p.k, 0n)
 	// Model fractional credits directly per member, independent of AVL
 	// shape, deferred pushes, and the ordering of price/batch partitions.
-	for (const batch of batches) {
-		for (const p of batch.members) {
-			const partialWeight = batch.units === 0n ? 0n : (batch.partial * unitsOf(p) * SCALE) / batch.units
-			const weight = p.price >= price ? p.k * SCALE : partialWeight
-			if (weight === 0n) continue
-			p.feesRawCollateral += (earned * weight) / share
-			p.dust += DUST_PER_CREDIT
-		}
+	for (const p of earning) {
+		p.feesRawCollateral += (eth * p.k * SCALE) / weight
+		p.dust += DUST_PER_CREDIT
 	}
-	m.creditedEth += earned
+	m.creditedEth += eth
 }
 
 type Operation =

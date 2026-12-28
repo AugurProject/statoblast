@@ -15,9 +15,8 @@ abstract contract SecurityPoolCommitmentTree {
 	uint96 internal auctionId;
 	uint256 internal lotSize;
 
-	/// Leaves hold one position. Internal nodes defer fees in two independent
-	/// balances because later price changes can move a subtree across the
-	/// health boundary before either balance is distributed.
+	/// Leaves hold one position. An internal node defers fees owed to its whole
+	/// subtree and splits them by commitment when the tree below it changes.
 	struct Node {
 		uint256 backingUnits;
 		uint256 parent;
@@ -25,10 +24,9 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 right;
 		uint256 rep;
 		uint256 commitment;
-		uint128 collateralFees;
-		uint128 backingFees;
 		uint256 lowestMaxHealthyPrice;
 		uint256 highestMaxHealthyPrice;
+		uint128 collateralFees;
 		uint96 positionId;
 		uint16 height;
 		bool released;
@@ -209,11 +207,10 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 members;
 		uint256 total;
 		uint256 fullBacking;
-		bool collectTargets;
 	}
 
-	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view returns (uint256 retained) {
-		if (cursor == 0) return 0;
+	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view {
+		if (cursor == 0) return;
 		result.total += nodes[cursor].commitment;
 		if (cursor == roots[ACTIVE_BATCH] && auctionId != 0) {
 			Node storage auction = nodes[positions[auctionId].node];
@@ -225,7 +222,6 @@ abstract contract SecurityPoolCommitmentTree {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
 				result.fullBacking += node.commitment;
-				if (result.collectTargets) retained += node.targetCommitment;
 				break;
 			}
 			if (node.highestMaxHealthyPrice < price) {
@@ -241,7 +237,6 @@ abstract contract SecurityPoolCommitmentTree {
 				cursor = node.right;
 			} else {
 				result.fullBacking += right.commitment;
-				if (result.collectTargets) retained += right.targetCommitment;
 				cursor = node.left;
 			}
 		}
@@ -255,76 +250,22 @@ abstract contract SecurityPoolCommitmentTree {
 		return group.fullBacking + Math.min(group.total - group.fullBacking, support);
 	}
 
-	enum Weight {
-		Commitment,
-		Backing
-	}
-
-	/// @dev Move both balances before changing membership or weights.
+	/// @dev Move deferred fees before changing membership or commitments.
 	function _push(uint256 id) private {
 		Node storage node = nodes[id];
-		if (node.left == 0) return;
-		if (node.collateralFees != 0) {
-			_splitFees(node, node.collateralFees, Weight.Commitment);
-			node.collateralFees = 0;
-		}
-		if (node.backingFees != 0) {
-			_splitFees(node, node.backingFees, Weight.Backing);
-			node.backingFees = 0;
-		}
+		uint256 fees = node.collateralFees;
+		if (node.left == 0 || fees == 0) return;
+		uint256 leftFees = _leftFees(node, fees);
+		_addFees(nodes[node.left], leftFees);
+		_addFees(nodes[node.right], fees - leftFees);
+		node.collateralFees = 0;
 	}
 
-	function _splitFees(Node storage node, uint256 fees, Weight weight) private {
-		uint256 leftFees = _leftFees(node, fees, weight);
-		_addFees(nodes[node.left], leftFees, weight);
-		_addFees(nodes[node.right], fees - leftFees, weight);
+	function _leftFees(Node storage node, uint256 fees) private view returns (uint256) {
+		return fees == 0 ? 0 : Math.mulDiv(fees, nodes[node.left].commitment, node.commitment);
 	}
 
-	function _leftFees(Node storage node, uint256 fees, Weight weight) private view returns (uint256) {
-		if (fees == 0) return 0;
-		Node storage left = nodes[node.left];
-		if (weight == Weight.Backing) return Math.mulDiv(fees, left.backingUnits, node.backingUnits);
-		return Math.mulDiv(fees, left.commitment, node.commitment);
-	}
-
-	/// @dev Only the backed fraction earns fees. Floor once across the pool,
-	/// then assign every earned unit to a batch and one of its two weights.
-	function _creditEligible(uint256 amountRawCollateral, uint256 demand, uint256 price) internal returns (uint256 unassignedRawCollateral) {
-		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
-		Coverage[3] memory batches;
-		for (uint256 i; i < 3; i++) _coverage(batchRoots[i], price, batches[i]);
-		(uint256 earned, uint256[3] memory backing, uint256 remaining) = _feeWeights(batches, price, amountRawCollateral, demand);
-		if (earned == 0) return amountRawCollateral;
-		unassignedRawCollateral = amountRawCollateral - earned;
-		for (uint256 i; i < 3; i++) {
-			uint256 backed = backing[i];
-			if (backed == 0) continue;
-			uint256 batchFees = Math.mulDiv(earned, backed, remaining);
-			uint256 prefixFees = Math.mulDiv(batchFees, backed - batches[i].fullBacking, backed);
-			_creditBatch(batchRoots[i], price, batches[i], prefixFees, batchFees - prefixFees);
-			remaining -= backed;
-			earned -= batchFees;
-		}
-	}
-
-	function _feeWeights(Coverage[3] memory batches, uint256 price, uint256 amountRawCollateral, uint256 demand) private pure returns (uint256 earned, uint256[3] memory backing, uint256 remaining) {
-		Coverage memory pool;
-		for (uint256 i; i < 3; i++) {
-			pool.total += batches[i].total;
-			pool.fullBacking += batches[i].fullBacking;
-			pool.units += batches[i].units;
-			pool.members += batches[i].members;
-			backing[i] = _backed(batches[i], price);
-			remaining += backing[i];
-		}
-		// Apply the same rounding as healthyCommitment before splitting fees.
-		// Separately rounded batch weights only divide the earned amount.
-		uint256 covered = _backed(pool, price);
-		if (covered != 0) earned = Math.mulDiv(amountRawCollateral, covered, Math.max(covered, demand));
-	}
-
-	/// @dev A checkpoint fixes two exact fee rates, one per backing unit in
-	/// the prefix and one per committed unit in the suffix. Credit differences
+	/// @dev One fee rate per earning unit of commitment. Credit differences
 	/// of cumulative floors so the final subtree receives all rounding dust.
 	/// Persist only token amounts. Later reports cannot reprice earlier fees.
 	struct FeeIndex {
@@ -334,47 +275,49 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 credited;
 	}
 
-	function _creditSubtree(Node storage node, FeeIndex memory index, Weight weight) private {
-		if (index.fees == 0) return;
-		index.processed += weight == Weight.Backing ? node.backingUnits : node.commitment;
-		uint256 accrued = Math.mulDiv(index.fees, index.processed, index.weight);
-		_addFees(node, accrued - index.credited, weight);
-		index.credited = accrued;
+	/// @dev Positions that back their whole commitment at `price` share the whole amount by commitment.
+	/// While none does, every live position shares it. The caller ensures there is a live commitment.
+	function _creditEligible(uint256 amountRawCollateral, uint256 price) internal {
+		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
+		Coverage memory pool;
+		for (uint256 i; i < 3; i++) _coverage(batchRoots[i], price, pool);
+		// Every position covers its commitment at a price of zero.
+		if (pool.fullBacking == 0) (price, pool.fullBacking) = (0, pool.total);
+		FeeIndex memory index = FeeIndex(amountRawCollateral, pool.fullBacking, 0, 0);
+		for (uint256 i; i < 3; i++) _creditFullyBacked(batchRoots[i], price, index);
+		require(index.credited == amountRawCollateral, 'Fee allocation mismatch');
 	}
 
-	function _creditBatch(uint256 cursor, uint256 price, Coverage memory batch, uint256 prefixFees, uint256 suffixFees) private {
-		FeeIndex memory prefix = FeeIndex(prefixFees, batch.units, 0, 0);
-		FeeIndex memory suffix = FeeIndex(suffixFees, batch.fullBacking, 0, 0);
-		while (true) {
+	/// @dev Follow the health boundary down and credit every fully backed subtree beside it.
+	function _creditFullyBacked(uint256 cursor, uint256 price, FeeIndex memory index) private {
+		while (cursor != 0) {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
-				_creditSubtree(node, suffix, Weight.Commitment);
+				_creditSubtree(node, index);
 				break;
 			}
-			if (node.highestMaxHealthyPrice < price) {
-				_creditSubtree(node, prefix, Weight.Backing);
-				break;
-			}
+			if (node.highestMaxHealthyPrice < price) break;
 			Node storage right = nodes[node.right];
 			if (right.lowestMaxHealthyPrice < price) {
-				_creditSubtree(nodes[node.left], prefix, Weight.Backing);
 				cursor = node.right;
 			} else {
-				_creditSubtree(right, suffix, Weight.Commitment);
+				_creditSubtree(right, index);
 				cursor = node.left;
 			}
 		}
-		require(prefix.credited == prefixFees && suffix.credited == suffixFees, 'Fee allocation mismatch');
 	}
 
-	function _addFees(Node storage node, uint256 fees, Weight weight) private {
+	function _creditSubtree(Node storage node, FeeIndex memory index) private {
+		index.processed += node.commitment;
+		uint256 accrued = Math.mulDiv(index.fees, index.processed, index.weight);
+		_addFees(node, accrued - index.credited);
+		index.credited = accrued;
+	}
+
+	function _addFees(Node storage node, uint256 fees) private {
 		if (fees == 0) return;
-		require(uint256(node.collateralFees) + node.backingFees + fees <= type(uint128).max, 'Fee budget exceeds token domain');
-		if (weight == Weight.Backing && node.left != 0) {
-			node.backingFees += uint128(fees);
-		} else {
-			node.collateralFees += uint128(fees);
-		}
+		require(uint256(node.collateralFees) + fees <= type(uint128).max, 'Fee budget exceeds token domain');
+		node.collateralFees += uint128(fees);
 	}
 
 	/// @dev Push ancestors root-first so a position sees every pending credit.
@@ -399,20 +342,15 @@ abstract contract SecurityPoolCommitmentTree {
 			path[depth++] = cursor;
 			cursor = nodes[cursor].parent;
 		}
-		uint256 backingFees;
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
-			backingFees += node.backingFees;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftFees = _leftFees(node, collateralFees, Weight.Commitment);
-			uint256 leftBackingFees = _leftFees(node, backingFees, Weight.Backing);
+			uint256 leftFees = _leftFees(node, collateralFees);
 			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
-			backingFees = child == node.left ? leftBackingFees : backingFees - leftBackingFees;
 			cursor = child;
 		}
-		collateralFees += backingFees;
 	}
 
 	// Batch roots, aggregate capacity and leaf accounting
@@ -449,36 +387,12 @@ abstract contract SecurityPoolCommitmentTree {
 	}
 
 	/// @notice Limit demand to backing that survives queued reductions at this price.
-	/// @dev Each reduction costs at most its nominal amount, so pooled backing
-	/// less all requests protects both batches even if no queued leaf is fully
-	/// covered. When that is too conservative, count active backing and only
-	/// fully covered targets. Each other queued leaf can add one raw unit to
-	/// the pooled rounding deduction in _backed. Apply the whole deduction
-	/// before flooring at zero so an exit never pays for active rounding.
+	/// @dev Each reduction costs at most its nominal amount, so this never overstates what remains.
 	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
-		Coverage memory group;
-		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
-		uint256 current = _currentRoot();
-		uint256 next = roots[nextBatch];
-		if (current == 0 && next == 0) return _backed(group, conservativePrice);
-
-		uint256 activeMembers = group.members;
-		uint256 active = group.fullBacking;
-		if (activeMembers != 0) active += Math.mulDiv(group.units, 1e18, conservativePrice);
-		// Only purchase capacity needs targets from the fully covered suffix.
-		// A zero aggregate target means the whole batch requested full exits.
-		group.collectTargets = nodes[current].targetCommitment != 0;
-		uint256 retained = _coverage(current, conservativePrice, group);
-		group.collectTargets = nodes[next].targetCommitment != 0;
-		retained += _coverage(next, conservativePrice, group);
-		uint256 queued = (nodes[current].commitment - nodes[current].targetCommitment) + (nodes[next].commitment - nodes[next].targetCommitment);
-		uint256 afterRequests = Math.saturatingSub(_backed(group, conservativePrice), queued);
-		// Without partially backed queued positions, afterRequests already
-		// includes all retained targets and floors partial support separately.
-		if (group.members == activeMembers) return afterRequests;
-		uint256 rounding = group.members;
-		if (activeMembers != 0) --rounding;
-		return Math.max(afterRequests, Math.saturatingSub(active + retained, rounding));
+		Node storage current = nodes[_currentRoot()];
+		Node storage next = nodes[roots[nextBatch]];
+		uint256 queued = (current.commitment - current.targetCommitment) + (next.commitment - next.targetCommitment);
+		return Math.saturatingSub(healthyCommitment(conservativePrice), queued);
 	}
 
 	function _spare(uint256 demand) internal view returns (uint256) {

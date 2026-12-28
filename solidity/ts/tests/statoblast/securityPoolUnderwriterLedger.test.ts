@@ -207,9 +207,9 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await expect(writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 100n * E, 0n, 1_000n * E)))).rejects.toThrow('Adverse observation missing')
 	})
 
-	test.each([false, true])('fee burn uses pool-wide backing whether one provider queues or not (queued %s)', async queued => {
+	test.each([false, true])('the fully backed provider earns every fee whether the partly backed one queues or not (queued %s)', async queued => {
 		await deposit(alice, 105n * E)
-		await deposit(bob, 105n * E)
+		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
 		const b = await authorize(bob, 100n * E)
 		const fees = 150n * E
@@ -217,18 +217,18 @@ describe('Statoblast: individual shared-custody capital', () => {
 		if (queued) await setCommitment(alice, 0n)
 		expect((await position(a)).batch !== (await position(b)).batch).toBe(queued)
 		await price(2n * E)
-		const backing = await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [2n * E] })
-		expect(backing).toBe(100n * E - 1n)
-		// Fees equal demand, so every raw unit of uncovered demand burns exactly one fee unit.
+		// Alice still backs 50 units, but only Bob’s 100 fully backed units earn.
+		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [2n * E] })).toBe(150n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: fees }))
 		await getAnvilWindowEthereum().advanceTime(86_401n)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 		const burn = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })
-		expect(burn).toBe(fees - backing)
-		expect((await position(a)).feesRawCollateral + (await position(b)).feesRawCollateral + burn).toBe(fees)
+		expect(burn).toBe(0n)
+		expect((await position(a)).feesRawCollateral).toBe(0n)
+		expect((await position(b)).feesRawCollateral).toBe(fees)
 	})
 
-	test('only uncovered demand burns fees and each backed unit earns the same rate', async () => {
+	test('a partly backed position earns nothing and the fully backed one receives every fee', async () => {
 		await deposit(alice, 105n * E)
 		const aliceId = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
@@ -241,15 +241,13 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().request({ method: 'evm_increaseTime', params: [86_401] })
 		await getAnvilWindowEthereum().request({ method: 'evm_mine' })
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		// 51 of 100 demand units are backed. Alice supplies 50 and Bob 1.
-		const rate = (101n * E) / 100n
+		// Alice backs 50 of her 100 units, so Bob’s single fully backed unit earns everything.
 		const aliceFees = (await account(alice)).feesRawCollateral + (await position(aliceId)).feesRawCollateral
 		const bobFees = (await account(bob)).feesRawCollateral + (await position(bobId)).feesRawCollateral
 		const burn = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })
-		expect(aliceFees).toBe(50n * rate)
-		expect(bobFees).toBe(rate)
-		expect(burn).toBe(49n * rate)
-		expect(aliceFees + bobFees + burn).toBe(101n * E)
+		expect(aliceFees).toBe(0n)
+		expect(bobFees).toBe(101n * E)
+		expect(burn).toBe(0n)
 	})
 
 	test('a fork choice preserves principal and leaves no ETH funding to transfer', async () => {
@@ -1122,7 +1120,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await collateralBalance(alice, harness, ledger)).toBe(earned)
 	})
 
-	test('stale time preserves equal fees and removing unsupported commitment leaves fee weights unchanged', async () => {
+	test('stale time preserves equal fees and removing unsupported commitment restores a share of new ones', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -1144,12 +1142,12 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const distressedA = await position(a)
 		expect(distressedA.commitment).toBe(100n * E)
 		const earnedA = distressedA.feesRawCollateral - oldA
-		// Demand is covered. No fee burns, and the 50 backed units earn
-		// one third while the other 100 units receive the rounding remainder.
+		// Fully backed commitment covers demand. No fee burns, and Bob receives everything
+		// until Alice cuts her commitment to the 50 units she backs.
 		const vested = ((await alice.getBlock()).timestamp - adverseAt) * E
 		expect(vested).toBeGreaterThanOrEqual(100n * E)
-		expect(earnedA).toBe(vested / 3n)
-		expect((await position(b)).feesRawCollateral - oldB).toBe(vested - earnedA)
+		expect(earnedA).toBe(0n)
+		expect((await position(b)).feesRawCollateral - oldB).toBe(vested)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(0n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [a] }))
 		const restoredA = await position(a)

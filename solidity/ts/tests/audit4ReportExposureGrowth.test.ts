@@ -70,7 +70,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		expect(attempts).toEqual([true])
 	})
 
-	test('operations that can use the earlier accepted price keep an underfunded report recoverable at its fee cap', async () => {
+	test('an underfunded report retires above its fee cap without running operations at the earlier accepted price', async () => {
 		// The fixture's accepted report is funded with 100 WETH, so the accepted exposure budget has headroom.
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		const sponsor = fixture.other()
@@ -102,12 +102,8 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const spike = ceiling + 1n
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${spike.toString(16)}`] })
 		await openOracleSettleWithGasPrice(griefer, report, spike)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(0n)
-		await expect(sponsor.simulateContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: spike })).rejects.toThrow('Base fee too high')
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${ceiling.toString(16)}`] })
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 5_000_000n }))
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
 	})
 
 	test('control: one attoETH of extra report funding survives the same bump', async () => {

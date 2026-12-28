@@ -334,7 +334,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
 	function _creditEarnings(uint256 collateralFees) private {
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, demandRawCollateral, conservativePrice);
+		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, conservativePrice);
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.

@@ -83,7 +83,7 @@ Follow `sealUniverse` and `createChildUniverse` in settlement. Then compare the 
 
 ## Trace a capital change
 
-Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a position change, identify the last checkpoint before any change in outstanding commitment. Capital weights holding income and vested purchase and resolution fees by [backed commitment](../../../../docs/reference/contracts/questionledger.html#fee-custody-and-vesting) at the latest repair price. Unassigned income enters `pendingBurnCash` and cannot be claimed by a later entrant.
+Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a position change, identify the last checkpoint before any change in outstanding commitment. Capital splits holding income and vested purchase and resolution fees between [fully backed positions](../../../../docs/reference/contracts/questionledger.html#fee-custody-and-vesting) by commitment, at the latest repair price. While none is fully backed, all live positions share it. Unassigned income enters `pendingBurnCash` and cannot be claimed by a later entrant.
 
 | Boundary | Caller and permitted effect |
 | --- | --- |

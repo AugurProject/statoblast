@@ -840,7 +840,7 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			add(
 				index,
 				cached(`index.terms.${id}`, () => encodeFunctionData({ abi: indexAbi, functionName: 'liquidationTerms', args: [id] })),
-				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), elapsed: word(data, 3), paid: word(data, 4), repairDeposits: word(data, 7) }),
+				data => ({ trigger: word(data, 0), price: word(data, 1), spare: word(data, 2), elapsed: word(data, 3), paid: word(data, 4) }),
 			),
 		)
 		const stored = addresses.map(address =>
@@ -893,7 +893,6 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			shares: terms.map(decode => decode().spare),
 			elapsed: terms.map(decode => decode().elapsed),
 			rewardPaid: terms.map(decode => decode().paid),
-			repairDeposits: terms.map(decode => decode().repairDeposits),
 			startedAt: startedAt.map(decode => decode()),
 			stored: stored.map(decode => decode()),
 			collaterals: collaterals.map(decode => decode()),
@@ -998,7 +997,6 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], inTree(p) ? (p.triggerPrice ?? 0n) : 0n)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], inTree(p) && p.distress !== undefined ? m.cons : 0n)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], inTree(p) ? (p.takeoverRewardPaidAttoRep ?? 0n) : 0n)
-		check(`LIQUIDATION[${p.id}].repairDeposits`, a.repairDeposits[Number(p.id) - 1], inTree(p) ? (p.repairDepositsAttoRep ?? 0n) : 0n)
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 		pendingEth += account.feesRawCollateral
 		sumRep += account.rep
@@ -1226,14 +1224,13 @@ const properties = (before: Snapshot, after: Snapshot, op: Operation, owners: nu
 			if (after.startedAt[slot] !== 0n) issues.push(`CUT.restored: original auction for ${op.id} is still open`)
 		}
 	}
-	// (a)(b) more than the withdrawable view reports never leaves the ledger. Where the safety buffer binds, the view
-	// keeps two raw units for rounding and ignores spare that a queued reduction frees as it executes.
+	// (a)(b) more than the withdrawable view reports never leaves the ledger. A queued reduction can still execute first
+	// and free more than the view counted.
 	// Unclaimed lots are outside both the view and the account, so the view is exact for bidders too.
 	if (op.c === 'withdraw') {
 		const view = before.collaterals[op.o]?.[2] ?? 0n
 		const position = before.accounts[Number(before.stored[op.o]?.positionId ?? 0n) - 1]
-		const roundingRep = (4n * bufferedPrice(before.conservative)) / WAD + 4n
-		if (op.amount > view + roundingRep && (position === undefined || position.batch === 0n)) issues.push(`WITHDRAW.exceeds[${op.o}]: paid ${op.amount} above the reported withdrawable ${view}`)
+		if (op.amount > view && (position === undefined || position.batch === 0n)) issues.push(`WITHDRAW.exceeds[${op.o}]: paid ${op.amount} above the reported withdrawable ${view}`)
 	}
 	return issues
 }

@@ -137,13 +137,13 @@ export function prefundedBatchLegs(observation: SecurityPoolObservation, positio
 	return legs
 }
 
-// Approximate the pool's post-fill backing by replacing the source contribution
-// and adding the fully funded transfer. Pooled floor rounding can differ by dust.
-// Uncovered demand burns fees, so one backed unit earns at most the annual rate.
+// Fully backed positions share every fee by commitment. The snapshot's backing also counts partly backed positions,
+// so dividing by it understates the income of a new receiver. A receiver that already has commitment may earn
+// most of the fees before the trade, and the snapshot cannot bound that share, so its income counts as unchanged.
 function projectedFeeIncome({ snapshot, holdingFees }: SecurityPoolObservation, position: SecurityPoolPosition, source: ReturnType<typeof securityPoolTakeoverSource>, fill: ReturnType<typeof securityPoolTakeoverFill>, seconds: number) {
 	const demand = snapshot.demandRawCollateral - holdingFees.accruedRawCollateral
 	const schedule = holdingFees.projection
-	if (schedule?.horizonSeconds !== seconds || schedule.scheduledRawCollateral <= 0n || seconds === 0 || demand === 0n || snapshot.economics.annualFeeBps === 0n) return 0n
+	if (schedule?.horizonSeconds !== seconds || schedule.scheduledRawCollateral <= 0n || seconds === 0 || demand === 0n || snapshot.economics.annualFeeBps === 0n || snapshot.ownerCommitmentRawCollateral !== 0n) return 0n
 	const backed = (rep: bigint, commitment: bigint) => {
 		const support = (((rep * BPS) / snapshot.securityMultiplierBps) * UNIT) / source.conservativePrice
 		return support < commitment ? support : commitment
@@ -153,11 +153,7 @@ function projectedFeeIncome({ snapshot, holdingFees }: SecurityPoolObservation, 
 	const after = snapshot.healthyCommitmentRawCollateral - previous + retained + fill.commitment
 	const ceiling = (demand * snapshot.economics.annualFeeBps * BigInt(seconds)) / (BPS * 31_536_000n)
 	const fees = schedule.scheduledRawCollateral < ceiling ? schedule.scheduledRawCollateral : ceiling
-	const income = (weight: bigint, coverage: bigint) => (fees * weight) / (coverage > demand ? coverage : demand)
-	// A minimum-sized takeover can push backing past demand and dilute the
-	// receiver's existing income. Count only the increase from this trade.
-	const current = snapshot.ownerCommitmentRawCollateral
-	return income(current + fill.commitment, after) - income(current, snapshot.healthyCommitmentRawCollateral)
+	return (fees * fill.commitment) / after
 }
 
 function evaluateTakeover(

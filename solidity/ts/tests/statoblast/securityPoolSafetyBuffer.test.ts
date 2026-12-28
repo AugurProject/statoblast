@@ -47,35 +47,38 @@ describe('Statoblast: safety buffer', () => {
 		await expect(withdraw(0, 1n)).rejects.toThrow('Owner collateral too low')
 	})
 
-	test('a withdrawal may use spare buffer but not the part demand needs', async () => {
+	test('a withdrawal keeps 125% on the position even when the pool has spare', async () => {
 		await f.fundOwners()
-		await open(0, 126n * E)
-		await sell(90n * E)
-		// 90 collateral at the buffered price of 1.25 needs 118.125 REP.
-		const reported = await withdrawable(0)
-		const limit = (7_875n * E) / 1_000n
-		expect(limit - reported).toBeGreaterThanOrEqual(0n)
-		expect(limit - reported).toBeLessThan(10n)
-		await expect(withdraw(0, limit + 10n)).rejects.toThrow('Withdrawal uses safety buffer')
-		await withdraw(0, reported)
-		expect(await capacity()).toBeLessThan(10n)
+		await open(0, 200n * E)
+		await open(1, 1_000n * E)
+		// 100 collateral at the buffered price of 1.25 needs 131.25 REP, with no demand to back at all.
+		const excess = 200n * E - (105n * 5n * E) / 4n
+		expect(await withdrawable(0)).toBe(excess)
+		await expect(withdraw(0, excess + 1n)).rejects.toThrow('Withdrawal uses safety buffer')
+		await withdraw(0, excess)
+		expect(await withdrawable(0)).toBe(0n)
 	})
 
-	test.each([
-		{ first: 101n, second: 57n },
-		{ first: 7n, second: 11n },
-	])('a sold-out pool reports no rounding dust it would refuse to pay ($first, $second)', async ({ first, second }) => {
+	test('an owner below 125% frees REP by queueing a smaller commitment', async () => {
+		await f.fundOwners()
+		await open(0, 126n * E)
+		await open(1, 1_000n * E)
+		expect(await withdrawable(0)).toBe(0n)
+		await expect(withdraw(0, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
+		await f.authorize(0, 80n * E)
+		expect(await withdrawable(0)).toBe(21n * E)
+		await withdraw(0, 21n * E)
+	})
+
+	test('the reported withdrawable amount is exact at an uneven price', async () => {
 		await f.fundOwners()
 		await f.price(3n * E + 7n)
-		await open(0, 340n * E + first)
-		await open(1, 340n * E + second)
-		await sell(await capacity())
-		expect(await capacity()).toBe(0n)
-		for (const offset of [0, 1]) {
-			expect(await withdrawable(offset)).toBe(0n)
-			// A single attoREP can be too small to change measured backing, so the ledger may still pay it.
-			await expect(withdraw(offset, 10n)).rejects.toThrow('Withdrawal uses safety buffer')
-		}
+		await open(0, 400n * E + 101n)
+		const reported = await withdrawable(0)
+		expect(reported).toBeGreaterThan(0n)
+		await expect(withdraw(0, reported + 1n)).rejects.toThrow('Withdrawal uses safety buffer')
+		await withdraw(0, reported)
+		expect(await withdrawable(0)).toBe(0n)
 	})
 
 	test('an owner with its own buffer can withdraw the excess while the pool lacks one', async () => {
@@ -104,17 +107,20 @@ describe('Statoblast: safety buffer', () => {
 		await expect(withdraw(1, 1n)).rejects.toThrow('Security pool backing insufficient')
 	})
 
-	test('a withdrawal cannot spend buffer reserved for an earlier queued exit', async () => {
+	test('new sales leave out the full amount of every queued exit', async () => {
 		await f.fundOwners()
-		const exiting = await open(0, 200n * E)
+		await open(0, 200n * E)
 		await open(1, 126n * E)
 		await open(2, 200n * E)
-		await sell(250n * E)
+		// 296 is backed at the buffered price. All of it is sold before the exit queues.
+		await sell(296n * E)
 		await f.authorize(0, 0n)
-		// 296 backed at the buffered price leaves 46 spare, all of it behind the queued 100.
-		expect((await f.position(exiting)).commitment).toBe(100n * E)
-		await expect(withdraw(1, E)).rejects.toThrow('Withdrawal uses safety buffer')
-		expect(await withdrawable(1)).toBe(0n)
+		expect(await capacity()).toBe(0n)
+		await sell(196n * E + 1n)
+		expect(await capacity()).toBe(0n)
+		await sell(195n * E)
+		expect((await f.position(1n)).commitment).toBe(100n * E)
+		expect(await capacity()).toBe(E)
 	})
 
 	test('a queued exit waits for the buffer and executes at its boundary', async () => {

@@ -120,9 +120,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev These owner operations run after the ledger checkpoints old income.
-	/// Free principal always leaves. Pledged principal may leave if the position still covers its own commitment one safety
-	/// buffer beyond the price, because then the pool's buffer is unchanged. Otherwise the pool must keep its buffer after
-	/// the withdrawal and every queued reduction, so a withdrawal cannot jump the exit queue.
+	/// Free principal always leaves. Pledged principal may leave while the position still covers its own commitment one safety
+	/// buffer beyond the price. The pool's buffer and queued exits are then unchanged.
 	function withdrawPrincipal(address ownerAddress, uint256 amount, address recipient) external onlyDelegateCall {
 		require(recipient != address(0) && recipient != address(this) && amount > 0, 'Invalid capital withdrawal');
 		_creditOwner(ownerAddress);
@@ -140,10 +139,9 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			uint256 multiplier = securityMultiplierBps();
 			require(pledged <= position.rep && position.rep - pledged >= _requiredRep(position.commitment, _target(owner), multiplier), 'Owner collateral too low');
 			uint256 maxPrice = CapitalMath.maximumHealthyPriceOf(position.rep - pledged, position.commitment, multiplier);
+			require(maxPrice >= CapitalMath.bufferedPrice(conservativePrice), 'Withdrawal uses safety buffer');
 			// A zero commitment prices at the maximum, so it also clears the liquidation.
 			_replaceOwnerPosition(owner.positionId, position.rep - pledged, position.commitment, maxPrice);
-			uint256 bufferedPrice = CapitalMath.bufferedPrice(conservativePrice);
-			require(maxPrice >= bufferedPrice || (position.batch == 0 && commitmentIndex.healthyCommitmentForNewDemand(bufferedPrice) >= demandRawCollateral), 'Withdrawal uses safety buffer');
 		}
 		repToken().safeTransfer(recipient, amount);
 		emit PrincipalWithdrawn(ownerAddress, recipient, amount);
@@ -203,7 +201,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// A size floor may reduce the cut, but must never increase the reward.
 		uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
 		// An owner who funded the report cannot use the fee to free its own pledge.
-		(uint256 fullPayout, uint256 fullReporterFee) = CapitalMath.payoutRemaining(source.rep - source.repairDepositsAttoRep, source.paidAttoRep, source.elapsed, shortfall, source.reporter == source.owner ? 0 : source.reporterBudgetAttoRep);
+		(uint256 fullPayout, uint256 fullReporterFee) = CapitalMath.payoutRemaining(source.rep, source.paidAttoRep, source.elapsed, shortfall, source.reporter == source.owner ? 0 : source.reporterBudgetAttoRep);
 		CapitalMath.TakeoverTerms memory terms = CapitalMath.TakeoverTerms({ minimumCommitment: minimum, multiplierBps: multiplier, conservativePrice: source.price });
 		uint256 fullCommitment;
 		(plan.commitment, plan.payout, plan.debit, fullCommitment) = CapitalMath.quoteTakeover(source.rep, source.commitment - plan.cut, requested, fullPayout, terms);

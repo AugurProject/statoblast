@@ -27,7 +27,6 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 		liquidationStarted: 1_000n,
 		liquidationElapsed: 0n,
 		takeoverRewardPaidAttoRep: 0n,
-		repairDepositsAttoRep: 0n,
 		reporterBudget,
 		liquidationTerms: [4n * unit, 4n * unit, 50n * unit],
 	},

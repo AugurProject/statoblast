@@ -1,9 +1,6 @@
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
-import { statoblast_WETH9_WETH9 as wethArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { addressString } from '../testSupport/simulator/utils/bigint'
-import { BURN_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
 // Audit regression for the bounds of the unbacked commitment a takeover or an owner's cut removes. The removal
@@ -152,8 +149,8 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect(await started(id)).toBe(original)
 	})
 
-	// Inside the error band, only the conservatively backed fraction earns fees.
-	test('commitment inside the price error band earns fees and cannot be removed or taken over', async () => {
+	// Inside the error band the repair price finds the position short, so it earns nothing.
+	test('commitment inside the price error band earns no fees and cannot be removed or taken over', async () => {
 		await fixture.fundOwners()
 		await harnessWrite('setPriceError', 200_000n)
 		await fixture.price(E)
@@ -175,19 +172,15 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		await expect(takeOver(b, 100n * E)).rejects.toThrow('Adverse observation missing')
 
 		// One ETH of fees vests over the reward duration while Bob stays in the band.
-		const weth = await admin().readContract({ ...fixture.harness, functionName: 'collateralToken' })
-		const burned = () => admin().readContract({ abi: wethArtifact.abi, address: weth, functionName: 'balanceOf', args: [addressString(BURN_ADDRESS)] })
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName: 'fundFees', value: E }))
 		await fixture.getAnvilWindowEthereum().advanceTime(86_400n)
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
 		const earnedByAlice = (await fixture.position(a)).feesRawCollateral
 		const earnedByBob = (await fixture.position(b)).feesRawCollateral
-		const earned = E
-		expect(earnedByBob).toBe((earned * backed) / (100n * E + backed))
-		expect(earnedByAlice + earnedByBob).toBe(earned)
-		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(E - earned)
-		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'flushBurn' }))
-		expect(await burned()).toBe(E - earned)
+		// Nothing is sold, so Alice’s fully backed commitment receives the whole stream.
+		expect(earnedByBob).toBe(0n)
+		expect(earnedByAlice).toBe(E)
+		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(0n)
 
 		// With no outstanding demand Bob can withdraw all of his principal.
 		await setCommitment(bob, 0n)

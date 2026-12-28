@@ -69,19 +69,12 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 }
 
 /** REP that could leave after a change to an active position's commitment, target or pledge. `required` is what the target
- * needs. Counts only the capacity still for sale as spare buffer, so it can understate but not overstate the contract's limit.
+ * needs. The pledge must also back the whole commitment after REP loses the safety buffer.
  */
 export function withdrawableAfterChange(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint, principal: bigint, required: bigint) {
 	if (snapshot.healthyCommitmentRawCollateral + commitment - snapshot.ownerCommitmentRawCollateral < snapshot.demandRawCollateral) return 0n
 	const price = ceilDivide(snapshot.conservativePrice * 10_000n, 10_000n - securityPoolSafetyBufferBps)
-	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	const backedNow = price === 0n ? 0n : (((pledged * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / price
-	const contribution = backedNow < snapshot.ownerCommitmentRawCollateral ? backedNow : snapshot.ownerCommitmentRawCollateral
-	const spare = snapshot.availableMintCapacityRawCollateral > 2n ? snapshot.availableMintCapacityRawCollateral - 2n : 0n
-	let retained = commitment
-	if (snapshot.demandRawCollateral === 0n) retained = 0n
-	else if (spare > 0n) retained = contribution > spare ? contribution - spare : 0n
-	const buffered = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, retained, minimumSecurityPoolHealthFactorBps)
+	const buffered = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, commitment, minimumSecurityPoolHealthFactorBps)
 	const kept = buffered > required ? buffered : required
 	return principal > kept ? principal - kept : 0n
 }

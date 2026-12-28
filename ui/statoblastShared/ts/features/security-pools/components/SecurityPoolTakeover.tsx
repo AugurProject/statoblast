@@ -44,8 +44,8 @@ import { TakeoverBatch } from './TakeoverBatch.js'
 import { LiquidationPositionsTable, type LiquidationPositionRow } from './LiquidationPositionsTable.js'
 
 /** The target as the quote reads it, `liquidationElapsed` seconds into its reward clock. */
-function takeoverPosition({ position, triggerPrice, repairPrice, spare, started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }: LiquidationTarget, liquidationElapsed: bigint) {
-	return { ...position, liquidationTerms: [triggerPrice, repairPrice, spare] as const, liquidationStarted: started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep, liquidationElapsed }
+function takeoverPosition({ position, triggerPrice, repairPrice, spare, started, takeoverRewardPaidAttoRep, reporterBudget }: LiquidationTarget, liquidationElapsed: bigint) {
+	return { ...position, liquidationTerms: [triggerPrice, repairPrice, spare] as const, liquidationStarted: started, takeoverRewardPaidAttoRep, reporterBudget, liquidationElapsed }
 }
 
 function LiquidationTime({ timestamp }: { timestamp: bigint }) {
@@ -112,7 +112,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }] = await Promise.all([
+		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
@@ -121,7 +121,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		// A covering report ends the auction. A change in backing or demand can
 		// also switch between a paid transfer and a standalone removal.
 		if (liquidationTerms[0] === 0n) throw new Error(changedSinceReview)
-		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }, snapshot.owner)
+		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }, snapshot.owner)
 		if (source.minimumBlocked !== expected.source.minimumBlocked || source.healthy !== expected.source.healthy) throw new Error(changedSinceReview)
 		return { epoch, position, source }
 	}

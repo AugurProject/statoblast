@@ -145,7 +145,6 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		liquidationElapsed: uint(terms[3]),
 		takeoverRewardPaidAttoRep: uint(terms[4]),
 		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
-		repairDepositsAttoRep: uint(terms[7]),
 		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
 		stalledReduction: false,
 	}

@@ -91,7 +91,7 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 	function _checkBacking(uint256 id) private view {
 		Node storage node = nodes[id];
 		if (node.left == 0) {
-			assert(node.members == 1 && node.backingFees == 0);
+			assert(node.members == 1);
 			uint256 units = Math.mulDiv(node.rep, 10_000, backingMultiplierBps);
 			assert(node.backingUnits == (Math.mulDiv(units, 1e18, node.commitment) == node.lowestMaxHealthyPrice ? units : 0));
 			return;
@@ -101,7 +101,6 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
 		assert(node.members == left.members + right.members && node.backingUnits == left.backingUnits + right.backingUnits);
-		assert(node.backingFees == 0 || node.backingUnits != 0);
 	}
 
 	/// Validate each subtree before relying on its stored aggregates. The only
@@ -232,7 +231,7 @@ contract CommitmentIndexHarness {
 		index.testRemoval(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
 	}
 	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral, lastPrice);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, lastPrice);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
@@ -252,7 +251,7 @@ contract CommitmentIndexHarness {
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, demandRawCollateral, lastPrice);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, lastPrice);
 		for (uint256 i; i < 3; i++) {
 			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidRep[ids[i]] += rep;

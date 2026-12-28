@@ -74,7 +74,6 @@ export type ModelPosition = {
 	distress: bigint | undefined
 	triggerPrice?: bigint
 	takeoverRewardPaidAttoRep?: bigint
-	repairDepositsAttoRep?: bigint
 	feesRawCollateral: bigint
 	dust: bigint
 }
@@ -189,7 +188,6 @@ const support = (m: Model, p: ModelPosition, price = m.cons) => {
 	const lots = lotsOf(m, p)
 	return lots * (((units(p) / lots) * WAD) / price)
 }
-const batches = (m: Model) => (m.currentBatch === 0n ? [0n, m.nextBatch] : [0n, m.currentBatch, m.nextBatch])
 const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 	let covered = 0n
 	let partial = 0n
@@ -207,24 +205,10 @@ const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 	return covered + (count === 0n ? 0n : min(partialCommitment, max(0n, (partial * WAD) / price - (count - 1n))))
 }
 export const eligible = (m: Model, price: bigint) => capacity(m, live(m), price)
+/** Backing left for new demand once every queued exit has left. */
 export const eligibleActive = (m: Model, price: bigint) => {
-	let retained = 0n
-	let requested = 0n
-	let activeUnits = 0n
-	let activeMembers = 0n
-	for (const p of live(m)) {
-		if (p.batch !== 0n) {
-			requested += p.k - p.remaining
-			retained += p.price >= price ? p.remaining : -1n
-		} else if (p.price >= price) retained += p.k
-		else {
-			activeUnits += units(p)
-			activeMembers += lotsOf(m, p)
-		}
-	}
-	// Keep any negative rounding balance until after adding retained targets.
-	if (activeMembers !== 0n) retained += (activeUnits * WAD) / price - (activeMembers - 1n)
-	return max(0n, max(retained, eligible(m, price) - requested))
+	const requested = live(m).reduce((sum, p) => sum + (p.batch === 0n ? 0n : p.k - p.remaining), 0n)
+	return max(0n, eligible(m, price) - requested)
 }
 export const totalCommitment = (m: Model) => live(m).reduce((sum, p) => sum + p.k, 0n)
 export const totalRep = (m: Model) => live(m).reduce((sum, p) => sum + p.rep, 0n)
@@ -260,26 +244,11 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	}
 	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
-	let share = batches(m).reduce((sum, batch) => sum + capacity(m, batchMembers(m, batch), m.cons), 0n)
-	const backing = eligible(m, m.cons)
-	let earned = backing === 0n ? 0n : (eth * backing) / max(backing, m.demand)
-	m.unassignedRawCollateral += eth - earned
-	for (const batch of batches(m)) {
-		const weight = capacity(m, batchMembers(m, batch), m.cons)
-		if (weight === 0n) continue
-		const fees = (earned * weight) / share
-		earned -= fees
-		share -= weight
-		const members = batchMembers(m, batch)
-		const covered = members.filter(p => p.price >= m.cons).reduce((sum, p) => sum + p.k, 0n)
-		const partial = members.filter(p => p.price < m.cons).reduce((sum, p) => sum + units(p), 0n)
-		const partialFees = (fees * (weight - covered)) / weight
-		for (const p of members) {
-			if (p.price >= m.cons) p.feesRawCollateral += ((fees - partialFees) * p.k * SCALE) / covered
-			else if (partial > 0n) p.feesRawCollateral += (partialFees * units(p) * SCALE) / partial
-			p.dust += DUST_PER_CREDIT
-		}
-	}
+	const covered = live(m).filter(p => p.price >= m.cons)
+	const earning = covered.length === 0 ? live(m) : covered
+	const weight = earning.reduce((sum, p) => sum + p.k, 0n)
+	for (const p of earning) p.feesRawCollateral += (eth * p.k * SCALE) / weight
+	for (const p of live(m)) p.dust += DUST_PER_CREDIT
 }
 export const checkpoint = (m: Model) => {
 	if (m.importing) return
@@ -309,7 +278,6 @@ const clear = (p: ModelPosition) => {
 	p.distress = undefined
 	delete p.triggerPrice
 	delete p.takeoverRewardPaidAttoRep
-	delete p.repairDepositsAttoRep
 }
 const reinsert = (p: ModelPosition) => {
 	if (p.remaining !== 0n && p.k <= p.remaining) {
@@ -464,8 +432,7 @@ const observe = (m: Model, wasCovered = false) => {
 			// restarted clock owes nothing for payments made on the old one.
 			p.distress = m.now
 			delete p.takeoverRewardPaidAttoRep
-			delete p.repairDepositsAttoRep
-		}
+				}
 	}
 }
 /** Owners decide on their own cut. Anyone may cut a queued position at a fresh price, because it holds back later exits. */
@@ -498,14 +465,7 @@ export const collateral = (m: Model, o: number) => {
 	const withdrawalCommitment = p.batch !== 0n && previewReduction(m, p.id).status === 'Ready' ? commitment - p.k + p.remaining : commitment
 	if (p.distress !== undefined && withdrawalCommitment !== 0n) return { principal, commitment, withdrawable }
 	const buffered = bufferedPrice(m.cons)
-	const capacity = eligibleActive(m, buffered)
-	let retained = withdrawalCommitment
-	if ((p.batch === 0n || withdrawalCommitment !== commitment) && (capacity > m.demand || m.demand === 0n)) {
-		const backed = min(withdrawalCommitment, (units(p) * WAD) / buffered)
-		// The view keeps two raw units for the pool's rounding.
-		retained = max(0n, backed - max(0n, capacity - m.demand - 2n))
-	}
-	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), requiredRep(retained, buffered, BPS))
+	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), requiredRep(withdrawalCommitment, buffered, BPS))
 	if (pledged > required) withdrawable += pledged - required
 	return { principal, commitment, withdrawable }
 }
@@ -563,8 +523,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
 	const elapsed = max(0n, m.now - start)
-	// REP added during liquidation lowers the gap but never raises the pledge at risk.
-	const pledge = source.rep + takeoverRewardPaidAttoRep - (source.repairDepositsAttoRep ?? 0n)
+	const pledge = source.rep + takeoverRewardPaidAttoRep
 	// A minimum-sized residual can enlarge the transfer but cannot enlarge the reward.
 	const shortfall = min(source.rep, requiredRep(source.k - allowance(m, source), m.cons, BPS) - source.rep)
 	const [weight, scale] = [min(elapsed, 2n * HOUR), 2n * HOUR]
@@ -824,7 +783,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			} else {
 				const p = positionOf(m, owner.positionId)
 				if (p.distress !== undefined && p.rep + op.amount < requiredRep(p.k, m.cons, BPS)) {
-					p.repairDepositsAttoRep = (p.repairDepositsAttoRep ?? 0n) + op.amount
 					indexReplace(m, p.id, p.rep + op.amount, p.k, maxHealthyPrice(p.rep + op.amount, p.k))
 				} else {
 					clear(p)
@@ -870,10 +828,9 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, targetOf(owner)), 'Owner collateral too low')
 				requireModel(p.distress === undefined, 'Liquidation active')
 				const price = maxHealthyPrice(p.rep - pledged, p.k)
+				requireModel(price >= bufferedPrice(m.cons), 'Withdrawal uses safety buffer')
 				indexReplace(m, p.id, p.rep - pledged, p.k, price)
 				if (price >= m.liq) clear(p)
-				const buffered = bufferedPrice(m.cons)
-				requireModel(price >= buffered || (p.batch === 0n && eligibleActive(m, buffered) >= m.demand), 'Withdrawal uses safety buffer')
 			}
 			ownerOf(m, op.to).walletRep += op.amount
 			return undefined

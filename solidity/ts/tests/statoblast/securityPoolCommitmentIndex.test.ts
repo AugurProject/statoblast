@@ -523,7 +523,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test('zero backing earns no new fees without losing earlier deferred fees and all covered income reaches backed owners', async () => {
+	test('a position without full backing earns only while nobody else has it, and keeps earlier deferred fees', async () => {
 		await credit(2n)
 		await create(100n, 2n, 20n)
 		await create(100n, 1n, 5n)
@@ -538,9 +538,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(30n)
 		expect(await eligible(30n)).toBe(0n)
 		await credit(6n)
-		expect(await account(1n)).toMatchObject({ feesRawCollateral: 14n })
-		expect(await account(2n)).toMatchObject({ feesRawCollateral: 1n })
-		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(8n)
+		expect(await account(1n)).toMatchObject({ feesRawCollateral: 18n })
+		expect(await account(2n)).toMatchObject({ feesRawCollateral: 3n })
+		expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(2n)
 	})
 
 	test('queued commitments earn until exit to the extent backed', async () => {
@@ -944,7 +944,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(2n * unit)
 		const source = await snapshot()
 		expect(source).toMatchObject({ epoch: 1n, rep: 105n * unit, commitment: 100n * unit, supported: 50n * unit, spare: 50n * unit })
-		expect([...(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))]).toEqual([2n * unit, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.repairDepositsAttoRep])
+		expect([...(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))]).toEqual([2n * unit, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep])
 		await observe(unit)
 		expect((await snapshot()).epoch).toBe(0n)
 		await observe(4n * unit)
@@ -1042,7 +1042,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, 0n, zeroAddress, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'replaceOwnerPosition', args: [1n, 10n, 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n, 0n, 0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 	})
 
 	test('fork imports preserve batches and cannot refill a sealed child reduction group', async () => {

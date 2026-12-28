@@ -23,7 +23,7 @@ export const approving = 'Approving REP…'
 export const repAmount = 'REP amount'
 export const withdraw = 'Withdraw REP'
 export const withdrawing = 'Withdrawing REP…'
-export const withdrawHint = (queued: boolean) => `With a fresh REP price and enough backing for demand, you can withdraw pledged REP above your health target. If REP then falls ${safetyBuffer}, ${queued ? '' : 'the pool must still cover demand or '}your own position must stay fully backed.`
+export const withdrawHint = `With a fresh REP price and enough backing for demand, you can withdraw pledged REP above your health target. If REP then falls ${safetyBuffer}, your own position must stay fully backed.`
 export const authorize = 'Authorize commitment'
 export const authorizing = 'Authorizing commitment…'
 export const health = 'Your health target (%)'
@@ -63,7 +63,7 @@ export const minimumCommitmentHint = 'The minimum collateral commitment; fork au
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
 const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, use Claim bid to check whether you can claim them again. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
-const liquidationDefence = 'Each takeover quote is capped at twice the current REP shortfall. A severe shortage can still cost your entire pledge. Only the backed part earns fees. Liquidation ends if a new price or a REP deposit restores full backing.'
+const liquidationDefence = 'Each takeover quote is capped at twice the current REP shortfall. A severe shortage can still cost your entire pledge. A position that is not fully backed earns no fees while others are. Liquidation ends if a new price or a REP deposit restores full backing.'
 export const liquidationHint = (reporterShare: string, duration?: string) =>
 	`Whoever takes over earns a reward from your pledge. It starts at zero and grows${duration === undefined ? '' : ` for ${duration}`}. Up to ${reporterShare}% of the maximum penalty can go to whoever funded the price report. ${liquidationDefence}`
 export const formatFeeVesting = (purchasePeriod: string, resolutionPeriod: string) => `More earnings vest over time: purchase fees over ${purchasePeriod}, resolution fees over ${resolutionPeriod}.`
@@ -109,8 +109,8 @@ export { readUnavailable } from './securityPool.js'
 
 export const liquidationActive = 'This position is liquidating. This action is locked.'
 export const liquidationChanged = 'The position’s liquidating status changed. Review the deposit again.'
-export const partialRecoveryDeposit = (needed: bigint) => `Deposit at least ${formatUnits(needed, 18)} REP to end liquidation. A smaller deposit reduces the shortfall, but liquidation continues and you can still lose REP.`
-export const partialRecoveryReview = (needed: bigint) => `This deposit does not end liquidation, and you can still lose REP. Ending it takes at least ${formatUnits(needed, 18)} REP.`
+export const partialRecoveryDeposit = (needed: bigint) => `Deposit at least ${formatUnits(needed, 18)} REP to end liquidation. A smaller deposit reduces the shortfall, but liquidation continues and you can lose the added REP too.`
+export const partialRecoveryReview = (needed: bigint) => `This deposit does not end liquidation, and you can lose the added REP too. Ending it takes at least ${formatUnits(needed, 18)} REP.`
 export const fullRecoveryDeposit = 'This deposit restores full backing and ends liquidation.'
 export const recoveryNeedChanged = 'The REP needed to end liquidation changed. Review the deposit again.'
 export const recoveryPriceExpired = 'The REP price has expired. A new report could require more REP.'
@@ -153,7 +153,7 @@ export const useReduceCommitment = 'Queue a reduction to lower an existing commi
 export const commitmentBelowHealthTarget = 'Collateral is below your saved health target.'
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
-export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the pool’s ${safetyBuffer} safety buffer needs it.`
+export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the ${safetyBuffer} safety buffer needs it.`
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
 export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
 export const auctionInProgress = 'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
@@ -182,5 +182,5 @@ export const stressPlan = (drop: number) => `One way to cover the gap after a ${
 export const stressExtraRep = 'Additional REP to deposit'
 export const stressTotal = 'Your total commitment'
 export const stressDeposit = 'Add REP to your existing position without changing your commitment. Extra REP alone earns no extra fees while fully backed.'
-export const stressIncrease = (deposit: boolean) => (deposit ? 'Deposit the extra REP, then enter the total commitment below. More backed commitment can earn a larger share of fees.' : 'Your deposited REP is enough for the total commitment below. More backed commitment can earn a larger share of fees.')
+export const stressIncrease = (deposit: boolean) => (deposit ? 'Deposit the extra REP, then enter the total commitment below. More fully backed commitment can earn a larger share of fees.' : 'Your deposited REP is enough for the total commitment below. More fully backed commitment can earn a larger share of fees.')
 export const stressRisk = 'These estimates do not change your position. Pledged REP is at risk. Withdrawing surplus REP or increasing demand can undo this protection.'

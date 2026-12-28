@@ -121,7 +121,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
 
-	test('fees accrue on supported commitment and return to full weight immediately on price recovery', async () => {
+	test('fees stop while a commitment is partly backed and resume immediately on price recovery', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(bob, 210n * E)
 		const a = await authorize(alice, 100n * E)
@@ -135,13 +135,9 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const restoredAt = (await alice.getBlock()).timestamp
 		const priorAlice = await earnedEth(alice, a)
 		const priorBob = await earnedEth(bob, b)
-		// Alice backs two thirds of her commitment. Bob backs all of his.
-		const elapsedFees = (restoredAt - fundedAt) * E
-		const supported = (200n * E) / 3n
-		const earned = (elapsedFees * (supported + 100n * E)) / (200n * E)
-		expect(priorAlice).toBe((earned * supported) / (supported + 100n * E))
-		expect(priorAlice + priorBob).toBe(earned)
-		expect(priorBob).toBe(((restoredAt - fundedAt) * E) / 2n)
+		// Alice backs two thirds of her commitment. Bob backs all of his and earns every fee.
+		expect(priorAlice).toBe(0n)
+		expect(priorBob).toBe((restoredAt - fundedAt) * E)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'checkpoint' }))
 		const laterAlice = (await earnedEth(alice, a)) - priorAlice

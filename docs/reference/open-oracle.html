@@ -220,18 +220,18 @@
 					<li>the integer REP/collateral price, reduced by the dispute price error, is zero, including when the settled REP amount is zero: 6, <code>ZeroLiquidationPrice</code>, “Oracle liquidation price is zero”.</li>
 				</ul>
 
-				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price or an eligible fallback batch triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or operations. High base fees alone never reject a report.</p>
+				<p id="settlement-base-fee-cap">The cap is <code>(request block.basefee + initialReportPriorityFeeAttoEthPerGas) × maxSettlementBaseFeeMultiplierBps / 10000</code>. Above it, a valid price triggers <code>PriceReportDeferred(reportId, baseFee, maxSettlementBaseFee)</code>. OpenOracle settles and credits funding, but the feed leaves the report pending without applying a price or operations. High base fees alone never reject a report.</p>
 
 				<p><code>PriceReported</code> gives the accepted price used for signed bounds.</p>
 
 				<h3 id="rejected-price-cleanup">Rejected-price cleanup</h3>
 
-				<p>Only <code>Uneconomic</code> and <code>RepBudgetInsufficient</code> allow attached operations to use an earlier accepted price that is still fresh. Original expiry, price bounds and capital checks still apply. Rejected reports grant no growth authority.</p>
+				<p>A rejected report runs none of its attached operations, even while an earlier accepted price is still fresh. The sponsor can send those operations directly or attach them to a new report. A deposit or commitment increase before settlement can raise the funding minimum, so fund a report with attached operations <a href="#report-headroom">above its minimum</a>. Rejected reports grant no growth authority.</p>
 
 				<h3>Recovering a settled report after callback failure or deferral</h3>
 
 				<p>Anyone can retry an unprocessed settlement with <code>recoverReport(reportId)</code> using the request or deferral ID. Until someone does, no other report can open. Recovery rechecks stored amounts and original eligibility time against current conditions. Recovery preserves the original expiry. It can execute attached capital operations, including withdrawals. Sponsors must <a href="#report-funding-withdrawal">withdraw released report funding</a> separately from OpenOracle.</p>
-				<p>Above the cap, recovery reverts with <code>Base fee too high</code> if the price qualifies or the fallback batch can run. Otherwise an invalid report can retire at any base fee.</p>
+				<p>Above the cap, recovery reverts with <code>Base fee too high</code> if the price qualifies. An invalid report can retire at any base fee.</p>
 
 				<h3 id="report-funding-withdrawal">Withdrawing released report funding</h3>
 
