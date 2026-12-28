@@ -3,8 +3,10 @@ import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { boundCloneRuntimeCode, buildSecurityPoolAuctionBidRequest, buildSecurityPoolAuctionOpenRequest, loadSecurityPoolAuctionSnapshot, MAX_REPAIR_AUCTION_CLAIM_BATCH, quoteSecurityPoolAuctionBid, repairAuctionCloneBindings } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
+	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
@@ -16,10 +18,11 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { DAY } from '../../testSupport/simulator/utils/constants'
+import { DAY, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
+import { loadOpenOracleEventState, openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { createE2E } from '../auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
@@ -516,6 +519,28 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(minimum).toBe(200n * unit)
 		await expect(context.report(unit / 10n, 10n * unit)).rejects.toThrow('Report funding below minimum')
 	})
+
+	test('a report disputed below the REP inventory requirement cannot be accepted', async () => {
+		const context = await prepare()
+		const { owner, other } = context
+		const feed = { abi: feedArtifact.abi, address: context.feed }
+		const bounty = await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' })
+		await writeContractAndWait(owner, () => owner.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [unit, 20n * unit, bounty, MAX_UINT256], value: bounty }))
+		const id = await owner.readContract({ ...feed, functionName: 'pendingReportId' })
+		const { game, helper } = (await loadOpenOracleEventState(owner, id)).latest
+		const oracle = { abi: oracleArtifact.abi, address: getInfraContractAddresses().openOracle }
+		const amount1 = (game.currentAmount1 * game.multiplier) / 100n
+		await wrapWeth(other, 3n * amount1)
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: game.token2, functionName: 'transfer', args: [other.account.address, 50n * unit] }))
+		await approveToken(other, game.token1, oracle.address)
+		await approveToken(other, game.token2, oracle.address)
+		await writeContractAndWait(other, () => other.writeContract({ ...oracle, functionName: 'dispute', args: [id, amount1, amount1 / 2n, other.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), [0n, 0n, 0n, 0n]] }))
+		await context.mock.advanceTime(481n)
+		await openOracleSettle(owner, id)
+		expect(await owner.readContract({ ...feed, functionName: 'reportOutcome', args: [id] })).toBe(2n)
+		await expect(context.open()).rejects.toThrow()
+	})
+
 	test('the feed quote has an exact unrounded two-asset security frontier', async () => {
 		const c = await prepare()
 		const cash = await c.owner.readContract({ abi: feedArtifact.abi, address: c.feed, functionName: 'minimumToken1ReportRawCollateral' }),
