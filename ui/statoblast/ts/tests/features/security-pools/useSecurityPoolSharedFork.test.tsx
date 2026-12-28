@@ -181,11 +181,11 @@ test('redesigned branch steps keep seven rows and show confirmed progress after 
 	expect(steps()[4]?.querySelector('h4')?.textContent).toContain('auction')
 })
 
-test('the choice page states that missing the deadline ends the commitment', async () => {
+test('the choice page states that missing the deadline loses the pledged REP and ends the commitment', async () => {
 	const fixture = await setup()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
 	await waitFor(() => expect(view.container.textContent).toContain('your commitment ends'))
-	expect(view.container.textContent).toContain('claimants in every branch')
+	expect(view.container.textContent).toContain('you lose your pledged REP. In each branch, it is sold to repair any missing collateral, and the rest is burned.')
 })
 
 test('a fork choice becomes neutral at the deadline and closes after verifying the block', async () => {
@@ -199,6 +199,7 @@ test('a fork choice becomes neutral at the deadline and closes after verifying t
 	await waitFor(() => expect(view.container.textContent).toContain('Ended · checking…'), { timeout: 3_000 })
 	expect(view.container.textContent).not.toContain('1s left')
 	await waitFor(() => expect(view.container.textContent).toContain('Branch choice closed'))
+	expect(view.container.textContent).toContain('Unmoved pledged REP is lost and the commitment ends. In each branch, the REP is sold to repair any missing collateral, and the rest is burned.')
 	expect(view.container.textContent).not.toContain('Ended · checking…')
 })
 
@@ -248,6 +249,7 @@ test('one irreversible choice has an explicit review and rechecks the strict nat
 	if (request === undefined) throw new Error('Choice request missing')
 	expect(request.to).toBe(modules.fork)
 	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
+	expect(request.reviewDescription).toContain('You lose your pledged REP in other branches: it is sold to repair any missing collateral there, and the rest is burned.')
 	expect(request.reviewDescription).toContain('This choice is irreversible.')
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('no longer available')
