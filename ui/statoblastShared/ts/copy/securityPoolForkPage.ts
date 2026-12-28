@@ -17,8 +17,8 @@ export const pendingSharedStep = 'Anyone can send this. It is needed once.'
 export const choiceExpired = 'Branch choice closed'
 export const chooseBy = (deadline: string) => `Choose a branch by ${deadline}`
 export const choiceTimeLeft = (duration: string) => `${duration} left`
-export const choiceForfeit = 'If you miss the deadline, your commitment ends and you lose your pledged REP. In each branch, it is sold to repair any missing collateral, and the rest is burned.'
-export const noChoiceAfterDeadline = 'Unmoved pledged REP is lost and the commitment ends. In each branch, the REP is sold to repair any missing collateral, and the rest is burned.'
+export const choiceForfeit = 'If you miss the deadline, your commitment ends and you lose your pledged REP. In each branch, the repair auction sells it to replace any missing collateral, and the rest is burned.'
+export const noChoiceAfterDeadline = 'Unmoved pledged REP is lost and the commitment ends. In each branch, the repair auction sells the REP to replace any missing collateral, and the rest is burned.'
 export const branchChoiceCalendar = 'Choose a Statoblast branch'
 export const branchChoiceCalendarFile = 'statoblast-branch-choice.ics'
 export const recapitalizationHint = 'The branch price and auction share this cutoff. Activation opens at the same time.'
