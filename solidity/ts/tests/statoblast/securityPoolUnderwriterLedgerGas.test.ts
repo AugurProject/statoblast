@@ -1,4 +1,5 @@
 import { decodeEventLog, type Hash } from '@zoltar/core-shared/evm/ethereum'
+import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
@@ -160,7 +161,7 @@ describe('Statoblast: production capital reduction gas', () => {
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
 				expect(before[1] - after[1]).toBe(10n * E)
 				expect(after[0]).toBe(before[0])
-				expect(await fixture.position(2n)).toMatchObject({ batch: 0n, commitment: 10n * E, targetCommitment: 0n })
+				expect(await fixture.position(2n)).toMatchObject({ queued: false, commitment: 10n * E, targetCommitment: 0n })
 				for (const gas of [repair, purchase, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
 				measurements.push({ owners: count, repair, purchase, preview, targeted, claim })
 			}
@@ -208,7 +209,20 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const request = {
 					...fixture.capital,
 					functionName: 'takeOverWithBounds',
-					args: [id, source.commitment, 0n, owner.freeAttoRep, { maximumOwnerPrincipal: owner.freeAttoRep + source.rep, maximumOwnerCommitment: source.commitment, expectedTargetHealthFactorBps: owner.targetHealthFactorBps, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: source.batch }],
+					args: [
+						id,
+						source.commitment,
+						0n,
+						owner.freeAttoRep,
+						{
+							maximumOwnerPrincipal: owner.freeAttoRep + source.rep,
+							maximumOwnerCommitment: source.commitment,
+							expectedTargetHealthFactorBps: owner.targetHealthFactorBps,
+							expectedAcceptedPriceEpoch: epoch,
+							expectedSourceQueued: source.queued,
+							liquidationEpoch: await liquidationEpochOf(buyer, fixture.capital.address, id),
+						},
+					],
 				} as const
 				// Receipt gas includes storage refunds; only the upfront estimate is
 				// suitable for the transaction's gas allowance and gas-cost screen.
@@ -228,7 +242,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const required = await buyer.readContract({ ...fixture.capital, functionName: 'requiredRep', args: [source.commitment, 10_000n] })
 				const cap = 2n * (required - source.rep)
 				const reward = cap < source.rep ? cap : source.rep
-				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + reward, batch: source.batch })
+				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + reward, queued: source.queued })
 				const previous = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [source.owner] })
 				expect(previous.freeAttoRep).toBe(source.rep - reward)
 				expect(repaired.commitment + (await fixture.position(id)).commitment).toBe(source.commitment)

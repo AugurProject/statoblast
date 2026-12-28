@@ -44,8 +44,6 @@ contract SecurityPoolCapitalLens {
 		uint256 totalPledgedAttoRep;
 		uint256 totalCommitmentRawCollateral;
 		uint256 healthyCommitmentRawCollateral;
-		uint96 currentBatch;
-		uint96 nextBatch;
 		uint96 lastPositionId;
 		uint256 availableMintCapacityRawCollateral;
 		uint256 forkTime;
@@ -87,8 +85,6 @@ contract SecurityPoolCapitalLens {
 		result.totalFreeAttoRep = host.totalFreeAttoRep();
 		result.pendingCreditAttoRep = host.pendingCreditAttoRep();
 		(result.totalPledgedAttoRep, result.totalCommitmentRawCollateral, result.healthyCommitmentRawCollateral) = host.totals();
-		result.currentBatch = result.commitmentIndex.currentBatch();
-		result.nextBatch = result.commitmentIndex.nextBatch();
 		result.lastPositionId = result.commitmentIndex.lastPositionId();
 		result.availableMintCapacityRawCollateral = SecurityPoolCollateralCustody(host.collateralCustody()).availableMintCapacity(result.universeId);
 		ISecurityPoolForkCoordinator coordinator = ISecurityPoolForkCoordinator(host.forkAuthority());
@@ -120,12 +116,12 @@ contract SecurityPoolCapitalLens {
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		result.position = index.accountOf(result.account.positionId);
 		if (result.account.positionId != 0) {
-			(result.liquidationStarted, result.takeoverRewardPaidAttoRep) = index.liquidationStatus(result.account.positionId);
-			if (result.liquidationStarted != 0) result.liquidationElapsed = block.timestamp - result.liquidationStarted;
+			result.liquidationStarted = index.liquidationStarted(result.account.positionId);
+			(, , , result.liquidationElapsed, result.takeoverRewardPaidAttoRep, , , ) = index.liquidationTerms(result.account.positionId);
 		}
 		SecurityPoolCapitalState.Owner memory owner = result.account;
 		SecurityPoolCommitmentIndex.Account memory position = result.position;
-		if (position.batch != 0 && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
+		if (position.queued && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
 		result.withdrawable = owner.freeAttoRep + position.releasedRep;
 		result.principal = result.withdrawable + position.rep;
 		result.commitment = position.commitment;
@@ -133,7 +129,7 @@ contract SecurityPoolCapitalLens {
 		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return result;
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = result.commitment;
-		if (position.batch != 0 && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment = position.targetCommitment;
+		if (position.queued && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment = position.targetCommitment;
 		uint256 price = host.conservativePrice();
 		uint256 multiplier = host.securityMultiplierBps();
 		// The pledge must meet the owner's target and keep the safety buffer; see the ledger's withdrawPrincipal.

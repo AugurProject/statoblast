@@ -29,7 +29,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 
 	struct TakeoverPlan {
 		address sourceOwner;
-		uint96 batch;
+		bool sourceQueued;
 		uint256 cut;
 		uint256 commitment;
 		uint256 debit;
@@ -108,7 +108,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function _pledgeFreePrincipal(address ownerAddress) private {
 		Owner storage owner = owners[ownerAddress].account;
 		uint96 id = owner.positionId;
-		if (commitmentIndex.liquidationStarted(id) != 0) return;
+		if (commitmentIndex.isShort(id)) return;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 free = owner.freeAttoRep;
 		uint256 rep = position.rep + free;
@@ -168,7 +168,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		TakeoverPlan memory plan = _prepareTakeover(id, receiverOwner, request, minimumCommitment, multiplier);
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;
-		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, plan.batch, request.bounds, allowUnspecifiedEpoch);
+		SecurityPoolCommitmentIndex.Account memory existing = _checkedReceiver(receiver, plan.sourceQueued, request.bounds, allowUnspecifiedEpoch);
 		// Free REP can grow after signing, for example from a reporter fee, so any excess stays free instead of failing the takeover.
 		plan.freePrincipal = Math.min(receiver.freeAttoRep, request.maximumOwnAttoRep);
 		_checkAndPriceTransfer(plan, receiverOwner, existing, request, multiplier, minimumCommitment);
@@ -179,13 +179,13 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	function _prepareTakeover(uint96 id, address receiverOwner, TakeoverRequest calldata request, uint256 minimumCommitment, uint256 multiplier) private returns (TakeoverPlan memory plan) {
-		SecurityPoolCommitmentIndex.RepairSource memory source = commitmentIndex.repairSource(id);
+		SecurityPoolCommitmentIndex.RepairSource memory source = commitmentIndex.repairSource(id, request.bounds.liquidationEpoch);
 		require(source.epoch != 0, 'Adverse observation missing');
 		require(request.commitment != 0 && request.commitment <= source.commitment, 'Invalid takeover commitment');
 		require(id != unclaimedAuctionPosition.positionId, 'Claim an individual repair auction bid');
 		plan = _planTakeover(source, receiverOwner, request.commitment, minimumCommitment, multiplier);
 		require(plan.reward >= request.minimumReward, 'Takeover reward below minimum');
-		plan.batch = commitmentIndex.recordTakeover(id, source.epoch, plan.cut, plan.remainingMaxPrice, plan.payout, plan.reporterFee);
+		plan.sourceQueued = commitmentIndex.recordTakeover(id, source.epoch, plan.cut, plan.remainingMaxPrice, plan.payout, plan.reporterFee);
 		if (plan.cut != 0) emit UnbackedCommitmentRemoved(id, plan.cut);
 		plan.sourceOwner = source.owner;
 	}
@@ -240,17 +240,17 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	}
 
 	/// @dev Check the signed assumptions against the settled receiver and the
-	/// source batch after removing unbacked commitment. Only sponsored operations
+	/// source's queue state after removing unbacked commitment. Only sponsored operations
 	/// can omit the epoch.
-	function _checkedReceiver(Owner storage receiver, uint96 sourceBatch, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
+	function _checkedReceiver(Owner storage receiver, bool sourceQueued, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
 		require(acceptedPriceEpoch == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
 		require(_target(receiver) == bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed');
-		require(sourceBatch == bounds.expectedSourceBatch, 'Takeover source batch changed');
+		require(sourceQueued == bounds.expectedSourceQueued, 'Takeover source queue changed');
 		uint96 receiverId = receiver.positionId;
 		if (receiverId != 0) {
-			require(commitmentIndex.liquidationStarted(receiverId) == 0, 'Liquidation active');
+			require(!commitmentIndex.isShort(receiverId), 'Liquidation active');
 			existing = commitmentIndex.accountOf(receiverId);
-			require(existing.batch == sourceBatch || existing.batch == 0, 'Receiver reduction differs');
+			require(!existing.queued || sourceQueued, 'Receiver reduction differs');
 		}
 	}
 
@@ -295,15 +295,15 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint256 commitment;
 		// Lots cannot join a liquidating owner position before a fork. They wait in their own
 		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
-		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.liquidationStarted(account.positionId) != 0;
+		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.isShort(account.positionId);
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
 			// Lots wait if the owner is liquidating, or if distressed lots would join an existing position.
-			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.liquidationStarted(source) != 0);
+			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.isShort(source));
 			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
 			if (ownerLiquidating) return isolated;
-			if (!forked && commitmentIndex.liquidationStarted(isolated) != 0 && !_canAdoptBid(bidder, account, isolated)) return isolated;
+			if (!forked && commitmentIndex.isShort(isolated) && !_canAdoptBid(bidder, account, isolated)) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}
@@ -358,7 +358,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		uint96 existing = account.positionId;
 		// Invariant guard: before a fork, claimBid already parks lots aimed at a liquidating owner
 		// position, so this cannot fail. It keeps a future caller from merging into a live auction.
-		require(forked || commitmentIndex.liquidationStarted(existing) == 0, 'Liquidation active');
+		require(forked || !commitmentIndex.isShort(existing), 'Liquidation active');
 		if (existing == 0 && source != unclaimedAuctionPosition.positionId) {
 			account.positionId = source;
 		} else {

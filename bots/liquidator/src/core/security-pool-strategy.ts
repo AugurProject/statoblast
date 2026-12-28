@@ -93,7 +93,8 @@ export type SecurityPoolTakeover = {
 	maximumOwnerCommitment: bigint
 	expectedTotalCommitment: bigint
 	expectedDemand: bigint
-	expectedSourceBatch: bigint
+	expectedSourceQueued: boolean
+	liquidationEpoch: bigint
 	netRewardAttoEth: bigint
 }
 
@@ -178,9 +179,9 @@ function evaluateTakeover(
 	if (source.minimumBlocked) return reject('Backing covers demand and the remainder is below the minimum')
 	if (source.healthy) return reject('Removing unbacked commitment restores target health without a takeover')
 	// The cut applied by this fill can clear a queued reduction before transfer.
-	const batchReason = (batch: bigint) => {
-		if (receiver === undefined && batch !== 0n) return reject('A target queued for reduction requires an existing receiver position')
-		if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== batch) return reject('Receiver and target reduction batches differ')
+	const queueReason = (queued: boolean) => {
+		if (receiver === undefined && queued) return reject('A target queued for reduction requires an existing receiver position')
+		if (receiver?.queued === true && !queued) return reject('Receiver is queued for reduction and the target is not')
 		return undefined
 	}
 	// Recheck the original amount without adding the planning margin again.
@@ -235,12 +236,12 @@ function evaluateTakeover(
 			else high = middle - 1n
 		}
 		const funded = quote(low)
-		if (funded.commitment > 0n && batchReason(funded.batch) === undefined && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
+		if (funded.commitment > 0n && queueReason(funded.queued) === undefined && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
 			fill = funded
 			funding = projectTakeoverFunding({ snapshot, position, fill, source, allowance })
 		}
 	}
-	const blocked = batchReason(fill.batch)
+	const blocked = queueReason(fill.queued)
 	if (blocked !== undefined) return blocked
 	const { commitment, takeoverReward } = fill
 	if (commitment === 0n) return reject('Minimum position needs additional backing or healthy capacity')
@@ -279,7 +280,8 @@ function evaluateTakeover(
 			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding + (receiver === undefined ? snapshot.positions.reduce((sum, position) => sum + position.releasedRep, 0n) : 0n),
 			maximumOwnerPrincipal,
 			maximumOwnerCommitment,
-			expectedSourceBatch: fill.batch,
+			expectedSourceQueued: fill.queued,
+			liquidationEpoch: position.liquidationEpoch,
 			expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
 			expectedDemand: snapshot.demandRawCollateral,
 			netRewardAttoEth,

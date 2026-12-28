@@ -31,28 +31,25 @@ abstract contract SecurityPoolCommitmentTree {
 		uint16 height;
 		bool released;
 		uint96 members;
+		/// @dev Set only on a queued position's leaf.
 		uint256 targetCommitment;
 	}
 	struct Position {
 		address owner;
-		uint96 batch;
-		uint256 node;
+		bool queued;
 		bool releasedRepClaimed;
-		uint64 lastRestoredHealthyEpoch;
+		uint256 node;
+		uint64 lastResolvedEpoch;
 		uint64 pinnedEpoch;
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
-	mapping(uint256 => uint256) internal roots;
-
-	uint96 internal constant ACTIVE_BATCH = 0;
+	uint256 internal root;
 	uint96 public lastPositionId;
-	uint96 public currentBatch;
-	uint96 public nextBatch;
 
 	struct Account {
 		address owner;
-		uint96 batch;
+		bool queued;
 		uint256 rep;
 		uint256 commitment;
 		uint256 maxHealthyPrice;
@@ -77,7 +74,6 @@ abstract contract SecurityPoolCommitmentTree {
 		node.highestMaxHealthyPrice = right.highestMaxHealthyPrice;
 		node.positionId = left.positionId;
 		node.height = uint16(Math.max(left.height, right.height) + 1);
-		node.targetCommitment = left.targetCommitment + right.targetCommitment;
 	}
 
 	/// @dev Apply the first floor independently, before summing across leaves.
@@ -96,12 +92,12 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(id);
 	}
 
-	function _insert(uint256 batch, uint256 leafId) internal {
+	function _insert(uint256 leafId) internal {
 		Node storage leaf = nodes[leafId];
-		uint256 cursor = roots[batch];
+		uint256 cursor = root;
 		leaf.highestMaxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		if (cursor == 0) {
-			roots[batch] = leafId;
+			root = leafId;
 			leaf.parent = 0;
 			return;
 		}
@@ -116,14 +112,14 @@ abstract contract SecurityPoolCommitmentTree {
 		} else {
 			_branch(branch, cursor, leafId);
 		}
-		_attach(batch, parent, cursor, branch);
-		_rebalance(batch, parent);
+		_attach(parent, cursor, branch);
+		_rebalance(parent);
 	}
 
-	function _attach(uint256 batch, uint256 parent, uint256 oldChild, uint256 newChild) private {
+	function _attach(uint256 parent, uint256 oldChild, uint256 newChild) private {
 		nodes[newChild].parent = parent;
 		if (parent == 0) {
-			roots[batch] = newChild;
+			root = newChild;
 		} else if (nodes[parent].left == oldChild) {
 			nodes[parent].left = newChild;
 		} else {
@@ -132,25 +128,25 @@ abstract contract SecurityPoolCommitmentTree {
 	}
 
 	/// @dev The caller pushes the leaf path before removing its membership.
-	function _detach(uint256 batch, uint256 leafId) internal {
+	function _detach(uint256 leafId) internal {
 		uint256 parent = nodes[leafId].parent;
 		if (parent == 0) {
-			roots[batch] = 0;
+			root = 0;
 			return;
 		}
 		uint256 sibling = nodes[parent].left == leafId ? nodes[parent].right : nodes[parent].left;
 		uint256 grandparent = nodes[parent].parent;
-		_attach(batch, grandparent, parent, sibling);
+		_attach(grandparent, parent, sibling);
 		nodes[leafId].parent = 0;
-		_rebalance(batch, grandparent);
+		_rebalance(grandparent);
 	}
 
-	function _rebalance(uint256 batch, uint256 cursor) private {
+	function _rebalance(uint256 cursor) private {
 		while (cursor != 0) {
 			uint256 parent = nodes[cursor].parent;
 			_refresh(cursor);
 			uint256 replacement = _balance(cursor);
-			_attach(batch, parent, cursor, replacement);
+			_attach(parent, cursor, replacement);
 			cursor = parent;
 		}
 	}
@@ -209,10 +205,10 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 fullBacking;
 	}
 
-	function _coverage(uint256 cursor, uint256 price, Coverage memory result) private view {
-		if (cursor == 0) return;
-		result.total += nodes[cursor].commitment;
-		if (cursor == roots[ACTIVE_BATCH] && auctionId != 0) {
+	function _coverage(uint256 price) private view returns (Coverage memory result) {
+		uint256 cursor = root;
+		result.total = nodes[cursor].commitment;
+		if (auctionId != 0) {
 			Node storage auction = nodes[positions[auctionId].node];
 			// The multiplier conversion is exact for each installed lot. Allow
 			// for rounding the second conversion separately on every claim.
@@ -278,18 +274,17 @@ abstract contract SecurityPoolCommitmentTree {
 	/// @dev Positions that back their whole commitment at `price` share the whole amount by commitment.
 	/// While none does, every live position shares it. The caller ensures there is a live commitment.
 	function _creditEligible(uint256 amountRawCollateral, uint256 price) internal {
-		uint256[3] memory batchRoots = [roots[ACTIVE_BATCH], _currentRoot(), roots[nextBatch]];
-		Coverage memory pool;
-		for (uint256 i; i < 3; i++) _coverage(batchRoots[i], price, pool);
+		Coverage memory pool = _coverage(price);
 		// Every position covers its commitment at a price of zero.
 		if (pool.fullBacking == 0) (price, pool.fullBacking) = (0, pool.total);
 		FeeIndex memory index = FeeIndex(amountRawCollateral, pool.fullBacking, 0, 0);
-		for (uint256 i; i < 3; i++) _creditFullyBacked(batchRoots[i], price, index);
+		_creditFullyBacked(price, index);
 		require(index.credited == amountRawCollateral, 'Fee allocation mismatch');
 	}
 
 	/// @dev Follow the health boundary down and credit every fully backed subtree beside it.
-	function _creditFullyBacked(uint256 cursor, uint256 price, FeeIndex memory index) private {
+	function _creditFullyBacked(uint256 price, FeeIndex memory index) private {
+		uint256 cursor = root;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
@@ -353,51 +348,17 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 	}
 
-	// Batch roots, aggregate capacity and leaf accounting
-
-	/// @dev The closed reduction batch's root, or zero when no batch is current.
-	function _currentRoot() internal view returns (uint256) {
-		return currentBatch == 0 ? 0 : roots[currentBatch];
-	}
-
-	function _promote() internal {
-		if (_currentRoot() != 0) return;
-		currentBatch = 0;
-		if (roots[nextBatch] == 0) return;
-		currentBatch = nextBatch;
-		require(nextBatch != type(uint96).max, 'Reduction batch IDs exhausted');
-		++nextBatch;
-	}
+	// Aggregate capacity and leaf accounting
 
 	function totals() public view returns (uint256 rep, uint256 commitment) {
-		Node storage active = nodes[roots[ACTIVE_BATCH]];
-		Node storage current = nodes[_currentRoot()];
-		Node storage next = nodes[roots[nextBatch]];
-		return (active.rep + current.rep + next.rep, active.commitment + current.commitment + next.commitment);
+		Node storage pool = nodes[root];
+		return (pool.rep, pool.commitment);
 	}
 
 	/// @notice Existing demand counts the covered portion of each live
 	/// commitment. Round once so joining the queue cannot change the result.
 	function healthyCommitment(uint256 conservativePrice) public view returns (uint256) {
-		Coverage memory group;
-		_coverage(roots[ACTIVE_BATCH], conservativePrice, group);
-		_coverage(_currentRoot(), conservativePrice, group);
-		_coverage(roots[nextBatch], conservativePrice, group);
-		return _backed(group, conservativePrice);
-	}
-
-	/// @notice Limit demand to backing that survives queued reductions at this price.
-	/// @dev Each reduction costs at most its nominal amount, so this never overstates what remains.
-	function healthyCommitmentForNewDemand(uint256 conservativePrice) external view returns (uint256) {
-		Node storage current = nodes[_currentRoot()];
-		Node storage next = nodes[roots[nextBatch]];
-		uint256 queued = (current.commitment - current.targetCommitment) + (next.commitment - next.targetCommitment);
-		return Math.saturatingSub(healthyCommitment(conservativePrice), queued);
-	}
-
-	function _spare(uint256 demand) internal view returns (uint256) {
-		(, uint256 total) = totals();
-		return Math.saturatingSub(total, demand);
+		return _backed(_coverage(conservativePrice), conservativePrice);
 	}
 
 	function accountOf(uint96 id) public view returns (Account memory account) {
@@ -405,7 +366,7 @@ abstract contract SecurityPoolCommitmentTree {
 		if (position.node == 0) return account;
 		Node storage leaf = nodes[position.node];
 		account.owner = position.owner;
-		account.batch = position.batch;
+		account.queued = position.queued;
 		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		account.targetCommitment = leaf.targetCommitment;
 		(bool released, uint256 collateralFees) = _preview(position.node);

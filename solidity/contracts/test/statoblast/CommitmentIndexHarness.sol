@@ -2,21 +2,20 @@
 pragma solidity 0.8.39;
 
 import { Math } from '../../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { SecurityPoolPriceHistory } from '../../statoblast/securityPool/commitments/SecurityPoolPriceHistory.sol';
 import { SecurityPoolCommitmentTree } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from '../../statoblast/securityPool/capital/SecurityPoolCapitalMath.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
 interface ICommitmentTreeValidation {
-	function validate(uint96 batch) external view;
+	function validate() external view;
 	function validateBacking() external view;
 }
 
 contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
 
-	/// Inject arbitrary keys for tree ordering and price history tests.
+	/// Inject arbitrary keys for tree ordering and liquidation start tests.
 	function testUpdate(uint96 id, uint256 rep, uint256 commitment, uint256 price, bool recover) external onlyUnderwriterLedger {
 		_updatePosition(id, rep, commitment, price);
 		if (recover) _resolveAt(id);
@@ -25,13 +24,14 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	/// Exercise synthetic cuts independently of a funded transfer, including
 	/// arbitrary multipliers and minimums which a production ledger cannot supply.
 	function testRemoval(uint96 id, uint256 price, uint256 multiplier, uint256 minimum, uint256 demand, uint256 target, bool ownerExit, uint256 maximumCut) external onlyUnderwriterLedger operational returns (uint256 removed, uint256 freedRep) {
-		uint64 epoch = _distressObservation(id);
+		bool short = isShort(id);
 		Node storage leaf = nodes[positions[id].node];
 		require(!leaf.released && leaf.commitment > target, 'Position is not live');
 		uint256 rep = leaf.rep;
-		uint256 current = SecurityPoolPriceHistory.repairPrice(liquidationPrices, latestObservationEpoch);
-		uint256 spare = healthyCommitment(current) >= demand ? _spare(demand) : 0;
-		if (epoch != 0) {
+		uint256 current = repairPrice;
+		(, uint256 total) = totals();
+		uint256 spare = healthyCommitment(current) >= demand ? total - demand : 0;
+		if (short) {
 			price = current;
 			uint256 deficit = Math.saturatingSub(leaf.commitment, CapitalMath.repBackedAmount(rep, backingMultiplierBps, price));
 			if (!ownerExit && target == 0) {
@@ -47,14 +47,18 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 			return (0, 0);
 		}
 		if (!ownerExit && target == 0) {
-			if (epoch != 0 && supported < minimum) require(spare < leaf.commitment - supported, 'Backing already covers demand');
+			if (short && supported < minimum) require(spare < leaf.commitment - supported, 'Backing already covers demand');
 			removed = CapitalMath.takeoverCut(leaf.commitment, rep, supported, minimum, spare);
 		} else {
 			// Synthetic full exits may also supply a cap on the requested amount.
 			if (ownerExit) spare = Math.min(spare, leaf.commitment - target);
 			removed = CapitalMath.ownerCut(leaf.commitment, rep, supported, ownerExit ? 0 : target, minimum, spare);
 		}
-		_finishReduction(id, epoch, leaf.commitment, supported, removed, multiplier);
+		if (removed != 0) {
+			uint256 remaining = leaf.commitment - removed;
+			if (remaining <= supported) _resolveAt(id);
+			_updatePosition(id, rep, remaining, remaining == 0 ? 0 : CapitalMath.maximumHealthyPriceOf(rep, remaining, multiplier));
+		}
 		freedRep = rep - leaf.rep;
 	}
 
@@ -76,16 +80,14 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 }
 
 contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
-	function validate(uint96 batch) external view {
-		if (roots[batch] != 0) _check(roots[batch], 0);
+	function validate() external view {
+		if (root != 0) _check(root, 0);
 	}
 
 	/// Keep this distinct from the balance walk so the largest fixtures
 	/// can validate each family of invariants within an RPC gas limit.
 	function validateBacking() external view {
-		if (roots[ACTIVE_BATCH] != 0) _checkBacking(roots[ACTIVE_BATCH]);
-		if (_currentRoot() != 0) _checkBacking(_currentRoot());
-		if (roots[nextBatch] != 0) _checkBacking(roots[nextBatch]);
+		if (root != 0) _checkBacking(root);
 	}
 
 	function _checkBacking(uint256 id) private view {
@@ -112,7 +114,7 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 			assert(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice);
 			Position storage position = positions[node.positionId];
 			assert(position.node == id && node.commitment != 0);
-			assert(node.targetCommitment == 0 || (position.batch != 0 && node.targetCommitment < node.commitment));
+			assert(node.targetCommitment == 0 || (position.queued && node.targetCommitment < node.commitment));
 			return node.positionId;
 		}
 		uint96 leftLast = _check(node.left, id);
@@ -124,7 +126,6 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 		assert(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment);
 		assert(node.height == (left.height > right.height ? left.height : right.height) + 1);
 		assert(node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.positionId);
-		assert(node.targetCommitment == left.targetCommitment + right.targetCommitment);
 	}
 }
 
@@ -175,20 +176,16 @@ contract CommitmentIndexHarness {
 	}
 
 	function validateAll() external view {
-		ICommitmentTreeValidation validator = ICommitmentTreeValidation(address(index));
-		validator.validate(0);
-		uint96 current = index.currentBatch();
-		if (current != 0) validator.validate(current);
-		validator.validate(index.nextBatch());
+		ICommitmentTreeValidation(address(index)).validate();
 	}
-	function initBatches(uint96 currentId, uint96 nextId) external {
-		index.initBatches(currentId, nextId);
+	function beginImports() external {
+		index.beginImports();
 	}
-	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint64 order) external {
-		index.importPosition(owner, rep, commitment, price, batch, 0, order);
+	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint64 order) external {
+		index.importPosition(owner, rep, commitment, price, 0, order);
 	}
-	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint96 batch, uint256 targetCommitment, uint64 order) external {
-		index.importPosition(owner, rep, commitment, price, batch, targetCommitment, order);
+	function importPartial(address owner, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment, uint64 order) external {
+		index.importPosition(owner, rep, commitment, price, targetCommitment, order);
 	}
 
 	function sealImports() external {

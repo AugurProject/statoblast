@@ -78,7 +78,6 @@ export const reductionPreviewStatus = {
 	'imports-open': 'Branch preparation in progress',
 	'demand-exceeds-healthy': `Exits wait until the pool’s backing could absorb a ${safetyBuffer} fall in REP.`,
 	'earlier-requests': 'Capacity reserved for earlier reductions',
-	liquidating: 'Liquidation in progress',
 	'insufficient-spare': `The pool needs enough backing for demand, earlier exits and a ${safetyBuffer} fall in REP before it can release this reduction.`,
 	ready: 'Enough free capacity now',
 }
@@ -155,7 +154,7 @@ export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fo
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
 export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the ${safetyBuffer} safety buffer needs it.`
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
-export const liquidatingExit = 'During liquidation, you can exit if your REP backs less than the pool minimum. You still need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
+export const liquidatingExit = 'You can exit during liquidation. You need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
 export const auctionInProgress = 'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
 
 export const smallWithdrawal = '< 0.0001 REP'

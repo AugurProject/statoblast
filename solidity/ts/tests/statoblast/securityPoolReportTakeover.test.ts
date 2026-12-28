@@ -16,6 +16,7 @@ import { ReputationToken_ReputationToken as tokenArtifact } from '../../types/co
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { loadOpenOracleEventState, openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -29,12 +30,20 @@ function operationBatch(intent: {
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
-	expectedSourceBatch: bigint
+	expectedSourceQueued: boolean
+	liquidationEpoch: bigint
 	minimumPrice: bigint
 	maximumPrice: bigint
 	deadline: bigint
 }) {
-	const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
+	const bounds = {
+		maximumOwnerPrincipal: intent.maximumOwnerPrincipal,
+		maximumOwnerCommitment: intent.maximumOwnerCommitment,
+		expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
+		expectedAcceptedPriceEpoch: 0n,
+		expectedSourceQueued: intent.expectedSourceQueued,
+		liquidationEpoch: intent.liquidationEpoch,
+	}
 	const data =
 		intent.bidId === 0n
 			? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] })
@@ -73,7 +82,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
 				expectedTargetHealthFactorBps: 10_000n,
-				expectedSourceBatch: 0n,
+				expectedSourceQueued: false,
+				liquidationEpoch: await liquidationEpochOf(sponsor, fixture.underwriterLedger, owner.positionId),
 				minimumPrice: 4n * unit,
 				maximumPrice: 4n * unit,
 				deadline: timestamp + 1000n,
@@ -152,7 +162,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(terms[6]).toBeGreaterThan(0n)
 	})
 
-	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'batch', 'health target'] as const) {
+	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'queue', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()
 			if (failure === 'expiry') {
@@ -162,7 +172,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			if (failure === 'price') intent.maximumPrice--
 			if (failure === 'takeover reward') intent.minimumTakeoverReward = 1_000n * unit
 			if (failure === 'funding') intent.maximumOwnAttoRep = 0n
-			if (failure === 'batch') intent.expectedSourceBatch = 1n
+			if (failure === 'queue') intent.expectedSourceQueued = true
 			if (failure === 'health target') intent.expectedTargetHealthFactorBps = 12_000n
 			// Expiry and price must be valid at submission, then become invalid before acceptance.
 			if (failure === 'price') intent.minimumPrice = 0n
@@ -185,7 +195,14 @@ describe('Statoblast: report sponsor takeover priority', () => {
 	test('ordinary bounded takeovers require an exact epoch even after a sponsor operation', async () => {
 		const context = await prepare()
 		const { sponsor, feed, intent } = context
-		const bounds = { maximumOwnerPrincipal: intent.maximumOwnerPrincipal, maximumOwnerCommitment: intent.maximumOwnerCommitment, expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: intent.expectedSourceBatch }
+		const bounds = {
+			maximumOwnerPrincipal: intent.maximumOwnerPrincipal,
+			maximumOwnerCommitment: intent.maximumOwnerCommitment,
+			expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
+			expectedAcceptedPriceEpoch: 0n,
+			expectedSourceQueued: intent.expectedSourceQueued,
+			liquidationEpoch: intent.liquidationEpoch,
+		}
 		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
 		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -244,7 +261,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
 			expectedTargetHealthFactorBps: 10_000n,
-			expectedSourceBatch: 0n,
+			expectedSourceQueued: false,
+			liquidationEpoch: await liquidationEpochOf(sponsor, ledger.address, await sponsor.readContract({ ...ledger, functionName: 'unclaimedAuctionPosition' }).then(position => position[1])),
 			minimumPrice: 5n * unit,
 			maximumPrice: 5n * unit,
 			deadline: timestamp + 1000n,

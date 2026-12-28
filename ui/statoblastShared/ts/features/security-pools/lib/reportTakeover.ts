@@ -30,7 +30,7 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 	let reason: string | undefined
 	if (minimumReward === 0n || minimumReward > fill.takeoverReward) reason = copy.minimumRewardError
 	else if (funder.liquidating) reason = takeoverCopy.receiverLiquidating
-	else if (funder.batch !== 0n && funder.batch !== fill.batch) reason = takeoverCopy.receiverBatch
+	else if (funder.queued && !fill.queued) reason = takeoverCopy.receiverBatch
 	else if (commitment < minimum) reason = takeoverCopy.receiverMinimum
 	else if (principal < required) reason = copy.depositFirst(formatUnits(required - principal, 18))
 	return {
@@ -42,7 +42,8 @@ export function quoteReportTakeover(state: SecurityPoolReportTakeover, requested
 			sourceCommitment: position.commitment,
 			reward: fill.takeoverReward,
 			minimumReward,
-			batch: fill.batch,
+			queued: fill.queued,
+			liquidationEpoch: state.liquidationEpoch,
 			resultingCommitment: commitment,
 			resultingPledge: principal,
 			requiredPledge: required,
@@ -64,7 +65,7 @@ export function reportTakeoverData(owner: Address, underwriterLedger: Address, p
 		minimumTakeoverReward: preview.minimumReward,
 		maximumOwnAttoRep: preview.maximumOwnAttoRep,
 		// Zero accepts the epoch that this report creates. The report's price range bounds the price instead.
-		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: preview.batch },
+		bounds: { maximumOwnerPrincipal: preview.maximumOwnerPrincipal, maximumOwnerCommitment: preview.resultingCommitment, expectedTargetHealthFactorBps: preview.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceQueued: preview.queued, liquidationEpoch: preview.liquidationEpoch },
 	}).data
 }
 
@@ -73,7 +74,8 @@ export function reportTakeoverStillFits(signed: ReportTakeoverPreview, latest: R
 	return (
 		latest.sourceCommitment >= signed.commitment &&
 		latest.reward >= signed.minimumReward &&
-		latest.batch === signed.batch &&
+		latest.queued === signed.queued &&
+		latest.liquidationEpoch === signed.liquidationEpoch &&
 		latest.uncertainty === signed.uncertainty &&
 		latest.targetHealthFactorBps === signed.targetHealthFactorBps &&
 		latest.maximumOwnAttoRep <= signed.maximumOwnAttoRep &&

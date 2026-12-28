@@ -16,7 +16,7 @@ function minimumHealthMessage() {
 const abi = [
 	...capitalLensReadAbi,
 	...parseAbi([
-		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep)',
+		'function liquidationTerms(uint96 id) view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch)',
 		'function lens() view returns (address)',
 		'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 		'function originUniverseId() view returns (uint256)',
@@ -33,7 +33,7 @@ const abi = [
 		'function minimumOutcomeExchangeRate() view returns (uint256)',
 		'function checkpoint()',
 		'function ownerAccount(address owner) view returns ((uint256 freeAttoRep,uint256 feesRawCollateral,uint256 targetHealthFactorBps,uint96 positionId) account)',
-		'function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)',
+		'function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)',
 		'function deposit(uint256 amount)',
 		'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
 		'function withdrawPrincipal(uint256 amount,address recipient)',
@@ -42,9 +42,9 @@ const abi = [
 		'function tryExecuteReduction(uint96 id)',
 		'function settleFreeCut(uint96 id)',
 		'function claimEarnings(address recipient)',
-		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) request)[] legs)',
-		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
-		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
+		'function takeOverBatch((uint96 positionId,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds) request)[] legs)',
+		'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds) returns (uint96)',
+		'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds) returns (uint96)',
 	]),
 ]
 
@@ -55,8 +55,7 @@ type SecurityPoolCapitalOwner = {
 	positionId: bigint
 }
 type SecurityPoolReductionPreview = {
-	status: 'no-request' | 'imports-open' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready' | 'liquidating'
-	effectiveCurrentBatch: bigint
+	status: 'no-request' | 'imports-open' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready'
 	healthyCommitment: bigint
 	spareCommitment: bigint
 	queuedAheadCommitment: bigint
@@ -68,12 +67,14 @@ type SecurityPoolTakeoverBounds = {
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
 	expectedAcceptedPriceEpoch: bigint
-	expectedSourceBatch: bigint
+	expectedSourceQueued: boolean
+	/** The report that started the source's liquidation, from `liquidationTerms`. Zero names the latest report. */
+	liquidationEpoch: bigint
 }
 type SecurityPoolCapitalPosition = {
 	id: bigint
 	owner: Address
-	batch: bigint
+	queued: boolean
 	rep: bigint
 	commitment: bigint
 	maxHealthyPrice: bigint
@@ -120,8 +121,6 @@ export type SecurityPoolCapitalSnapshot = {
 	/** Purchasable capacity after reduction reservations and cash-backing checks. */
 	availableMintCapacityRawCollateral: bigint
 	totalFreeAttoRep: bigint
-	currentBatch: bigint
-	nextBatch: bigint
 	forkTime: bigint
 	/** The fork coordinator reports both deadlines as zero until this universe has forked and the pool's own branch is ready. */
 	forkChoiceDeadline: bigint
@@ -153,7 +152,7 @@ export function securityPoolBackingOpportunity(snapshot: SecurityPoolCapitalSnap
 	if (shortageRawCollateral <= 0n) return undefined
 	const position = snapshot.positions.find(item => item.id === snapshot.ownerAccount.positionId && item.commitment > 0n)
 	if (snapshot.ownerCommitmentRawCollateral > 0n && position === undefined) return undefined
-	if (position !== undefined && (position.batch !== 0n || position.liquidationStarted !== 0n || position.maxHealthyPrice < snapshot.conservativePrice)) return undefined
+	if (position !== undefined && (position.queued || position.liquidationStarted !== 0n || position.maxHealthyPrice < snapshot.conservativePrice)) return undefined
 	// The minimum applies to the resulting position, not to the increment.
 	const current = snapshot.ownerCommitmentRawCollateral
 	const minimum = snapshot.economics.minimumCommitmentRawCollateral
@@ -186,17 +185,14 @@ function reductionStatus(value: unknown): SecurityPoolReductionPreview['status']
 			return 'insufficient-spare'
 		case 5n:
 			return 'ready'
-		case 6n:
-			return 'liquidating'
 		default:
 			throw new Error('Invalid commitment reduction preview status.')
 	}
 }
 function reductionPreview(value: unknown): SecurityPoolReductionPreview {
-	const [status, batch, healthy, spare, ahead, reduction, rep] = decodeFields(value, ['status', 'effectiveCurrentBatch', 'healthyCommitment', 'spareCommitment', 'queuedAheadCommitment', 'commitmentReduction', 'releasedRep'], 'Invalid capital accounting response.')
+	const [status, healthy, spare, ahead, reduction, rep] = decodeFields(value, ['status', 'healthyCommitment', 'spareCommitment', 'queuedAheadCommitment', 'commitmentReduction', 'releasedRep'], 'Invalid capital accounting response.')
 	return {
 		status: reductionStatus(status),
-		effectiveCurrentBatch: decodeUint(batch, 'Current reduction batch ID', 96),
 		healthyCommitment: decodeUint(healthy, 'Projected backed commitment'),
 		spareCommitment: decodeUint(spare, 'Preview spare commitment'),
 		queuedAheadCommitment: decodeUint(ahead, 'Earlier reserved reductions'),
@@ -263,7 +259,8 @@ function takeoverTerms(parameters: TakeoverTerms) {
 			decodeUint(bounds.maximumOwnerCommitment, 'Maximum owner commitment'),
 			expectedTargetHealthFactorBps,
 			decodeUint(bounds.expectedAcceptedPriceEpoch, 'Expected price update ID'),
-			decodeUint(bounds.expectedSourceBatch, 'Expected reduction batch ID', 96),
+			decodeBool(bounds.expectedSourceQueued, 'Expected queue state must be a boolean.'),
+			decodeUint(bounds.liquidationEpoch, 'Liquidation report ID', 64),
 		],
 	] as const
 }
@@ -350,39 +347,36 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		read(securityPool, 'resolutionFeePeriod'),
 	])
 	const [poolValue, ownerStateValue] = states
-	const [pool, poolUniverse, indexValue, tokenValue, multiplier, price, conservative, liquidation, _epoch, validUntil, valid, demand, free, _pendingCredit, totalRep, totalK, healthyK, current, next, _lastPosition, availableCapacity, forkTimeValue, choiceDeadlineValue, recapitalizationDeadlineValue, frozen, importing] =
-		decodeFields(
-			poolValue,
-			[
-				'securityPool',
-				'universeId',
-				'commitmentIndex',
-				'repToken',
-				'securityMultiplierBps',
-				'acceptedPrice',
-				'conservativePrice',
-				'liquidationPrice',
-				'acceptedPriceEpoch',
-				'priceValidUntil',
-				'priceValid',
-				'demandRawCollateral',
-				'totalFreeAttoRep',
-				'pendingCreditAttoRep',
-				'totalPledgedAttoRep',
-				'totalCommitmentRawCollateral',
-				'healthyCommitmentRawCollateral',
-				'currentBatch',
-				'nextBatch',
-				'lastPositionId',
-				'availableMintCapacityRawCollateral',
-				'forkTime',
-				'forkChoiceDeadline',
-				'forkRecapitalizationDeadline',
-				'frozen',
-				'importing',
-			],
-			'Invalid capital pool snapshot.',
-		)
+	const [pool, poolUniverse, indexValue, tokenValue, multiplier, price, conservative, liquidation, _epoch, validUntil, valid, demand, free, _pendingCredit, totalRep, totalK, healthyK, _lastPosition, availableCapacity, forkTimeValue, choiceDeadlineValue, recapitalizationDeadlineValue, frozen, importing] = decodeFields(
+		poolValue,
+		[
+			'securityPool',
+			'universeId',
+			'commitmentIndex',
+			'repToken',
+			'securityMultiplierBps',
+			'acceptedPrice',
+			'conservativePrice',
+			'liquidationPrice',
+			'acceptedPriceEpoch',
+			'priceValidUntil',
+			'priceValid',
+			'demandRawCollateral',
+			'totalFreeAttoRep',
+			'pendingCreditAttoRep',
+			'totalPledgedAttoRep',
+			'totalCommitmentRawCollateral',
+			'healthyCommitmentRawCollateral',
+			'lastPositionId',
+			'availableMintCapacityRawCollateral',
+			'forkTime',
+			'forkChoiceDeadline',
+			'forkRecapitalizationDeadline',
+			'frozen',
+			'importing',
+		],
+		'Invalid capital pool snapshot.',
+	)
 	if (decodeAddress(pool, 'Security pool') !== securityPool || decodeUint(poolUniverse, 'Universe ID', 256) !== universeId) throw new Error('Capital pool snapshot identity mismatch.')
 	const commitmentIndex = decodeAddress(indexValue, 'Pool capacity contract')
 
@@ -408,22 +402,22 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		unclaimedBids = unclaimed
 		accruedFeesRawCollateral = decodeUint(creditedFees, 'Credited collateral fees')
 		if (account.positionId !== 0n) {
-			const [holder, batch, rep, positionCommitment, maximum, released, fees, remaining] = decodeFields(position, ['owner', 'batch', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'], 'Invalid capital accounting response.')
+			const [holder, queuedValue, rep, positionCommitment, maximum, released, fees, remaining] = decodeFields(position, ['owner', 'queued', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'], 'Invalid capital accounting response.')
 			if (decodeAddress(holder, 'Position owner') !== owner) throw new Error('Capital position belongs to another owner.')
-			const batchId = decodeUint(batch, 'Reduction batch ID', 96)
+			const queued = decodeBool(queuedValue, 'Position queue state must be a boolean.')
 			const liveCommitment = decodeUint(positionCommitment, 'Commitment')
 			const liquidationStarted = decodeUint(started, 'Liquidation start', 48)
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			let reporterBudget: SecurityPoolCapitalPosition['reporterBudget']
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, , , reporter, budget] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep'], 'Invalid liquidation terms')
+				const [trigger, repair, spare, , , reporter, budget] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep', 'liquidationEpoch'], 'Invalid liquidation terms')
 				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 				reporterBudget = { reporter: decodeAddress(reporter, 'Price reporter', true), attoRep: decodeUint(budget, 'Reporter fee budget', 96) }
 			}
 			positions.push({
 				id: account.positionId,
 				owner,
-				batch: batchId,
+				queued,
 				rep: decodeUint(rep, 'Pledged REP'),
 				commitment: liveCommitment,
 				maxHealthyPrice: decodeUint(maximum, 'Maximum healthy price'),
@@ -435,7 +429,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 				reporterBudget,
 				liquidationElapsed: decodeUint(elapsed, 'Liquidation elapsed'),
 				takeoverRewardPaidAttoRep: decodeUint(paid, 'Takeover reward paid'),
-				reductionPreview: batchId !== 0n && liveCommitment !== 0n ? reductionPreview(reduction) : undefined,
+				reductionPreview: queued && liveCommitment !== 0n ? reductionPreview(reduction) : undefined,
 			})
 		}
 	}
@@ -475,8 +469,6 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 		healthyCommitmentRawCollateral: decodeUint(healthyK, 'Backed commitment'),
 		availableMintCapacityRawCollateral: decodeUint(availableCapacity, 'Available mint capacity'),
 		totalFreeAttoRep: decodeUint(free, 'Total free REP'),
-		currentBatch: decodeUint(current, 'Current reduction batch ID', 96),
-		nextBatch: decodeUint(next, 'Next reduction batch ID', 96),
 		forkTime,
 		forkChoiceDeadline,
 		forkRecapitalizationDeadline,

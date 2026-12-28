@@ -58,7 +58,14 @@ describe('security pool abandoned funding integration', () => {
 				const ledger = { address: context.capital, abi: capitalAbi }
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'deposit', args: [funding] }))
 				const commitment = (terms.lotCount - 1n) * terms.collateralPerLot
-				const bounds = { maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.repPerLot, maximumOwnerCommitment: commitment, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }), expectedSourceBatch: 0n }
+				const bounds = {
+					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.repPerLot,
+					maximumOwnerCommitment: commitment,
+					expectedTargetHealthFactorBps: 10_000n,
+					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),
+					expectedSourceQueued: false,
+					liquidationEpoch: 0n,
+				}
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [second.id, commitment, 0n, funding, bounds] }))
 			}
 			// Unrelated manual deposits are not part of the operator's funding journal.

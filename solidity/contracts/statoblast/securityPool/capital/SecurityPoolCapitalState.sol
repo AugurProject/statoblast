@@ -21,7 +21,9 @@ abstract contract SecurityPoolCapitalState {
 		uint256 maximumOwnerCommitment;
 		uint256 expectedTargetHealthFactorBps;
 		uint256 expectedAcceptedPriceEpoch;
-		uint96 expectedSourceBatch;
+		bool expectedSourceQueued;
+		/// @dev The report that started the source's liquidation, found off-chain and checked by the commitment index. Zero names the latest.
+		uint64 liquidationEpoch;
 	}
 
 	// The three amounts and exposure bounds have the same static ABI layout
@@ -74,8 +76,8 @@ abstract contract SecurityPoolCapitalState {
 	struct ChoicePosition {
 		uint256 rep;
 		uint256 commitment;
-		uint96 batch;
 		uint256 targetCommitment;
+		/// @dev Zero unless a reduction is queued.
 		uint64 reductionOrder;
 	}
 

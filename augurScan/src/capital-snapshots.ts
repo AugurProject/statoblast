@@ -322,7 +322,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		position = {
 			maxHealthyPrice: maxHealthyPrice.toString(),
 			releasedAttoRep: quantity(indexed['releasedRep'], 'accountOf.releasedRep').toString(),
-			reductionBatch: quantity(indexed['batch'], 'accountOf.batch').toString(),
+			reductionQueued: flag(indexed['queued'], 'accountOf.queued'),
 			targetCommitmentRawCollateral: quantity(indexed['targetCommitment'], 'accountOf.targetCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,

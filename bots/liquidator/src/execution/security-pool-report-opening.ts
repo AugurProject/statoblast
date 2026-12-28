@@ -75,7 +75,14 @@ function reportCall({ observation, conditions, plan }: ReadyReport, settings: Op
 		minimumTakeoverReward: plan.signedMinimumReward,
 		maximumOwnAttoRep: takeover.maximumOwnAttoRep,
 		// Zero accepts the epoch that this report creates. The batch price range bounds the price instead.
-		bounds: { maximumOwnerPrincipal: takeover.maximumOwnerPrincipal, maximumOwnerCommitment: takeover.maximumOwnerCommitment, expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: takeover.expectedSourceBatch },
+		bounds: {
+			maximumOwnerPrincipal: takeover.maximumOwnerPrincipal,
+			maximumOwnerCommitment: takeover.maximumOwnerCommitment,
+			expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
+			expectedAcceptedPriceEpoch: 0n,
+			expectedSourceQueued: takeover.expectedSourceQueued,
+			liquidationEpoch: takeover.liquidationEpoch,
+		},
 	})
 	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, data)
 }
@@ -148,7 +155,7 @@ async function openReport(wallet: Wallet, settings: OperatorSettings, state: Run
 		if (latest.status !== 'ready') throw new SecurityPoolOpportunityExpired(latest.reason)
 		if (latest.conditions.funding.minimumRawCollateral > conditions.funding.amountRawCollateral) throw new SecurityPoolOpportunityExpired('The minimum report size rose before signing')
 		const next = latest.plan.takeover
-		if (next.ownFunding > takeover.ownFunding || next.expectedSourceBatch !== takeover.expectedSourceBatch) throw new SecurityPoolOpportunityExpired('Reported takeover funding or batch changed before signing')
+		if (next.ownFunding > takeover.ownFunding || next.expectedSourceQueued !== takeover.expectedSourceQueued || next.liquidationEpoch !== takeover.liquidationEpoch) throw new SecurityPoolOpportunityExpired('Reported takeover funding or reduction queue changed before signing')
 		if (next.minimumTakeoverReward < plan.signedMinimumReward || next.maximumOwnerPrincipal < takeover.maximumOwnerPrincipal || next.maximumOwnerCommitment < takeover.maximumOwnerCommitment) throw new SecurityPoolOpportunityExpired('Reported takeover terms changed before signing')
 	}
 	const shared = {

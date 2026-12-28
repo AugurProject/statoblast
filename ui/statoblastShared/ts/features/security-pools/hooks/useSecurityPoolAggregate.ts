@@ -45,7 +45,7 @@ function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, positi
 		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
 		const safeCommitment = ((covered - minimum) / displayStep) * displayStep
 		// A queued request cannot change its commitment.
-		if (position.batch !== 0n || safeCommitment < minimum) return warning
+		if (position.queued || safeCommitment < minimum) return warning
 		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
 	}
 	return capitalCopy.reductionWithImmediateRemoval(display(covered), targetCommitment >= covered)
@@ -100,7 +100,7 @@ export function useSecurityPoolAggregate(
 	const changedSuggestion = usingSuggestion && opportunity?.suggestedCommitmentRawCollateral !== commitmentRawCollateral ? capitalCopy.backingChanged : undefined
 	const livePositions = snapshot?.positions.filter(position => position.commitment > 0n) ?? []
 	const activePosition = livePositions.find(position => position.id === snapshot?.ownerAccount.positionId)
-	const pendingReduction = livePositions.find(position => position.batch !== 0n)
+	const pendingReduction = livePositions.find(position => position.queued)
 	const reducing = pendingReduction === undefined && activePosition !== undefined && commitmentRawCollateral !== undefined && commitmentRawCollateral < activePosition.commitment
 	// Initialize drafts before an interactive render can accept input for the new identity.
 	useLayoutEffect(() => {
@@ -416,7 +416,7 @@ export function useSecurityPoolAggregate(
 					if (!latest.priceValid) throw new Error(newPriceRequired)
 					if (latest.forkTime > 0n || latest.frozen || latest.importing) throw new Error(transactionCopy.reductionsClosed)
 					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
-					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.batch !== 0n)
+					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.queued)
 					if (current === undefined || current.targetCommitment !== pendingReduction.targetCommitment) throw new Error(transactionCopy.reductionChanged)
 					if (pendingReduction.reductionPreview?.status === 'ready' && current.reductionPreview?.status !== 'ready') throw new Error(transactionCopy.freeCapacityChanged)
 				},
@@ -429,7 +429,7 @@ export function useSecurityPoolAggregate(
 		reduceCommitment: (id: bigint, requestedCommitment = commitmentRawCollateral) =>
 			run(
 				`reduceSecurityPool-${id}`,
-				livePositions.some(position => position.id === id && position.batch !== 0n) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
+				livePositions.some(position => position.id === id && position.queued) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
 				ownerReason ?? inactiveReason ?? changedSuggestion,
 				selected => {
 					const reason = capitalReductionReason(selected, id, requestedCommitment)

@@ -167,6 +167,6 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'tryExecuteReduction', args: [holder.positionId] }))
-		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n, releasedRep: 0n })
+		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, targetCommitment: 0n, queued: false, releasedRep: 0n })
 	})
 })

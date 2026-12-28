@@ -269,13 +269,20 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					await writeContractAndWait(keeper, () => keeper.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, deposit] }))
 					await writeContractAndWait(keeper, () => keeper.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [deposit] }))
 					keeperDeposit += deposit
-					const target = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })).targetHealthFactorBps
+					const { positionId: holderId, targetHealthFactorBps: target } = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [holder.address] })
+					const isolatedId = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isolatedBidPosition', args: [bid.id] })
+					// Name the start of the leaf that holds the bid now: its own, its owner's once claimed, or the shared one.
+					let source = auctionPositionId
+					if (isolatedId !== 0n) source = isolatedId
+					else if (bid.claimed) source = holderId
+					const liquidationEpoch = (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationTerms', args: [source] }))[7]
 					const bounds = {
 						maximumOwnerPrincipal: keeperDeposit + totalLots * repPerLot + principal,
 						maximumOwnerCommitment: totalLots * LOT,
 						expectedTargetHealthFactorBps: 10_000n,
 						expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }),
-						expectedSourceBatch: 0n,
+						expectedSourceQueued: false,
+						liquidationEpoch,
 					}
 					expect(target === 0n || target === 10_000n).toBe(true)
 					let takeoverHash: Hex | undefined

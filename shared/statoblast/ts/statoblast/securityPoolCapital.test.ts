@@ -34,8 +34,8 @@ const abi = parseAbi([
 	'function tryExecuteReduction(uint96 id)',
 	'function settleFreeCut(uint96 id)',
 	'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
-	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
-	'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
+	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds)',
+	'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds)',
 ])
 
 function fixture(overrides: Record<string, unknown> = {}) {
@@ -71,19 +71,17 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		importing: false,
 		forkChoiceExported: false,
 		totals: [600n, 60n, 50n],
-		currentBatch: 9n,
-		nextBatch: 10n,
 		getForkTime: 0n,
 		getForkChoiceDeadline: 0n,
 		getForkRecapitalizationDeadline: 0n,
 		ownerAccount: { freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 12_000n, positionId: 1n },
 		lens,
 		ownerCollateral: [260n, 20n, 17n],
-		accountOf: { owner, batch: 0n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 60n, feesRawCollateral: 11n, targetCommitment: 0n },
+		accountOf: { owner, queued: false, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 60n, feesRawCollateral: 11n, targetCommitment: 0n },
 		liquidationStarted: 0n,
 		takeoverRewardPaidAttoRep: 0n,
 		liquidationElapsed: 0n,
-		previewReduction: [5n, 9n, 50n, 10n, 0n, 13n, 0n],
+		previewReduction: [5n, 50n, 10n, 0n, 13n, 0n],
 		unclaimedRepairAuctionBids: 0n,
 		...overrides,
 	}
@@ -119,12 +117,12 @@ describe('personal security pool capital SDK', () => {
 		const primary = snapshot.positions[0]
 		if (!primary) throw new Error('Expected an owner position')
 		const other = { ...primary, id: primary.id + 1n }
-		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other, { ...primary, batch: 9n }] })).toBeUndefined()
+		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other, { ...primary, queued: true }] })).toBeUndefined()
 		expect(securityPoolBackingOpportunity({ ...snapshot, positions: [other] })).toBeUndefined()
 		for (const overrides of [{ priceValid: false }, { conservativePrice: 0n }, { forkTime: 1n }, { frozen: true }, { importing: true }, { forkChoiceExported: true }]) {
 			expect(securityPoolBackingOpportunity({ ...snapshot, ...overrides })).toBeUndefined()
 		}
-		for (const updates of [{ liquidationStarted: 10n }, { batch: 9n }, { maxHealthyPrice: snapshot.conservativePrice - 1n }]) {
+		for (const updates of [{ liquidationStarted: 10n }, { queued: true }, { maxHealthyPrice: snapshot.conservativePrice - 1n }]) {
 			expect(securityPoolBackingOpportunity({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, ...updates })) })).toBeUndefined()
 		}
 	})
@@ -152,19 +150,19 @@ describe('personal security pool capital SDK', () => {
 		expect(() => buildSecurityPoolCapitalDepositAndSetHealthRequest({ ...base, amountAttoRep: 0n, targetHealthFactorBps: 12_000n })).toThrow('positive')
 		expect(() => buildSecurityPoolCapitalDepositAndSetHealthRequest({ ...base, amountAttoRep: 17n, targetHealthFactorBps: 9_999n })).toThrow('100%')
 	})
-	test('keeper takeover binds final exposure, saved target, report epoch and source batch', () => {
-		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }
+	test('keeper takeover binds final exposure, saved target, report epoch and source queue', () => {
+		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceQueued: true, liquidationEpoch: 4n }
 		const parameters = { ...base, positionId: 3n, commitment: 20n, minimumTakeoverReward: 0n, maximumOwnAttoRep: 30n, bounds }
 		const request = buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters)
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverWithBounds', args: [3n, 20n, 0n, 30n, bounds] })
 		expect(request).toMatchObject({ account: owner, to: underwriterLedger, value: 0n })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, minimumTakeoverReward: 1n }).data }).args).toEqual([3n, 20n, 1n, 30n, bounds])
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedTargetHealthFactorBps: 9_999n } })).toThrow('100%')
-		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID is out of range.')
+		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, liquidationEpoch: 1n << 64n } })).toThrow('Liquidation report ID is out of range.')
 		expect(() => buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...parameters, bounds: { ...bounds, maximumOwnerPrincipal: -1n } })).toThrow('Maximum pledged REP is out of range.')
 	})
 	test('auction takeovers preserve full-width bid IDs and enforce the same receiver limits', () => {
-		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceBatch: 9n }
+		const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 40n, expectedTargetHealthFactorBps: 12_000n, expectedAcceptedPriceEpoch: 7n, expectedSourceQueued: true, liquidationEpoch: 4n }
 		const bidId = (1n << 256n) - 1n
 		const parameters = { ...base, bidId, commitment: 20n, minimumTakeoverReward: 1n, maximumOwnAttoRep: 30n, bounds }
 		const request = buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest(parameters)
@@ -172,7 +170,7 @@ describe('personal security pool capital SDK', () => {
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'takeOverRepairAuctionBid', args: [bidId, 20n, 1n, 30n, bounds] })
 		for (const invalid of [0n, 1n << 256n]) expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bidId: invalid })).toThrow('Bid ID')
 		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedTargetHealthFactorBps: 9999n } })).toThrow('100%')
-		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, expectedSourceBatch: 1n << 96n } })).toThrow('Expected reduction batch ID')
+		expect(() => buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...parameters, bounds: { ...bounds, liquidationEpoch: 1n << 64n } })).toThrow('Liquidation report ID')
 	})
 	test('settling a free cut targets one position without any takeover authorization', () => {
 		const request = buildSecurityPoolCapitalSettleFreeCutRequest({ ...base, positionId: 3n })
@@ -198,8 +196,6 @@ describe('personal security pool capital SDK', () => {
 			totalCommitmentRawCollateral: 60n,
 			healthyCommitmentRawCollateral: 50n,
 			availableMintCapacityRawCollateral: 7n,
-			currentBatch: 9n,
-			nextBatch: 10n,
 			ownerPrincipalAttoRep: 260n,
 			ownerCommitmentRawCollateral: 20n,
 			withdrawableAttoRep: 17n,
@@ -268,15 +264,15 @@ describe('personal security pool capital SDK', () => {
 		expect(new Set(calls.map(call => call.blockNumber))).toEqual(new Set([39n]))
 	})
 	test('a partial reduction exposes its fixed target without additional history reads', async () => {
-		const { client, calls } = fixture({ accountOf: { owner, batch: 9n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 11n, targetCommitment: 7n } })
+		const { client, calls } = fixture({ accountOf: { owner, queued: true, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 11n, targetCommitment: 7n } })
 		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
-		expect(snapshot.positions[0]).toMatchObject({ batch: 9n, commitment: 20n, targetCommitment: 7n, reductionPreview: { status: 'ready', effectiveCurrentBatch: 9n, healthyCommitment: 50n, spareCommitment: 10n, queuedAheadCommitment: 0n, commitmentReduction: 13n, releasedRep: 0n } })
+		expect(snapshot.positions[0]).toMatchObject({ queued: true, commitment: 20n, targetCommitment: 7n, reductionPreview: { status: 'ready', healthyCommitment: 50n, spareCommitment: 10n, queuedAheadCommitment: 0n, commitmentReduction: 13n, releasedRep: 0n } })
 		expect(calls.some(call => ['accountOf', 'ownerCollateral', 'previewReduction', 'totals'].includes(call.functionName))).toBe(false)
 		expect(calls.some(call => call.functionName === 'previewReduction')).toBe(false)
 	})
 	test('reduction preview rejects an unknown status and does not inspect active or lazily closed history', async () => {
-		const queued = { owner, batch: 9n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 7n }
-		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [7n, 9n, 50n, 10n, 0n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
+		const queued = { owner, queued: true, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 7n }
+		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [6n, 50n, 10n, 0n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
 		for (const overrides of [{}, { accountOf: { ...queued, commitment: 0n, rep: 0n, releasedRep: 200n } }]) {
 			const { client, calls } = fixture(overrides)
 			const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
@@ -312,7 +308,7 @@ test('live collateral never becomes withdrawable merely because principal exists
 	const { client } = fixture({ ownerCollateral: [260n, 20n, 0n], isPriceValid: false })
 	expect((await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })).withdrawableAttoRep).toBe(0n)
 	await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ ownerCollateral: [260n, 20n, 261n] }).client, securityPool, owner })).rejects.toThrow('exceeds pledged REP')
-	await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: { owner: securityPool, batch: 0n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 60n, feesRawCollateral: 11n } }).client, securityPool, owner })).rejects.toThrow('another owner')
+	await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: { owner: securityPool, queued: false, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 60n, feesRawCollateral: 11n } }).client, securityPool, owner })).rejects.toThrow('another owner')
 })
 
 test('#1683 claimable earnings pay only the account; unclaimed auction lots keep their earnings per bid', async () => {
@@ -326,7 +322,7 @@ test('#1683 claimable earnings pay only the account; unclaimed auction lots keep
 	expect(plain).toEqual({ feesRawCollateral: 5n })
 	const withPosition = await loadSecurityPoolClaimableEarnings({ ...snapshot, ownerAccount: { ...snapshot.ownerAccount, positionId: 3n } }, async calls => {
 		expect(calls.map(call => call.functionName)).toEqual(['checkpoint', 'ownerAccount', 'accountOf'])
-		return [undefined, [0n, 1n, 10000n, 3n], { owner, batch: 0n, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 10n, targetCommitment: 0n }]
+		return [undefined, [0n, 1n, 10000n, 3n], { owner, queued: false, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, releasedRep: 0n, feesRawCollateral: 10n, targetCommitment: 0n }]
 	})
 	expect(withPosition).toEqual({ feesRawCollateral: 11n })
 })
@@ -398,7 +394,7 @@ test('preventive guidance sizes the owner contribution, counting idle REP only o
 	const larger = { ...row, shortageRawCollateral: 10n, backingRawCollateral: 30n }
 	expect(securityPoolPreventiveOpportunity(funded, larger)).toEqual({ depositOnly: false, additionalAttoRep: 18n, suggestedCommitmentRawCollateral: 25n, requiresFundedReport: true })
 	expect(securityPoolPreventiveOpportunity({ ...funded, ownerAccount: { ...funded.ownerAccount, targetHealthFactorBps: 30000n } }, larger)?.additionalAttoRep).toBe(43n)
-	for (const change of [{ positions: [] }, { positions: [{ ...active, batch: 1n }] }, { positions: [{ ...active, liquidationStarted: 1n }] }, { healthyCommitmentRawCollateral: 39n }, { frozen: true }, { priceValid: false }]) expect(securityPoolPreventiveOpportunity({ ...funded, ...change }, row)).toBeUndefined()
+	for (const change of [{ positions: [] }, { positions: [{ ...active, queued: true }] }, { positions: [{ ...active, liquidationStarted: 1n }] }, { healthyCommitmentRawCollateral: 39n }, { frozen: true }, { priceValid: false }]) expect(securityPoolPreventiveOpportunity({ ...funded, ...change }, row)).toBeUndefined()
 	const newcomer = { ...funded, ownerAccount: { ...funded.ownerAccount, positionId: 0n }, positions: [], ownerCommitmentRawCollateral: 0n, ownerPrincipalAttoRep: 0n, economics: { ...funded.economics, minimumCommitmentRawCollateral: 8n } }
 	expect(securityPoolPreventiveOpportunity(newcomer, row)).toEqual({ depositOnly: false, additionalAttoRep: 12n, suggestedCommitmentRawCollateral: 8n, requiresFundedReport: true })
 })

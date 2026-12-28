@@ -77,7 +77,7 @@ const ledgerOutputs: Outputs = {
 	collateralStateIds: [4n],
 	collateralStates: [5_000n, 4_900n, 60n, 0n, 0n, 0n, 1_700_000_000, false, 0n, 0n, true, 0, 0, 0n],
 	liquidationStarted: [1_700_000_000],
-	accountOf: args => [{ owner: args[0] === 7n ? owner : other, batch: 0n, rep: 500n, commitment: 10n, maxHealthyPrice: 180n * 10n ** 18n, releasedRep: 0n, feesRawCollateral: 1n, targetCommitment: 0n }],
+	accountOf: args => [{ owner: args[0] === 7n ? owner : other, queued: false, rep: 500n, commitment: 10n, maxHealthyPrice: 180n * 10n ** 18n, releasedRep: 0n, feesRawCollateral: 1n, targetCommitment: 0n }],
 }
 
 // Encodes every answer through the compiled ABI, so the snapshot decodes exactly what a node returns.
@@ -107,7 +107,6 @@ const reader =
 				'availableMintCapacity',
 				'commitmentIndex',
 				'conservativePrice',
-				'currentBatch',
 				'demandRawCollateral',
 				'forkChoiceExported',
 				'frozen',
@@ -121,7 +120,6 @@ const reader =
 				'takeoverRewardPaidAttoRep',
 				'liquidationPrice',
 				'liquidationStarted',
-				'nextBatch',
 				'originUniverseId',
 				'ownerAccount',
 				'ownerCollateral',
@@ -222,7 +220,7 @@ test('a capital position snapshot reads the permanent owner of one id', async ()
 	expect((await sampleEntityStateWithRead(target(7n), reader())).readResult).toEqual({ ledger: ledger.toLowerCase(), positionId: '7', owner: owner.toLowerCase() })
 	expect((await sampleEntityStateWithRead(target(8n), reader())).readResult).toMatchObject({ owner: other.toLowerCase() })
 	// An id the index never issued has no owner; the read fails instead of recording the zero address.
-	const unknown = reader({ accountOf: () => [{ owner: zeroAddress, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }] })
+	const unknown = reader({ accountOf: () => [{ owner: zeroAddress, queued: false, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }] })
 	expect(await sampleEntityStateWithRead(target(99n), unknown)).toMatchObject({ readStatus: 'failed', readFailureReason: 'Capital position does not exist' })
 	expect(await sampleEntityStateWithRead({ entityType: 'capital-position', entityIdentity: 'position', address: ledger }, reader())).toMatchObject({ readStatus: 'failed', readFailureReason: 'Capital position snapshot is missing its id' })
 })
@@ -235,7 +233,7 @@ test('the auction adapter owns the auction position that the ledger keeps outsid
 		unclaimedAuctionPosition: [owner, 9n, 4n, 125n, 5n, 0n, 0n, 0n],
 		ownerAccount: [{ freeAttoRep: 0n, feesRawCollateral: 0n, targetHealthFactorBps: 0n, positionId: 0n }],
 		ownerCollateral: [0n, 0n, 0n],
-		accountOf: args => [{ owner, batch: 0n, rep: args[0] === 9n ? 500n : 0n, commitment: 20n, maxHealthyPrice: (333n * 10n ** 18n) / 20n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }],
+		accountOf: args => [{ owner, queued: false, rep: args[0] === 9n ? 500n : 0n, commitment: 20n, maxHealthyPrice: (333n * 10n ** 18n) / 20n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }],
 	})
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, auctionPositionReader)
 	expect(snapshot.readResult).toMatchObject({ unclaimedAuctionPosition: true, unclaimedAuctionPositionRemainingLots: '4', positionId: '9', principalAttoRep: '500', pledgedAttoRep: '500', commitmentRawCollateral: '20', requiredAttoRep: '450', healthFactorBps: '11111', belowLiquidationPrice: false })
@@ -294,7 +292,7 @@ test('take-over eligibility survives price expiry only once an adverse observati
 	expect(await sample({ frozen: [true] })).toMatchObject({ belowLiquidationPrice: true, takeoverPreconditionsMet: false })
 	// Zoltar forked the universe but the coordinator has not frozen the ledger yet: `_requireOpen` already rejects a take-over.
 	expect(await sample({ getForkTime: [1_700_000_500n] })).toMatchObject({ universeForked: true, frozen: false, belowLiquidationPrice: true, takeoverPreconditionsMet: false })
-	const healthy = { owner, batch: 0n, rep: 500n, commitment: 10n, maxHealthyPrice: 191n * 10n ** 18n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }
+	const healthy = { owner, queued: false, rep: 500n, commitment: 10n, maxHealthyPrice: 191n * 10n ** 18n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n }
 	expect(await sample({ accountOf: () => [healthy] })).toMatchObject({ belowLiquidationPrice: false, takeoverPreconditionsMet: true })
 	expect(await sample({ accountOf: () => [healthy], liquidationStarted: [0] })).toMatchObject({ belowLiquidationPrice: false, takeoverPreconditionsMet: false })
 })

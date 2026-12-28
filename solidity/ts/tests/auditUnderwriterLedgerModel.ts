@@ -21,10 +21,6 @@ export const min = (a: bigint, b: bigint) => (a < b ? a : b)
 export const max = (a: bigint, b: bigint) => (a > b ? a : b)
 export const ceilDiv = (a: bigint, b: bigint) => (a === 0n ? 0n : (a - 1n) / b + 1n)
 export const abs = (a: bigint) => (a < 0n ? -a : a)
-const ascending = (a: bigint, b: bigint) => {
-	if (a < b) return -1
-	return a > b ? 1 : 0
-}
 
 export const requiredRep = (commitment: bigint, price: bigint, health: bigint) => {
 	const base = ceilDiv(ceilDiv(commitment * price, WAD) * MULTIPLIER, BPS)
@@ -63,7 +59,7 @@ type ModelOwner = {
 export type ModelPosition = {
 	id: bigint
 	owner: number
-	batch: bigint
+	queued: boolean
 	rep: bigint
 	k: bigint
 	price: bigint
@@ -71,9 +67,12 @@ export type ModelPosition = {
 	order: bigint
 	released: boolean
 	repClaimed: boolean
-	distress: bigint | undefined
-	triggerPrice?: bigint
-	takeoverRewardPaidAttoRep?: bigint
+	/** Number of the last report before which nothing counts against this position. */
+	resolved: number
+	/** The report that a paid fill fixed as the start of this liquidation, or zero. */
+	pinned: number
+	/** Rewards already paid, by the report that started the reward clock. */
+	paid: Record<number, bigint>
 	feesRawCollateral: bigint
 	dust: bigint
 }
@@ -82,7 +81,12 @@ export type Model = {
 	now: bigint
 	accepted: bigint
 	cons: bigint
-	observations: { time: bigint; price: bigint }[]
+	/** Every report the index recorded. Report `n` is at index `n - 1`. */
+	observations: { time: bigint; liq: bigint }[]
+	/** The report that last moved the pool from covered to short. */
+	shortageStart: number
+	/** Conservative price of the last recorded report. */
+	repair: bigint
 	liq: bigint
 	epoch: bigint
 	harnessEpoch: bigint
@@ -99,9 +103,6 @@ export type Model = {
 	backingReleased: boolean
 	owners: ModelOwner[]
 	positions: ModelPosition[]
-	currentBatch: bigint
-	nextBatch: bigint
-	lastBatch: bigint
 	streams: { start: bigint; end: bigint; eth: bigint }[]
 	releasedThrough: bigint
 	fundedEth: bigint
@@ -125,6 +126,8 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	accepted: 0n,
 	cons: 0n,
 	observations: [],
+	shortageStart: 0,
+	repair: 0n,
 	liq: 0n,
 	epoch: 0n,
 	harnessEpoch: 0n,
@@ -141,9 +144,6 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	backingReleased: false,
 	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
 	positions: [],
-	currentBatch: 0n,
-	nextBatch: 1n,
-	lastBatch: 1n,
 	streams: [],
 	releasedThrough,
 	fundedEth: 0n,
@@ -177,10 +177,6 @@ export const positionOf = (m: Model, id: bigint) => {
 }
 export const inTree = (p: ModelPosition) => !p.released && p.k !== 0n
 export const live = (m: Model) => m.positions.filter(inTree)
-const batchMembers = (m: Model, batch: bigint) =>
-	live(m)
-		.filter(p => p.batch === batch)
-		.sort((a, b) => ascending(a.price, b.price) || ascending(a.id, b.id))
 // Scan all positions independently of the shape, splits, and updates of the price index.
 const units = (p: ModelPosition) => (p.rep * BPS) / MULTIPLIER
 const lotsOf = (m: Model, p: ModelPosition) => (p.id === m.auctionPositionId && !m.importing ? m.auctionPositionLots : 1n)
@@ -207,17 +203,34 @@ const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 export const eligible = (m: Model, price: bigint) => capacity(m, live(m), price)
 /** Backing left for new demand once every queued exit has left. */
 export const eligibleActive = (m: Model, price: bigint) => {
-	const requested = live(m).reduce((sum, p) => sum + (p.batch === 0n ? 0n : p.k - p.remaining), 0n)
+	const requested = live(m).reduce((sum, p) => sum + (p.queued ? p.k - p.remaining : 0n), 0n)
 	return max(0n, eligible(m, price) - requested)
 }
 export const totalCommitment = (m: Model) => live(m).reduce((sum, p) => sum + p.k, 0n)
 export const totalRep = (m: Model) => live(m).reduce((sum, p) => sum + p.rep, 0n)
 export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
 export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owner.target)
+/** Whether REP backs less than the commitment at the last recorded report. */
+export const isShort = (m: Model, p: ModelPosition) => inTree(p) && p.price < m.repair
+/** Every report that a takeover may name: the position was short at it, but not at the report just before it. */
+export const validStarts = (m: Model, p: ModelPosition) => {
+	if (!isShort(m, p)) return []
+	if (p.pinned !== 0) return [p.pinned]
+	const shortAt = m.observations.map(({ liq }) => liq > p.price)
+	return m.observations.map((_, index) => index + 1).filter(epoch => epoch > p.resolved && shortAt[epoch - 1] === true && (epoch - 1 === p.resolved || shortAt[epoch - 2] !== true))
+}
+/** The start that vests the most, as the read-only views report it. */
+export const startOf = (m: Model, p: ModelPosition) => validStarts(m, p)[0] ?? 0
+export const paidOn = (m: Model, p: ModelPosition, start: number) => p.paid[Math.max(start, m.shortageStart)] ?? 0n
+const clockStart = (m: Model, start: number) => {
+	const observation = m.observations[Math.max(start, m.shortageStart) - 1]
+	if (observation === undefined) throw new Error('Model observation missing')
+	return observation.time
+}
 export const started = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
-	if (p === undefined || !inTree(p)) return 0n
-	return p.distress ?? 0n
+	const start = p === undefined ? 0 : startOf(m, p)
+	return start === 0 ? 0n : clockStart(m, start)
 }
 const requireOpen = (m: Model) => requireModel(!m.importing && m.forkTime === 0n && !m.frozen, 'Capital universe inactive')
 const requireFresh = (m: Model) => requireModel(priceValid(m), 'Capital price stale')
@@ -274,22 +287,21 @@ const settle = (m: Model, o: number) => {
 		if (!inTree(p)) owner.positionId = 0n
 	}
 }
-const clear = (p: ModelPosition) => {
-	p.distress = undefined
-	delete p.triggerPrice
-	delete p.takeoverRewardPaidAttoRep
+const resolve = (m: Model, p: ModelPosition) => {
+	p.pinned = 0
+	p.resolved = m.observations.length
 }
 const reinsert = (p: ModelPosition) => {
 	if (p.remaining !== 0n && p.k <= p.remaining) {
 		p.remaining = 0n
-		p.batch = 0n
+		p.queued = false
 	}
 }
 const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
 	const p = findPosition(m, id)
 	if (p === undefined) return fail('Unknown commitment position')
 	requireModel(inTree(p), 'Position is not live')
-	if (p.batch === m.currentBatch && m.currentBatch !== 0n) requireModel(k <= p.k, 'Closed reduction commitment cannot increase')
+	if (p.queued) requireModel(k <= p.k, 'Queued commitment cannot increase')
 	p.rep = rep
 	p.k = k
 	p.price = price
@@ -299,37 +311,27 @@ const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigin
 const ledgerReplace = (m: Model, id: bigint, rep: bigint, k: bigint) => {
 	const price = maxHealthyPrice(rep, k)
 	indexReplace(m, id, rep, k, price)
-	if (k === 0n || price >= m.liq) clear(positionOf(m, id))
+	if (k === 0n || price >= m.liq) resolve(m, positionOf(m, id))
 }
-const create = (m: Model, owner: number, batch: bigint, rep: bigint, k: bigint, price: bigint, remaining: bigint) => {
+const nextOrder = (m: Model) => m.positions.reduce((last, p) => max(last, p.order), 0n) + 1n
+const create = (m: Model, owner: number, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, order?: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	const order = batch === 0n ? 0n : m.positions.reduce((last, p) => max(last, p.order), 0n) + 1n
-	m.positions.push({ id, owner, batch, rep, k, price, remaining, order, released: false, repClaimed: false, distress: undefined, feesRawCollateral: 0n, dust: 0n })
+	m.positions.push({ id, owner, queued, rep, k, price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, released: false, repClaimed: false, resolved: m.observations.length, pinned: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
-const promote = (m: Model) => {
-	if (m.currentBatch !== 0n && batchMembers(m, m.currentBatch).length !== 0) return
-	m.currentBatch = 0n
-	if (batchMembers(m, m.nextBatch).length === 0) return
-	m.currentBatch = m.nextBatch
-	m.nextBatch = ++m.lastBatch
-}
 type Reduction = { rep: bigint; k: bigint; boundary: bigint }
-type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready' | 'Liquidating'; reduction: bigint }
+type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
 const previewReduction = (m: Model, id: bigint): Preview => {
 	const p = findPosition(m, id)
-	if (p === undefined || !inTree(p) || p.batch === 0n) return { status: 'NoRequest', reduction: 0n }
+	if (p === undefined || !inTree(p) || !p.queued) return { status: 'NoRequest', reduction: 0n }
 	const reduction = p.k - p.remaining
 	const buffered = bufferedPrice(m.cons)
 	const healthy = eligible(m, buffered)
 	const spare = max(0n, healthy - m.demand)
 	const ahead = live(m)
-		.filter(q => q.batch !== 0n && q.order < p.order)
+		.filter(q => q.queued && q.order < p.order)
 		.reduce((sum, q) => sum + q.k - q.remaining, 0n)
-	const backed = p.price >= m.cons ? p.k : support(m, p)
-	const smallExit = p.remaining === 0n && backed < MINC && healthy >= m.demand
-	if (p.distress !== undefined && !smallExit) return { status: 'Liquidating', reduction }
 	if (healthy < m.demand) return { status: 'DemandExceedsHealthy', reduction }
 	if (spare < ahead) return { status: 'EarlierRequests', reduction }
 	const loss = max(0n, (p.price >= buffered ? p.k : support(m, p, buffered)) - p.remaining)
@@ -339,8 +341,6 @@ const previewReduction = (m: Model, id: bigint): Preview => {
 const reduceOne = (m: Model, id: bigint): Reduction => {
 	const result = { rep: 0n, k: 0n, boundary: 0n }
 	const preview = previewReduction(m, id)
-	if (preview.status === 'NoRequest') return result
-	promote(m)
 	if (preview.status !== 'Ready') return result
 	const p = positionOf(m, id)
 	result.k = preview.reduction
@@ -357,19 +357,21 @@ const reduceOne = (m: Model, id: bigint): Reduction => {
 // Owner operations execute reductions only on that owner’s position; the public entry point alone rejects the auction position.
 export const tryExecuteReduction = (m: Model, id: bigint) => {
 	const pending = findPosition(m, id)
-	if (id === 0n || pending === undefined || !inTree(pending) || pending.batch === 0n || !priceValid(m) || m.frozen || m.forkTime !== 0n) return
+	if (id === 0n || pending === undefined || !inTree(pending) || !pending.queued || !priceValid(m) || m.frozen || m.forkTime !== 0n) return
 	const result = reduceOne(m, id)
 	m.retCash += result.rep
 	if (result.boundary !== 0n) {
 		const boundary = positionOf(m, result.boundary)
-		ledgerReplace(m, boundary.id, boundary.rep, boundary.k)
+		boundary.price = maxHealthyPrice(boundary.rep, boundary.k)
+		// A position that is still short stays in liquidation.
+		if (boundary.price >= m.repair) resolve(m, boundary)
 	}
 	return result.k !== 0n
 }
 // Live nominal spare is shared in proportion to the current shortfalls.
 // Auction lots divide independently so a claim cannot spend another lot's share.
 export const allowance = (m: Model, p: ModelPosition) => {
-	if (!inTree(p) || p.distress === undefined) return 0n
+	if (!isShort(m, p)) return 0n
 	const total = totalCommitment(m)
 	const deficit = total - eligible(m, m.cons)
 	if (deficit === 0n) return 0n
@@ -383,14 +385,11 @@ export const allowance = (m: Model, p: ModelPosition) => {
 export const quoteRemoval = (m: Model, p: ModelPosition, target: bigint, ownerExit: boolean) => {
 	requireModel(p.id !== m.auctionPositionId, 'Claim an individual repair auction bid')
 	requireModel(inTree(p) && p.k > target, 'Position is not live')
-	const supported = (units(p) * WAD) / (p.distress === undefined ? m.liq : m.cons)
-	if (supported >= p.k) return 0n
+	if (!isShort(m, p)) return 0n
+	const supported = (units(p) * WAD) / m.cons
 	if ((ownerExit || target !== 0n) && eligible(m, m.cons) < m.demand) return 0n
-	let spare = max(0n, totalCommitment(m) - m.demand)
-	if (p.distress !== undefined) {
-		spare = min(spare, allowance(m, p))
-		if (ownerExit) spare = min(spare, p.k - min(p.k, MINC))
-	}
+	let spare = min(max(0n, totalCommitment(m) - m.demand), allowance(m, p))
+	if (ownerExit) spare = min(spare, p.k - min(p.k, MINC))
 	const reduction = p.k - supported
 	// An owner-initiated reduction with a sub-minimum deficit queues instead of cutting a whole minimum (#1364, #1449).
 	if ((ownerExit || target !== 0n) && reduction < MINC) return 0n
@@ -416,38 +415,23 @@ const applyRemoval = (m: Model, p: ModelPosition, removed: bigint) => {
 		if (p.owner !== ADAPTER) ownerOf(m, p.owner).free += freed
 		m.totalFree += freed
 	} else indexReplace(m, p.id, p.rep, remaining, maxHealthyPrice(p.rep, remaining))
-	if (remaining === 0n || p.price >= m.cons) clear(p)
+	if (remaining === 0n || p.price >= m.cons) resolve(m, p)
 }
-const observe = (m: Model, wasCovered = false) => {
-	m.observations.push({ time: m.now, price: m.cons })
-	const backed = eligible(m, m.cons)
-	const newShortage = wasCovered && backed < m.demand
-	for (const p of live(m)) {
-		if (p.price >= m.cons) clear(p)
-		else if (p.price < m.liq && p.distress === undefined) {
-			p.distress = m.now
-			p.triggerPrice = m.liq
-		} else if (p.distress !== undefined && newShortage) {
-			// A covered interval cannot vest rewards for a subsequent pool shortfall, and the
-			// restarted clock owes nothing for payments made on the old one.
-			p.distress = m.now
-			delete p.takeoverRewardPaidAttoRep
-		}
-	}
+const observe = (m: Model) => {
+	m.observations.push({ time: m.now, liq: m.liq })
+	const previous = m.repair
+	m.repair = m.cons
+	// A covered interval cannot vest rewards for a subsequent pool shortfall.
+	if (eligible(m, m.repair) < m.demand && eligible(m, previous) >= m.demand) m.shortageStart = m.observations.length
 }
-/** Owners decide on their own cut. Anyone may cut a queued position at a fresh price, because it holds back later exits. */
-export const mayCut = (m: Model, o: number, p: ModelPosition | undefined) => p !== undefined && (p.owner === o || (p.batch !== 0n && priceValid(m)))
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
-	const candidate = findPosition(m, id)
-	requireModel(mayCut(m, o, candidate), 'Only the owner can cut commitment')
-	if (candidate === undefined || !inTree(candidate) || candidate.distress === undefined) return
-	const supported = support(m, candidate)
-	if (allowance(m, candidate) < candidate.k - supported) return
-	// Below the minimum only a queued target can apply, and the rest stays in liquidation.
-	const remaining = supported < MINC ? candidate.remaining : supported
-	if (remaining < supported || remaining === 0n) return
-	indexReplace(m, candidate.id, candidate.rep, remaining, maxHealthyPrice(candidate.rep, remaining))
-	if (remaining === supported) clear(candidate)
+	const p = findPosition(m, id)
+	requireModel(p?.owner === o, 'Only the owner can cut commitment')
+	if (p === undefined || !isShort(m, p)) return
+	const supported = support(m, p)
+	if (supported < MINC || eligible(m, m.cons) < m.demand) return
+	indexReplace(m, p.id, p.rep, supported, maxHealthyPrice(p.rep, supported))
+	resolve(m, p)
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
 export const virtualBid = (m: Model, o: number) => Object.values(m.bids).find(bid => m.auctionPositionId !== 0n && !bid.claimed && bid.owner === o && bid.lots !== 0n)
@@ -462,8 +446,9 @@ export const collateral = (m: Model, o: number) => {
 	const commitment = p !== undefined && inTree(p) ? p.k : 0n
 	if (p === undefined || commitment === 0n) return { principal, commitment, withdrawable: principal }
 	if (m.importing || m.frozen || owner.forkChoiceExported || m.forkTime !== 0n || !priceValid(m) || eligible(m, m.cons) < m.demand) return { principal, commitment, withdrawable }
-	const withdrawalCommitment = p.batch !== 0n && previewReduction(m, p.id).status === 'Ready' ? commitment - p.k + p.remaining : commitment
-	if (p.distress !== undefined && withdrawalCommitment !== 0n) return { principal, commitment, withdrawable }
+	const ready = previewReduction(m, p.id).status === 'Ready'
+	const withdrawalCommitment = ready ? p.remaining : commitment
+	if (!ready && startOf(m, p) !== 0) return { principal, commitment, withdrawable }
 	const buffered = bufferedPrice(m.cons)
 	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), requiredRep(withdrawalCommitment, buffered, BPS))
 	if (pledged > required) withdrawable += pledged - required
@@ -472,7 +457,7 @@ export const collateral = (m: Model, o: number) => {
 
 // ---------------------------------------------------------------- operations
 
-export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; expectedAcceptedPriceEpoch: bigint; expectedSourceBatch: bigint }
+export type Bounds = { maximumOwnerPrincipal: bigint; maximumOwnerCommitment: bigint; expectedTargetHealthFactorBps: bigint; expectedAcceptedPriceEpoch: bigint; expectedSourceQueued: boolean; liquidationEpoch: bigint }
 export type Operation =
 	| { c: 'time'; dt: bigint }
 	| { c: 'priceError'; value: bigint }
@@ -500,29 +485,33 @@ export type Operation =
 	| { c: 'beginImport' }
 	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
-	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; batch: bigint; remaining: bigint; target: bigint }
+	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; order: bigint; remaining: bigint; target: bigint }
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
 	| { c: 'export'; o: number }
 	| { c: 'releaseBacking' }
 
-export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceBatch: bigint; receiverPrincipal: bigint; receiverCommitment: bigint }
+export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; sourceQueued: boolean; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
-	if (started(m, id) === 0n) fail('Adverse observation missing')
-	const source = positionOf(m, id)
+	const target = findPosition(m, id)
+	const starts = target === undefined ? [] : validStarts(m, target)
+	// Without explicit bounds the driver names the start that the read-only view reports. Zero names the latest report.
+	const named = bounds === undefined ? starts[0] : Number(bounds.liquidationEpoch) || m.observations.length
+	// A pinned start applies whatever the caller names.
+	const start = target !== undefined && target.pinned !== 0 ? starts[0] : starts.find(epoch => epoch === named)
+	if (target === undefined || start === undefined) return fail('Adverse observation missing')
+	const source = target
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
 	requireModel(id !== m.auctionPositionId, 'Claim an individual repair auction bid')
 	// A covered pool cuts through settleFreeCut and never pays a new underwriter.
 	if (allowance(m, source) >= source.k - support(m, source)) fail('Backing already covers demand')
-	const start = started(m, id)
-	const takeoverRewardPaidAttoRep = source.takeoverRewardPaidAttoRep ?? 0n
+	const takeoverRewardPaidAttoRep = paidOn(m, source, start)
 	// A removal limited by nominal spare continues into a receiver-funded repair.
 	const removed = quoteRemoval(m, source, 0n, false)
 	const quoted = source.k - removed
 	requireModel(source.owner !== o, 'Cannot take over own position')
-	requireModel(start !== 0n, 'Adverse observation missing')
 	requireModel(k > 0n, 'Invalid takeover commitment')
-	const elapsed = max(0n, m.now - start)
+	const elapsed = max(0n, m.now - clockStart(m, start))
 	const pledge = source.rep + takeoverRewardPaidAttoRep
 	// A minimum-sized residual can enlarge the transfer but cannot enlarge the reward.
 	const shortfall = min(source.rep, requiredRep(source.k - allowance(m, source), m.cons, BPS) - source.rep)
@@ -545,18 +534,18 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	requireModel(takeoverReward >= minimumTakeoverReward, 'Takeover reward below minimum')
 	settle(m, o)
 	const receiver = ownerOf(m, o)
-	const sourceBatch = source.batch
+	const sourceQueued = source.queued
 	if (bounds !== undefined) {
 		// A report-sponsored takeover may leave the epoch open: it runs inside the report it funds.
 		requireModel(m.epoch === bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch === 0n && sponsored), 'Takeover price epoch changed')
 		requireModel(targetOf(receiver) === bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed')
-		requireModel(sourceBatch === bounds.expectedSourceBatch, 'Takeover source batch changed')
+		requireModel(sourceQueued === bounds.expectedSourceQueued, 'Takeover source queue changed')
 	}
 	const existing = findPosition(m, receiver.positionId)
-	requireModel(existing?.distress === undefined, 'Liquidation active')
+	requireModel(existing === undefined || !isShort(m, existing), 'Liquidation active')
 	const existingRep = existing === undefined ? 0n : existing.rep
 	const existingK = existing === undefined ? 0n : existing.k
-	if (existing !== undefined) requireModel(existing.batch === 0n || existing.batch === sourceBatch, 'Receiver reduction differs')
+	if (existing !== undefined) requireModel(!existing.queued || sourceQueued, 'Receiver reduction differs')
 	const free = receiver.free < maxOwn ? receiver.free : maxOwn
 	requireModel(existingRep + takeoverReward + free >= requiredRep(existingK + k, m.cons, targetOf(receiver)), 'Receiver collateral insufficient')
 	requireModel(existingK + k >= MINC, 'Receiver commitment below minimum')
@@ -567,7 +556,8 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(existingRep + received <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit')
 		requireModel(existingK + k <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit')
 	}
-	source.takeoverRewardPaidAttoRep = takeoverRewardPaidAttoRep + takeoverReward
+	source.pinned = start
+	source.paid[Math.max(start, m.shortageStart)] = takeoverRewardPaidAttoRep + takeoverReward
 	source.rep = remainingRep
 	source.k = remainingK
 	source.price = maxHealthyPrice(remainingRep, remainingK)
@@ -581,24 +571,24 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	reinsert(source)
 	let receiverId = receiver.positionId
 	if (existing === undefined) {
-		receiverId = create(m, o, sourceBatch, debit, k, maxHealthyPrice(received, k), receiverRemaining)
+		receiverId = create(m, o, sourceQueued, debit, k, maxHealthyPrice(received, k), receiverRemaining)
 		receiver.positionId = receiverId
 	} else {
 		existing.rep += debit
 		existing.k += k
-		if (existing.batch !== 0n) {
+		if (existing.queued) {
 			if (existing.remaining + transferred >= MINC) existing.remaining += transferred
-			existing.order = m.positions.reduce((last, q) => max(last, q.order), 0n) + 1n
+			existing.order = nextOrder(m)
 		}
 		reinsert(existing)
 	}
 	ledgerReplace(m, receiverId, existingRep + received, existingK + k)
-	if (remainingK === 0n || source.price >= m.cons) clear(source)
+	if (remainingK === 0n || source.price >= m.cons) resolve(m, source)
 	receiver.free -= free
 	m.totalFree -= free
 	if (source.owner !== ADAPTER) ownerOf(m, source.owner).free += debit - takeoverReward
 	m.totalFree += debit - takeoverReward
-	return { cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
+	return { cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceQueued, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
 /** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
 const materialize = (m: Model, bidId: bigint, caller: number) => {
@@ -608,14 +598,18 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (bid === undefined) return fail('Auction bid missing')
 	const owner = ownerOf(m, bid.owner)
 	// Before a fork, lots wait in their own position while the owner's position is liquidating (#2087).
-	const ownerLiquidating = () => m.forkTime === 0n && started(m, owner.positionId) !== 0n
+	const shortPosition = (id: bigint) => {
+		const position = findPosition(m, id)
+		return position !== undefined && isShort(m, position)
+	}
+	const ownerLiquidating = () => m.forkTime === 0n && shortPosition(owner.positionId)
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
 		if (ownerLiquidating()) return rest.id
 		const existing = findPosition(m, owner.positionId)
-		if (m.forkTime === 0n && started(m, rest.id) !== 0n) {
+		if (m.forkTime === 0n && isShort(m, rest)) {
 			// A repeat claim can use the bidder's existing surplus only with direct consent.
 			if (caller !== bid.owner) return rest.id
 			if (existing !== undefined) {
@@ -632,16 +626,16 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 		if (!inTree(rest)) return owner.positionId
 		if (existing === undefined) owner.positionId = rest.id
 		else {
-			requireModel(m.forkTime !== 0n || existing.distress === undefined, 'Liquidation active')
+			requireModel(m.forkTime !== 0n || !isShort(m, existing), 'Liquidation active')
 			existing.rep += rest.rep
 			existing.k += rest.k
-			if (existing.batch !== 0n) existing.remaining += rest.k
+			if (existing.queued) existing.remaining += rest.k
 			existing.price = maxHealthyPrice(existing.rep, existing.k)
-			clear(existing)
+			resolve(m, existing)
 			rest.rep = 0n
 			rest.k = 0n
 		}
-		if (owner.free !== 0n && m.forkTime === 0n && started(m, owner.positionId) === 0n) {
+		if (owner.free !== 0n && m.forkTime === 0n && !shortPosition(owner.positionId)) {
 			const position = positionOf(m, owner.positionId)
 			ledgerReplace(m, position.id, position.rep + owner.free, position.k)
 			m.totalFree -= owner.free
@@ -672,31 +666,31 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	m.auctionPositionUnallocatedEth -= ownedEth
 	const principal = bid.lots * m.repPerLot
 	const k = bid.lots * m.commitmentPerLot
-	requireModel(inTree(source) && source.batch === 0n, 'Auction position is not active')
+	requireModel(inTree(source) && !source.queued, 'Auction position is not active')
 	requireModel(k <= source.k && (source.rep * k) / source.k === principal && (source.rep * k) % source.k === 0n, 'Auction split must be proportional')
+	const lotsShort = isShort(m, source)
 	source.rep -= principal
 	source.k -= k
 	reinsert(source)
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
-	const separate = existing !== undefined && m.forkTime === 0n && (source.distress !== undefined || ownerLiquidating())
+	const separate = existing !== undefined && m.forkTime === 0n && (lotsShort || ownerLiquidating())
 	if (existing === undefined || separate) {
-		id = create(m, bid.owner, 0n, principal, k, source.price, 0n)
-		positionOf(m, id).distress = source.distress
-		if (source.triggerPrice !== undefined) positionOf(m, id).triggerPrice = source.triggerPrice
+		id = create(m, bid.owner, false, principal, k, source.price, 0n)
+		positionOf(m, id).resolved = source.resolved
 		if (separate) {
 			bid.isolated = true
 			owner.unclaimed += 1n
 		} else owner.positionId = id
 	} else {
-		requireModel(m.forkTime !== 0n || existing.distress === undefined, 'Liquidation active')
+		requireModel(m.forkTime !== 0n || !isShort(m, existing), 'Liquidation active')
 		id = existing.id
 		existing.rep += principal
 		existing.k += k
 		existing.price = maxHealthyPrice(existing.rep, existing.k)
-		if (existing.batch !== 0n) existing.remaining += k
-		clear(existing)
+		if (existing.queued) existing.remaining += k
+		resolve(m, existing)
 	}
 	bid.positionId = id
 	owner.settledEth += ownedEth
@@ -704,7 +698,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (!separate && owner.free !== 0n && m.forkTime === 0n) {
 		const { rep, k } = positionOf(m, id)
 		const backing = rep + owner.free
-		if (started(m, id) === 0n) {
+		if (!shortPosition(id)) {
 			m.totalFree -= owner.free
 			owner.free = 0n
 			ledgerReplace(m, id, backing, k)
@@ -732,14 +726,13 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(price > 0n && op.until > m.now, 'Invalid capital price')
 				checkpoint(m)
 				requireModel(m.priceError < PPM, 'Invalid oracle uncertainty')
-				const wasCovered = eligible(m, m.cons) >= m.demand
 				m.epoch = m.harnessEpoch
 				m.accepted = price
 				m.cons = ceilDiv(price * PPM, PPM - m.priceError)
 				m.liq = (price * PPM) / (PPM + m.priceError)
 				requireModel(m.liq !== 0n, 'Liquidation price rounds to zero')
 				m.validUntil = op.until
-				if (!m.importing) observe(m, wasCovered)
+				if (!m.importing) observe(m)
 			}
 			return undefined
 		}
@@ -782,12 +775,9 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree += op.amount
 			} else {
 				const p = positionOf(m, owner.positionId)
-				if (p.distress !== undefined && p.rep + op.amount < requiredRep(p.k, m.cons, BPS)) {
-					indexReplace(m, p.id, p.rep + op.amount, p.k, maxHealthyPrice(p.rep + op.amount, p.k))
-				} else {
-					clear(p)
-					ledgerReplace(m, p.id, p.rep + op.amount, p.k)
-				}
+				const price = maxHealthyPrice(p.rep + op.amount, p.k)
+				indexReplace(m, p.id, p.rep + op.amount, p.k, price)
+				if (price >= m.repair) resolve(m, p)
 			}
 			requireModel(owner.walletRep >= op.amount, 'TOKEN')
 			owner.walletRep -= op.amount
@@ -826,11 +816,11 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				requireModel(eligible(m, m.cons) >= m.demand, 'Security pool backing insufficient')
 				const p = positionOf(m, owner.positionId)
 				requireModel(pledged <= p.rep && p.rep - pledged >= requiredRep(p.k, m.cons, targetOf(owner)), 'Owner collateral too low')
-				requireModel(p.distress === undefined, 'Liquidation active')
+				requireModel(!isShort(m, p), 'Liquidation active')
 				const price = maxHealthyPrice(p.rep - pledged, p.k)
 				requireModel(price >= bufferedPrice(m.cons), 'Withdrawal uses safety buffer')
 				indexReplace(m, p.id, p.rep - pledged, p.k, price)
-				if (price >= m.liq) clear(p)
+				if (price >= m.liq) resolve(m, p)
 			}
 			ownerOf(m, op.to).walletRep += op.amount
 			return undefined
@@ -842,11 +832,11 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			settle(m, op.o)
 			const owner = ownerOf(m, op.o)
 			const p = findPosition(m, owner.positionId)
-			const pending = p !== undefined && p.batch !== 0n
+			const pending = p?.queued === true
 			requireModel(!pending || op.value === p.remaining, 'Reduction pending')
 			const current = p === undefined ? 0n : p.k
 			if (op.value >= current) {
-				requireModel(p?.distress === undefined, 'Liquidation active')
+				requireModel(p === undefined || !isShort(m, p), 'Liquidation active')
 				requireFresh(m)
 				requireModel(op.value >= MINC, 'Commitment below minimum')
 				const rep = owner.free + (p === undefined ? 0n : p.rep)
@@ -854,10 +844,10 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 				m.totalFree -= owner.free
 				owner.free = 0n
 				const price = maxHealthyPrice(rep, op.value)
-				if (p === undefined) owner.positionId = create(m, op.o, 0n, rep, op.value, price, 0n)
+				if (p === undefined) owner.positionId = create(m, op.o, false, rep, op.value, price, 0n)
 				else {
 					indexReplace(m, p.id, rep, op.value, price)
-					if (price >= m.liq) clear(p)
+					if (price >= m.liq) resolve(m, p)
 				}
 				return undefined
 			}
@@ -866,14 +856,15 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			let left = current
 			if (priceValid(m)) {
 				const removed = quoteRemoval(m, p, op.value, op.value === 0n)
-				applyRemoval(m, p, removed)
+				if (isShort(m, p)) applyRemoval(m, p, removed)
+				else resolve(m, p)
 				left -= removed
 			}
 			if (left > op.value && !pending) {
-				requireModel(p.batch === 0n && p.k !== 0n, 'Position is not active')
+				requireModel(!p.queued && p.k !== 0n, 'Position is not active')
 				requireModel(op.value === 0n || (op.value >= MINC && p.k - op.value >= MINC), 'Reduction below economic minimum')
-				p.batch = m.nextBatch
-				p.order = m.positions.reduce((last, q) => max(last, q.order), 0n) + 1n
+				p.queued = true
+				p.order = nextOrder(m)
 				p.remaining = op.value
 			}
 			tryExecuteReduction(m, p.id)
@@ -926,19 +917,16 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			materialize(m, op.bid, op.o)
 			return undefined
 		case 'beginImport':
-			requireModel(!m.everImported && m.positions.length === 0, 'Commitment imports already initialized')
+			requireModel(!m.everImported && m.positions.length === 0, 'Commitment imports already started')
 			m.importing = true
 			m.everImported = true
-			m.currentBatch = 1n
-			m.nextBatch = 2n
-			m.lastBatch = 2n
 			return undefined
 		case 'installRepairAuction': {
 			requireModel(m.importing && m.auctionPositionId === 0n, 'Auction position installation unavailable')
 			requireModel(op.lots !== 0n && op.repPerLot !== 0n && op.commitmentPerLot >= MINC, 'Invalid auction position')
 			requireModel((op.repPerLot * BPS) % MULTIPLIER === 0n, 'Auction collateral ratio rounds per vault')
 			m.mintedToLedger += op.lots * op.repPerLot
-			m.auctionPositionId = create(m, ADAPTER, 0n, op.lots * op.repPerLot, op.lots * op.commitmentPerLot, maxHealthyPrice(op.repPerLot, op.commitmentPerLot), 0n)
+			m.auctionPositionId = create(m, ADAPTER, false, op.lots * op.repPerLot, op.lots * op.commitmentPerLot, maxHealthyPrice(op.repPerLot, op.commitmentPerLot), 0n)
 			m.auctionPositionLots = op.lots
 			m.repPerLot = op.repPerLot
 			m.commitmentPerLot = op.commitmentPerLot
@@ -955,9 +943,8 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(owner.positionId === 0n && owner.free === 0n, 'Owner already imported')
 			owner.target = op.target
 			requireModel(op.k !== 0n && op.rep !== 0n, 'Empty fork choice')
-			requireModel(op.batch === 0n || op.batch === m.currentBatch || op.batch === m.nextBatch, 'Unknown imported batch')
-			requireModel(op.remaining < op.k && (op.batch !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
-			owner.positionId = create(m, op.o, op.batch, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining)
+			requireModel(op.remaining < op.k && (op.order !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
+			owner.positionId = create(m, op.o, op.order !== 0n, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining, op.order)
 			m.mintedToLedger += op.rep
 			return undefined
 		}
@@ -1002,8 +989,8 @@ const parkedBid = (until: bigint): Operation[] => [
 	{ c: 'beginImport' },
 	{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
 	{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
-	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, batch: 0n, remaining: 0n, target: BPS },
-	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, batch: 0n, remaining: 0n, target: BPS },
+	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, order: 0n, remaining: 0n, target: BPS },
+	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, order: 0n, remaining: 0n, target: BPS },
 	{ c: 'finishImport', demand: 10n * MINC },
 	{ c: 'price', price: 2n * WAD, until },
 	{ c: 'materialize', o: 1, bid: 1n },
@@ -1019,7 +1006,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				...parkedBid(until),
 				{ c: 'price', price: 3n * WAD, until },
 				{ c: 'price', price: (5n * WAD) / 2n, until },
-				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, expectedSourceBatch: 0n } },
+				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, expectedSourceQueued: false, liquidationEpoch: 2n } },
 			]
 		},
 	},
@@ -1103,7 +1090,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'beginImport' },
 				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
 				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 3n * WAD, BPS), k: MINC, batch: 0n, remaining: 0n, target: 11_000n },
+				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 3n * WAD, BPS), k: MINC, order: 0n, remaining: 0n, target: 11_000n },
 				{ c: 'finishImport', demand: 0n },
 				{ c: 'price', price: 2n * WAD, until: genesis + 100n },
 				{ c: 'materialize', o: 1, bid: 1n },
@@ -1126,7 +1113,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'beginImport' },
 				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
 				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 2n * WAD, BPS), k: MINC, batch: 0n, remaining: 0n, target: BPS },
+				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 2n * WAD, BPS), k: MINC, order: 0n, remaining: 0n, target: BPS },
 				{ c: 'finishImport', demand: 0n },
 				{ c: 'price', price: 2n * WAD, until: genesis + 30n * DAY },
 				{ c: 'materialize', o: 1, bid: 1n },
@@ -1182,7 +1169,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a queued exit after recovery cannot revive the reward clock or payouts from an earlier partial fill',
+		name: 'an exit requested after recovery ends the pinned clock and payouts of an earlier partial fill',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1202,7 +1189,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a partial transfer keeps the source batch when its share of the cut is less than the queued reduction',
+		name: 'a partial transfer keeps the source queued when its share of the cut is less than the queued reduction',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1224,7 +1211,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a stranger can cut a queued position at a fresh price but never an unqueued or stale one',
+		name: 'a stranger can never cut a position, queued or not, at any price',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			return [
@@ -1326,6 +1313,37 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				{ c: 'settleFreeCut', o: 0, id: 4n },
 				{ c: 'settleFreeCut', o: 1, id: 4n },
 				{ c: 'creditTimed', amount: WAD },
+			]
+		},
+	},
+	{
+		name: 'a relapse without a reset may use the first start, but neither start may be misnamed',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			const bounds = (liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n, expectedSourceQueued: false, liquidationEpoch })
+			const takeover = (liquidationEpoch: bigint): Operation => ({ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: bounds(liquidationEpoch) })
+			return [
+				{ c: 'price', price: WAD, until },
+				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, 2n * WAD, BPS) },
+				{ c: 'commit', o: 0, value: 10n * MINC },
+				{ c: 'deposit', o: 2, amount: requiredRep(10n * MINC, WAD, BPS) },
+				{ c: 'commit', o: 2, value: 10n * MINC },
+				{ c: 'deposit', o: 1, amount: 100n * MINC },
+				{ c: 'seedDemand', value: 20n * MINC },
+				// Both owners fall short at report two. Report four restores only owner 0, so the pool stays short.
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'price', price: 2n * WAD, until },
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'time', dt: HOUR },
+				// Later reports of the same shortage and reports that do not exist are refused.
+				takeover(6n),
+				takeover(3n),
+				takeover(7n),
+				takeover(5n),
+				// The paid fill pinned its start.
+				takeover(1n),
 			]
 		},
 	},

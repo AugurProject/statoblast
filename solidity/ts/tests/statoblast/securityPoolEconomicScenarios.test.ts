@@ -46,7 +46,7 @@ function repairs(mode: 'full' | 'split' | 'deferred') {
 			const quote = securityPoolTakeoverSource(snapshot(price, total), {
 				rep,
 				commitment: outstanding,
-				batch: 0n,
+				queued: false,
 				targetCommitment: 0n,
 				liquidationTerms: [price, price, allowance],
 				// Half of each reward has vested.
@@ -97,7 +97,7 @@ describe('Statoblast: economic scenarios with 2,048 providers', () => {
 			const source = securityPoolTakeoverSource(snapshot(report, initial), {
 				rep: pledge,
 				commitment,
-				batch: 0n,
+				queued: false,
 				targetCommitment: 0n,
 				liquidationTerms: [report, report, allowance],
 				liquidationElapsed: 7n * 86_400n,

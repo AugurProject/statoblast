@@ -139,7 +139,7 @@ describe('Statoblast: safety buffer', () => {
 		expect((await f.position(id)).commitment).toBe(0n)
 	})
 
-	test('the buffer does not let a larger liquidating position exit as a small one', async () => {
+	test('a liquidating position can exit in full once the pool keeps its buffer without it', async () => {
 		const minimum = E / 1_000n
 		await f.fundOwners()
 		// At a price of 2 the position backs 1.1 minimums, and 0.88 minimums at the buffered price.
@@ -150,9 +150,12 @@ describe('Statoblast: safety buffer', () => {
 		expect((await f.position(id)).commitment).toBe(2n * minimum)
 		await f.price(2n * E)
 		expect(await clock(id)).toBeGreaterThan(0n)
-		await sell(0n)
 		await execute(id)
 		expect((await f.position(id)).commitment).toBe(2n * minimum)
+		await sell(0n)
+		await execute(id)
+		expect(await f.position(id)).toMatchObject({ commitment: 0n, releasedRep: (2n * 105n * 11n * minimum) / 1_000n })
+		expect(await clock(id)).toBe(0n)
 	})
 
 	test('a takeover needs only the accepted price, but its receiver keeps the buffer pledged', async () => {
@@ -163,7 +166,7 @@ describe('Statoblast: safety buffer', () => {
 		await f.price(2n * E)
 		await writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, 100n * E, 0n, 110n * E)))
 		const { positionId } = await f.owner(2)
-		expect(await f.position(positionId)).toMatchObject({ batch: 0n })
+		expect(await f.position(positionId)).toMatchObject({ queued: false })
 		expect(await clock(positionId)).toBe(0n)
 		await expect(withdraw(2, E)).rejects.toThrow('Withdrawal uses safety buffer')
 		// The source keeps the 50 it still backs. 125% of the 105 REP minimum frees everything above it.
@@ -171,7 +174,7 @@ describe('Statoblast: safety buffer', () => {
 		await withdraw(2, E)
 	})
 
-	test('anyone can finish a queued partial exit whose REP no longer backs the pool minimum', async () => {
+	test('a queued partial exit during liquidation keeps the clock running while the rest is still short', async () => {
 		const unit = E / 1_000n
 		await f.fundOwners()
 		const stuck = await open(0, (210n * unit) / 100n, 2n * unit)
@@ -185,15 +188,17 @@ describe('Statoblast: safety buffer', () => {
 		const started = await clock(stuck)
 		expect(started).toBeGreaterThan(0n)
 		await sell(0n)
-		const cut = () => writeContractAndWait(f.client(3), () => f.client(3).writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [stuck] }))
+		// Only the owner can cut directly, and the cut does nothing below the minimum.
+		const cut = (offset: number) => writeContractAndWait(f.client(offset), () => f.client(offset).writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [stuck] }))
+		await expect(cut(3)).rejects.toThrow('Only the owner can cut commitment')
+		await cut(0)
+		expect((await f.position(stuck)).commitment).toBe(2n * unit)
 		await execute(waiting)
 		expect((await f.position(waiting)).commitment).toBe(unit)
-		await cut()
+		await execute(stuck)
 		// The owner gets the reduction they asked for. The rest stays in the same liquidation.
-		expect(await f.position(stuck)).toMatchObject({ commitment: unit, batch: 0n, targetCommitment: 0n, rep: (210n * unit) / 100n })
+		expect(await f.position(stuck)).toMatchObject({ commitment: unit, queued: false, targetCommitment: 0n, rep: (210n * unit) / 100n })
 		expect(await clock(stuck)).toBe(started)
-		// It left the queue, so only its owner may cut it again.
-		await expect(cut()).rejects.toThrow('Only the owner can cut commitment')
 		await execute(waiting)
 		expect((await f.position(waiting)).commitment).toBe(0n)
 	})

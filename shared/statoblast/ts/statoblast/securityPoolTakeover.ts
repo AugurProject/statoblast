@@ -46,7 +46,7 @@ export function securityPoolTakeoverSource(
 	position: {
 		rep: bigint
 		commitment: bigint
-		batch: bigint
+		queued: boolean
 		targetCommitment: bigint
 		liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 		liquidationStarted?: bigint
@@ -64,10 +64,8 @@ export function securityPoolTakeoverSource(
 	const supported = (backing * 10n ** 18n) / conservativePrice
 	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
 	const spare = allowance !== undefined && allowance < available ? allowance : available
-	// A cut to the backing would leave a fully covered position below the minimum. Only its queued target or an exit can shrink it.
+	// A cut to the backing would leave a fully covered position below the minimum. Only an exit or a smaller queued target can shrink it.
 	const minimumBlocked = allowance !== undefined && supported < minimum && supported < position.commitment && spare >= position.commitment - supported
-	// The ledger cuts to a queued target that is above the backing. The position stays in liquidation.
-	const targetCut = minimumBlocked && position.targetCommitment > supported && position.targetCommitment < position.commitment ? position.commitment - position.targetCommitment : 0n
 	let removed = 0n
 	if (!minimumBlocked && supported < position.commitment) {
 		const reduction = position.commitment - supported
@@ -105,7 +103,7 @@ export function securityPoolTakeoverSource(
 		removed,
 		conservativePrice,
 		securityMultiplierBps: snapshot.securityMultiplierBps,
-		originalBatch: position.batch,
+		originalQueued: position.queued,
 		originalTargetCommitment: position.targetCommitment,
 		maximumTakeoverCommitment,
 		/** REP the receiver earns, including the reporter fee when it sponsored the report. */
@@ -116,12 +114,10 @@ export function securityPoolTakeoverSource(
 		receiverIsReporter,
 		commitment,
 		rep: position.rep,
-		batch: reductionFulfilled ? 0n : position.batch,
+		queued: !reductionFulfilled && position.queued,
 		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
 		minimumBlocked,
-		/** Commitment a free cut removes to reach the queued target when the backing is below the minimum. */
-		targetCut,
 	}
 }
 
@@ -141,7 +137,7 @@ export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolT
 	const payout = share(source.maximumPayout)
 	// Rounding favors the receiver, as in the ledger.
 	const reporterFee = source.receiverIsReporter ? 0n : share(source.maximumReporterFee)
-	// The reduction batch depends on the cut applied before the paid transfer.
+	// Whether the reduction stays queued depends on the cut applied before the paid transfer.
 	const removed = source.maximumTakeoverCommitment === 0n ? source.removed : (source.removed * commitment) / source.maximumTakeoverCommitment
 	const beforeTransfer = source.commitment + source.removed - removed
 	const fulfilled = clearsReduction(removed, beforeTransfer, source.originalTargetCommitment)
@@ -153,7 +149,7 @@ export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolT
 		/** REP the source gives up, unless the transfer closes it. */
 		payout,
 		removed,
-		batch: fulfilled ? 0n : source.originalBatch,
+		queued: !fulfilled && source.originalQueued,
 		targetCommitment: fulfilled ? 0n : source.originalTargetCommitment,
 		remainingCommitment: beforeTransfer - commitment,
 	}

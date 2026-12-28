@@ -78,7 +78,7 @@ describe('a position between the liquidation and conservative price stays repair
 		await demand(250n * E)
 		// Spare is 50 ETH, so Mallory's full exit queues first.
 		await setCommitment(mallory, 0n)
-		expect((await position(malloryId)).batch).not.toBe(0n)
+		expect((await position(malloryId)).queued).toBe(true)
 		await price((101n * E) / 100n)
 		const band = await position(malloryId)
 		expect(band.maxHealthyPrice < (await read('conservativePrice'))).toBe(true)

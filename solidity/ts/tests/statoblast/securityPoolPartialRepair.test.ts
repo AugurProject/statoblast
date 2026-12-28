@@ -72,20 +72,24 @@ describe('Statoblast: partial repair deposits', () => {
 		expect(lost).toBeLessThanOrEqual(PLEDGE + 10n * E)
 	})
 
-	test('several deposits end liquidation once they add up to full backing', async () => {
+	const isShort = (id: bigint) => f.client().readContract({ ...f.commitments, functionName: 'isShort', args: [id] })
+	test('deposits end takeovers at the liquidation price and the shortage at the higher repair price', async () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setPriceError', args: [500_000n] }))
 		const { id, started } = await prepare(2n * E)
 		const shortfall = backingAt((await terms(id)).conservative) - PLEDGE
 		// The position clears the liquidation price here, but not the higher repair price.
 		const atTrigger = backingAt((await terms(id)).liquidation) - PLEDGE
 		expect(atTrigger).toBeLessThan(shortfall)
-		await f.deposit(OWNER, atTrigger)
+		await f.deposit(OWNER, atTrigger - 1n)
 		expect(await clock(id)).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(600n)
-		await f.deposit(OWNER, shortfall - atTrigger - 1n)
-		expect(await clock(id)).toBe(started)
+		// At the liquidation price itself nobody can take over any more, but the position stays short.
 		await f.deposit(OWNER, 1n)
 		expect(await clock(id)).toBe(0n)
+		await f.deposit(OWNER, shortfall - atTrigger - 1n)
+		expect(await isShort(id)).toBe(true)
+		await f.deposit(OWNER, 1n)
+		expect(await isShort(id)).toBe(false)
 	})
 
 	test('a later report keeps the clock while the position is short, and a new shortage restarts it', async () => {

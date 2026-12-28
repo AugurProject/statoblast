@@ -41,7 +41,7 @@ test('authorizations cannot cut obligations, bypass personal collateral or consu
 test('all owner principal backs authorization and a pending reduction locks the commitment', () => {
 	const snapshot = capitalSnapshot({ withdrawableAttoRep: 0n })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toBeUndefined()
-	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 2n })) }, 10n * unit)).toContain('locked until its reduction clears')
+	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true })) }, 10n * unit)).toContain('locked until its reduction clears')
 })
 
 test('growth beyond the accepted report needs a new price report', () => {
@@ -61,7 +61,7 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 
 test('a pending reduction can repeat only its saved target for an in-place removal of unbacked commitment', () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
 	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
 })

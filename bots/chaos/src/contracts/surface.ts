@@ -188,7 +188,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolCommitmentIndex', 'creditProportionalFees', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCommitmentIndex', 'removeUnbackedCommitment', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCommitmentIndex', 'importPosition', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
-	entry('SecurityPoolCommitmentIndex', 'initBatches', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
+	entry('SecurityPoolCommitmentIndex', 'beginImports', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCommitmentIndex', 'initialize', 'role-restricted', undefined, 'Only the bound underwriter ledger initializes the batch counters, atomically with clone creation.'),
 	entry('SecurityPoolCommitmentIndex', 'pledgeDeposit', 'role-restricted', undefined, 'Only the bound underwriter ledger may pledge a deposit to a position.'),
 	entry('SecurityPoolCommitmentIndex', 'recordObservation', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),

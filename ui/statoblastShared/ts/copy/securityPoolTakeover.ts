@@ -17,11 +17,9 @@ export const aggregateAuction = 'Choose an individual repair auction bid.'
 export const removeUnbacked = 'Remove unbacked commitment'
 export const removingUnbacked = 'Removing unbacked commitment'
 export const removeUnbackedInstead = 'Free capacity can restore this position. Removing its unbacked commitment pays no takeover reward.'
-export const ownerCutOnly = 'The security pool covers demand, so no takeover is needed. Only the owner can remove this unbacked commitment. Others can once its reduction is queued and the REP price is current.'
+export const ownerCutOnly = 'The security pool covers demand, so no takeover is needed. Only the owner can remove this unbacked commitment.'
 export const takeOverInstead = 'There is too little free capacity to restore this position without a takeover.'
 export const removeUnbackedReview = 'Remove the unbacked part of this position’s commitment. This is permanent, even if the REP price recovers. It pays no takeover reward and adds no obligation.'
-export const removeToTargetInstead = 'The security pool covers demand, so no takeover is needed. Removing commitment down to the queued target frees the exit queue, but the position stays in liquidation.'
-export const removeToTargetReview = 'Cut this position’s commitment to its queued target. This is permanent, even if the REP price recovers. The position stays in liquidation. It pays no takeover reward and adds no obligation.'
 export const enterTarget = 'Enter a positive position ID.'
 export const loading = 'Loading takeover target.'
 export const unavailable = 'The takeover target could not be loaded.'
@@ -39,7 +37,7 @@ export const additionalBacking = 'This position needs more backing or free capac
 export const receiverMinimum = 'Your resulting commitment would be below the security pool minimum.'
 
 export const receiverMissing = 'Your position state is unavailable. Refresh the security pool.'
-export const receiverBatch = 'Different queue rounds. Release your queued reduction first.'
+export const receiverBatch = 'Your position has a queued reduction, so it can only take over positions that are also queued.'
 export const receiverOwnRepLimit = 'Your own REP limit is too low. Raise it, or take over less.'
 export const receiverCollateral = 'Deposit more REP before taking over this commitment.'
 export const receiverPrincipalBound = 'The resulting pledged REP exceeds your limit.'
@@ -107,7 +105,7 @@ export const batchRemove = (id: bigint) => `Remove #${id}`
 export const batchStep = (id: bigint) => `Position #${id}`
 export const batchTerms = (amount: string, reward: string) => `Up to ${amount} for at least ${reward} pledged REP`
 export const batchCaps = (own: string, principal: string, total: string) => `Limits after this step · ${own} own REP added · ${principal} REP pledged · ${total} committed`
-export const batchQueue = 'These positions require different reduction queues. Remove the conflicting position or submit separately.'
+export const batchQueue = 'A queued position can only take over positions that are also queued. Remove the others or submit them separately.'
 export const batchFeeChanged = 'The network fee increased. Review the batch again for a current estimate.'
 export const batchGasLimit = (gas: bigint, price: string, cost: string) => `${cost} ETH · ${gas} gas at ${price} ETH per unit`
 export const batchSelect = 'Open an eligible position and enter its takeover limits above.'

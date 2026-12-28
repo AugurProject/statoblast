@@ -44,7 +44,7 @@ describe('Statoblast: natural underwriting capacity', () => {
 		await setError(2_000_000n)
 		await f.price(2n * E)
 		expect(await backing(await buffered())).toBe(80n * E)
-		expect((await f.position(1n)).batch).not.toBe(0n)
+		expect((await f.position(1n)).queued).toBe(true)
 		await buyToLimit(60n * E)
 		if (shock) {
 			// The accepted price falls to the buffered one, which crosses the liquidation threshold.
@@ -55,18 +55,17 @@ describe('Statoblast: natural underwriting capacity', () => {
 		} else {
 			await execute(1n)
 		}
-		expect(await f.position(1n)).toMatchObject({ commitment: 80n * E, rep: (525n * E) / 2n, batch: 0n })
+		expect(await f.position(1n)).toMatchObject({ commitment: 80n * E, rep: (525n * E) / 2n, queued: false })
 	})
 
-	test.each([false, true])('the maximum purchase leaves both reduction batches executable (reverse %s)', async reverse => {
+	test.each([false, true])('the maximum purchase leaves both queued reductions executable (reverse %s)', async reverse => {
 		await demand(await setup())
 		await f.authorize(0, 70n * E)
 		await f.authorize(1, 60n * E)
 		const first = await f.position(1n)
 		const second = await f.position(2n)
-		expect(first.batch).not.toBe(0n)
-		expect(second.batch).not.toBe(0n)
-		expect(first.batch).not.toBe(second.batch)
+		expect(first.queued).toBe(true)
+		expect(second.queued).toBe(true)
 		await demand(0n)
 		const initial = await reprice()
 		const limit = initial - 70n * E

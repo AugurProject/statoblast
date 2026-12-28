@@ -36,18 +36,18 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function acceptedPriceEpoch() view returns (uint256)'),
 	parseAbiItem('function getRepToken(uint256 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
-	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,uint96 batch,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
-	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256)'),
+	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 releasedRep,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
+	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256,uint64)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
-	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint96 effectiveCurrentBatch,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
+	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
-export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; batch: bigint; since: bigint }[] }
+export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; since: bigint }[] }
 export type SecurityPoolPosition = {
 	id: bigint
 	auctionTarget?: SecurityPoolAuctionTarget
 	owner: Address
-	batch: bigint
+	queued: boolean
 	rep: bigint
 	commitment: bigint
 	maxHealthyPrice: bigint
@@ -58,6 +58,8 @@ export type SecurityPoolPosition = {
 	liquidationElapsed?: bigint
 	/** Fee still owed to the sponsor of the report that started this position's reward clock. */
 	reporterBudget?: SecurityPoolReporterBudget
+	/** The report that started the liquidation, which a takeover must name. Zero names the latest report. */
+	liquidationEpoch: bigint
 	reductionStatus: string
 	stalledReduction: boolean
 }
@@ -112,16 +114,18 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
-	if (!Array.isArray(terms) || terms.length !== 7) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 8) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const owner = address(account['owner'])
+	const queued = account['queued']
+	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
 	let reductionStatus = 'No pending reduction'
-	if (uint(account['batch']) !== 0n && uint(account['commitment']) !== 0n) {
+	if (queued && uint(account['commitment']) !== 0n) {
 		const raw = await client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'previewReduction', args: [id, snapshot.conservativePrice, snapshot.demandRawCollateral], blockNumber })
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
-		const label = ['No pending reduction', 'Child preparation in progress', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot', 'Liquidation in progress'][Number(status)]
+		const label = ['No pending reduction', 'Child preparation in progress', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
 		if (label === undefined) throw new Error('Invalid reduction preview status')
 		reductionStatus = label
 	}
@@ -130,7 +134,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		stalledReduction: false,
 		id,
 		owner,
-		batch: uint(account['batch']),
+		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
@@ -140,6 +144,7 @@ async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPo
 		takeoverRewardPaidAttoRep: uint(terms[4]),
 		liquidationElapsed: uint(terms[3]),
 		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
+		liquidationEpoch: uint(terms[7]),
 	}
 }
 
@@ -207,12 +212,12 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const reductionObservations = new Map((scope.reductionObservations ?? []).map(entry => [entry.id, entry]))
 	for (const position of positions) {
 		if (position.auctionTarget !== undefined) continue
-		if (position.batch === 0n || position.commitment === 0n) {
+		if (!position.queued || position.commitment === 0n) {
 			reductionObservations.delete(position.id)
 			continue
 		}
 		const previous = reductionObservations.get(position.id)
-		const progress = previous?.commitment === position.commitment && previous.batch === position.batch ? previous : { id: position.id, commitment: position.commitment, batch: position.batch, since: snapshot.timestamp }
+		const progress = previous?.commitment === position.commitment ? previous : { id: position.id, commitment: position.commitment, since: snapshot.timestamp }
 		position.stalledReduction = snapshot.timestamp - progress.since >= BigInt(settings.securityPoolPolicy.stalledReductionSeconds)
 		reductionObservations.delete(position.id)
 		reductionObservations.set(position.id, progress)

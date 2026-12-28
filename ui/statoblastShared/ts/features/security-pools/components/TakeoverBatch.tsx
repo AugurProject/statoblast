@@ -41,8 +41,8 @@ export function TakeoverBatch({ selected, snapshot, actions }: { selected: Selec
 	const rows = items.map(({ leg }) => describe(leg, snapshot.collateral))
 	// Only a newly created receiver inherits the first source’s queue.
 	// An existing active receiver stays active even when the source is queued.
-	const receiverBatch = snapshot.ownerAccount.positionId === 0n ? first?.expectedSourceBatch : snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.batch
-	const compatible = (leg: Leg) => !receiverBatch || leg.bounds.expectedSourceBatch === receiverBatch
+	const receiverQueued = snapshot.ownerAccount.positionId === 0n ? first?.expectedSourceQueued : snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.queued
+	const compatible = (leg: Leg) => !receiverQueued || leg.bounds.expectedSourceQueued
 	let addReason = selected === undefined ? copy.batchSelect : undefined
 	if (items.length >= 8) addReason = copy.batchFull
 	else if (selected !== undefined) {

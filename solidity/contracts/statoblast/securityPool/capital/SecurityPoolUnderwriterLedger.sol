@@ -205,10 +205,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_prepareOwnerOperation(owner);
 		id = owners[owner].account.positionId;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		bool pending = position.batch != 0;
+		bool pending = position.queued;
 		require(!pending || commitment == position.targetCommitment, 'Reduction pending');
 		if (commitment >= position.commitment) {
-			require(liquidationStarted(id) == 0, 'Liquidation active');
+			require(!commitmentIndex.isShort(id), 'Liquidation active');
 			_requireFreshPrice();
 			return _authorizeCommitment(owner, commitment, position);
 		}
@@ -220,7 +220,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function _reduceCommitment(uint96 id, uint256 current, uint256 targetCommitment, bool pending) private {
 		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
 		if (isPriceValid()) {
-			uint256 removed = commitmentIndex.removeUnbackedCommitment(id, liquidationPrice, demandRawCollateral, targetCommitment);
+			uint256 removed = commitmentIndex.removeUnbackedCommitment(id, demandRawCollateral, targetCommitment);
 			if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
 			current -= removed;
 		}
@@ -297,15 +297,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.KeepPending);
 	}
 
-	/// @notice Remove a liquidating position's uncovered commitment while the pool covers demand. This ends the liquidation,
-	/// unless the REP backs less than the minimum. Then a queued partial reduction is cut to its target and the rest stays in liquidation.
-	/// @dev The cut is permanent and the pool does not need it, so it is the owner's choice. A queued
-	/// position already asked to shrink, and its reservation holds back later exits, so anyone may cut
-	/// it at the fresh price that executing its reduction needs. Unclaimed auction lots are claimed first.
+	/// @notice Remove your liquidating position's uncovered commitment while the pool covers demand. This ends the liquidation.
+	/// It does nothing if the REP backs less than the minimum.
+	/// @dev The cut is permanent and the pool does not need it, so it is the owner's choice.
 	function settleFreeCut(uint96 id) external nonReentrant {
 		_prepareOpenOperation();
-		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		require(msg.sender == position.owner || (position.batch != 0 && isPriceValid()), 'Only the owner can cut commitment');
+		require(msg.sender == commitmentIndex.accountOf(id).owner, 'Only the owner can cut commitment');
 		uint256 removed = commitmentIndex.settleFreeCut(id);
 		if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
 	}
@@ -503,9 +500,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		uint96 id = account.positionId;
 		if (id != 0) {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-			uint96 batch;
-			if (position.batch != 0) batch = position.batch == commitmentIndex.currentBatch() ? 1 : 2;
-			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, batch: batch, targetCommitment: position.targetCommitment, reductionOrder: commitmentIndex.reductionOrder(id) });
+			choice = ChoicePosition({ rep: position.rep, commitment: position.commitment, targetCommitment: position.targetCommitment, reductionOrder: position.queued ? commitmentIndex.reductionOrder(id) : 0 });
 		}
 		owners[owner].forkChoiceExported = true;
 		target = _target(account);
@@ -515,7 +510,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// or earlier import, and opens and seals them together with `importing`.
 	function beginForkImport() external onlyForkAuthority {
 		importing = true;
-		commitmentIndex.initBatches(1, 2);
+		commitmentIndex.beginImports();
 	}
 
 	function importChoice(address owner, ChoicePosition calldata position, uint256 target) external onlyForkAuthority {
@@ -524,7 +519,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(account.positionId == 0 && account.freeAttoRep == 0, 'Owner already imported');
 		account.targetHealthFactorBps = target;
 		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
-		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.batch, position.targetCommitment, position.reductionOrder);
+		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.targetCommitment, position.reductionOrder);
 		account.positionId = id;
 	}
 
@@ -551,15 +546,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
 		require(frozen, 'Fork backing release unavailable');
 		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
-	}
-
-	function liquidationElapsed(uint96 id) external view returns (uint256) {
-		return commitmentIndex.liquidationElapsed(id);
-	}
-
-	function takeoverRewardPaidAttoRep(uint96 id) external view returns (uint256) {
-		(, uint256 paid) = commitmentIndex.liquidationStatus(id);
-		return paid;
 	}
 
 	function liquidationStarted(uint96 id) public view returns (uint48 started) {
@@ -608,7 +594,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		(uint256 existing, ) = commitmentIndex.totals();
 		require(repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep + pendingCreditAttoRep, 'Auction principal unfunded');
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(repPerLot, commitmentPerLot, multiplier);
-		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, 0, 0, 0);
+		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, 0, 0);
 		unclaimedAuctionPosition = UnclaimedAuctionPosition({ adapter: ISecurityPoolRepairAuctionCapital(adapter), positionId: id, remainingLots: lots, repPerLot: repPerLot, commitmentPerLot: commitmentPerLot, unallocatedFeesRawCollateral: 0, feesPerLot: 0, feesPerLotRemainder: 0 });
 		emit UnclaimedAuctionPositionInstalled(adapter, id, lots, repPerLot, commitmentPerLot);
 	}

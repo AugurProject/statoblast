@@ -117,7 +117,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await exitCommitment(alice)
-		expect((await position(id)).batch).not.toBe(0n)
+		expect((await position(id)).queued).toBe(true)
 		// A pending exit is locked until it executes, so a raise cannot replace it.
 		await expect(authorize(alice, 150n * E)).rejects.toThrow('Reduction pending')
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
@@ -224,7 +224,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setCommitment', args: [100n * E] }))).rejects.toThrow('Reduction pending')
 		await deposit(keeper, 105n * E)
 		await expect(takeover()).rejects.toThrow('Receiver reduction differs')
-		expect((await position(receiver)).batch).not.toBe(0n)
+		expect((await position(receiver)).queued).toBe(true)
 	})
 
 	test('earnings remain claimable income and cannot conceal an undercollateralized commitment', async () => {

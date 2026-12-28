@@ -20,7 +20,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
 	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
-	const validate = () => client.simulateContract({ abi: validatorArtifact.abi, address, functionName: 'validate', args: [0n] })
+	const validate = () => client.simulateContract({ abi: validatorArtifact.abi, address, functionName: 'validate' })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), rep, commitment, price] }))
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
@@ -81,14 +81,14 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await started(receiver)).toBe(distress)
 	})
 
-	test('repeated splits inherit the latest breach after recovery', async () => {
+	test('repeated splits inherit the start of their source across recoveries', async () => {
 		const low = await create(1_000n, 100n, 10n)
 		const source = await create(1_000n, 100n, 20n)
 		const high = await create(1_000n, 100n, 30n)
 		await observe(0n)
 		await observe(21n)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		// The recovery ends all open auctions before the next breach.
+		// Nobody can take over while the price has recovered.
 		await observe(10n)
 		await observe(21n)
 		const distress = await started(source)
@@ -98,8 +98,9 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const later = await split(receiver, 100n, 10n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
-		const relapse = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([relapse, relapse, relapse, relapse, relapse])
+		// The recoveries resolved no position, so each one that fell short before keeps its first start.
+		const first = (await client.getBlock()).timestamp
+		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, first, distress])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})
@@ -173,8 +174,8 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	})
 
 	test('authorization, nonzero amounts, active membership and sealed imports are required', async () => {
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'initBatches', args: [1n, 2n] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n, 0n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'beginImports' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'importPosition', args: [owner(1), 100n, 10n, 10n, 0n, 0n] }))
 		await expect(split(1n, 50n, 5n)).rejects.toThrow('Commitment imports are open')
 		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealImports', args: [0n, 0n] }))
 		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ abi: artifact.abi, address, functionName: 'moveRepairAuctionShare', args: [1n, owner(2), 0n, 50n, 5n, 0n] }))).rejects.toThrow('Only underwriter ledger')
