@@ -422,7 +422,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function takeOverRepairAuctionBid(uint256 bidId, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
 		_prepareOpenOperation();
-		uint96 id = _claimRepairAuctionBid(bidId);
+		uint96 id = _claimRepairAuctionBid(msg.sender, bidId);
 		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
 	}
 
@@ -450,7 +450,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		} else if (selector == this.tryExecuteReduction.selector) {
 			_tryExecuteOwnerReduction(abi.decode(arguments, (uint96)));
 		} else if (selector == this.claimRepairAuctionBids.selector) {
-			_claimRepairAuctionBids(abi.decode(arguments, (uint256[])));
+			_claimRepairAuctionBids(sponsor, abi.decode(arguments, (uint256[])));
 		} else if (selector == this.takeOverWithBounds.selector || selector == this.takeOverRepairAuctionBid.selector) {
 			_executeReportTakeover(sponsor, selector, arguments);
 		} else {
@@ -468,7 +468,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (selector == this.takeOverRepairAuctionBid.selector) {
 			uint256 bidId;
 			(bidId, request) = abi.decode(arguments, (uint256, TakeoverRequest));
-			id = _claimRepairAuctionBid(bidId);
+			id = _claimRepairAuctionBid(sponsor, bidId);
 		} else {
 			(id, request) = abi.decode(arguments, (uint96, TakeoverRequest));
 		}
@@ -583,17 +583,18 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return owners[owner].unclaimedRepairAuctionBids;
 	}
 
-	/// @notice Anyone may claim bids: each bid's winning lots join its bidder's
-	/// account, and a bid that won nothing only stops counting as unclaimed.
+	/// @notice Claim bids: each bid's winning lots join its bidder's account, and a bid
+	/// that won nothing only stops counting as unclaimed. Only the bidder may claim lots
+	/// outside liquidation, because that can pledge its free REP; anyone may claim the rest.
 	/// Returns each bidder's resulting position identifier.
 	function claimRepairAuctionBids(uint256[] calldata bidIds) external nonReentrant returns (uint96[] memory positionIds) {
-		positionIds = _claimRepairAuctionBids(bidIds);
+		positionIds = _claimRepairAuctionBids(msg.sender, bidIds);
 	}
 
-	function _claimRepairAuctionBids(uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
+	function _claimRepairAuctionBids(address claimant, uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
 		_checkpoint(MaturedClaims.KeepPending);
 		positionIds = new uint96[](bidIds.length);
-		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(bidIds[slot]);
+		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(claimant, bidIds[slot]);
 	}
 
 	function _installUnclaimedAuctionPosition(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) private {
@@ -613,7 +614,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		emit UnclaimedAuctionPositionInstalled(adapter, id, lots, repPerLot, commitmentPerLot);
 	}
 
-	function _claimRepairAuctionBid(uint256 bidId) private returns (uint96) {
-		return abi.decode(_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimBid, (bidId))), (uint96));
+	function _claimRepairAuctionBid(address claimant, uint256 bidId) private returns (uint96) {
+		return abi.decode(_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimBid, (claimant, bidId))), (uint96));
 	}
 }

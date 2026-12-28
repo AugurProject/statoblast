@@ -113,8 +113,8 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect((await e2e.collateralStateTotals(C))[0]).toBe(10n * unit)
 		expect((await e2e.collateralStateQuestionClaim(C, q1))[1]).toBe(10n * unit)
 
-		// ---- lazy materialization: a keeper materializes b3; b4 and b5 stay in the shared auction position ----
-		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[best.id]] }))
+		// ---- lazy materialization: b3 claims its bid; b4 and b5 stay in the shared auction position ----
+		await writeContractAndWait(b3, () => b3.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[best.id]] }))
 		const position = (bidId: bigint) => repairAuctionPositionOf(owner, capitalC.address, bidId)
 		expect((await position(best.id)).claimed).toBe(true)
 		expect((await position(tieA.id)).claimed).toBe(false)
@@ -147,10 +147,10 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		// ---- choices: owner and the unmaterialized b4 follow Yes, the materialized b3 follows No, b5 never acts ----
 		await e2e.choose(owner, C, YES)
 		const chooseAs = (bidder: WriteClient, outcome: number) => writeContractAndWait(bidder, () => writeForkChoice(bidder, coordinator.address, C, BigInt(outcome), BRANCH_GAS))
-		// An unclaimed bid blocks its bidder's choice until anyone claims it; the claim then lets the lots follow the choice.
+		// An unclaimed bid blocks its bidder's choice until it claims the bid; the claim then lets the lots follow the choice.
 		expect((await position(tieA.id)).claimed).toBe(false)
 		await expect(chooseAs(b4, YES)).rejects.toThrow('Claim repair auction bids before choosing')
-		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[tieA.id]] }))
+		await writeContractAndWait(b4, () => b4.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[tieA.id]] }))
 		expect((await position(tieA.id)).claimed).toBe(true)
 		await chooseAs(b4, YES)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [C, BigInt(NO)], gas: BRANCH_GAS }))
@@ -244,7 +244,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 
 		// ---- the winner who never acted: its lots stayed in the snapshot and now back the branches' claims ----
 		expect((await position(tieB.id)).claimed).toBe(false)
-		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[tieB.id]] }))
+		await writeContractAndWait(b5, () => b5.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[tieB.id]] }))
 		expect((await position(tieB.id)).claimed).toBe(true)
 		const idle = await collateralOf(context.capital, b5.account.address)
 		expect(idle.slice(0, 2)).toEqual([3n * repPerLot, 3n * unit])
@@ -282,7 +282,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
 		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (1_000n * unit - sold))
 		// b3's bid is claimed before the fork, b4's only afterwards, on the frozen ledger.
-		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
+		await writeContractAndWait(b3, () => b3.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
 		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [YES])
 		await base.mockWindow.setTime(fork0 + 10n * WEEK)
 		await e2e.forkOn(forker, C, await e2e.unrelatedQuestion('auditE2E auction child: undersubscribed second fork'))
@@ -290,7 +290,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const [backing] = await owner.readContract({ ...coordinator, functionName: 'forks', args: [C] })
 		expect(backing).toBe(1_000n * unit + 3n * repPerLot)
 		await e2e.choose(owner, C, YES)
-		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[second.id]] }))
+		await writeContractAndWait(b4, () => b4.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[second.id]] }))
 		for (const bidder of [b4, b3]) await writeContractAndWait(bidder, () => writeForkChoice(bidder, coordinator.address, C, BigInt(YES), BRANCH_GAS))
 		const G1 = await e2e.startAndActivateBranch(C, YES)
 		const capitalG1 = await e2e.capital(G1)

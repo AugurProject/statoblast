@@ -61,7 +61,8 @@ export const reductionRequested = 'A commitment reduction is already in queue.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
-const unclaimedAuctionBidsHint = 'Claim them in the branch’s repair auction. If lots stay separate, use Claim bid to check whether you can claim them again. Unclaimed bids block your next fork choice.'
+const unclaimedAuctionBidsHint =
+	'Claim them all in the branch’s repair auction before you exit. Claiming a win adds commitment and can pledge all your free REP here, so first withdraw any you don’t want at risk. If lots stay separate, use Claim bid to check whether you can claim them again. Unclaimed bids block your next fork choice.'
 export const unclaimedAuctionBidsDetail = (count: bigint) => `${unclaimedAuctionBids(count)}. ${unclaimedAuctionBidsHint}`
 const liquidationDefence = 'Each takeover quote is capped at twice the current REP shortfall. A severe shortage can still cost your entire pledge. Only the backed part earns fees. Liquidation ends if a new price or a REP deposit restores full backing.'
 export const liquidationHint = (reporterShare: string, duration?: string) =>

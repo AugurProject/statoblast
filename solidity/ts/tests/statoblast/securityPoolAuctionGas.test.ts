@@ -58,9 +58,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		'owner: deposit principal after claiming',
 		'owner: withdraw principal',
 		'owner failure: operation that reverts in the ledger',
-		'keeper: claim a winning bid',
-		'owner: first operation after a keeper claim',
-		'owner: second operation after a keeper claim',
 		'fees: permissionless ledger checkpoint',
 		'fees: first earnings claim by a winner with an unclaimed bid',
 		'fees: second claim',
@@ -81,6 +78,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		'liquidation: winner exit queues during a shortage',
 		'liquidation failure: takeover rejected by bounds',
 		'liquidation: keeper repairs an unmaterialized winner',
+		'liquidation: keeper claims a winning bid',
 		'liquidation: keeper repairs a materialized winner',
 		'fork: winner claims its bids',
 		'fork: winner chooses a branch',
@@ -221,7 +219,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await gasOf('refund: a partially filled bid after closing', partialBidder, () => partialBidder.writeContract({ ...auction, functionName: 'refundBid', args: [partial.id, partialBidder.account.address] }))
 		await restore(finalized)
 
-		// Claims: anyone claims bids explicitly; ordinary owner operations never move lots.
+		// Claims: bidders claim bids explicitly; ordinary owner operations never move lots.
 		const claimBids = (label: string, client: WriteClient, ids: bigint[]) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [ids] }))
 		await setTarget('owner: operation by an account that never bid', stranger)
 		await claimBids('claim: bidder claims its winning bid', other, [winner.id])
@@ -235,10 +233,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await gasOf('owner: deposit principal after claiming', other, () => other.writeContract({ ...capital, functionName: 'depositAndSetHealthTarget', args: [unit, health] }))
 		await gasOf('owner: withdraw principal', other, () => other.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [unit, other.account.address] }))
 		await revertedGasOf('owner failure: operation that reverts in the ledger', other, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [1_000n * unit, other.account.address] }))
-		await restore(finalized)
-		await claimBids('keeper: claim a winning bid', keeper, [winner.id])
-		const firstAfterKeeper = await setTarget('owner: first operation after a keeper claim', other)
-		const secondAfterKeeper = await setTarget('owner: second operation after a keeper claim', other)
 		await restore(finalized)
 
 		// Fee claims: the winner's first claim detaches its frozen auction fee
@@ -325,7 +319,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		expect(repair.maximumTakeoverCommitment).toBeGreaterThanOrEqual(unit)
 		await gasOf('liquidation: keeper repairs an unmaterialized winner', keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, takeoverBounds] }))
 		await restore(liquidation)
-		await writeContractAndWait(stranger, () => stranger.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
+		await claimBids('liquidation: keeper claims a winning bid', keeper, [winner.id])
 		const materializedId = await positionIdOf(other.account.address)
 		await gasOf('liquidation: keeper repairs a materialized winner', keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [materializedId, winnerCommitment, 0n, 600n * unit, takeoverBounds] }))
 		await restore(finalized)
@@ -355,13 +349,12 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log(`collateralRepairAuctionGas:${bookSize}`, JSON.stringify(measurements.map(entry => ({ ...entry, gas: entry.gas.toString() }))))
 		expect(measurements.filter(measurement => measurement.gas >= (branchTransactions.has(measurement.label) ? 4_000_000n : 3_000_000n)).map(measurement => measurement.label)).toEqual([])
 		expect(secondOwnerOperation).toBeLessThanOrEqual(firstOwnerOperation)
-		expect(secondAfterKeeper).toBeLessThanOrEqual(firstAfterKeeper)
 
 		async function materializedPositionId(target: Bid) {
 			const holder = target.bidder.account.address
 			const current = await positionIdOf(holder)
 			if (current !== 0n) return current
-			await writeContractAndWait(stranger, () => stranger.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[target.id]] }))
+			await writeContractAndWait(target.bidder, () => target.bidder.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[target.id]] }))
 			return positionIdOf(holder)
 		}
 		return measurements

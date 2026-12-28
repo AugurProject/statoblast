@@ -184,7 +184,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const virtual = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(virtual.principal).toBe(3n * result.attoRepPerLot)
 		expect(virtual.principal).toBeGreaterThanOrEqual(3n * required)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 		const materialized = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(materialized.principal).toBe(3n * minimum)
 		expect(await context.balance(context.capital)).toBe(1_000n * unit + result.soldAttoRep)

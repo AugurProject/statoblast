@@ -276,7 +276,10 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// clocks or rewards. A distressed bid with an existing owner position, or any
 	/// bid whose owner position is liquidating, gets its own active leaf until a
 	/// later claim can safely join the remainder.
-	function claimBid(uint256 bidId) external onlyDelegateCall returns (uint96) {
+	/// Joining an owner's position can pledge all of its free REP and enlarge a queued exit, so only the bidder
+	/// (`claimant`) may cause that (#2162). A keeper needs only lots in liquidation, whose claim before a fork
+	/// never pledges free REP or joins an existing position.
+	function claimBid(address claimant, uint256 bidId) external onlyDelegateCall returns (uint96) {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital.BidPosition memory bid = _repairAuction(forkAuthority(), universeId()).claimBid(bidId);
 		address bidder = bid.bidder;
@@ -289,6 +292,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			state.unclaimedRepairAuctionBids -= 1;
 			return account.positionId;
 		}
+		require(claimant == bidder || commitmentIndex.liquidationStarted(isolated == 0 ? unclaimedAuctionPosition.positionId : isolated) != 0, 'Only the bidder can claim lots outside liquidation');
 		_creditOwner(bidder);
 		require(!state.forkChoiceExported, 'Auction bidder already exported');
 		bool forked = zoltar().getForkTime(universeId()) != 0;

@@ -192,7 +192,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			const grandSupply = await freeze(child)
 			await chain.choose(owner, child, YES)
 			for (const bid of bids) {
-				await writeContractAndWait(owner, () => owner.writeContract({ abi: capital.abi, address: controls.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+				await writeContractAndWait(bid.sender, () => bid.sender.writeContract({ abi: capital.abi, address: controls.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 				if (bid.owner === bidder.account.address) await chain.choose(bidder, child, NO)
 			}
 			const left = await chain.startAndActivateBranch(child, YES)

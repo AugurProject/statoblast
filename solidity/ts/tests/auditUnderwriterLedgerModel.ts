@@ -652,6 +652,8 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	const ownerLiquidating = () => m.forkTime === 0n && started(m, owner.positionId) !== 0n
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
+		// Joining the owner's position can pledge all its free REP, so only the bidder claims healthy lots (#2162).
+		requireModel(caller === bid.owner || started(m, bid.positionId) !== 0n, 'Only the bidder can claim lots outside liquidation')
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
 		if (ownerLiquidating()) return rest.id
@@ -695,6 +697,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (bid.lots === 0n) return owner.positionId
 	// Filled bids exist only after the auction position is installed.
 	if (m.auctionPositionId === 0n) throw new Error('MODEL: filled auction bid without an installed auction position')
+	requireModel(caller === bid.owner || started(m, m.auctionPositionId) !== 0n, 'Only the bidder can claim lots outside liquidation')
 	settle(m, bid.owner)
 	requireModel(!owner.forkChoiceExported, 'Auction bidder already exported')
 	const source = positionOf(m, m.auctionPositionId)
@@ -1049,7 +1052,7 @@ const parkedBid = (until: bigint): Operation[] => [
 	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, batch: 0n, remaining: 0n, target: BPS },
 	{ c: 'finishImport', demand: 10n * MINC },
 	{ c: 'price', price: 2n * WAD, until },
-	{ c: 'materialize', o: 1, bid: 1n },
+	{ c: 'materialize', o: 0, bid: 1n },
 ]
 
 export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean; trace: (genesis: bigint) => Operation[] }[] = [
@@ -1070,6 +1073,29 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		name: '#2097 a post-fork claim merges healthy parked lots into a liquidating position',
 		requireSuccess: true,
 		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }],
+	},
+	{
+		name: '#2162 only the bidder can claim or join lots outside liquidation, so nobody else pledges its free REP',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			return [
+				{ c: 'beginImport' },
+				{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
+				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
+				{ c: 'setBid', bid: 2n, o: 0, lots: 2n },
+				{ c: 'finishImport', demand: 3n * MINC },
+				{ c: 'deposit', o: 0, amount: MINC },
+				{ c: 'materialize', o: 1, bid: 1n },
+				// In liquidation a stranger's claims leave the free REP alone, and the second bid's lots stay separate.
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'materialize', o: 1, bid: 1n },
+				{ c: 'materialize', o: 1, bid: 2n },
+				{ c: 'price', price: WAD, until },
+				{ c: 'materialize', o: 1, bid: 2n },
+				{ c: 'withdraw', o: 0, to: 0, amount: MINC / 2n },
+				{ c: 'materialize', o: 0, bid: 2n },
+			]
+		},
 	},
 	{
 		name: 'a transient adverse report restricts sales and withdrawals until two accepted bucket transitions',

@@ -68,7 +68,7 @@ async function forkChoiceRequest(context: Context, owner: Address, outcome: bigi
 	return { completes: true, request: buildSecurityPoolForkChoiceRequest({ owner, controller, universeId: selection.universeId, outcomeIndex: outcome, position, deadline: snapshot.timestamp + 1200n }) }
 }
 
-/** Claim the listed bids of the operator; anyone may claim, but this signer claims only its own bids. */
+/** Claim the listed bids of the operator; only the bidder can claim lots outside liquidation, so this signer claims only its own bids. */
 async function auctionClaimRequest(context: Context, instruction: Extract<SecurityPoolInstruction, { action: 'auction-claim' }>): Promise<PreparedInstruction | InstructionDisposition> {
 	const snapshot = context.observation.snapshot
 	const bids = await unclaimedOperatorBids(pinned(context), instruction.securityPool, instruction.universeId, snapshot.owner)
