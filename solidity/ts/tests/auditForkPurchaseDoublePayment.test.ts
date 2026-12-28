@@ -155,6 +155,8 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 	type Scenario = {
 		/** Commitment in ETH that chooses Yes, chooses No and chooses nothing. */
 		choices?: readonly [yes: bigint, no: bigint, none: bigint]
+		/** Size of the late purchase. It defaults to everything the pool still sells. */
+		late?: bigint
 		/** REP that each provider pledges per 200 ETH of commitment. 422 is about the least the pool accepts. */
 		repPer200?: bigint
 		/** REP price of one ETH when the auction opens and closes. It is 1 before the fork. */
@@ -163,8 +165,8 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		bids?: bigint
 	}
 
-	/** The late buyer takes everything the pool still sells and redeems in both children. The holder keeps only its Yes shares of the question that forks. */
-	const run = async (buys: boolean, { choices: [yesCommitment, noCommitment, passiveCommitment] = [200n, 200n, 0n], repPer200 = LEAST_REP, closing = unit, bids = ALL_LOTS }: Scenario = {}) => {
+	/** The late buyer redeems in both children. The holder keeps only its Yes shares of the question that forks. */
+	const run = async (buys: boolean, { choices: [yesCommitment, noCommitment, passiveCommitment] = [200n, 200n, 0n], late, repPer200 = LEAST_REP, closing = unit, bids = ALL_LOTS }: Scenario = {}) => {
 		const source = fixture.base.genesisUniverse
 		const question = fixture.secondQuestionId
 		const [owner, dissenter, holder, buyer, bidder, passive] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5)]
@@ -188,7 +190,7 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		const settlement = await e2e.settlement()
 		const capacity = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [source] })
 		const start = await e2e.cash(buyer.account.address)
-		if (buys) await fixture.mint(capacity, question, { sender: buyer })
+		if (buys) await fixture.mint(late ?? capacity, question, { sender: buyer })
 		const spent = start - (await e2e.cash(buyer.account.address))
 
 		const { forks, forkTime, child: yes } = await (noCommitment === 0n ? fixture.forkAndStartYesBranch() : fixture.forkAndStartContestedYesBranch())
@@ -231,6 +233,8 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		['half dissents, REP loses half', { closing: 2n * unit }, { capacity: 240.72, net: 75.22, held: 65, heldWithout: 80 }],
 		['half dissents, 40 ETH of bids', { bids: 40n * unit }, { capacity: 240.72, net: 29.34, held: 49.75, heldWithout: 80 }],
 		['a tenth dissents, REP loses half', { choices: [360n, 40n, 0n], closing: 2n * unit }, { capacity: 240.72, net: 15.04, held: 77, heldWithout: 80 }],
+		// Commitment that chooses a branch also carries passive collateral, so a small dissent can take far more than its size.
+		['a tenth dissents, 80% choose nothing, small pool', { choices: [40n, 40n, 320n], late: 20n * unit }, { capacity: 240.72, net: 9.6, held: 80, heldWithout: 80 }],
 		// 25% more REP than the least satisfies the buffer, so the pool sells its whole commitment of 400 again.
 		['half dissents, providers pledge 25% more', { repPer200: REP_FOR_FULL_SALES }, { capacity: 320, net: 160, held: 80, heldWithout: 80 }],
 		// Controls: without auction proceeds or with many providers who choose nothing, the purchase loses money.
