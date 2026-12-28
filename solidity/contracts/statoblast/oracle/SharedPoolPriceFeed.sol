@@ -481,17 +481,14 @@ contract SharedPoolPriceFeed {
 
 	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
 	function canonicalObservation() external view returns (Observation memory observation, uint256 epoch) {
-		return (_observation(lastPrice, lastSettlementTimestamp, acceptedExposureLimitRawCollateral, acceptedRepExposureLimitAttoRep), acceptedEpoch);
-	}
-
-	function _observation(uint256 price, uint256 timestamp, uint256 exposureLimit, uint256 repLimit) private view returns (Observation memory observation) {
-		observation.price = price;
-		observation.conservativePrice = OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
-		observation.liquidationPrice = OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute);
-		observation.timestamp = timestamp;
-		observation.validUntil = _validUntil(timestamp);
-		observation.exposureLimitRawCollateral = exposureLimit;
-		observation.repExposureLimitAttoRep = repLimit;
+		epoch = acceptedEpoch;
+		observation.price = lastPrice;
+		observation.conservativePrice = OraclePriceMath.conservativePrice(lastPrice, targetPriceErrorForDispute);
+		observation.liquidationPrice = OraclePriceMath.liquidationPrice(lastPrice, targetPriceErrorForDispute);
+		observation.timestamp = lastSettlementTimestamp;
+		observation.validUntil = priceValidUntil();
+		observation.exposureLimitRawCollateral = acceptedExposureLimitRawCollateral;
+		observation.repExposureLimitAttoRep = acceptedRepExposureLimitAttoRep;
 	}
 
 	function _exposureLimit(uint256 acceptedAmount) private view returns (uint256) {

@@ -656,7 +656,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev The leaf must be detached before changing its active membership.
 	/// Forced reductions can also fulfill a pending voluntary residual goal.
 	/// The ledger must exclude open auctions from ordinary mutations. Liquidation
-	/// paths pin the remaining allowance before changing principal or commitment.
+	/// paths pin the report that started the clock before changing principal or commitment.
 	function _reinsert(Position storage position) private {
 		Node storage leaf = nodes[position.node];
 		if (leaf.targetCommitment != 0 && leaf.commitment <= leaf.targetCommitment) {
