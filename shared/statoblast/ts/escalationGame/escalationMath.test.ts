@@ -98,13 +98,13 @@ describe('escalation math', () => {
 		expect(projectEscalationDeposit({ ...base, amountAttoRep: -1n })).toBeUndefined()
 	})
 
-	test('projects the end time as the curve crossing of the median balance', () => {
+	test('projects the end time as the curve crossing of binding capital', () => {
 		const base = { activationTime: 1000n, nonDecisionThresholdAttoRep: 8n, startBondAttoRep: 1n } as const
 		const curveElapsed = computeEscalationFinalityElapsed(1n, 8n, 2n)
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 4n, 2n] })).toBe(1000n + curveElapsed)
-		// A change of leader with the same median keeps the same deadline.
+		// A change of leader with the same binding capital keeps the same deadline.
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 2n, 4n] })).toBe(1000n + curveElapsed)
-		// Raising the median moves it later; it never passes the escalation interval.
+		// Raising binding capital moves it later; it never passes the escalation interval.
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 4n, 3n] })).toBeGreaterThan(1000n + curveElapsed)
 		expect(projectEscalationEndTime({ ...base, balancesAttoRep: [0n, 8n, 7n] })).toBeLessThanOrEqual(1000n + ESCALATION_DURATION)
 	})

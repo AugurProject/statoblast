@@ -120,7 +120,7 @@ describe("audit: a carried game's resumed curve keeps game, claim ledger and rep
 		await depositRaw(attacker, child.pool, NO, 51n * unit)
 		const flippedAt = await latestBlockTimestamp()
 		const afterFlip = await schedules(child.game, child.universe)
-		// Raising the median preserves a real reply interval in every ledger.
+		// Raising binding capital preserves a real reply interval in every ledger.
 		expect(afterFlip.gameEnd).toBeGreaterThan(initial.gameEnd + DAY)
 		expect(flippedAt).toBe(initial.gameEnd)
 		expect(afterFlip.collateralStateEnd).toBe(afterFlip.gameEnd)

@@ -200,15 +200,15 @@ export function projectEscalationDeposit({
 /**
  * The contract's `getEscalationGameEndDate` for an unresolved game without a
  * fixed outcome, given `balancesAttoRep`: the last second the forward curve is at or
- * below the median balance. `activationTime` is the native time the curve starts; a
+ * below binding capital, the second-largest balance. `activationTime` is the native time the curve starts; a
  * resumed continuation's lies on its branch's native timeline, so it adds no new response period.
  */
 export function projectEscalationEndTime({ activationTime, balancesAttoRep, nonDecisionThresholdAttoRep, startBondAttoRep }: { activationTime: bigint; balancesAttoRep: EscalationBalanceTuple; nonDecisionThresholdAttoRep: bigint; startBondAttoRep: bigint }) {
-	const [, medianBalanceAttoRep] = [...balancesAttoRep].sort((left, right) => {
-		if (left < right) return -1
-		return left > right ? 1 : 0
+	const [, secondLargestBalanceAttoRep] = [...balancesAttoRep].sort((left, right) => {
+		if (left > right) return -1
+		return left < right ? 1 : 0
 	})
-	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
+	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, secondLargestBalanceAttoRep ?? 0n)
 }
 
 type WinningEscalationDeposit = { bindingCapitalAttoRep: bigint; depositAmountAttoRep: bigint; cumulativeAmountAttoRep: bigint; winningOutcomeBalanceAttoRep: bigint }

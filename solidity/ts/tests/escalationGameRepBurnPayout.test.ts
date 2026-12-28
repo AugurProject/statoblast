@@ -4,7 +4,7 @@ import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifa
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, median, NO, YES } from './auditE2EHarness'
+import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit
@@ -117,7 +117,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.deposit(r3, child.pool, NO, 15n * K)).toBe(15n * K)
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([130n * K, 70n * K, 65n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		await finalize(child.game, INVALID)
 		const inherited = await e2e.lineageLeaves([game0], INVALID)
 		const first = firstLeaf(inherited)
@@ -163,7 +163,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.deposit(r4, child.pool, YES, 10n * K)).toBe(10n * K)
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([0n, 80n * K, 50n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		await finalize(child.game, YES)
 
 		const inherited = await e2e.lineageLeaves([game0], YES)
@@ -197,7 +197,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 
 		const winners = await e2e.localLeaves(game, NO)
 		expect(winners.length).toBe(2)
-		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, median(balances), balances[NO]).payout, 0n)
+		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, secondLargest(balances), balances[NO]).payout, 0n)
 		expect(entitlement).toBeGreaterThan(80n * K)
 		expect(
 			await e2e.claimLocal(
@@ -230,7 +230,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await burnUntilBelow(U0, [fixture.other(), r4, r5, r6, r3], await nonDecisionOf(game))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.game(game), functionName: 'settleGame', gas: BRANCH_GAS }))
 		const winner = firstLeaf(await e2e.localLeaves(game, YES))
-		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout
+		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout
 		expect(entitlement).toBeGreaterThan(winner.amount)
 		expect(await e2e.claimLocal(r2, source, YES, [winner.localIndex], winner.depositor)).toBe(entitlement)
 	})
@@ -270,7 +270,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 
 		const inherited = await e2e.lineageLeaves([game0], YES)
 		const winner = firstLeaf(inherited)
-		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout
+		const entitlement = expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout
 		expect(entitlement).toBe(100n * K)
 		expect(await e2e.claimInherited(r6, child.pool, YES, [winner])).toBe(entitlement)
 	})
@@ -321,7 +321,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(balances).toEqual([0n, 110n * K, 50n * K])
 		await finalize(game, YES)
 		const winners = await e2e.localLeaves(game, YES)
-		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, median(balances), balances[YES]).payout, 0n)
+		const entitlement = winners.reduce((sum, leaf) => sum + expectedWinningClaim(leaf.amount, leaf.cumulative, secondLargest(balances), balances[YES]).payout, 0n)
 		expect(entitlement).toBe(140n * K)
 		expect(
 			await e2e.claimLocal(
@@ -359,9 +359,9 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await finalize(child.game, YES)
 
 		const leaves = await e2e.lineageLeaves([game0], YES)
-		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
+		const { paid } = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		const winner = firstLeaf(leaves)
-		expect(paid).toBe(expectedWinningClaim(winner.amount, winner.cumulative, median(balances), balances[YES]).payout)
+		expect(paid).toBe(expectedWinningClaim(winner.amount, winner.cumulative, secondLargest(balances), balances[YES]).payout)
 		// The fork charged a haircut at the lowered threshold; the sweep burns what remains of the escrow.
 		expect(await e2e.gameBalance(child.game)).toBeGreaterThan(0n)
 		const supplyBefore = await e2e.supply(A)

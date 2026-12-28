@@ -34,8 +34,8 @@ contract EscalationGameMathHarness {
 		return EscalationGameMath.hasReachedNonDecision(balancesAttoRep, nonDecisionThresholdAttoRep);
 	}
 
-	function medianBalanceAttoRep(uint256[3] memory balancesAttoRep) external pure returns (uint256) {
-		return EscalationGameMath.medianBalanceAttoRep(balancesAttoRep);
+	function secondLargestBalanceAttoRep(uint256[3] memory balancesAttoRep) external pure returns (uint256) {
+		return EscalationGameMath.secondLargestBalanceAttoRep(balancesAttoRep);
 	}
 
 	function computeLnRatioScaled(uint256 lowValue, uint256 highValue) external pure returns (uint256) {
