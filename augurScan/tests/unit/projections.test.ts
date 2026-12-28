@@ -369,6 +369,9 @@ describe('state projections', () => {
 			['FeeStreamReplaced', { collateralStateId: '1', questionId: '42', claimUnitsPerSecond: atomic(3n), end: '200' }, 'risk', 'collateral-state', `${emitter}:1`],
 			['AggregateFeesAccrued', { collateralStateId: '1', securityPoolTimestamp: '150', rawCash: atomic(9n) }, 'risk', 'collateral-state', `${emitter}:1`],
 			['ResolutionFeeCharged', { universeId: '3', questionId: '42', rawCash: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
+			// A runoff top-up is identified by universe on custody and by collateral state on the claim ledger.
+			['CollateralToppedUp', { universeId: '3', sponsor: vault, rawCash: atomic(1n) }, 'risk', 'security-pool-settlement', `${emitter}:3`],
+			['CollateralStateRepaired', { collateralStateId: '7', rawCash: atomic(1n) }, 'risk', 'collateral-state', `${emitter}:7`],
 			['ReporterBalanceChanged', { universeId: '3', questionId: '42', balanceAttoRep: atomic(7n) }, 'risk', 'reporter-ledger', `${emitter}:3`],
 			// The reporter ledger names the game, so both events belong to that game rather than to the ledger.
 			['GameRegistered', { universeId: '3', questionId: '42', game: vault }, 'escalation', 'escalation', game],

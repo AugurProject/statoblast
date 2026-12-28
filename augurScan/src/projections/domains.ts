@@ -65,8 +65,8 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	// The reporter ledger creates a child's reporter escrow under the forked source universe.
 	...definitions('fork', 'security-pool-branch', ['ReporterChildCreated'], ['sourceUniverseId']),
 	// One claim ledger serves a security pool; each universe owns one numbered collateral state in it.
-	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
-	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged'], ['universeId']),
+	...definitions('risk', 'collateral-state', ['CollateralStateCreated', 'CollateralStateRepaired', 'SettlementMinted', 'SettlementRedeemed', 'FinalityScheduled', 'FinalClaimsFrozen', 'FeeStreamReplaced', 'AggregateFeesAccrued'], ['collateralStateId']),
+	...definitions('risk', 'security-pool-settlement', ['ResolutionFeeCharged', 'CollateralToppedUp'], ['universeId']),
 	...definitions('trading', 'amm', ['PositionExitedByTransfer', 'PairCreated', 'LiquidityAdded', 'LiquidityInitialized', 'LiquidityRemoved', 'PredeploymentSharesQuarantined', 'Swap', 'Sync', 'Transfer', 'Approval'], ['pair']),
 	...definitions('fork', 'fork', ['UniverseInitialized', 'UniverseForked', 'DeployChild', 'MigrationRepAdded', 'MigrationRepSplit', 'RepBurned'], ['universeId']),
 }

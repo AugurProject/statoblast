@@ -82,6 +82,7 @@ contract SecurityPoolCollateralCustody {
 
 	mapping(uint256 => UniverseSettlement) public universes;
 
+	event CollateralToppedUp(uint256 indexed universeId, address indexed sponsor, uint256 rawCash);
 	event ResolutionFeeCharged(uint256 indexed universeId, uint256 indexed questionId, uint256 rawCash);
 
 	/// @notice Record ID in claimLedger for this universe, or zero if it has no record.
@@ -248,6 +249,31 @@ contract SecurityPoolCollateralCustody {
 		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
 		uint48 timestamp = _clock().securityPoolTime(source.universeId);
 		(rawCash, ) = claimLedger.previewRedemptionWithFeeCutoff(collateralStateId, source.questionId, shares, timestamp, timestamp);
+	}
+
+	// Runoff
+
+	/// @notice Pay the whole collateral deficit of a fork child in runoff. Purchases and fees can then resume.
+	/// @dev This is a donation to the child's live claims. The payer gets no shares, commitment or REP.
+	/// Only a fork can leave a deficit, and a child has no collateral state until activation closes its repair
+	/// auction, so a payment can never compete with bids. Claims already final are reserved first at the current
+	/// rate, so the payment covers live claims only. The added demand must fit the capacity that limits purchases:
+	/// a payment made after an adverse price cannot use up the backing that keeps positions out of takeovers (#2073).
+	/// @param maximumCash Largest payment the caller accepts. Exactly the deficit is collected.
+	/// @return cash The deficit paid.
+	function topUp(uint256 universeId, uint256 maximumCash) external operationLock returns (uint256 cash) {
+		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
+		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
+		capital.checkpointFromSettlement(_checkpointCollateralState(universeId, MaturedClaims.Reserve));
+		cash = _topUp(universeId, capital, maximumCash);
+	}
+
+	function _topUp(uint256 universeId, SecurityPoolUnderwriterLedger capital, uint256 maximumCash) private custodyLock returns (uint256 cash) {
+		cash = claimLedger.topUp(_collateralStateId(universeId));
+		require(cash <= maximumCash, 'Settlement deficit exceeds maximum');
+		capital.setDemandForPurchase(capital.demandRawCollateral() + cash);
+		Collateral.pull(collateralToken(), msg.sender, address(this), cash);
+		emit CollateralToppedUp(universeId, msg.sender, cash);
 	}
 
 	// Question checkpoints and reporting

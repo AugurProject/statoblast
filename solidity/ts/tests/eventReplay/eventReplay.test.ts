@@ -12,6 +12,7 @@ import { strictEqualTypeSafe } from '../../testSupport/simulator/utils/testUtils
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeFunctionData, zeroAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
+	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_Multicall3_Multicall3,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as repairAuctionArtifact,
@@ -26,6 +27,8 @@ import {
 } from '../../types/contractArtifact'
 import { getMigrationRepBalanceAttoRep, getUniverseData, getUniverseTheoreticalSupplyAttoRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
+import { BRANCH_GAS, createE2E } from '../auditE2EHarness'
+import { prepareSecurityPoolCollateralRepairAuction } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -929,6 +932,41 @@ describe('event-only replay', () => {
 		expect(creator).toBe((await settlementOf(client, pool)).address)
 		expect(creator).not.toBe(trader.account.address)
 		expect(poolLogs.find(log => log.eventName === 'CompleteSetsFunded')?.args['recipient']).toBe(recipient)
+	})
+
+	test('#2004 a same-clock runoff top-up emits one checkpoint for the changed balance', async () => {
+		const questionId = securityPoolFixture.secondQuestionId
+		// The auction never opens, so the branch activates without half of its collateral.
+		const { child, closingQuote, finalize } = await prepareSecurityPoolCollateralRepairAuction(securityPoolFixture, 10n * unit, questionId)
+		await closingQuote()
+		await finalize()
+		const e2e = createE2E(securityPoolFixture)
+		const { pool: address } = await e2e.materialize(securityPoolFixture.poolFor(questionId).questionLedger, child)
+		const abi = statoblast_questions_QuestionLedger_QuestionLedger.abi
+		const settlement = await settlementOf(client, securityPoolFixture.securityPool)
+		const token = { abi: tokenArtifact.abi, address: await e2e.collateral() }
+		const multicall = { address: getInfraContractAddresses().multicall3, abi: statoblast_Multicall3_Multicall3.abi }
+		const budget = 10n * unit
+		await writeContractAndWait(client, () => client.writeContract({ ...token, functionName: 'transfer', args: [multicall.address, budget] }))
+		const update = { target: address, allowFailure: false, callData: encodeFunctionData({ abi, functionName: 'updateSettlementCollateral' }) }
+		const calls = [
+			update,
+			{ target: token.address, allowFailure: false, callData: encodeFunctionData({ abi: token.abi, functionName: 'approve', args: [settlement.address, budget] }) },
+			{ target: settlement.address, allowFailure: false, callData: encodeFunctionData({ abi: settlement.abi, functionName: 'topUp', args: [child, budget] }) },
+			update,
+			update,
+		]
+		const hash = await writeContractAndWait(client, () => client.writeContract({ ...multicall, functionName: 'aggregate3', args: [calls], gas: BRANCH_GAS }))
+		const { blockNumber } = await client.getTransactionReceipt({ hash })
+		const logs = await getContractReplayLogs(address, abi, 0n, blockNumber)
+		const state = replayZoltarEvents(logs).pools.get(address)
+		for (const functionName of ['settlementRawCollateral', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'] as const) {
+			expect(state?.[functionName]).toBe(await client.readContract({ address, abi, functionName, blockNumber }))
+		}
+		const checkpoints = logs.filter(log => log.transactionHash === hash && log.eventName === 'QuestionAccountingCheckpoint')
+		expect(checkpoints.map(log => log.args['reason'])).toEqual([0n, 0n])
+		expect(checkpoints[0]?.args['lastSettlementSecurityPoolTime']).toBe(checkpoints[1]?.args['lastSettlementSecurityPoolTime'])
+		expect(checkpoints[0]?.args['settlementRawCollateral']).not.toBe(checkpoints[1]?.args['settlementRawCollateral'])
 	})
 
 	test('shared question accounting and share balances replay across purchases and returns', async () => {

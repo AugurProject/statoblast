@@ -262,7 +262,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
 	}
 
-	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
+	/// @dev A purchase or runoff top-up reserves its full cash. Only an
 	/// increase consumes active capacity, measured one safety buffer beyond the last accepted conservative price even after it expires.
 	function setDemandForPurchase(uint256 newDemandRawCollateral) external onlyDemandAccounting {
 		// Settlement already checkpointed the collateral state and vested both schedules.

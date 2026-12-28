@@ -1595,7 +1595,7 @@
 					<details class="invariant-entry" id="i-runoff-target">
 						<summary><code>I-RUNOFF-TARGET</code><span class="invariant-title">Funding target through runoff</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and keep that rate in their own reserve. Within a universe, no call adds cash for existing claims; only a fork’s child can be funded up to the inherited target.</div>
+							<div class="invariant-property">Forking an underfunded universe with live units preserves its funding target. Repeated partial or zero funding cannot lower the amount required for those same liabilities. A universe with unchanged units is still in runoff at one raw unit below the target and is funded at equality. Claims finalized during runoff leave active cash and underwriting demand at the current rate and keep that rate in their own reserve. A fork’s child can be funded up to the inherited target when it activates. After that, only <code>SecurityPoolCollateralCustody.topUp</code> adds cash for existing claims in that universe. It first reserves claims already final, then adds exactly the live claims’ deficit to both active cash and underwriting demand. It changes no claim units, target or existing reserve, and it reverts without a deficit, after the universe forks or when the added demand exceeds purchase capacity.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1608,7 +1608,8 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolClaimLedger.test.ts"><code>securityPoolClaimLedger.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolRunoffTopUp.test.ts"><code>securityPoolRunoffTopUp.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>

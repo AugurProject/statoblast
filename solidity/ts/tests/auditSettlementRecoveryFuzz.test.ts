@@ -8,7 +8,7 @@ import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './statoblast/claimLedgerFees'
 
-// Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem and three
+// Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem/top-up and three
 // fork levels. Every valid redemption succeeds, and draining leaves no live or frozen cash or units.
 // The default run is short. To cover more seeds, for example:
 //   RECOVERY_FUZZ_FIRST_SEED=1 RECOVERY_FUZZ_SEEDS=24 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
@@ -56,6 +56,8 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 
 	const runSeed = async (seed: number) => {
 		const random = makeRandom(seed)
+		// Top-ups draw from their own stream, so each seed keeps its other operations.
+		const donations = makeRandom(seed ^ 0x2108)
 		await deployLedgerWithFees()
 		const log: string[] = []
 		const note = (text: string) => log.push(text)
@@ -126,6 +128,22 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			note(`schedule b${collateralStateId} q${questionId} finalAfter ${finalAfter}`)
 			await send(() => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralStateId, questionId, finalAfter, timestamp, 0n] })).catch(error => fail(`scheduleFinality reverted: ${String(error)}`))
 		}
+		const tryTopUp = async (collateralStateId: bigint) => {
+			if (donations.int(4) !== 0) return
+			const required = await client.readContract({ ...target(), functionName: 'requiredCash', args: [collateralStateId] })
+			const before = await collateralState(collateralStateId)
+			const request = { ...target(), functionName: 'topUp', args: [collateralStateId] } as const
+			if (before.cash >= required) {
+				await expect(client.simulateContract(request)).rejects.toThrow('No settlement deficit')
+				return
+			}
+			note(`topUp b${collateralStateId} ${required - before.cash}`)
+			await send(() => client.writeContract(request)).catch(error => fail(`topUp reverted: ${String(error)}`))
+			accountFor(collateralStateId, required - before.cash)
+			const after = await collateralState(collateralStateId)
+			if (after.cash !== required || after.units !== before.units) fail(`topUp left cash ${after.cash} of ${required} and units ${after.units} of ${before.units}`)
+			if (!(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [collateralStateId] }))) fail('topUp left a deficit')
+		}
 		const redeem = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => {
 			const before = await questionState(collateralStateId, questionId)
 			const timestamp = await now(collateralStateId)
@@ -174,6 +192,7 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 				else if (choice < 6) await trySchedule(collateralStateId)
 				else if (choice < 8) await advance(collateralStateId, random.pick([1, 1, 2, 5, 9]))
 				else await tryRedeem(collateralStateId)
+				await tryTopUp(collateralStateId)
 				await checkCash(collateralStateId)
 			}
 		}

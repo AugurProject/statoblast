@@ -62,6 +62,7 @@ type Op =
 	| { k: 'seal'; b: number; ts: number }
 	| { k: 'child'; b: number; cash: bigint }
 	| { k: 'finalize'; b: number; q: number; ts: number }
+	| { k: 'topUp'; b: number }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
 // principal mirrors principalUnits: claim weights at mint, scaled down by redemptions, untouched by fees.
@@ -125,7 +126,7 @@ const requiredCash = (collateralState: ModelCollateralState) => ceilDiv(ceilDiv(
 const isCashFunded = (collateralState: ModelCollateralState) => collateralState.cash >= requiredCash(collateralState)
 const isFunded = (collateralState: ModelCollateralState) => isCashFunded(collateralState) && collateralState.enabled
 const feeBudget = (model: Model, collateralState: ModelCollateralState, state: ModelQuestion) => {
-	// A paused stream is sized for the cash at which it resumes, in a later child funded to the inherited target.
+	// A paused stream is sized for the cash at which it resumes, after a top-up or in a later child funded to the inherited target.
 	const net = (isCashFunded(collateralState) ? collateralState.cash : requiredCash(collateralState)) * UNIT_SCALE - collateralState.remainder
 	if (net === 0n || collateralState.units === 0n) return 0n
 	const floor = reserved(model, state.supply)
@@ -370,6 +371,15 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			if (problem !== undefined) return reject(problem)
 			return { ok: true, touched, frozenTouched }
 		}
+		case 'topUp': {
+			const problem = active()
+			if (problem !== undefined) return reject(problem)
+			if (isCashFunded(collateralState)) return reject('No settlement deficit')
+			const deficit = requiredCash(collateralState) - collateralState.cash
+			collateralState.cash += deficit
+			collateralState.cashIn += deficit
+			return { ok: true, touched, frozenTouched, paid: deficit }
+		}
 		case 'enable': {
 			const problem = active() ?? advance(model, op.b, collateralState, op.ts, frozenTouched)
 			if (problem !== undefined) return reject(problem)
@@ -436,8 +446,8 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 // #2050: an operation first accrues fees and then mints or releases. The two steps are compared separately, because
 // measured together a mint from U1 to U' units multiplies the accrual's harmless remainder by U'/U1.
 const indexGrowthProblem = (model: Model, op: Op, before: ModelCollateralState, after: ModelCollateralState): string | undefined => {
-	// An operation that empties the collateral state resets its index.
-	if (after.empties !== before.empties) return undefined
+	// A top-up raises the index to its target on purpose. An operation that empties the collateral state resets its index.
+	if (op.k === 'topUp' || after.empties !== before.empties) return undefined
 	const exceeds = (step: string, from: ModelCollateralState, to: ModelCollateralState, dustLimit: bigint) => {
 		if (from.units === 0n || to.units === 0n) return undefined
 		const growth = netCash(to) * from.units - netCash(from) * to.units
@@ -461,6 +471,15 @@ const settleOps = (model: Model, random: Random): Op[] => {
 	const underfunded = open.filter(([, state]) => !isCashFunded(state))
 	const [b, state] = random.pick(underfunded.length === 0 ? open : underfunded)
 	return [{ k: 'finalize', b, q: random.pick(QUESTIONS), ts: state.ts }]
+}
+
+// Pay the whole deficit of an underfunded state, and sometimes try it on a funded or sealed one.
+const topUpOps = (model: Model, random: Random): Op[] => {
+	if (random.int(12) !== 0) return []
+	const states = [...model.collateralStates]
+	const short = states.filter(([, state]) => !state.isSealed && !isCashFunded(state))
+	const [b] = random.pick(short.length === 0 || random.int(8) === 0 ? states : short)
+	return [{ k: 'topUp', b }]
 }
 
 // Random operation generator. It only reads the model; every emitted operation is concrete.
@@ -643,6 +662,11 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					case 'finalize':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'finalizeQuestion', args: [b, BigInt(op.q), op.ts] }))
 						return { reverted: undefined }
+					case 'topUp': {
+						const paid = await client.simulateContract({ ...target, functionName: 'topUp', args: [b] })
+						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'topUp', args: [b] }))
+						return { reverted: undefined, returned: [paid.result, 0n] }
+					}
 					case 'fee':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'replaceFeeStream', args: [b, BigInt(op.q), op.rate, op.end, op.ts] }))
 						return { reverted: undefined }
@@ -823,6 +847,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 				if (burned !== outcome.wholeUnitsBurned) return `redeem reported ${burned} units != model ${outcome.wholeUnitsBurned} at ${show(op)}${context()}`
 				if (cash !== outcome.paid) return `redeem returned cash ${cash} != model ${outcome.paid} at ${show(op)}${context()}`
 			}
+			if (op.k === 'topUp' && result.returned?.[0] !== outcome.paid) return `top-up of ${result.returned?.[0]} != model ${outcome.paid} at ${show(op)}${context()}`
 			for (const id of outcome.touched) {
 				const problem = await checkCollateralState(id, false)
 				if (problem !== undefined) return `${problem}\n  after ${show(op)}${context()}`
@@ -856,14 +881,15 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 		// Derived from the seed so the random stream, and every existing seed's operations, stay unchanged.
 		const granularity = [1n, 16n, 4_096n][seed % 3] ?? 1n
 		const recorded: Op[] = []
-		// A separate stream adds finalizations between the generated operations.
+		// Separate streams add finalizations and top-ups between the generated operations.
 		const extra = makeRandom(seed ^ 0x2039)
+		const donations = makeRandom(seed ^ 0x2108)
 		let drained = false
 		const failure = await run(
 			minimum,
 			granularity,
 			(model, index) => {
-				if (index < STEPS) return [...generate(model, random, blockStart, index), ...settleOps(model, extra)]
+				if (index < STEPS) return [...generate(model, random, blockStart, index), ...settleOps(model, extra), ...topUpOps(model, donations)]
 				if (drained) {
 					// After the drain every question must be empty and no cash may remain claimable-but-stuck.
 					for (const [collateralStateId, collateralState] of model.collateralStates) {

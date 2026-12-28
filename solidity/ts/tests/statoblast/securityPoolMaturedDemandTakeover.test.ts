@@ -21,7 +21,6 @@ import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollat
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
-const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
 // removable without a reward, so a question that is already final must not shrink it or enable a takeover.
@@ -247,7 +246,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			expect((await e2e.redeemShares(other, pool)).cash).toBeGreaterThan(0n)
 		})
 
-	test('#2073 nobody can raise the demand of an underfunded child by sending it collateral', async () => {
+	// securityPoolRunoffTopUp.test.ts covers the capacity limit on topUp, the only call that adds collateral for existing claims.
+	test('#2073 nobody can raise the demand of an underfunded child by transferring collateral to its contracts', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		const { owner, other } = context
 		await context.report()
@@ -270,8 +270,6 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		expect(before.funded).toBe(false)
 		expect(before.demand).toBe(before.cash)
 		const collateral = await e2e.collateral()
-		await approveToken(other, collateral, settlement.address)
-		await expect(writeContractAndWait(other, () => other.writeContract({ abi: removedDonationAbi, address: settlement.address, functionName: 'topUp', args: [context.child, 10n * unit] }))).rejects.toThrow()
 		for (const recipient of [settlement.address, context.capital, ledger.address]) await writeContractAndWait(other, () => other.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [recipient, 10n * unit] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint', args: [] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...settlement, functionName: 'finalizeQuestion', args: [context.child, fixture.secondQuestionId] }))

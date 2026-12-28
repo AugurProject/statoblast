@@ -9,7 +9,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
 /// @notice Records claims on the ERC-20 held by the settlement authority.
 /// @dev Per source collateral state, reconcile raw collateral after each transaction:
-///   mints + initial funding - payouts - collections
+///   mints + initial funding + top-ups - payouts - collections
 ///     = active cash + fee escrow + cash left in this source's frozen reserves.
 /// Fractional fee carry is still inside active cash. Never add it a second time.
 ///
@@ -40,6 +40,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	event AggregateFeesAccrued(uint64 indexed collateralStateId, uint48 securityPoolTimestamp, uint256 rawCash);
 	event CollateralStateCreated(uint64 indexed collateralStateId, uint64 indexed sourceStateId, uint256 rawCash, uint256 wholeUnits);
+	event CollateralStateRepaired(uint64 indexed collateralStateId, uint256 rawCash);
 	event SettlementMinted(uint64 indexed collateralStateId, uint256 indexed questionId, uint256 rawCash, uint256 outcomeShares);
 	event SettlementRedeemed(uint64 indexed collateralStateId, uint256 indexed questionId, uint256 outcomeShares, uint256 wholeUnits, uint256 rawCash);
 	event FinalityScheduled(uint64 indexed collateralStateId, uint256 indexed questionId, uint48 finalAfter);
@@ -166,7 +167,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	function _feeBudget(uint64 collateralStateId, UniverseCollateralState storage collateralState, WeightedQuestion memory state) internal view returns (uint256) {
 		// The fee clock pauses in runoff. Size the dormant stream for the cash at which
-		// it will resume, even if a later child inherits it without another refresh.
+		// it will resume, after a top-up or in a later child, even without another refresh.
 		uint256 cash = Math.max(collateralState.rawCash, requiredCash(collateralStateId));
 		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), SettlementMath.netCash(cash, feeRemainders[collateralStateId]), collateralState.units);
 	}
@@ -299,6 +300,20 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return (collateralState.rawCash, SettlementMath.wholeUnits(collateralState.units), collateralState.escrowedFees, collateralState.securityPoolTimestamp, collateralState.isSealed, collateralState.feesEnabled);
 	}
 
+	/// @notice Record the payment that brings an underfunded active basket exactly to its funding target.
+	/// @dev Claim units, the target and existing reserves stay unchanged, so only the active claims gain backing.
+	/// The caller has just accrued fees and reserved mature claims. Fees resume from that checkpoint without
+	/// charging for the pause.
+	/// @return rawCash The whole deficit, which settlement must collect in the same transaction.
+	function topUp(uint64 collateralStateId) external onlySettlement returns (uint256 rawCash) {
+		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
+		rawCash = Math.saturatingSub(requiredCash(collateralStateId), collateralState.rawCash);
+		require(rawCash != 0, 'No settlement deficit');
+		collateralState.rawCash += rawCash;
+		_syncFeeMode(collateralStateId, collateralState);
+		emit CollateralStateRepaired(collateralStateId, rawCash);
+	}
+
 	/// @notice Mint outcome shares for funded cash.
 	function mint(uint64 collateralStateId, uint256 questionId, uint256 rawCash, uint48 securityPoolTimestamp) external onlySettlement returns (uint256 outcomeShares) {
 		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
@@ -391,8 +406,8 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	/// @notice Set the claim units charged per second after checkpointing the old streams.
 	/// @dev Clamp the end to the fee budget above the backing floor and FEE_END_LIMIT, then round it
-	/// down to feeEndGranularity. Runoff pauses accrual globally, so a funded fork child
-	/// never charges the skipped intervals. The budget bound counts from the current fee clock, so a
+	/// down to feeEndGranularity. Runoff pauses accrual globally, so neither a topped-up state nor a funded
+	/// fork child charges the skipped intervals. The budget bound counts from the current fee clock, so a
 	/// replacement after a pause can end later than the stream it replaces, at the same rate; its
 	/// charges stay within the fee budget above the backing floor.
 	function replaceFeeStream(uint64 collateralStateId, uint256 questionId, uint128 unitsPerSecond, uint48 end, uint48 securityPoolTimestamp) external onlySettlement {
@@ -460,7 +475,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		require(!_isMature(collateralState, state.finalAfter, collateralState.securityPoolTimestamp), 'Final claim immutable');
 		require(finalAfter == 0 || finalAfter >= securityPoolTimestamp, 'Finality already elapsed');
 		state.finalAfter = finalAfter;
-		// A collateral state in runoff skips the charge without recording it, so a later schedule in a funded fork child can collect it.
+		// A collateral state in runoff skips the charge without recording it, so a later schedule can collect it once this state or a fork child is funded.
 		if (ClaimUnits.unwrap(resolutionFeeUnits) != 0 && !state.resolutionFeeCharged && isCashFunded(collateralStateId)) {
 			state.resolutionFeeCharged = true;
 			resolutionFeeUnits = ClaimUnits.wrap(Math.min(ClaimUnits.unwrap(resolutionFeeUnits), _feeBudget(collateralStateId, collateralState, state)));
