@@ -234,8 +234,9 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				const after = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [positionId] })
 				if (after.commitment === before.commitment) return
 				expect(after.rep).toBe(before.rep)
-				expect(after.commitment).toBeGreaterThanOrEqual(LOT)
-				expect(after.commitment).toBe((after.rep * 10_000n) / 10_500n / 10n)
+				// The cut leaves what the REP backs at ten times the price, and never less than the minimum of one lot.
+				const backed = (after.rep * 10_000n) / 10_500n / 10n
+				expect(after.commitment).toBe(backed > LOT ? backed : LOT)
 				holder.removed += before.commitment - after.commitment
 			}
 			await check('installed')
@@ -290,10 +291,13 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					if (outcome !== 'no revert') {
 						// An earlier cut can already have ended this holder's liquidation.
 						const alreadyCut = holder.removed > 0n && outcome.includes('Adverse observation missing')
+						// A cut to the minimum leaves the position in liquidation with less commitment than the bid won.
+						const remaining = (await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [source] })).commitment
+						const exceedsRemainder = holder.removed > 0n && bid.lots * LOT > remaining && outcome.includes('Invalid takeover commitment')
 						if (outcome.includes('Backing already covers demand')) {
 							expect(scenarios % 4).toBe(2)
 							await cutOwn(holder)
-						} else if (!alreadyCut && !outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
+						} else if (!alreadyCut && !exceedsRemainder && !outcome.includes('Position requires additional backing') && !outcome.includes('Receiver commitment below minimum')) throw new Error(`keeper takeover reverted unexpectedly: ${outcome}: ${context()}`)
 						await check('minimum repair remains atomic')
 						continue
 					}
