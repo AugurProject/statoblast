@@ -274,12 +274,14 @@ test.each([
 })
 
 test.each([
-	[true, true],
-	[true, false],
-	[false, false],
-])('an owner can remove unbacked commitment (fresh=%s, queued=%s)', async (priceValid, queued) => {
+	[true, true, false],
+	[true, false, false],
+	[false, false, false],
+	[true, false, true],
+])('an owner can remove unbacked commitment (fresh=%s, queued=%s, below minimum=%s)', async (priceValid, queued, belowMinimum) => {
 	// Half of the pool commitment is unused, which covers this position's deficit.
-	const snapshot = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
+	const base = capitalSnapshot({ totalCommitmentRawCollateral: 20n * unit, demandRawCollateral: 10n * unit, priceValid })
+	const snapshot = belowMinimum ? { ...base, economics: { ...base.economics, minimumCommitmentRawCollateral: 8n * unit } } : base
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: snapshot.owner, queued, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
@@ -313,7 +315,7 @@ test.each([
 	await openTypedPosition(view)
 	await waitFor(() => expect(removeButton.disabled).toBe(false))
 	expect(takeOverButton.disabled).toBe(true)
-	expect(view.container.textContent).toContain('Free capacity can restore this position. Removing its unbacked commitment pays no takeover reward.')
+	expect(view.container.textContent).toContain(belowMinimum ? 'Its owner can cut it only to that minimum, and it stays in liquidation.' : 'Free capacity can restore this position. Removing its unbacked commitment pays no takeover reward.')
 	await act(() => {
 		removeButton.click()
 	})
@@ -321,8 +323,9 @@ test.each([
 	if (request === undefined) throw new Error('Missing removal transaction')
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	expect(decoded).toEqual({ functionName: 'settleFreeCut', args: [2n] })
+	expect(request.reviewDescription).toContain(belowMinimum ? 'The position stays in liquidation until you deposit enough REP or exit.' : 'Remove the unbacked part of this position’s commitment.')
 	await request.validateBeforeSubmit?.()
-	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: '10 WETH → 7.142857142857142857 WETH' }])
+	expect(request.readReviewRows?.()).toEqual([{ label: 'Target commitment', value: belowMinimum ? '10 WETH → 8 WETH' : '10 WETH → 7.142857142857142857 WETH' }])
 	reader.setRead('demandRawCollateral', 20n * unit, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	reader.setRead('demandRawCollateral', 10n * unit, capital)
@@ -537,7 +540,7 @@ test('covered demand prevents a paid transfer or a cut below the position minimu
 	const view = await renderTakeover(snapshot, idleActions)
 	await fill(view.container.querySelector('input') ?? undefined, '2')
 	await openTypedPosition(view)
-	await waitFor(() => expect(view.container.textContent).toContain('it stays in liquidation even after its owner removes'))
+	await waitFor(() => expect(view.container.textContent).toContain('Its owner can cut it only to that minimum, and it stays in liquidation.'))
 	expect(action(view, 'Remove unbacked commitment')?.disabled).toBe(true)
 	expect(action(view, 'Take over position')?.disabled).toBe(true)
 })

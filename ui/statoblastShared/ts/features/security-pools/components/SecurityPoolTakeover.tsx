@@ -297,7 +297,7 @@ export function SecurityPoolTakeover({
 		const build = () => buildSecurityPoolCapitalSettleFreeCutRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id })
 		await actions.runSecurityPoolAction('removeSecurityPoolUnbackedCommitment', copy.removeUnbacked, () => ({
 			...build(),
-			reviewDescription: copy.removeUnbackedReview,
+			reviewDescription: source.minimumBlocked ? copy.cutToMinimumReview : copy.removeUnbackedReview,
 			...liquidationReview(snapshot, reviewed, id, build, target => {
 				const { position, source: reduced } = target
 				if (!(reduced.healthy || reduced.minimumBlocked) || reduced.removed === 0n || reduced.commitment === 0n) throw new Error(changedSinceReview)

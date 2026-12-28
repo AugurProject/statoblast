@@ -35,7 +35,6 @@ function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, positi
 	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
 	const kept = position === undefined ? undefined : commitmentAfterFreeCut(snapshot, position)
 	if (kept === undefined) return capitalCopy.reductionWaits
-	// Rounding down keeps "covers only" conservative.
 	return capitalCopy.reductionWithImmediateRemoval(`${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`, targetCommitment >= kept)
 }
 

@@ -29,7 +29,7 @@
 				<p>The reward clock starts when the position enters liquidation. If the pool has enough backing for demand and a later report creates a shortage, the clock restarts at that report. The first limit then ignores earlier rewards. A receiver cannot collect a full reward immediately just because a free repair went unclaimed. For a position already in liquidation, newer reports in the same shortage neither replace the sponsor nor renew its fee limit. Expiry and further adverse reports during a continuous shortage leave the clock running.</p>
 				<p id="relapse">Suppose the price recovers and then falls again. If the recovery restored the whole pool, the clock restarts at the new decline. If the pool stayed short, the receiver may still count from the first decline, so the reward can already be at its maximum. While your position is fully backed, any deposit, however small, rules out that earlier start.</p>
 				<p>The receiver names the report that started the liquidation, and the pool checks that the position became short at that report. The Liquidations tab and the liquidator bot find it for you. After the first paid transfer, that starting point stays fixed until the position is changed while fully backed, for example by a deposit.</p>
-				<p>A mistaken report can still cost you pledged REP if a receiver acts before a correction. A later recovery cancels unpaid rewards and leaves earlier transfers intact.</p>
+				<p>A mistaken report can still cost you pledged REP if a receiver acts before a correction. A later recovery stops further takeovers at that price and leaves earlier transfers intact.</p>
 			</section>
 			<section id="rule">
 				<h2>How much commitment can be removed for free?</h2>
