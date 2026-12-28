@@ -416,11 +416,7 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			let reporterBudget: SecurityPoolCapitalPosition['reporterBudget']
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, , , reporter, budget] = decodeFields(
-					await read(commitmentIndex, 'liquidationTerms', [account.positionId]),
-					['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep'],
-					'Invalid liquidation terms',
-				)
+				const [trigger, repair, spare, , , reporter, budget] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep'], 'Invalid liquidation terms')
 				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 				reporterBudget = { reporter: decodeAddress(reporter, 'Price reporter', true), attoRep: decodeUint(budget, 'Reporter fee budget', 96) }
 			}

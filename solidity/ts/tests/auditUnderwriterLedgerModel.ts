@@ -432,7 +432,7 @@ const observe = (m: Model, wasCovered = false) => {
 			// restarted clock owes nothing for payments made on the old one.
 			p.distress = m.now
 			delete p.takeoverRewardPaidAttoRep
-				}
+		}
 	}
 }
 /** Owners decide on their own cut. Anyone may cut a queued position at a fresh price, because it holds back later exits. */
