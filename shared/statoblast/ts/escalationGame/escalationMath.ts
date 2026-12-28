@@ -50,6 +50,8 @@ function computeLnRatioScaled(lowValue: bigint, highValue: bigint) {
 function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, lnRatioScaled: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return startBondAttoRep
 	if (timeSinceStart >= ESCALATION_DURATION) return nonDecisionThresholdAttoRep
+	// Match the contract's linear interpolation when the positive log rounds to zero.
+	if (lnRatioScaled === 0n) return startBondAttoRep + ((nonDecisionThresholdAttoRep - startBondAttoRep) * timeSinceStart) / ESCALATION_DURATION
 	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_DURATION
 	const exponentPow2 = exponent / LN2_SCALED
 	const exponentRemainder = exponent - exponentPow2 * LN2_SCALED

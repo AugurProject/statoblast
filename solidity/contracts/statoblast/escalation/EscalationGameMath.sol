@@ -15,6 +15,8 @@ library EscalationGameMath {
 		require(timeSinceStart <= escalationDuration, 'Time too high');
 		if (timeSinceStart == 0) return startBondAttoRep;
 		if (timeSinceStart == escalationDuration) return nonDecisionThresholdAttoRep;
+		// When the positive log rounds to zero, interpolate the gap instead of jumping only at expiry.
+		if (lnRatioScaled == 0) return startBondAttoRep + Math.mulDiv(nonDecisionThresholdAttoRep - startBondAttoRep, timeSinceStart, escalationDuration);
 		uint256 exponent = (lnRatioScaled * timeSinceStart) / escalationDuration;
 		uint256 exponentPow2 = exponent / LN2_SCALED;
 		uint256 exponentRemainder = exponent - exponentPow2 * LN2_SCALED;
