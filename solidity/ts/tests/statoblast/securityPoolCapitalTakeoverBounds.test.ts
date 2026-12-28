@@ -6,7 +6,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
 const boundedAbi = parseAbi([
-	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,bool expectedSourceQueued,uint64 liquidationEpoch) bounds) returns(uint96)',
+	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns(uint96)',
 ])
 
 describe('Statoblast: takeover owner consent bounds', () => {
@@ -23,7 +23,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
 		return {
 			source,
-			bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceQueued: false, liquidationEpoch: await liquidationEpochOf(fixture.client(), fixture.capital.address, source) },
+			bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: await liquidationEpochOf(fixture.client(), fixture.capital.address, source) },
 		}
 	}
 	// Half the reward has vested after an hour, so half the pledged REP remains to back the source.
@@ -71,7 +71,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		expect(await fixture.position(source)).toMatchObject({ rep: (525n * E) / 10n, commitment: 50n * E, queued: queued.queued })
 	})
 
-	test.each([25n, 45n, 100n])('#2072 the proportional cut determines the receiver batch for a request of %s', async requested => {
+	test.each([25n, 45n, 100n])('#2072 a takeover that fulfils a queued reduction leaves the receiver active for a request of %s', async requested => {
 		await fixture.fundOwners()
 		await fixture.deposit(0, 105n * E)
 		await fixture.deposit(1, 500n * E)
@@ -90,12 +90,11 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const receiver = await fixture.position((await fixture.owner(1)).positionId)
 		const remaining = await fixture.position(source)
 		// Once half the reward has vested, a full repair transfers 50 and removes 25. The 25-unit
-		// fill cuts 12.5, leaving 7.5 queued. The 45-unit fill clears all 20.
+		// fill cuts 12.5 and leaves less than the requested 80.
 		const filled = requested < 50n ? requested * E : 50n * E
 		expect(remaining).toMatchObject({ queued: false, targetCommitment: 0n, commitment: 100n * E - filled - filled / 2n })
 		expect(receiver.commitment).toBe(filled)
-		if (requested === 25n) expect(receiver).toMatchObject({ queued: true, targetCommitment: (35n * E) / 2n })
-		else expect(receiver).toMatchObject({ queued: false, targetCommitment: 0n })
+		expect(receiver).toMatchObject({ queued: false, targetCommitment: 0n })
 		if (filled === 50n * E) expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(2n * E)
 	})
 
@@ -160,7 +159,18 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		expect(await fixture.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 	})
 
-	for (const mutation of ['principal', 'commitment', 'target', 'price', 'queue'] as const) {
+	test('an exit that the owner queues after the quote does not stop the takeover', async () => {
+		const { source, bounds } = await prepare()
+		const buyer = fixture.client(1)
+		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [0n] }))
+		expect((await fixture.position(source)).queued).toBe(true)
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: boundedAbi, address: fixture.capital.address, functionName: 'takeOverWithBounds', args: [source, 50n * E, 0n, 500n * E, bounds] }))
+		// The owner's remaining commitment keeps its request. The receiver has none.
+		expect(await fixture.position(source)).toMatchObject({ commitment: 50n * E, queued: true, targetCommitment: 0n })
+		expect(await fixture.position((await fixture.owner(1)).positionId)).toMatchObject({ commitment: 50n * E, queued: false })
+	})
+
+	for (const mutation of ['principal', 'commitment', 'target', 'price'] as const) {
 		test(`a changed ${mutation} bound reverts atomically without consuming principal or changing obligations`, async () => {
 			const { source, bounds } = await prepare()
 			const buyer = fixture.client(1)
@@ -168,13 +178,12 @@ describe('Statoblast: takeover owner consent bounds', () => {
 			if (mutation === 'commitment') bounds.maximumOwnerCommitment--
 			if (mutation === 'target') await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] }))
 			if (mutation === 'price') await fixture.price(2n * E)
-			if (mutation === 'queue') await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * E] }))
 			const previous = {
 				source: await fixture.position(source),
 				buyer: await fixture.owner(1),
 				balance: await buyer.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] }),
 			}
-			const reason = { principal: 'Takeover owner principal exceeds limit', commitment: 'Takeover owner commitment exceeds limit', target: 'Takeover owner target changed', price: 'Takeover price epoch changed', queue: 'Takeover source queue changed' }[mutation]
+			const reason = { principal: 'Takeover owner principal exceeds limit', commitment: 'Takeover owner commitment exceeds limit', target: 'Takeover owner target changed', price: 'Takeover price epoch changed' }[mutation]
 			await expect(writeContractAndWait(buyer, () => buyer.writeContract({ abi: boundedAbi, address: fixture.capital.address, functionName: 'takeOverWithBounds', args: [source, 50n * E, 0n, 500n * E, bounds] }))).rejects.toThrow(reason)
 			expect(await fixture.position(source)).toEqual(previous.source)
 			expect(await fixture.owner(1)).toEqual(previous.buyer)

@@ -154,7 +154,7 @@ describe('Statoblast: safety buffer', () => {
 		expect((await f.position(id)).commitment).toBe(2n * minimum)
 		await sell(0n)
 		await execute(id)
-		expect(await f.position(id)).toMatchObject({ commitment: 0n, releasedRep: (2n * 105n * 11n * minimum) / 1_000n })
+		expect(await f.position(id)).toMatchObject({ commitment: 0n, rep: 0n })
 		expect(await clock(id)).toBe(0n)
 	})
 
@@ -188,11 +188,6 @@ describe('Statoblast: safety buffer', () => {
 		const started = await clock(stuck)
 		expect(started).toBeGreaterThan(0n)
 		await sell(0n)
-		// Only the owner can cut directly, and the cut does nothing below the minimum.
-		const cut = (offset: number) => writeContractAndWait(f.client(offset), () => f.client(offset).writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [stuck] }))
-		await expect(cut(3)).rejects.toThrow('Only the owner can cut commitment')
-		await cut(0)
-		expect((await f.position(stuck)).commitment).toBe(2n * unit)
 		await execute(waiting)
 		expect((await f.position(waiting)).commitment).toBe(unit)
 		await execute(stuck)

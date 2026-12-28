@@ -93,7 +93,6 @@ export type SecurityPoolTakeover = {
 	maximumOwnerCommitment: bigint
 	expectedTotalCommitment: bigint
 	expectedDemand: bigint
-	expectedSourceQueued: boolean
 	liquidationEpoch: bigint
 	netRewardAttoEth: bigint
 }
@@ -178,12 +177,7 @@ function evaluateTakeover(
 	const source = securityPoolUnbackedRemovalOutcome(observation, position)
 	if (source.minimumBlocked) return reject('Backing covers demand and the remainder is below the minimum')
 	if (source.healthy) return reject('Removing unbacked commitment restores target health without a takeover')
-	// The cut applied by this fill can clear a queued reduction before transfer.
-	const queueReason = (queued: boolean) => {
-		if (receiver === undefined && queued) return reject('A target queued for reduction requires an existing receiver position')
-		if (receiver?.queued === true && !queued) return reject('Receiver is queued for reduction and the target is not')
-		return undefined
-	}
+	if (receiver?.queued === true) return reject('Receiver has a pending reduction and cannot accept a takeover')
 	// Recheck the original amount without adding the planning margin again.
 	const planningBlocks = requestedCommitment === undefined || mode === 'batch' ? TAKEOVER_WINDOW_BLOCKS : 0n
 	const repairWindow = DEFAULT_TRANSACTION_VALIDITY_BLOCKS * SIGNED_TRANSACTION_SLOT_SECONDS + (requestedCommitment === undefined ? REPAIR_PLANNING_SECONDS : 0n)
@@ -236,13 +230,11 @@ function evaluateTakeover(
 			else high = middle - 1n
 		}
 		const funded = quote(low)
-		if (funded.commitment > 0n && queueReason(funded.queued) === undefined && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
+		if (funded.commitment > 0n && snapshot.ownerCommitmentRawCollateral + funded.commitment >= snapshot.economics.minimumCommitmentRawCollateral && netReward(funded) >= policy.minimumNetRewardAttoEth) {
 			fill = funded
 			funding = projectTakeoverFunding({ snapshot, position, fill, source, allowance })
 		}
 	}
-	const blocked = queueReason(fill.queued)
-	if (blocked !== undefined) return blocked
 	const { commitment, takeoverReward } = fill
 	if (commitment === 0n) return reject('Minimum position needs additional backing or healthy capacity')
 	if (snapshot.ownerCommitmentRawCollateral + commitment < snapshot.economics.minimumCommitmentRawCollateral) return reject('Receiver commitment would be below the economic minimum')
@@ -250,7 +242,7 @@ function evaluateTakeover(
 	if (policy.takeoverIncomeHorizonSeconds === 0 && takeoverReward === 0n) return reject('Repair earns future income; configure an income horizon before automation')
 	const { ownFunding, reservedCommitment, reservedReward } = funding
 	if (snapshot.ownerCommitmentRawCollateral + reservedCommitment > maximumOwnerCommitment) return reject('Owner commitment limit would be exceeded')
-	if (receiver !== undefined && receiver.liquidationStarted !== 0n) return reject('Receiver position is liquidating and cannot accept a takeover')
+	if (receiver !== undefined && receiver.liquidationStarted !== 0n) return reject('Receiver position is liquidating; restore its backing first')
 	const poolPrincipalHeadroom = policy.maximumPrincipalAttoRep - (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + snapshot.ownerPrincipalAttoRep
 	if (totalPrincipal === undefined) return reject('Managed principal exposure is unknown')
 	const globalPrincipalHeadroom = policy.maximumTotalPrincipalAttoRep - totalPrincipal + snapshot.ownerPrincipalAttoRep
@@ -277,10 +269,9 @@ function evaluateTakeover(
 			minimumTakeoverReward: takeoverReward,
 			ownFunding,
 			approvalRep,
-			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding + (receiver === undefined ? snapshot.positions.reduce((sum, position) => sum + position.releasedRep, 0n) : 0n),
+			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding,
 			maximumOwnerPrincipal,
 			maximumOwnerCommitment,
-			expectedSourceQueued: fill.queued,
 			liquidationEpoch: position.liquidationEpoch,
 			expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
 			expectedDemand: snapshot.demandRawCollateral,

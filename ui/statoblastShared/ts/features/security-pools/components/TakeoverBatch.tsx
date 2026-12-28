@@ -39,22 +39,18 @@ export function TakeoverBatch({ selected, snapshot, actions }: { selected: Selec
 	const maximumCost = securityPoolAmountOrUndefined(budget.value)
 	const totalReward = items.reduce((sum, item) => sum + item.leg.minimumTakeoverReward, 0n)
 	const rows = items.map(({ leg }) => describe(leg, snapshot.collateral))
-	// Only a newly created receiver inherits the first source’s queue.
-	// An existing active receiver stays active even when the source is queued.
-	const receiverQueued = snapshot.ownerAccount.positionId === 0n ? first?.expectedSourceQueued : snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.queued
-	const compatible = (leg: Leg) => !receiverQueued || leg.bounds.expectedSourceQueued
+	const receiverQueued = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.queued
 	let addReason = selected === undefined ? copy.batchSelect : undefined
 	if (items.length >= 8) addReason = copy.batchFull
 	else if (selected !== undefined) {
 		const { positionId, minimumTakeoverReward, bounds } = selected.leg
 		if (first && (bounds.expectedAcceptedPriceEpoch !== first.expectedAcceptedPriceEpoch || bounds.expectedTargetHealthFactorBps !== first.expectedTargetHealthFactorBps)) addReason = copy.batchChanged
 		else if (items.some(item => item.leg.positionId === positionId)) addReason = copy.batchAlreadyAdded
-		else if (!compatible(selected.leg)) addReason = copy.batchQueue
 		else if (minimumTakeoverReward === 0n) addReason = copy.batchPositive
 	}
 	let reason = actions.ownerReason
 	if (snapshot.frozen || snapshot.importing || snapshot.forkTime !== 0n) reason = copy.inactive
-	else if (!items.every(item => compatible(item.leg))) reason ??= copy.batchQueue
+	else if (receiverQueued) reason ??= copy.receiverBatch
 	else if (items.length === 0) reason ??= copy.batchEmpty
 	else if (items.length === 1) reason ??= copy.batchAnother
 	else if (!maximumCost) reason ??= copy.batchGasRequired

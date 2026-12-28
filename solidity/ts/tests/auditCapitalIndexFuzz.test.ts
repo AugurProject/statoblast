@@ -19,7 +19,7 @@ import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 // `securityPoolCommitmentIndex.test.ts` already compares create, replace, observation and fee
 // credits with a naive live ledger over 80 steps. This extends that model to everything else
 // the index does: reduction requests, owner-targeted service, splits and
-// merges, unbacked removals, claims and liquidation clocks. Trees hold up to a few hundred leaves with
+// merges, free cuts, claims and liquidation clocks. Trees hold up to a few hundred leaves with
 // clustered, equal and full-width keys, prices and demand are arbitrary per call, and the
 // harness's structural validator runs after every step.
 // Long run: AUDIT_FUZZ_SEEDS=<n> AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=260 AUDIT_FUZZ_SHRINK=0 (skip shrinking) bun ./tooling/testing/bun-test.mts --timeout 3600000 solidity/ts/tests/auditCapitalIndexFuzz.test.ts
@@ -47,7 +47,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; released: boolean; repClaimed: boolean; boundary: number; feesRawCollateral: bigint; dust: bigint; paidRep: bigint; paidEth: bigint }
+type Position = { id: bigint; order: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; boundary: number; pinned: number; startThreshold: bigint; feesRawCollateral: bigint; dust: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -62,7 +62,7 @@ type Model = {
 }
 
 const find = (m: Model, id: bigint) => (id === 0n ? undefined : m.positions[Number(id) - 1])
-const inTree = (p: Position) => !p.released && p.k !== 0n
+const inTree = (p: Position) => p.k !== 0n
 const live = (m: Model) => m.positions.filter(inTree)
 // Only authentic health keys imply collateral-backed shortfalls. Deliberately
 // synthetic ordering keys retain all-or-nothing coverage in this harness.
@@ -84,35 +84,42 @@ const eligibleActive = (m: Model, price: bigint) => {
 	const requested = live(m).reduce((sum, p) => sum + (p.queued ? p.k - p.remaining : 0n), 0n)
 	return max(0n, eligible(m, price) - requested)
 }
-const isShort = (m: Model, p: Position) => (m.history.at(-1)?.price ?? 0n) > p.price
+const latestPrice = (m: Model) => m.history.at(-1)?.price ?? 0n
+const isShort = (m: Model, p: Position) => inTree(p) && latestPrice(m) > p.price
 const trigger = (m: Model, p: Position) => {
 	// Equal trigger and conservative prices in this harness. The latest price decides whether
 	// liquidation is open; scan from the last resolution instead of querying indexed history.
 	if (!isShort(m, p)) return -1
-	return m.history.findIndex((report, index) => index >= p.boundary && report.price > p.price)
+	if (p.pinned >= 0) return p.pinned
+	const threshold = p.startThreshold === 0n ? p.price : p.startThreshold
+	return m.history.findIndex((report, index) => index >= p.boundary && report.price > threshold)
 }
 const resolve = (m: Model, p: Position) => {
 	p.boundary = m.history.length
+	p.pinned = -1
+	p.startThreshold = 0n
 }
-const started = (m: Model, p: Position) => (inTree(p) ? (m.history[trigger(m, p)]?.time ?? 0n) : 0n)
+const started = (m: Model, p: Position) => m.history[trigger(m, p)]?.time ?? 0n
 const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
 const known = (m: Model, id: bigint) => {
 	const p = find(m, id)
 	if (p === undefined) throw new ModelRevert('Unknown commitment position')
 	return p
 }
-const reinsert = (p: Position) => {
-	if (p.remaining !== 0n && p.k <= p.remaining) {
+const reinsert = (m: Model, p: Position, previousPrice: bigint) => {
+	if (p.queued && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.queued = false
 	}
+	if (p.price >= latestPrice(m)) resolve(m, p)
+	else if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && latestPrice(m) > previousPrice) p.startThreshold = previousPrice
 }
 const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
 	const order = queued ? importedOrder || m.lastOrder + 1n : 0n
 	if (order > m.lastOrder) m.lastOrder = order
-	m.positions.push({ id, order, queued, rep, k, price, remaining, released: false, repClaimed: false, boundary: m.history.length, feesRawCollateral: 0n, dust: 0n, paidRep: 0n, paidEth: 0n })
+	m.positions.push({ id, order, queued, rep, k, price, remaining, boundary: m.history.length, pinned: -1, startThreshold: 0n, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -120,11 +127,34 @@ const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) =>
 	const p = known(m, id)
 	requireModel(inTree(p), 'Position is not live')
 	if (p.queued) requireModel(k <= p.k, 'Queued commitment cannot increase')
+	if (k === 0n) requireModel(rep === 0n, 'Uncommitted REP must leave index')
+	const previousPrice = p.price
 	p.rep = rep
 	p.k = k
 	p.price = price
-	if (k === 0n) requireModel(rep === 0n, 'Uncommitted REP must leave index')
-	reinsert(p)
+	reinsert(m, p, previousPrice)
+}
+/** Move commitment to a new position when `to` is zero, or to an active one. The source's open liquidation is pinned to its start. */
+const takeOver = (m: Model, op: { from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }, owned: boolean) => {
+	operational(m)
+	requireModel(op.from !== op.to, 'Same commitment position')
+	const source = known(m, op.from)
+	requireModel(op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
+	requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
+	const previousPrice = source.price
+	source.pinned = trigger(m, source)
+	source.rep -= op.rep
+	source.k -= op.k
+	source.price = op.oldPrice
+	reinsert(m, source, previousPrice)
+	if (op.to === 0n) {
+		requireModel(owned, 'Invalid commitment position')
+		create(m, false, op.rep, op.k, op.newPrice, 0n)
+		return
+	}
+	requireModel(find(m, op.to)?.queued !== true, 'Receiver reduction pending')
+	const receiver = known(m, op.to)
+	replace(m, op.to, receiver.rep + op.rep, receiver.k + op.k, op.newPrice)
 }
 /** Price after REP loses the 20% safety buffer. */
 const bufferedPrice = (price: bigint) => (price * 5n + 3n) / 4n
@@ -159,13 +189,11 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 	m.reducedCommitment += result.reduction
 	if (p.remaining === 0n) {
 		m.released += p.rep
-		p.released = true
-	} else {
-		// The harness keeps the health key, so a short position stays short on the same clock.
-		if (!isShort(m, p)) resolve(m, p)
-		p.k = p.remaining
-		reinsert(p)
+		p.rep = 0n
 	}
+	// The harness keeps the health key, so a short position stays short on the same clock.
+	p.k = p.remaining
+	reinsert(m, p, p.price)
 }
 
 const credit = (m: Model, eth: bigint) => {
@@ -192,11 +220,11 @@ const credit = (m: Model, eth: bigint) => {
 type Operation =
 	| { c: 'create'; rep: bigint; k: bigint; price: bigint }
 	| { c: 'updatePosition'; id: bigint; rep: bigint; k: bigint; price: bigint; recover: boolean }
-	| { c: 'request'; id: bigint; remaining: bigint; minimum: bigint }
+	| { c: 'request'; id: bigint; remaining: bigint }
 	| { c: 'tryExecuteReduction'; id: bigint; price: bigint; demand: bigint }
-	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint; minimum?: bigint }
-	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint; minimum?: bigint }
-	| { c: 'removeUnbacked'; id: bigint; price: bigint; multiplier: bigint; minimum: bigint; demand: bigint; target: bigint; ownerExit: boolean }
+	| { c: 'transferToNewPosition'; id: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
+	| { c: 'transfer'; from: bigint; to: bigint; rep: bigint; k: bigint; oldPrice: bigint; newPrice: bigint }
+	| { c: 'settleFreeCut'; id: bigint; demand: bigint; target: bigint }
 	| { c: 'observe'; first: bigint; second: bigint | undefined }
 	| { c: 'credit'; eth: bigint }
 	| { c: 'claim'; id: bigint }
@@ -219,7 +247,6 @@ const apply = (m: Model, op: Operation) => {
 			const p = find(m, op.id)
 			if (p === undefined || p.queued || !inTree(p)) throw new ModelRevert('Position is not active')
 			requireModel(op.remaining < p.k, 'Reduction must lower commitment')
-			requireModel(op.remaining === 0n || (op.remaining >= op.minimum && p.k - op.remaining >= op.minimum), 'Reduction below economic minimum')
 			p.queued = true
 			p.order = ++m.lastOrder
 			p.remaining = op.remaining
@@ -228,92 +255,18 @@ const apply = (m: Model, op: Operation) => {
 		case 'tryExecuteReduction':
 			tryExecuteReduction(m, op.price, op.demand, op.id)
 			return
-		case 'transferToNewPosition': {
-			operational(m)
-			const source = known(m, op.id)
-			requireModel(!source.released && op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
-			requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
-			const queued = source.queued
-			source.rep -= op.rep
-			source.k -= op.k
-			source.price = op.oldPrice
-			let transferred = 0n
-			if (source.remaining > source.k) {
-				transferred = source.remaining - source.k
-				source.remaining = source.k
-			}
-			reinsert(source)
-			create(m, queued, op.rep, op.k, op.newPrice, transferred < (op.minimum ?? 0n) ? 0n : transferred)
+		case 'transferToNewPosition':
+			takeOver(m, { from: op.id, to: 0n, rep: op.rep, k: op.k, oldPrice: op.oldPrice, newPrice: op.newPrice }, true)
 			return
-		}
-		case 'transfer': {
-			operational(m)
-			requireModel(op.from !== op.to, 'Same commitment position')
-			const source = known(m, op.from)
-			const receiver = known(m, op.to)
-			requireModel(!receiver.queued || source.queued, 'Receiver reduction differs')
-			requireModel(!source.released && inTree(receiver), 'Position is not live')
-			requireModel(op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
-			requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
-			source.rep -= op.rep
-			source.k -= op.k
-			source.price = op.oldPrice
-			if (receiver.queued) receiver.order = ++m.lastOrder
-			receiver.rep += op.rep
-			receiver.k += op.k
-			receiver.price = op.newPrice
-			if (source.remaining > source.k) {
-				const combined = receiver.remaining + source.remaining - source.k
-				if (receiver.queued && combined >= (op.minimum ?? 0n)) receiver.remaining = combined
-				source.remaining = source.k
-			}
-			reinsert(source)
-			reinsert(receiver)
-			resolve(m, receiver)
+		case 'transfer':
+			takeOver(m, op, false)
 			return
-		}
-		case 'removeUnbacked': {
-			operational(m)
+		case 'settleFreeCut': {
 			const p = find(m, op.id)
-			if (p === undefined || !inTree(p) || !(p.k > op.target)) throw new ModelRevert('Position is not live')
-			const short = isShort(m, p)
-			const report = m.history.at(-1)
-			const price = report?.price ?? 0n
-			const supported = (((p.rep * BPS) / op.multiplier) * WAD) / (short ? price : op.price)
-			if (supported >= p.k) {
-				resolve(m, p)
-				return
-			}
-			const total = live(m).reduce((sum, q) => sum + q.k, 0n)
-			const backed = eligible(m, price)
-			const available = max(0n, total - op.demand)
-			let spare = backed >= op.demand ? available : 0n
-			if (short) {
-				const missing = max(0n, p.k - (((p.rep * BPS) / INDEX_MULTIPLIER) * WAD) / price)
-				// Owners queue their requests during a shortage. Only the cut
-				// preceding a takeover can spend a share of the live spare.
-				if (backed >= op.demand) spare = missing
-				else if (!op.ownerExit && op.target === 0n) spare = (missing * available) / (total - backed)
-				if (op.ownerExit) spare = min(spare, max(0n, p.k - op.minimum))
-			}
-			if (short && !op.ownerExit && op.target === 0n && supported < op.minimum) requireModel(spare < p.k - supported, 'Backing already covers demand')
-			if ((op.ownerExit || op.target !== 0n) && p.k - supported < op.minimum) return
-			const reduction = p.k - supported
-			let removed = min(p.k - op.target, min(reduction, spare))
-			const takeover = !op.ownerExit && op.target === 0n
-			if (takeover && (p.rep !== 0n || removed !== p.k)) removed = min(removed, max(0n, p.k - op.minimum))
-			else if (removed < op.minimum && removed !== reduction) removed = 0n
-			const rest = p.k - op.target - removed
-			if (!takeover && !op.ownerExit && rest !== 0n && rest < op.minimum) {
-				removed = removed >= op.minimum + (op.minimum - rest) ? removed - (op.minimum - rest) : 0n
-			}
-			if (!takeover && p.rep !== 0n && removed === p.k) removed = 0n
-			const remaining = p.k - removed
-			if (removed !== 0n) {
-				if (remaining === 0n) replace(m, p.id, 0n, 0n, 0n)
-				else replace(m, p.id, p.rep, remaining, (((p.rep * BPS) / op.multiplier) * WAD) / remaining)
-			}
-			if (removed !== 0n && remaining <= supported) resolve(m, p)
+			if (p === undefined || !isShort(m, p) || eligible(m, latestPrice(m)) < op.demand) return
+			const units = (p.rep * BPS) / INDEX_MULTIPLIER
+			const remaining = max((units * WAD) / latestPrice(m), max(op.target, INDEX_MINIMUM))
+			if (remaining < p.k) replace(m, p.id, p.rep, remaining, (units * WAD) / remaining)
 			return
 		}
 		case 'observe':
@@ -325,16 +278,11 @@ const apply = (m: Model, op: Operation) => {
 		case 'credit':
 			credit(m, op.eth)
 			return
-		case 'claim': {
+		case 'claim':
 			operational(m)
-			const p = known(m, op.id)
-			if (p.released && !p.repClaimed) {
-				p.repClaimed = true
-				p.paidRep += p.rep
-			}
+			known(m, op.id)
 			// Paid fees are read back from the chain; the model keeps the lifetime total.
 			return
-		}
 		case 'beginImports':
 			requireModel(!m.imported && m.positions.length === 0, 'Commitment imports already started')
 			m.imported = true
@@ -355,7 +303,6 @@ const apply = (m: Model, op: Operation) => {
 }
 
 const REVERTS = [
-	'Backing already covers demand',
 	'Unknown commitment position',
 	'Position is not live',
 	'Queued commitment cannot increase',
@@ -363,11 +310,10 @@ const REVERTS = [
 	'Invalid commitment position',
 	'Position is not active',
 	'Reduction must lower commitment',
-	'Reduction below economic minimum',
 	'Invalid commitment transfer',
 	'Residual REP has no commitment',
 	'Same commitment position',
-	'Receiver reduction differs',
+	'Receiver reduction pending',
 	'Commitment imports are open',
 	'Commitment imports are sealed',
 	'Commitment imports already started',
@@ -447,9 +393,9 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 	}
 	if (roll < 50) {
 		const p = active.length === 0 || random.chance(0.08) ? find(m, liveId()) : random.pick(active)
-		if (p === undefined) return { c: 'request', id: anyId(), remaining: 0n, minimum: 1n }
+		if (p === undefined) return { c: 'request', id: anyId(), remaining: 0n }
 		const partial = random.chance(0.5)
-		return { c: 'request', id: p.id, remaining: partial ? (p.k * BigInt(random.int(1001))) / 1000n : 0n, minimum: random.pick([1n, 1n, 1n, 2n, 10n]) }
+		return { c: 'request', id: p.id, remaining: partial ? (p.k * BigInt(random.int(1001))) / 1000n : 0n }
 	}
 	if (roll < 64) {
 		const capacityAt = min(price(), MAX_UINT / 2n)
@@ -464,29 +410,25 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 		const partial = (k: bigint) => (random.chance(0.05) ? k + 1n : (k * BigInt(1 + random.int(1000))) / 1000n)
 		const k = random.chance(0.3) ? p.k : partial(p.k)
 		const rep = k === p.k && random.chance(0.9) ? p.rep : (p.rep * BigInt(random.int(1001))) / 1000n
-		return { c: 'transferToNewPosition', id: p.id, rep, k, oldPrice: price(), newPrice: price(), minimum: random.pick([1n, k / 2n, k]) }
+		return { c: 'transferToNewPosition', id: p.id, rep, k, oldPrice: price(), newPrice: price() }
 	}
 	if (roll < 80) {
 		const source = find(m, liveId())
 		if (source === undefined) return { c: 'transfer', from: anyId(), to: anyId(), rep: 0n, k: 1n, oldPrice: 0n, newPrice: 0n }
-		const peers = alive.filter(p => p.queued === source.queued && p.id !== source.id)
+		const peers = alive.filter(p => !p.queued && p.id !== source.id)
 		const receiver = peers.length !== 0 && random.chance(0.9) ? random.pick(peers).id : liveId()
 		const k = random.chance(0.3) ? source.k : (source.k * BigInt(1 + random.int(1000))) / 1000n
 		const rep = k === source.k && random.chance(0.9) ? source.rep : (source.rep * BigInt(random.int(1001))) / 1000n
-		return { c: 'transfer', from: source.id, to: receiver, rep, k, oldPrice: price(), newPrice: price(), minimum: random.pick([1n, k / 2n, k]) }
+		return { c: 'transfer', from: source.id, to: receiver, rep, k, oldPrice: price(), newPrice: price() }
 	}
 	if (roll < 84) {
 		const p = find(m, liveId())
-		const total = alive.reduce((sum, q) => sum + q.k, 0n)
+		const healthy = eligible(m, latestPrice(m))
 		return {
-			c: 'removeUnbacked',
+			c: 'settleFreeCut',
 			id: p === undefined ? anyId() : p.id,
-			price: WAD * BigInt(1 + random.int(12)),
-			multiplier: random.pick([10_000n, 10_500n, 20_000n]),
-			minimum: random.pick([1n, 2n, 5n]),
-			demand: (total * BigInt(random.int(1100))) / 1000n,
+			demand: random.pick([0n, healthy, healthy + 1n, (healthy * BigInt(random.int(1001))) / 1000n]),
 			target: p === undefined || random.chance(0.6) ? 0n : (p.k * BigInt(random.int(1001))) / 1000n,
-			ownerExit: random.chance(0.3),
 		}
 	}
 	if (roll < 90) return { c: 'observe', first: price(), second: random.chance(0.25) ? price() : undefined }
@@ -567,15 +509,15 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 				case 'updatePosition':
 					return encodeFunctionData({ abi, functionName: op.recover ? 'recover' : 'updatePosition', args: [op.id, op.rep, op.k, op.price] })
 				case 'request':
-					return encodeFunctionData({ abi, functionName: 'requestWithMinimum', args: [op.id, op.remaining, op.minimum] })
+					return encodeFunctionData({ abi, functionName: 'requestPartial', args: [op.id, op.remaining] })
 				case 'tryExecuteReduction':
 					return encodeFunctionData({ abi, functionName: 'tryExecutePositionReduction', args: [op.id, op.price, op.demand] })
 				case 'transferToNewPosition':
-					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice, op.minimum ?? 0n] })
+					return encodeFunctionData({ abi, functionName: 'transferToNewPosition', args: [op.id, owner, op.rep, op.k, op.oldPrice, op.newPrice] })
 				case 'transfer':
-					return encodeFunctionData({ abi, functionName: 'transferToExistingPosition', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice, op.minimum ?? 0n] })
-				case 'removeUnbacked':
-					return encodeFunctionData({ abi, functionName: 'removeUnbackedCommitment', args: [op.id, op.price, op.multiplier, op.minimum, op.demand, op.target, op.ownerExit] })
+					return encodeFunctionData({ abi, functionName: 'transferToExistingPosition', args: [op.from, op.to, op.rep, op.k, op.oldPrice, op.newPrice] })
+				case 'settleFreeCut':
+					return encodeFunctionData({ abi, functionName: 'settleFreeCut', args: [op.id, op.demand, op.target] })
 				case 'observe':
 					return op.second === undefined ? encodeFunctionData({ abi, functionName: 'recordObservation', args: [op.first] }) : encodeFunctionData({ abi, functionName: 'recordObservationTwice', args: [op.first, op.second] })
 				case 'credit':
@@ -750,12 +692,10 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					const tag = `POSITION[${p.id}]`
 					check(`${tag}.rep`, account.rep, inTree(p) ? p.rep : 0n)
 					check(`${tag}.commitment`, account.commitment, inTree(p) ? p.k : 0n)
-					check(`${tag}.released`, account.releasedRep, p.released && !p.repClaimed ? p.rep : 0n)
 					check(`${tag}.price`, account.maxHealthyPrice, p.price)
 					check(`${tag}.remaining`, account.targetCommitment, p.remaining)
 					if (inTree(p)) check(`${tag}.queued`, account.queued, p.queued)
 					check(`LIQUIDATION[${p.id}]`, snapshot.started, started(m, p))
-					check(`${tag}.paidRep`, snapshot.paidRep, p.paidRep)
 					if (!within(paidEth + account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.eth[${p.id}]: actual ${paidEth + account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
 					feesEth += paidEth + account.feesRawCollateral
 				}
@@ -793,7 +733,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const trace: Operation[] = [
 			{ c: 'create', rep: 2n, k: 10n, price: WAD / 10n },
 			{ c: 'create', rep: 1n, k: 10n, price: 0n },
-			{ c: 'request', id: 2n, remaining: 0n, minimum: 1n },
+			{ c: 'request', id: 2n, remaining: 0n },
 			{ c: 'observe', first: WAD, second: undefined },
 			{ c: 'credit', eth: 10n },
 		]
@@ -825,7 +765,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const trace: Operation[] = [
 			{ c: 'create', rep: 105n, k: 100n, price: WAD },
 			{ c: 'observe', first: price, second: undefined },
-			{ c: 'removeUnbacked', id: 1n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 0n, target: 0n, ownerExit: false },
+			{ c: 'settleFreeCut', id: 1n, demand: 0n, target: 0n },
 		]
 		const outcome = await run(3, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
@@ -863,31 +803,52 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 			const id = BigInt(i + 1)
 			const rep = 500n + BigInt(random.int(500))
 			const k = 500n + BigInt(random.int(500))
-			trace.push({ c: 'observe', first: WAD / 4n, second: WAD * BigInt(1 + random.int(6)) }, { c: 'credit', eth: WAD }, { c: 'updatePosition', id, rep, k, price: (((rep * BPS) / INDEX_MULTIPLIER) * WAD) / k, recover: true }, { c: 'request', id, remaining: k / 2n, minimum: 1n }, { c: 'claim', id })
+			trace.push({ c: 'observe', first: WAD / 4n, second: WAD * BigInt(1 + random.int(6)) }, { c: 'credit', eth: WAD }, { c: 'updatePosition', id, rep, k, price: (((rep * BPS) / INDEX_MULTIPLIER) * WAD) / k, recover: true }, { c: 'request', id, remaining: k / 2n }, { c: 'claim', id })
 		}
 		const outcome = await run(535, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test('a live shortage queues voluntary reductions and limits the takeover cut to its current fraction', async () => {
+	test('a live shortage queues an owner reduction instead of cutting it', async () => {
 		baseline = ''
 		const price = 2n * WAD
 		const trace: Operation[] = [
 			{ c: 'create', rep: 105n, k: 100n, price: WAD },
 			{ c: 'create', rep: 105n, k: 100n, price: WAD },
 			{ c: 'observe', first: price, second: undefined },
-			{ c: 'removeUnbacked', id: 1n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 60n, ownerExit: false },
-			{ c: 'request', id: 1n, remaining: 60n, minimum: INDEX_MINIMUM },
-			{ c: 'removeUnbacked', id: 2n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 0n, ownerExit: true },
-			{ c: 'observe', first: price, second: undefined },
-			{ c: 'removeUnbacked', id: 2n, price, multiplier: INDEX_MULTIPLIER, minimum: INDEX_MINIMUM, demand: 150n, target: 0n, ownerExit: false },
+			{ c: 'settleFreeCut', id: 1n, demand: 150n, target: 60n },
+			{ c: 'request', id: 1n, remaining: 60n },
 		]
 		const outcome = await run(19, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 		const { snapshots } = await read(2, [price], [])
 		expect(snapshots[0]?.account).toMatchObject({ commitment: 100n, targetCommitment: 60n })
-		// 50 available units, 101 unsupported including the rounding bound.
-		expect(snapshots[1]?.account).toMatchObject({ commitment: 100n - (50n * 50n) / 101n, rep: 105n })
+	})
+
+	test('partial repairs keep the liquidation start', async () => {
+		baseline = ''
+		const trace: Operation[] = [
+			{ c: 'create', rep: 105n, k: 100n, price: WAD },
+			{ c: 'observe', first: 4n * WAD, second: undefined },
+			{ c: 'updatePosition', id: 1n, rep: 210n, k: 100n, price: 2n * WAD, recover: false },
+			{ c: 'observe', first: 5n * WAD, second: undefined },
+			{ c: 'updatePosition', id: 1n, rep: 315n, k: 100n, price: 3n * WAD, recover: false },
+		]
+		expect((await run(1, trace.length, trace)).failure).toBeUndefined()
+		// The first report started the liquidation and still does after two deposits.
+		expect((await read(1, [WAD], [])).snapshots[0]?.started).toBe(genesis + 2n)
+	})
+
+	test('a repair that reaches full backing ends the liquidation', async () => {
+		baseline = ''
+		const repaired: Operation[] = [
+			{ c: 'create', rep: 105n, k: 100n, price: WAD },
+			{ c: 'observe', first: 5n * WAD, second: undefined },
+			{ c: 'updatePosition', id: 1n, rep: 315n, k: 100n, price: 3n * WAD, recover: false },
+			{ c: 'updatePosition', id: 1n, rep: 525n, k: 100n, price: 5n * WAD, recover: false },
+		]
+		expect((await run(1, repaired.length, repaired)).failure).toBeUndefined()
+		expect((await read(1, [WAD], [])).snapshots[0]?.started).toBe(0n)
 	})
 
 	test('#1255 transfers into active capital discard acquired reduction requests in the reference model', async () => {
@@ -895,10 +856,10 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const trace: Operation[] = [
 			{ c: 'create', rep: 100n, k: 10n, price: 10n },
 			{ c: 'create', rep: 100n, k: 10n, price: 10n },
-			{ c: 'request', id: 1n, remaining: 4n, minimum: 1n },
+			{ c: 'request', id: 1n, remaining: 4n },
 			{ c: 'transfer', from: 1n, to: 2n, rep: 70n, k: 7n, oldPrice: 10n, newPrice: 10n },
 			{ c: 'create', rep: 100n, k: 10n, price: 10n },
-			{ c: 'request', id: 3n, remaining: 3n, minimum: 1n },
+			{ c: 'request', id: 3n, remaining: 3n },
 			{ c: 'transfer', from: 3n, to: 2n, rep: 20n, k: 2n, oldPrice: 10n, newPrice: 10n },
 			{ c: 'transfer', from: 2n, to: 3n, rep: 10n, k: 1n, oldPrice: 10n, newPrice: 10n },
 			{ c: 'transfer', from: 3n, to: 2n, rep: 80n, k: 8n, oldPrice: 10n, newPrice: 10n },
@@ -907,30 +868,18 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 	})
 
-	test('#1463 a takeover cut leaves the minimum commitment and keeps the pledged REP (seed 120000)', async () => {
+	test('#1463 a free cut leaves the minimum commitment and keeps the pledged REP', async () => {
 		baseline = ''
 		const trace: Operation[] = [
-			{ c: 'create', rep: 138n, k: 34n, price: 1n },
-			{ c: 'updatePosition', id: 1n, rep: 10n, k: 10n, price: 8n, recover: false },
-			{ c: 'create', rep: 573773600000000001n, k: 71721700000000000n, price: 11n },
-			{ c: 'removeUnbacked', id: 1n, price: 5n * WAD, multiplier: 20_000n, minimum: 5n, demand: 2853080884168020n, target: 0n, ownerExit: false },
+			{ c: 'create', rep: 10n, k: 100n, price: (9n * WAD) / 100n },
+			{ c: 'create', rep: 1050n * WAD, k: 100n, price: 10n * WAD * WAD },
+			{ c: 'observe', first: 20n * WAD, second: undefined },
+			{ c: 'settleFreeCut', id: 1n, demand: 100n, target: 0n },
 		]
 		const outcome = await run(1, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 		const { snapshots } = await read(2, [WAD], [])
-		expect(snapshots[0]?.account).toMatchObject({ commitment: 5n, rep: 10n })
-	})
-
-	test('#1463 an owner exit with a sub-minimum deficit keeps its commitment', async () => {
-		baseline = ''
-		// Supported commitment is 9 of 10; the deficit of 1 is below the minimum of 2 and spare would allow a cut.
-		const trace: Operation[] = [
-			{ c: 'create', rep: 18n * WAD, k: 10n, price: 2n * WAD },
-			{ c: 'create', rep: 1000n * WAD, k: 100n, price: 2n * WAD },
-			{ c: 'removeUnbacked', id: 1n, price: 2n * 10n ** 36n, multiplier: 10_000n, minimum: 2n, demand: 0n, target: 0n, ownerExit: true },
-		]
-		const outcome = await run(1, trace.length, trace)
-		expect(outcome.failure).toBeUndefined()
+		expect(snapshots[0]?.account).toMatchObject({ commitment: INDEX_MINIMUM, rep: 10n })
 	})
 
 	test.each(auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {

@@ -32,12 +32,12 @@ export const notEligible = 'Choose another owner’s position in liquidation.'
 export const review = 'Take on the commitment and pledge the required backing. You earn future fees and the takeover reward stays pledged. The owner keeps their existing earnings.'
 export const notStarted = 'Not started'
 export const wholeCommitmentRequired = 'Take over the whole commitment. A smaller amount would leave less than the security pool minimum.'
-export const minimumBlocked = 'The security pool covers demand. Reducing this commitment would leave less than the minimum. Only the owner can queue an exit.'
+export const minimumBlocked = 'The security pool covers demand, so no takeover is needed. This position backs less than the minimum commitment, so it stays in liquidation even after its owner removes the unbacked part.'
 export const additionalBacking = 'This position needs more backing or free capacity before its commitment can be reduced.'
 export const receiverMinimum = 'Your resulting commitment would be below the security pool minimum.'
 
 export const receiverMissing = 'Your position state is unavailable. Refresh the security pool.'
-export const receiverBatch = 'Your position has a queued reduction, so it can only take over positions that are also queued.'
+export const receiverBatch = 'Your position has a queued reduction. It must complete before you can take over another position.'
 export const receiverOwnRepLimit = 'Your own REP limit is too low. Raise it, or take over less.'
 export const receiverCollateral = 'Deposit more REP before taking over this commitment.'
 export const receiverPrincipalBound = 'The resulting pledged REP exceeds your limit.'
@@ -82,7 +82,6 @@ export const afterTakeover = 'Your position after takeover'
 export const formatTargetPosition = (id: string) => `Take over position #${id}`
 export const formatRepNeeded = (target: string) => `REP needed for ${target} health`
 export const noDepositNeeded = 'No deposit needed.'
-export const receiverLiquidating = 'A liquidating position cannot receive a takeover.'
 
 export const batchTitle = 'Takeover batch'
 export const batchHint = 'Add up to eight positions. Each limit applies to your total position after that step. If any step fails, the whole transaction reverts.'
@@ -105,7 +104,6 @@ export const batchRemove = (id: bigint) => `Remove #${id}`
 export const batchStep = (id: bigint) => `Position #${id}`
 export const batchTerms = (amount: string, reward: string) => `Up to ${amount} for at least ${reward} pledged REP`
 export const batchCaps = (own: string, principal: string, total: string) => `Limits after this step · ${own} own REP added · ${principal} REP pledged · ${total} committed`
-export const batchQueue = 'A queued position can only take over positions that are also queued. Remove the others or submit them separately.'
 export const batchFeeChanged = 'The network fee increased. Review the batch again for a current estimate.'
 export const batchGasLimit = (gas: bigint, price: string, cost: string) => `${cost} ETH · ${gas} gas at ${price} ETH per unit`
 export const batchSelect = 'Open an eligible position and enter its takeover limits above.'

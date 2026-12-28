@@ -27,7 +27,7 @@ export async function expectCheckpointedBurn(client: ReadClient, calls: string[]
 	// Allow only that exact call, and no extra calls during the burn.
 	const apply = call(capital, 'applySettlement(uint256,uint256)')
 	const commitmentIndex = await client.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'commitmentIndex' })
-	const allocate = call(commitmentIndex, 'creditProportionalFees(uint256,uint256)')
+	const allocate = call(commitmentIndex, 'creditProportionalFees(uint256)')
 	const checkpoint = calls[index - 1] === allocate ? [apply, allocate] : [apply]
 	expect(calls.slice(index - checkpoint.length, index + 2)).toEqual([...checkpoint, burn, call(settlement, 'redeemQuestionSettlement(address,uint256)')])
 }

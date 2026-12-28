@@ -219,7 +219,6 @@ describe('Statoblast: production bounded takeover gas', () => {
 							maximumOwnerCommitment: source.commitment,
 							expectedTargetHealthFactorBps: owner.targetHealthFactorBps,
 							expectedAcceptedPriceEpoch: epoch,
-							expectedSourceQueued: source.queued,
 							liquidationEpoch: await liquidationEpochOf(buyer, fixture.capital.address, id),
 						},
 					],
@@ -232,7 +231,6 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const used = (await buyer.waitForTransactionReceipt({ hash })).gasUsed
 				expect(estimate).toBeGreaterThan(used)
 				// A mature full fill closes the source and inserts a funded receiver.
-				// The bound also includes allocating the receiver’s immutable FIFO request across at most 65 sum slots.
 				expect(estimate).toBeLessThan(5_500_000n)
 				expect((await fixture.position(id)).rep).toBe(0n)
 				expect((await fixture.position(id)).commitment).toBe(0n)
@@ -242,7 +240,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const required = await buyer.readContract({ ...fixture.capital, functionName: 'requiredRep', args: [source.commitment, 10_000n] })
 				const cap = 2n * (required - source.rep)
 				const reward = cap < source.rep ? cap : source.rep
-				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + reward, queued: source.queued })
+				expect(repaired).toMatchObject({ owner: buyer.account.address, rep: owner.freeAttoRep + reward, queued: false })
 				const previous = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [source.owner] })
 				expect(previous.freeAttoRep).toBe(source.rep - reward)
 				expect(repaired.commitment + (await fixture.position(id)).commitment).toBe(source.commitment)

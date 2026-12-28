@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; order: bigint; released: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -89,7 +89,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					const entry = entries[i]
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
-					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, feesRawCollateral: entry.eth })
+					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, feesRawCollateral: entry.eth })
 					if (entry.commitment !== 0n) expect(state).toMatchObject({ queued: entry.queued, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
@@ -97,7 +97,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				const net = sum(healthy(), entry => entry.commitment) - sum(queued(), entry => entry.commitment - entry.remaining)
 				const retained = net > 0n ? net : 0n
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
-				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
+				expect(sum(entries, entry => entry.rep + entry.released)).toBe(principal)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(sum(entries, entry => entry.released))
 				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)
 				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(unassigned)
 				await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
@@ -112,7 +113,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, order: 0n, released: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = step % 30 === 1 ? 1n : random(12n) + 1n
@@ -191,15 +192,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						if (entry === undefined) throw new Error('Claim owner absent')
 						trace.push(`${step}:claim(${entry.id})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'claim', args: [entry.id] }))
-						entry.paid += entry.released
-						entry.released = 0n
 						entry.paidEth += entry.eth
 						entry.eth = 0n
-						for (const [functionName, expected] of [
-							['paidRep', entry.paid],
-							['paidFeesRawCollateral', entry.paidEth],
-						] as const)
-							expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName, args: [entry.id] })).toBe(expected)
+						expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [entry.id] })).toBe(entry.paidEth)
 					}
 					await check()
 				}

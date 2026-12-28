@@ -6,7 +6,7 @@ export async function securityPoolReceiptIntent(action: 'claimEarnings' | 'takeO
 	const account = privateKeyToAccount(`0x${'01'.repeat(32)}`)
 	if (account.signTransaction === undefined) throw new Error('Test signer unavailable')
 	const to = getAddress('0x0000000000000000000000000000000000000010')
-	const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 25n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 2n, expectedSourceQueued: false, liquidationEpoch: 1n }
+	const bounds = { maximumOwnerPrincipal: 100n, maximumOwnerCommitment: 25n, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 2n, liquidationEpoch: 1n }
 	const encode = () => {
 		if (action === 'claimEarnings') return encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: action, args: [account.address] })
 		if (action === 'takeOverBatch') return encodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, functionName: action, args: [[1n, 2n].map(positionId => ({ positionId, request: { commitment: 10n, minimumReward: 1n, maximumOwnAttoRep: 5n, bounds } }))] })

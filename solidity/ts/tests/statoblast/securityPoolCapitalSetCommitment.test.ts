@@ -108,7 +108,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.targetCommitment).toBe(20n * E)
 	})
 
-	test('without enough spare, a removal never leaves a partial queued reduction below the economic minimum', async () => {
+	test('without enough spare, a removal stops at the backed commitment and queues a small rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(150n * E)
@@ -116,10 +116,9 @@ describe('Statoblast: owner-set capital commitment', () => {
 		const target = 50n * E - MINIMUM / 2n
 		await setCommitment(alice, target)
 		const account = await position(id)
-		// Spare covers only the deficit, so the cut stops early and the queued rest is exactly the minimum.
-		expect(account.commitment).toBe(target + MINIMUM)
+		// Spare covers only the deficit, so the backed rest waits, however small.
+		expect(account.commitment).toBe(50n * E)
 		expect(account.targetCommitment).toBe(target)
-		await expect(setCommitment(carol, 100n * E - MINIMUM / 2n)).rejects.toThrow('Reduction below economic minimum')
 	})
 
 	test('an owner’s reduction completes at once during liquidation when spare covers it, even below the backed commitment', async () => {
@@ -130,19 +129,19 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await price(2n * E)
 		const target = 50n * E - MINIMUM / 2n
 		await setCommitment(alice, target)
-		// The cut stops a minimum above the target, and the queued rest then executes in the same transaction.
+		// The cut stops at the backed commitment, and the queued rest then executes in the same transaction.
 		expect(await position(id)).toMatchObject({ commitment: target, targetCommitment: 0n, queued: false, rep: 105n * E })
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('a stale price queues the whole reduction without removing anything', async () => {
+	test('a stale price still allows the free cut and queues the backed rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
-		await demand(100n * E)
+		await demand(40n * E)
 		await price(2n * E, 100)
 		await getAnvilWindowEthereum().advanceTime(101n)
 		await setCommitment(alice, 20n * E)
 		const account = await position(id)
-		expect(account.commitment).toBe(100n * E)
+		expect(account.commitment).toBe(50n * E)
 		expect(account.targetCommitment).toBe(20n * E)
 		expect(account.queued).toBe(true)
 	})
@@ -165,12 +164,12 @@ describe('Statoblast: owner-set capital commitment', () => {
 	const queueUnderwaterRequest = async (target: bigint) => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
-		await demand(150n * E)
-		await price(2n * E, 100)
-		await getAnvilWindowEthereum().advanceTime(101n)
+		// The shortage allows no free cut, so the whole reduction queues.
+		await demand(200n * E)
+		await price(2n * E)
 		await setCommitment(alice, target)
 		expect((await position(id)).commitment).toBe(100n * E)
-		await price(2n * E)
+		await demand(150n * E)
 		return id
 	}
 

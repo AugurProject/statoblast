@@ -93,7 +93,6 @@ export async function executeSecurityPoolTakeover(
 			maximumOwnerCommitment: plan.maximumOwnerCommitment,
 			expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
 			expectedAcceptedPriceEpoch,
-			expectedSourceQueued: plan.expectedSourceQueued,
 			liquidationEpoch: plan.liquidationEpoch,
 		}
 		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: securityPoolTakeoverRewardFloor(plan.minimumTakeoverReward), maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }
@@ -126,13 +125,12 @@ export async function executeSecurityPoolTakeover(
 	)
 }
 
-/** Revalidate funding, exposure and queue consent after each prerequisite. */
+/** Revalidate funding and exposure after each prerequisite. */
 export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeover, current: SecurityPoolTakeover, action: 'approval' | 'principal' | 'takeover') {
 	if (original.liquidationEpoch !== current.liquidationEpoch) throw new SecurityPoolOpportunityExpired('Security pool liquidation start changed before submission')
 	if (original.expectedTotalCommitment !== current.expectedTotalCommitment || original.expectedDemand !== current.expectedDemand) throw new SecurityPoolOpportunityExpired('Security pool spare commitment changed before submission')
 	const commitmentCovered = original.requestedCommitment !== undefined && current.commitment >= original.commitment && current.commitment <= original.requestedCommitment
-	if ((!commitmentCovered && original.commitment !== current.commitment) || original.expectedSourceQueued !== current.expectedSourceQueued || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment)
-		throw new SecurityPoolOpportunityExpired('Security pool exposure or reduction queue changed before submission')
+	if ((!commitmentCovered && original.commitment !== current.commitment) || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment) throw new SecurityPoolOpportunityExpired('Security pool exposure changed before submission')
 	if ((action === 'approval' || action === 'principal') && original.ownFunding !== current.ownFunding) throw new SecurityPoolOpportunityExpired('Security pool funding requirement changed before submission')
 	if (action === 'takeover' && (current.ownFunding !== 0n || current.minimumTakeoverReward < securityPoolTakeoverRewardFloor(original.minimumTakeoverReward) || current.maximumOwnAttoRep > original.maximumOwnAttoRep)) throw new SecurityPoolOpportunityExpired('Security pool takeover terms changed before submission')
 }

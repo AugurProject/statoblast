@@ -30,7 +30,6 @@ function operationBatch(intent: {
 	maximumOwnerPrincipal: bigint
 	maximumOwnerCommitment: bigint
 	expectedTargetHealthFactorBps: bigint
-	expectedSourceQueued: boolean
 	liquidationEpoch: bigint
 	minimumPrice: bigint
 	maximumPrice: bigint
@@ -41,7 +40,6 @@ function operationBatch(intent: {
 		maximumOwnerCommitment: intent.maximumOwnerCommitment,
 		expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
 		expectedAcceptedPriceEpoch: 0n,
-		expectedSourceQueued: intent.expectedSourceQueued,
 		liquidationEpoch: intent.liquidationEpoch,
 	}
 	const data =
@@ -82,7 +80,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 				maximumOwnerPrincipal: 4_000n * unit,
 				maximumOwnerCommitment: 100n * unit,
 				expectedTargetHealthFactorBps: 10_000n,
-				expectedSourceQueued: false,
 				liquidationEpoch: await liquidationEpochOf(sponsor, fixture.underwriterLedger, owner.positionId),
 				minimumPrice: 4n * unit,
 				maximumPrice: 4n * unit,
@@ -162,7 +159,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(terms[6]).toBeGreaterThan(0n)
 	})
 
-	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'queue', 'health target'] as const) {
+	for (const failure of ['expiry', 'price', 'takeover reward', 'funding', 'health target'] as const) {
 		test(`a failed ${failure} bound preserves accepted price and both owners' funds`, async () => {
 			const { sponsor, feed, intent } = await prepare()
 			if (failure === 'expiry') {
@@ -172,7 +169,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			if (failure === 'price') intent.maximumPrice--
 			if (failure === 'takeover reward') intent.minimumTakeoverReward = 1_000n * unit
 			if (failure === 'funding') intent.maximumOwnAttoRep = 0n
-			if (failure === 'queue') intent.expectedSourceQueued = true
 			if (failure === 'health target') intent.expectedTargetHealthFactorBps = 12_000n
 			// Expiry and price must be valid at submission, then become invalid before acceptance.
 			if (failure === 'price') intent.minimumPrice = 0n
@@ -200,7 +196,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnerCommitment: intent.maximumOwnerCommitment,
 			expectedTargetHealthFactorBps: intent.expectedTargetHealthFactorBps,
 			expectedAcceptedPriceEpoch: 0n,
-			expectedSourceQueued: intent.expectedSourceQueued,
 			liquidationEpoch: intent.liquidationEpoch,
 		}
 		const args = [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, bounds] as const
@@ -261,7 +256,6 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			maximumOwnerPrincipal: 20_000n * unit,
 			maximumOwnerCommitment: 10n * unit,
 			expectedTargetHealthFactorBps: 10_000n,
-			expectedSourceQueued: false,
 			liquidationEpoch: await liquidationEpochOf(sponsor, ledger.address, await sponsor.readContract({ ...ledger, functionName: 'unclaimedAuctionPosition' }).then(position => position[1])),
 			minimumPrice: 5n * unit,
 			maximumPrice: 5n * unit,

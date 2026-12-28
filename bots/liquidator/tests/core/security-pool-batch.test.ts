@@ -248,27 +248,19 @@ test.each(['gas', 'simulation'])('a batch declined during %s preflight leaves si
 	expect(state.pendingTransactions).toHaveLength(0)
 })
 
-test('queued targets require an existing receiver, and a queued receiver accepts only queued targets', () => {
+test('a new or active receiver takes over queued targets, and a queued receiver takes over none', () => {
 	const { observation, snapshot, plan } = fixture()
-	const [first, second] = observation.positions
-	if (first === undefined || second === undefined) throw new Error('Missing fixture')
-	first.queued = true
-	second.queued = true
-	first.targetCommitment = second.targetCommitment = 10n * unit
-	// A new receiver would join a queue on the first leg. Keep both out.
-	expect(plan()).toBeUndefined()
-	const receiver = { id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: 100n * unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
+	for (const position of observation.positions) Object.assign(position, { queued: true, targetCommitment: 10n * unit })
+	expect(plan()?.legs).toHaveLength(2)
+	const receiver = { id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: 100n * unit, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
 	snapshot.ownerAccount.positionId = receiver.id
 	snapshot.ownerAccount.freeAttoRep = 0n
 	snapshot.ownerCommitmentRawCollateral = receiver.commitment
 	snapshot.positions = [receiver]
 	snapshot.totalCommitmentRawCollateral += receiver.commitment
 	snapshot.demandRawCollateral += receiver.commitment
-	expect(plan()?.legs.map(leg => leg.expectedSourceQueued)).toEqual([true, true])
+	expect(plan()?.legs).toHaveLength(2)
 	receiver.queued = true
-	expect(plan()?.legs.map(leg => leg.expectedSourceQueued)).toEqual([true, true])
-	second.queued = false
-	second.targetCommitment = 0n
 	expect(plan()).toBeUndefined()
 })
 
@@ -282,7 +274,7 @@ function smallPositions() {
 	snapshot.ownerAccount.freeAttoRep = 0n
 	snapshot.ownerCommitmentRawCollateral = unit
 	snapshot.ownerPrincipalAttoRep = (45n * unit) / 10n
-	snapshot.positions = [{ id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: snapshot.ownerPrincipalAttoRep, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
+	snapshot.positions = [{ id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: snapshot.ownerPrincipalAttoRep, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
 	snapshot.totalCommitmentRawCollateral = 5n * unit
 	snapshot.healthyCommitmentRawCollateral = 4n * unit
 	snapshot.demandRawCollateral = (46n * unit) / 10n

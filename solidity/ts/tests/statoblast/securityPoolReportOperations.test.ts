@@ -185,7 +185,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
 		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
-		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
+		expect(await owner.readContract({ ...capital(), functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
 	test.each([false, true])('#1248 recovery retries fresh callbacks and retires stale ones (stale: %s)', async stale => {
@@ -247,7 +247,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 			data: encodeFunctionData({
 				abi: capitalArtifact.abi,
 				functionName: 'takeOverWithBounds',
-				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, expectedSourceQueued: false, liquidationEpoch: epochs[index] ?? 0n }],
+				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, liquidationEpoch: epochs[index] ?? 0n }],
 			}),
 		}))
 		return { context, third, operations }

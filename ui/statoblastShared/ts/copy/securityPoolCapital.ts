@@ -39,7 +39,7 @@ export const commitmentShortfall = (amount: string) => `Add ${amount} to back th
 export const reductionLiquidationRisk = 'Any commitment awaiting release stays active and can be liquidated.'
 const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
 export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
-export const smallCommitmentRisk = 'Below twice the minimum commitment, a small reduction may have to wait in the queue. A severe shortage can still put your entire REP pledge at risk.'
+export const smallCommitmentRisk = 'Below twice the minimum commitment, removing unbacked commitment may not be enough to end liquidation. A severe shortage can still put your entire REP pledge at risk.'
 export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
 export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
 export const afterReduction = 'After reduction'
@@ -87,8 +87,6 @@ export const reductionWithImmediateRemoval = (covered: string, keepsCoveredCommi
 	if (keepsCoveredCommitment) return `${coverage} The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.`
 	return `${coverage} The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.`
 }
-export const removeUncoveredAtOnce = (safeCommitment: string) => `To remove it all at once, choose ${safeCommitment} or less. That needs enough free capacity.`
-export const reductionJustBelowCovered = (covered: string) => `Your REP covers only ${covered} at the current price. Your new commitment is just below that, so some or all of the uncovered part may wait in queue.`
 export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, queue: string) => {
 	const consequence = releasesPledgedRep ? 'Your remaining pledged REP is released when your full exit completes.' : 'REP stays pledged to the remaining commitment.'
 	return `Position ${positionId}. ${consequence} ${queue} You can’t change or cancel the queued reduction. Your saved health target stays unchanged. ${reductionTradeoff}`
@@ -145,7 +143,7 @@ export const healthNeedsMoreRep = 'Add REP or complete a commitment reduction be
 export const positionInactive = 'Position is no longer live.'
 export const remainingCommitmentRequired = 'Enter the commitment to keep, or zero to release it all.'
 export const smallerRemainingCommitmentRequired = 'Choose a smaller remaining commitment.'
-export const reductionBelowMinimum = 'The remaining commitment and reduction must each meet the security pool minimum.'
+export const reductionBelowMinimum = 'Keep at least the security pool minimum, or enter zero to release it all.'
 export const positiveCommitmentRequired = 'Enter a positive commitment amount.'
 export const commitmentBelowMinimum = 'Commitment is below this security pool’s minimum.'
 export const useReduceCommitment = 'Queue a reduction to lower an existing commitment.'

@@ -124,41 +124,24 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev New commitments always start active. The controller limits the live
 	/// slots per owner and checks collateral and desired health.
 	function create(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) external onlyUnderwriterLedger operational returns (uint96) {
-		return _create(owner, false, rep, commitment, maxHealthyPrice, 0, 0);
+		return _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: maxHealthyPrice, targetCommitment: 0, order: 0 });
 	}
 
 	/// @dev A queued position may shrink or gain collateral, never gain commitment, preserving reduction priority.
-	function _updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) internal onlyUnderwriterLedger operational {
+	/// The ledger moves the REP and supplies the health price of the new amounts.
+	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxHealthyPrice) public onlyUnderwriterLedger operational {
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
-		require(!leaf.released && leaf.commitment != 0, 'Position is not live');
+		require(leaf.commitment != 0, 'Position is not live');
 		require(!position.queued || commitment <= leaf.commitment, 'Queued commitment cannot increase');
+		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
+		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
 		_detach(position.node);
 		leaf.rep = rep;
 		leaf.commitment = commitment;
 		leaf.lowestMaxHealthyPrice = maxHealthyPrice;
-		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
-		_reinsert(position);
-	}
-
-	/// @dev Fees remain attached to the old owner. The receiver gets a fresh ID
-	/// and joins the reduction queue if the source is queued. The ledger supplies final receiver principal separately
-	/// from the debit because it also settles idle REP and the source's refund.
-	/// Each position uses its supplied post-split health price. The receiver can inherit
-	/// the portion of the target above the source's new commitment, subject to the minimum.
-	function transferToNewPosition(uint96 id, address receiver, uint256 sourceDebitAttoRep, uint256 commitment, uint256 remainingMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment, uint256 receiverPrincipalAttoRep) external onlyUnderwriterLedger operational returns (uint96 receiverId) {
-		_touch(id);
-		Position storage source = positions[id];
-		Node storage leaf = nodes[source.node];
-		_checkTransfer(leaf, sourceDebitAttoRep, commitment);
-		bool queued = source.queued;
-		_detach(source.node);
-		uint256 receiverTarget = _debitSource(leaf, sourceDebitAttoRep, commitment, remainingMaxPrice);
-		// A residual target below the economic minimum becomes a full exit (#1563).
-		if (receiverTarget < minimumCommitment) receiverTarget = 0;
-		_reinsert(source);
-		receiverId = _create(receiver, queued, receiverPrincipalAttoRep, commitment, receiverMaxPrice, receiverTarget, 0);
+		_reinsert(position, previousPrice);
 	}
 
 	/// @notice Move an exact share of the active unclaimed auction position into a new or existing owner position; the controller handles custody and past fees.
@@ -169,16 +152,17 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_touch(id);
 		Position storage source = positions[id];
 		Node storage from = nodes[source.node];
-		require(!source.queued && !from.released && from.commitment != 0, 'Auction position is not active');
+		require(!source.queued && from.commitment != 0, 'Auction position is not active');
 		require(rep != 0 && rep <= from.rep && commitment != 0 && commitment <= from.commitment, 'Invalid auction commitment split');
 		require(Math.mulDiv(from.rep, commitment, from.commitment) == rep && mulmod(from.rep, commitment, from.commitment) == 0, 'Auction split must be proportional');
 		_detach(source.node);
 		from.rep -= rep;
 		from.commitment -= commitment;
-		_reinsert(source);
+		_reinsert(source, from.lowestMaxHealthyPrice);
 		if (receiverId == 0) {
-			receiverId = _create(owner, false, rep, commitment, from.lowestMaxHealthyPrice, 0, 0);
-			positions[receiverId].lastResolvedEpoch = source.lastResolvedEpoch;
+			receiverId = _create({ owner: owner, queued: false, rep: rep, commitment: commitment, price: from.lowestMaxHealthyPrice, targetCommitment: 0, order: 0 });
+			// Short lots keep the liquidation that the unclaimed position is in.
+			if (isShort(receiverId)) positions[receiverId].lastResolvedEpoch = source.lastResolvedEpoch;
 		} else {
 			_mergeAuctionShare(receiverId, rep, commitment, receiverMaxPrice);
 		}
@@ -192,45 +176,68 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_touch(receiverId);
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
-		require(!to.released && to.commitment != 0, 'Position is not live');
-		_resolveAt(receiverId);
+		require(to.commitment != 0, 'Position is not live');
+		uint256 previousPrice = to.lowestMaxHealthyPrice;
 		_detach(receiver.node);
 		to.rep += rep;
 		to.commitment += commitment;
 		to.lowestMaxHealthyPrice = receiverMaxPrice;
 		if (receiver.queued) to.targetCommitment += commitment;
-		_reinsert(receiver);
+		_reinsert(receiver, previousPrice);
+		_resolve(receiver);
 	}
 
-	/// @dev Supports an existing receiver slot without refreshing reduction
-	/// priority for the source. Both old fee entitlements stay with their respective
-	/// owners. The positions use post-transfer health prices. A queued receiver can
-	/// inherit the portion of the target above the source's new commitment.
-	function transferToExistingPosition(uint96 sourceId, uint96 receiverId, uint256 sourceDebitAttoRep, uint256 commitment, uint256 sourceMaxPrice, uint256 receiverMaxPrice, uint256 minimumCommitment, uint256 receiverPrincipalAttoRep) external onlyUnderwriterLedger operational {
-		require(sourceId != receiverId, 'Same commitment position');
-		_touch(sourceId);
-		_touch(receiverId);
-		Position storage source = positions[sourceId];
-		Position storage receiver = positions[receiverId];
+	/// @dev `receiverId` is zero for a receiver without a position. Health prices and receiver principal
+	/// describe the positions after the takeover. The ledger moves idle REP and the source's refund.
+	struct Takeover {
+		uint96 sourceId;
+		uint96 receiverId;
+		address receiver;
+		uint64 epoch;
+		uint256 cut;
+		uint256 commitment;
+		uint256 sourceDebitAttoRep;
+		uint256 sourceMaxPrice;
+		uint256 receiverPrincipalAttoRep;
+		uint256 receiverMaxPrice;
+		uint256 payoutAttoRep;
+		uint256 reporterFeeAttoRep;
+	}
+
+	/// @notice Remove a cut from the source and move commitment to the receiver in one step.
+	/// @dev Only the bound ledger can commit its immediately preceding repair quote. Fees stay with their old owners.
+	/// The receiver's commitment is active. A queued source keeps its place and whatever reduction is still outstanding.
+	function takeOver(Takeover calldata fill) external onlyUnderwriterLedger operational returns (uint96 receiverId) {
+		receiverId = fill.receiverId;
+		require(fill.sourceId != receiverId, 'Same commitment position');
+		_touch(fill.sourceId);
+		Position storage source = positions[fill.sourceId];
 		Node storage from = nodes[source.node];
-		Node storage to = nodes[receiver.node];
-		require(!receiver.queued || source.queued, 'Receiver reduction differs');
-		require(!from.released && !to.released && to.commitment != 0, 'Position is not live');
-		_checkTransfer(from, sourceDebitAttoRep, commitment);
+		uint256 outstanding = from.commitment - fill.cut;
+		require(fill.commitment != 0 && fill.commitment <= outstanding && fill.sourceDebitAttoRep <= from.rep, 'Invalid commitment transfer');
+		require(fill.commitment != outstanding || fill.sourceDebitAttoRep == from.rep, 'Residual REP has no commitment');
+		uint256 previousPrice = from.lowestMaxHealthyPrice;
 		_detach(source.node);
-		_detach(receiver.node);
-		if (receiver.queued) _requeueReduction(receiverId);
-		uint256 inheritedTarget = _debitSource(from, sourceDebitAttoRep, commitment, sourceMaxPrice);
-		// Includes the existing pledge, idle REP and reward, not the source refund.
-		to.rep = receiverPrincipalAttoRep;
-		to.commitment += commitment;
-		to.lowestMaxHealthyPrice = receiverMaxPrice;
-		// Never leave the receiver a residual target below the economic minimum (#1563).
-		if (receiver.queued && to.targetCommitment + inheritedTarget >= minimumCommitment) to.targetCommitment += inheritedTarget;
-		_reinsert(source);
-		_reinsert(receiver);
-		// The ledger checked the receiver was healthy. Its new threshold applies prospectively.
-		_resolveAt(receiverId);
+		from.rep -= fill.sourceDebitAttoRep;
+		from.commitment = outstanding - fill.commitment;
+		from.lowestMaxHealthyPrice = fill.sourceMaxPrice;
+		// Pin the start for later fills. Reinserting clears it if this one completes the repair.
+		source.pinnedEpoch = fill.epoch;
+		_reinsert(source, previousPrice);
+		_recordPayout(fill);
+		if (receiverId == 0) return _create({ owner: fill.receiver, queued: false, rep: fill.receiverPrincipalAttoRep, commitment: fill.commitment, price: fill.receiverMaxPrice, targetCommitment: 0, order: 0 });
+		require(!positions[receiverId].queued, 'Receiver reduction pending');
+		updatePosition(receiverId, fill.receiverPrincipalAttoRep, nodes[positions[receiverId].node].commitment + fill.commitment, fill.receiverMaxPrice);
+	}
+
+	/// @dev What a source that is still short has paid counts against later fills on the same clock.
+	function _recordPayout(Takeover calldata fill) private {
+		uint64 clockEpoch = _clockEpoch(fill.epoch);
+		// The quote bounds the fee by the remaining uint96 budget.
+		if (fill.reporterFeeAttoRep != 0) reporterBudgets[clockEpoch].remainingAttoRep -= uint96(fill.reporterFeeAttoRep);
+		if (!isShort(fill.sourceId)) return;
+		rewardsPaid[fill.sourceId][clockEpoch] += fill.payoutAttoRep;
+		if (fill.reporterFeeAttoRep != 0) reporterFeesPaid[fill.sourceId][clockEpoch] += fill.reporterFeeAttoRep;
 	}
 
 	// Price observations and liquidation auctions
@@ -256,24 +263,24 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, price);
 	}
 
-	/// @notice Cut one liquidating position to its supported commitment while the pool covers demand.
-	/// Does nothing if its REP backs less than the minimum; the reduction queue can still release it.
-	/// @dev The ledger admits only the position's owner.
-	function settleFreeCut(uint96 id) external onlyUnderwriterLedger returns (uint256 removed) {
-		if (!isShort(id)) return 0;
+	/// @notice Cut a short position's unbacked commitment, down to `target` or the minimum at the lowest, while the pool covers demand.
+	/// @dev The ledger admits only the position's owner. A position whose REP backs less than the minimum stays short.
+	function settleFreeCut(uint96 id, uint256 target) external onlyUnderwriterLedger returns (uint256 removed) {
+		if (!isShort(id) || healthyCommitment(repairPrice) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
 		Node storage leaf = nodes[positions[id].node];
-		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, backingMultiplierBps, repairPrice);
-		if (supported < minimumPosition || healthyCommitment(repairPrice) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
-		removed = leaf.commitment - supported;
-		_resolveAt(id);
-		_applyCut(id, supported);
+		uint256 rep = leaf.rep;
+		uint256 commitment = leaf.commitment;
+		uint256 remaining = Math.max(CapitalMath.repBackedAmount(rep, backingMultiplierBps, repairPrice), Math.max(target, minimumPosition));
+		if (remaining >= commitment) return 0;
+		updatePosition(id, rep, remaining, CapitalMath.maximumHealthyPriceOf(rep, remaining, backingMultiplierBps));
+		return commitment - remaining;
 	}
 
 	/// @notice Whether a live position's REP backs less than its commitment at the latest price.
 	/// @dev A takeover also needs a report whose lower liquidation price started the liquidation.
 	function isShort(uint96 id) public view returns (bool) {
 		Node storage leaf = nodes[positions[id].node];
-		return leaf.commitment != 0 && !leaf.released && repairPrice > leaf.lowestMaxHealthyPrice;
+		return leaf.commitment != 0 && repairPrice > leaf.lowestMaxHealthyPrice;
 	}
 
 	/// @dev Check the report that a caller names as the start of a liquidation, or return zero. The position
@@ -281,25 +288,29 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// This keeps a caller from naming a later report of the same shortage to redirect the reporter fee.
 	/// A position that recovered and fell short again without being resolved has one valid start per shortage.
 	/// The first paid fill pins its start for every later one. Zero names the latest report, for a takeover
-	/// attached to a report whose number is not known yet.
+	/// attached to a report whose number is not known yet. A partial repair does not change which reports qualify.
 	function _liquidationEpoch(uint96 id, uint64 named) private view returns (uint64) {
 		if (!isShort(id)) return 0;
 		Position storage position = positions[id];
 		if (position.pinnedEpoch != 0) return position.pinnedEpoch;
 		if (named == 0) named = latestObservationEpoch;
-		uint256 threshold = nodes[position.node].lowestMaxHealthyPrice;
+		uint256 threshold = _startThreshold(position);
 		if (named <= position.lastResolvedEpoch || observations[named].liquidationPrice <= threshold) return 0;
 		if (named - 1 != position.lastResolvedEpoch && observations[named - 1].liquidationPrice > threshold) return 0;
 		return named;
 	}
 
-	/// @dev Find the start that vests the most, for clients to name in a takeover. Only the views below
-	/// use this scan. No transaction may depend on it, because it reads every report since the last resolution.
+	function _startThreshold(Position storage position) private view returns (uint256) {
+		return position.startThreshold == 0 ? nodes[position.node].lowestMaxHealthyPrice : position.startThreshold;
+	}
+
+	/// @dev Find the start that vests the most, for clients to name in a takeover. Only `liquidationTerms`
+	/// uses this scan. No transaction may depend on it, because it reads every report since the last resolution.
 	function _findLiquidationEpoch(uint96 id) private view returns (uint64) {
 		if (!isShort(id)) return 0;
 		Position storage position = positions[id];
 		if (position.pinnedEpoch != 0) return position.pinnedEpoch;
-		uint256 threshold = nodes[position.node].lowestMaxHealthyPrice;
+		uint256 threshold = _startThreshold(position);
 		for (uint64 epoch = position.lastResolvedEpoch + 1; epoch <= latestObservationEpoch; epoch++) {
 			if (observations[epoch].liquidationPrice > threshold) return epoch;
 		}
@@ -320,12 +331,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 reporterBudgetAttoRep;
 	}
 
-	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter and the start to name, for one quote.
+	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter, the start to name
+	/// and when its clock began, for one quote. All zero while no liquidation is open.
 	/// @dev For clients only; see `_findLiquidationEpoch`.
-	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch) {
+	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch, uint48 started) {
 		RepairSource memory source = repairSource(id, _findLiquidationEpoch(id));
-		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0);
-		return (observations[source.epoch].liquidationPrice, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch);
+		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0, 0);
+		return (observations[source.epoch].liquidationPrice, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, observations[_clockEpoch(source.epoch)].timestamp);
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes. An invalid `named` start returns no epoch.
@@ -360,103 +372,34 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return lots * Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
 	}
 
-	/// @notice When the reward clock of an open liquidation started, or zero.
-	/// @dev For clients only; see `_findLiquidationEpoch`.
-	function liquidationStarted(uint96 id) external view returns (uint48) {
-		uint64 epoch = _findLiquidationEpoch(id);
-		return epoch == 0 ? 0 : observations[_clockEpoch(epoch)].timestamp;
-	}
-
 	/// @dev A new pool shortage restarts the reward clock of every liquidation already open.
 	function _clockEpoch(uint64 trigger) private view returns (uint64) {
 		return trigger > shortageStart ? trigger : shortageStart;
 	}
 
-	/// @dev Check the old threshold before applying the new one. Only a covered
-	/// replacement or a closed position resets the price history boundary.
-	function replaceOwnerPosition(uint96 id, uint256 rep, uint256 commitment, uint256 maxPrice, uint256 liquidationPrice) external onlyUnderwriterLedger {
-		require(!isShort(id), 'Liquidation active');
-		_updatePosition(id, rep, commitment, maxPrice);
-		if (commitment == 0 || maxPrice >= liquidationPrice) _resolveAt(id);
+	function _resolve(Position storage position) internal {
+		position.pinnedEpoch = 0;
+		position.startThreshold = 0;
+		position.lastResolvedEpoch = latestObservationEpoch;
 	}
 
-	/// @dev A deposit that restores full backing at the last repair price ends liquidation. A smaller one
-	/// shrinks the shortfall and joins the pledge that can be lost. The start must then be a report that
-	/// left the larger pledge short, unless a paid fill already pinned it.
-	function pledgeDeposit(uint96 id, uint256 rep, uint256 maxPrice) external onlyUnderwriterLedger {
-		if (maxPrice >= repairPrice) _resolveAt(id);
-		_updatePosition(id, rep, nodes[positions[id].node].commitment, maxPrice);
-	}
-
-	// Unbacked commitment removal and takeovers
-
-	/// @dev Only an owner's own position can use this path. During a shortage
-	/// the entire request queues. A full exit must leave a live minimum until
-	/// the queue releases it. Partial requests cannot leave a dust reduction.
-	function removeUnbackedCommitment(uint96 id, uint256 demand, uint256 targetCommitment) external onlyUnderwriterLedger operational returns (uint256 removed) {
-		Node storage leaf = nodes[positions[id].node];
-		uint256 commitment = leaf.commitment;
-		require(!leaf.released && commitment > targetCommitment, 'Position is not live');
-		if (!isShort(id)) {
-			_resolveAt(id);
-			return 0;
-		}
-		if (healthyCommitment(repairPrice) < demand) return 0;
-		uint256 supported = CapitalMath.repBackedAmount(leaf.rep, backingMultiplierBps, repairPrice);
-		uint256 maximum = targetCommitment == 0 ? Math.saturatingSub(commitment, minimumPosition) : commitment;
-		removed = CapitalMath.ownerCut(commitment, leaf.rep, supported, targetCommitment, minimumPosition, maximum);
-		if (removed == 0) return 0;
-		if (commitment - removed <= supported) _resolveAt(id);
-		_applyCut(id, commitment - removed);
-	}
-
-	function _resolveAt(uint96 id) internal {
-		positions[id].pinnedEpoch = 0;
-		positions[id].lastResolvedEpoch = latestObservationEpoch;
-	}
-
-	function _applyCut(uint96 id, uint256 remaining) private {
-		uint256 rep = nodes[positions[id].node].rep;
-		_updatePosition(id, rep, remaining, CapitalMath.maximumHealthyPriceOf(rep, remaining, backingMultiplierBps));
-	}
-
-	/// @dev Only the bound ledger can commit its immediately preceding repair quote.
-	/// The threshold describes the source after both the cut and transfer.
-	/// A failed receiver check reverts this entire operation.
-	function recordTakeover(uint96 id, uint64 epoch, uint256 cut, uint256 threshold, uint256 payout, uint256 reporterFee) external onlyUnderwriterLedger operational returns (bool) {
-		Position storage position = positions[id];
-		uint64 clockEpoch = _clockEpoch(epoch);
-		// The quote bounds the fee by the remaining uint96 budget.
-		if (reporterFee != 0) reporterBudgets[clockEpoch].remainingAttoRep -= uint96(reporterFee);
-		if (threshold < repairPrice) {
-			positions[id].pinnedEpoch = epoch;
-			rewardsPaid[id][clockEpoch] += payout;
-			if (reporterFee != 0) reporterFeesPaid[id][clockEpoch] += reporterFee;
-		} else {
-			_resolveAt(id);
-		}
-		if (cut != 0) _applyCut(id, nodes[position.node].commitment - cut);
-		// The cut may satisfy the queued reduction.
-		return position.queued;
-	}
-
-	/// @notice Allocate fees to positions fully backed at `conservativePrice`, the ledger's last accepted price, or to all while none is.
-	/// @dev A price that expired while a child pool imported has no observation here, so the ledger supplies it.
-	function creditProportionalFees(uint256 amountRawCollateral, uint256 conservativePrice) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
+	/// @notice Allocate fees to positions fully backed at the latest repair price, or to all while none is.
+	/// @dev Before the first observation every position counts as backed.
+	function creditProportionalFees(uint256 amountRawCollateral) external onlyUnderwriterLedger returns (uint256 unassignedRawCollateral) {
 		(, uint256 total) = totals();
 		if (total == 0) return amountRawCollateral;
 		require(!importsOpen, 'Commitment imports are open');
-		_creditEligible(amountRawCollateral, conservativePrice);
+		_creditEligible(amountRawCollateral, repairPrice);
 	}
 
 	// Reduction requests and execution
 
-	function requestReduction(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external onlyUnderwriterLedger operational {
+	/// @dev The ledger has checked that the target is zero or at least the minimum.
+	function requestReduction(uint96 id, uint256 targetCommitment) external onlyUnderwriterLedger operational {
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(!position.queued && leaf.commitment != 0, 'Position is not active');
 		require(targetCommitment < leaf.commitment, 'Reduction must lower commitment');
-		require(targetCommitment == 0 || (targetCommitment >= minimumCommitment && leaf.commitment - targetCommitment >= minimumCommitment), 'Reduction below economic minimum');
 		position.queued = true;
 		_assignReductionOrder(id);
 		leaf.targetCommitment = targetCommitment;
@@ -476,22 +419,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
+		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
 		_detach(position.node);
 		result.commitment = preview.commitmentReduction;
-
-		_syncReservation(id, 0);
-		if (leaf.targetCommitment == 0) {
-			result.rep = leaf.rep;
-			// Detached above, so the closed leaf has no ancestors.
-			leaf.released = true;
-		} else {
-			// Reprice once while detached.
-			leaf.commitment = leaf.targetCommitment;
-			leaf.lowestMaxHealthyPrice = reducedMaxPrice;
-			// A position that is still short stays in liquidation.
-			if (reducedMaxPrice >= repairPrice) _resolveAt(id);
-			_reinsert(position);
-		}
+		result.rep = preview.releasedRep;
+		leaf.rep -= preview.releasedRep;
+		leaf.commitment = leaf.targetCommitment;
+		leaf.lowestMaxHealthyPrice = reducedMaxPrice;
+		_reinsert(position, previousPrice);
 	}
 
 	/// @notice Exact current-state readiness for executing a specific reduction in full.
@@ -499,7 +434,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// freshness and ledger freeze/import authorization remain its responsibility.
 	/// Exits must leave the safety buffer, so coverage is measured one buffer beyond `conservativePrice`.
 	/// Requested amounts are populated even when readiness is blocked. An executed
-	/// reduction is read from the position's own leaf without mutating claims.
+	/// reduction is read from the position's own leaf.
 	function previewReduction(uint96 id, uint256 conservativePrice, uint256 demand) public view returns (ReductionPreview memory result) {
 		Account memory account = accountOf(id);
 		if (!account.queued || account.commitment == 0) return result;
@@ -556,14 +491,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 	}
 
-	/// @dev A transfer into a queued receiver moves its request to the tail.
-	/// Remove the old reservation before changing the key. _reinsert records
-	/// the new reduction after the receiver has inherited its share of the target.
-	function _requeueReduction(uint96 id) private {
-		_syncReservation(id, 0);
-		_assignReductionOrder(id);
-	}
-
 	function _assignReductionOrder(uint96 id) private {
 		require(lastReductionOrder != type(uint64).max, 'Reduction order exhausted');
 		reductionOrder[id] = ++lastReductionOrder;
@@ -594,9 +521,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Claims and position updates
 
-	/// @dev Also returns the live commitment after settling lazy reduction, so the
-	/// caller can tell a released position apart without a second fee preview.
-	function claim(uint96 id) external onlyUnderwriterLedger operational returns (uint256 releasedRep, uint256 feesRawCollateral, uint256 commitment) {
+	/// @dev Also returns the live commitment, so the caller can tell a closed position apart.
+	function claim(uint96 id) external onlyUnderwriterLedger operational returns (uint256 feesRawCollateral, uint256 commitment) {
 		return _claim(id);
 	}
 
@@ -611,29 +537,34 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		leaf.rep = rep;
 		leaf.commitment = commitment;
 		leaf.lowestMaxHealthyPrice = price;
-		leaf.highestMaxHealthyPrice = price;
 		leaf.positionId = id;
 		leaf.targetCommitment = targetCommitment;
 		_refreshBacking(leaf);
-		positions[id] = Position({ owner: owner, queued: queued, releasedRepClaimed: false, node: node, pinnedEpoch: 0, lastResolvedEpoch: latestObservationEpoch });
+		positions[id] = Position({ owner: owner, queued: queued, node: node, lastResolvedEpoch: latestObservationEpoch, pinnedEpoch: 0, startThreshold: 0 });
 		_insert(node);
 		if (queued) _registerReduction(id, order, commitment - targetCommitment);
 	}
 
-	/// @dev The leaf must be detached before changing its health key or amounts.
-	/// Forced reductions can also fulfill a pending voluntary residual goal.
-	/// The ledger must exclude open auctions from ordinary mutations. A paid fill
-	/// pins the report that started the clock before changing principal or commitment.
-	function _reinsert(Position storage position) private {
+	/// @dev The leaf must be detached before changing its health key or amounts. Every change to a live position ends here:
+	/// - A commitment at or below its reduction target has fulfilled the request.
+	/// - Full backing at the latest repair price ends the liquidation.
+	/// - Otherwise a change that raises the health price of a position below the liquidation price keeps the old
+	///   price for checking the start, so a partial repair cannot move the reward clock.
+	function _reinsert(Position storage position, uint256 previousPrice) private {
 		Node storage leaf = nodes[position.node];
-		if (leaf.targetCommitment != 0 && leaf.commitment <= leaf.targetCommitment) {
+		if (position.queued && leaf.commitment <= leaf.targetCommitment) {
 			leaf.targetCommitment = 0;
 			position.queued = false;
+		}
+		if (leaf.lowestMaxHealthyPrice >= repairPrice) {
+			_resolve(position);
+		} else if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && observations[latestObservationEpoch].liquidationPrice > previousPrice) {
+			position.startThreshold = previousPrice;
 		}
 		if (leaf.commitment != 0) {
 			_refreshBacking(leaf);
 			_insert(position.node);
 		}
-		_syncReservation(leaf.positionId, position.queued && leaf.commitment != 0 ? leaf.commitment - leaf.targetCommitment : 0);
+		_syncReservation(leaf.positionId, position.queued ? leaf.commitment - leaf.targetCommitment : 0);
 	}
 }

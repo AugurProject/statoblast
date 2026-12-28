@@ -40,7 +40,6 @@ contract SecurityPoolCapitalLens {
 		bool priceValid;
 		uint256 demandRawCollateral;
 		uint256 totalFreeAttoRep;
-		uint256 pendingCreditAttoRep;
 		uint256 totalPledgedAttoRep;
 		uint256 totalCommitmentRawCollateral;
 		uint256 healthyCommitmentRawCollateral;
@@ -83,7 +82,6 @@ contract SecurityPoolCapitalLens {
 		result.priceValid = host.isPriceValid();
 		result.demandRawCollateral = host.demandRawCollateral();
 		result.totalFreeAttoRep = host.totalFreeAttoRep();
-		result.pendingCreditAttoRep = host.pendingCreditAttoRep();
 		(result.totalPledgedAttoRep, result.totalCommitmentRawCollateral, result.healthyCommitmentRawCollateral) = host.totals();
 		result.lastPositionId = result.commitmentIndex.lastPositionId();
 		result.availableMintCapacityRawCollateral = SecurityPoolCollateralCustody(host.collateralCustody()).availableMintCapacity(result.universeId);
@@ -115,14 +113,11 @@ contract SecurityPoolCapitalLens {
 		result.account = host.ownerAccount(holder);
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		result.position = index.accountOf(result.account.positionId);
-		if (result.account.positionId != 0) {
-			result.liquidationStarted = index.liquidationStarted(result.account.positionId);
-			(, , , result.liquidationElapsed, result.takeoverRewardPaidAttoRep, , , ) = index.liquidationTerms(result.account.positionId);
-		}
+		if (result.account.positionId != 0) (, , , result.liquidationElapsed, result.takeoverRewardPaidAttoRep, , , , result.liquidationStarted) = index.liquidationTerms(result.account.positionId);
 		SecurityPoolCapitalState.Owner memory owner = result.account;
 		SecurityPoolCommitmentIndex.Account memory position = result.position;
 		if (position.queued && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
-		result.withdrawable = owner.freeAttoRep + position.releasedRep;
+		result.withdrawable = owner.freeAttoRep;
 		result.principal = result.withdrawable + position.rep;
 		result.commitment = position.commitment;
 		if (result.commitment == 0) return result;
@@ -164,13 +159,13 @@ contract SecurityPoolCapitalLens {
 					result.principal = rest.rep;
 					result.commitment = rest.commitment;
 					result.earnedRawCollateral = rest.feesRawCollateral;
-					result.liquidationStarted = index.liquidationStarted(isolated);
+					result.liquidationStarted = host.liquidationStarted(isolated);
 				}
 				continue;
 			}
 			if (!auctionPositionLoaded) {
 				aggregate = index.accountOf(auctionPositionId);
-				liquidationStarted = index.liquidationStarted(auctionPositionId);
+				liquidationStarted = host.liquidationStarted(auctionPositionId);
 				(feesPerLot, ) = RepairAuctionFees.accrue(feesPerLot, feesPerLotRemainder, aggregate.feesRawCollateral, remainingLots);
 				auctionPositionLoaded = true;
 			}

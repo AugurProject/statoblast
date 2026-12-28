@@ -73,7 +73,7 @@ describe('Statoblast: partial repair deposits', () => {
 	})
 
 	const isShort = (id: bigint) => f.client().readContract({ ...f.commitments, functionName: 'isShort', args: [id] })
-	test('deposits end takeovers at the liquidation price and the shortage at the higher repair price', async () => {
+	test('deposits end the liquidation only at the higher repair price', async () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setPriceError', args: [500_000n] }))
 		const { id, started } = await prepare(2n * E)
 		const shortfall = backingAt((await terms(id)).conservative) - PLEDGE
@@ -83,13 +83,30 @@ describe('Statoblast: partial repair deposits', () => {
 		await f.deposit(OWNER, atTrigger - 1n)
 		expect(await clock(id)).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(600n)
-		// At the liquidation price itself nobody can take over any more, but the position stays short.
+		// Clearing the liquidation price alone neither ends the liquidation nor moves its clock.
 		await f.deposit(OWNER, 1n)
-		expect(await clock(id)).toBe(0n)
+		expect(await clock(id)).toBe(started)
 		await f.deposit(OWNER, shortfall - atTrigger - 1n)
 		expect(await isShort(id)).toBe(true)
+		expect(await clock(id)).toBe(started)
 		await f.deposit(OWNER, 1n)
 		expect(await isShort(id)).toBe(false)
+		expect(await clock(id)).toBe(0n)
+	})
+
+	test('partial deposits that cover the first report’s price cannot move the clock to a later report', async () => {
+		const { id, started } = await prepare(2n * E)
+		await f.getAnvilWindowEthereum().advanceTime(VESTING / 2n)
+		await f.price(3n * E)
+		// Each deposit leaves enough REP for the first price, but not for the second.
+		await f.deposit(OWNER, backingAt((201n * E) / 100n) - PLEDGE)
+		expect(await clock(id)).toBe(started)
+		await f.price((31n * E) / 10n)
+		await f.deposit(OWNER, 105n * E - 5n * E)
+		expect(await clock(id)).toBe(started)
+		await takeAt(id, E, started + VESTING)
+		expect((await terms(id)).paid).toBeGreaterThan(0n)
+		expect(await clock(id)).toBe(started)
 	})
 
 	test('a later report keeps the clock while the position is short, and a new shortage restarts it', async () => {

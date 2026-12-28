@@ -34,10 +34,10 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		const account = await who.readContract({ ...capital, functionName: 'ownerAccount', args: [who.account.address] })
 		const index = await who.readContract({ ...capital, functionName: 'commitmentIndex' })
 		const position = await who.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })
-		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep + position.releasedRep, commitment: position.commitment }
+		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep, commitment: position.commitment }
 	}
 	const cutOwn = (capital: ReturnType<typeof capitalAt>, who: WriteClient, id: bigint) => writeContractAndWait(who, () => who.writeContract({ ...capital, functionName: 'settleFreeCut', args: [id] }))
-	const bounds = (epoch: bigint, liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceQueued: false, liquidationEpoch })
+	const bounds = (epoch: bigint, liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch })
 
 	test('an exit attempt releases matured demand even before a fresh price report', async () => {
 		const admin = fixture.owner()

@@ -5,8 +5,8 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 
 /// @dev Leaf-oriented AVL tree. Unique uint96 position IDs bound the number of
 /// live leaves below 2^96; AVL height is below 192 even at that numeric limit.
-/// Health key width does not determine execution depth. Released leaves detach
-/// before later rotations, preserving direct, bounded paths to historical claims.
+/// Health key width does not determine execution depth. A closed position's leaf leaves
+/// the tree and keeps only the fees its owner has not claimed.
 abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
 	uint256 internal lastNode;
@@ -25,11 +25,9 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 rep;
 		uint256 commitment;
 		uint256 lowestMaxHealthyPrice;
-		uint256 highestMaxHealthyPrice;
 		uint128 collateralFees;
 		uint96 positionId;
 		uint16 height;
-		bool released;
 		uint96 members;
 		/// @dev Set only on a queued position's leaf.
 		uint256 targetCommitment;
@@ -37,10 +35,11 @@ abstract contract SecurityPoolCommitmentTree {
 	struct Position {
 		address owner;
 		bool queued;
-		bool releasedRepClaimed;
 		uint256 node;
 		uint64 lastResolvedEpoch;
 		uint64 pinnedEpoch;
+		/// @dev Health price before partial repairs raised it, while the liquidation they left open lasts. Zero otherwise.
+		uint256 startThreshold;
 	}
 	mapping(uint256 => Node) internal nodes;
 	mapping(uint96 => Position) internal positions;
@@ -53,13 +52,8 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 rep;
 		uint256 commitment;
 		uint256 maxHealthyPrice;
-		uint256 releasedRep;
 		uint256 feesRawCollateral;
 		uint256 targetCommitment;
-	}
-
-	function _before(Node storage a, Node storage b) private view returns (bool) {
-		return a.lowestMaxHealthyPrice < b.lowestMaxHealthyPrice || (a.lowestMaxHealthyPrice == b.lowestMaxHealthyPrice && a.positionId < b.positionId);
 	}
 
 	function _refresh(uint256 nodeId) private {
@@ -71,8 +65,6 @@ abstract contract SecurityPoolCommitmentTree {
 		node.rep = left.rep + right.rep;
 		node.commitment = left.commitment + right.commitment;
 		node.lowestMaxHealthyPrice = left.lowestMaxHealthyPrice;
-		node.highestMaxHealthyPrice = right.highestMaxHealthyPrice;
-		node.positionId = left.positionId;
 		node.height = uint16(Math.max(left.height, right.height) + 1);
 	}
 
@@ -92,10 +84,10 @@ abstract contract SecurityPoolCommitmentTree {
 		_refresh(id);
 	}
 
+	/// @dev Leaves with equal keys keep their insertion order.
 	function _insert(uint256 leafId) internal {
 		Node storage leaf = nodes[leafId];
 		uint256 cursor = root;
-		leaf.highestMaxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		if (cursor == 0) {
 			root = leafId;
 			leaf.parent = 0;
@@ -103,11 +95,11 @@ abstract contract SecurityPoolCommitmentTree {
 		}
 		while (nodes[cursor].left != 0) {
 			_push(cursor);
-			cursor = _before(leaf, nodes[nodes[cursor].right]) ? nodes[cursor].left : nodes[cursor].right;
+			cursor = leaf.lowestMaxHealthyPrice < nodes[nodes[cursor].right].lowestMaxHealthyPrice ? nodes[cursor].left : nodes[cursor].right;
 		}
 		uint256 parent = nodes[cursor].parent;
 		uint256 branch = ++lastNode;
-		if (_before(leaf, nodes[cursor])) {
+		if (leaf.lowestMaxHealthyPrice < nodes[cursor].lowestMaxHealthyPrice) {
 			_branch(branch, leafId, cursor);
 		} else {
 			_branch(branch, cursor, leafId);
@@ -220,7 +212,7 @@ abstract contract SecurityPoolCommitmentTree {
 				result.fullBacking += node.commitment;
 				break;
 			}
-			if (node.highestMaxHealthyPrice < price) {
+			if (node.left == 0) {
 				result.units += node.backingUnits;
 				result.members += node.members;
 				break;
@@ -261,14 +253,11 @@ abstract contract SecurityPoolCommitmentTree {
 		return fees == 0 ? 0 : Math.mulDiv(fees, nodes[node.left].commitment, node.commitment);
 	}
 
-	/// @dev One fee rate per earning unit of commitment. Credit differences
-	/// of cumulative floors so the final subtree receives all rounding dust.
-	/// Persist only token amounts. Later reports cannot reprice earlier fees.
-	struct FeeIndex {
+	/// @dev Fees and commitment not yet credited. Each subtree takes its share of what is left, so the
+	/// last one receives all rounding dust. Persist only token amounts. Later reports cannot reprice earlier fees.
+	struct FeeShare {
 		uint256 fees;
-		uint256 weight;
-		uint256 processed;
-		uint256 credited;
+		uint256 commitment;
 	}
 
 	/// @dev Positions that back their whole commitment at `price` share the whole amount by commitment.
@@ -277,36 +266,36 @@ abstract contract SecurityPoolCommitmentTree {
 		Coverage memory pool = _coverage(price);
 		// Every position covers its commitment at a price of zero.
 		if (pool.fullBacking == 0) (price, pool.fullBacking) = (0, pool.total);
-		FeeIndex memory index = FeeIndex(amountRawCollateral, pool.fullBacking, 0, 0);
-		_creditFullyBacked(price, index);
-		require(index.credited == amountRawCollateral, 'Fee allocation mismatch');
+		FeeShare memory remaining = FeeShare(amountRawCollateral, pool.fullBacking);
+		_creditFullyBacked(price, remaining);
+		require(remaining.fees == 0, 'Fee allocation mismatch');
 	}
 
 	/// @dev Follow the health boundary down and credit every fully backed subtree beside it.
-	function _creditFullyBacked(uint256 price, FeeIndex memory index) private {
+	function _creditFullyBacked(uint256 price, FeeShare memory remaining) private {
 		uint256 cursor = root;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
 			if (node.lowestMaxHealthyPrice >= price) {
-				_creditSubtree(node, index);
+				_creditSubtree(node, remaining);
 				break;
 			}
-			if (node.highestMaxHealthyPrice < price) break;
+			if (node.left == 0) break;
 			Node storage right = nodes[node.right];
 			if (right.lowestMaxHealthyPrice < price) {
 				cursor = node.right;
 			} else {
-				_creditSubtree(right, index);
+				_creditSubtree(right, remaining);
 				cursor = node.left;
 			}
 		}
 	}
 
-	function _creditSubtree(Node storage node, FeeIndex memory index) private {
-		index.processed += node.commitment;
-		uint256 accrued = Math.mulDiv(index.fees, index.processed, index.weight);
-		_addFees(node, accrued - index.credited);
-		index.credited = accrued;
+	function _creditSubtree(Node storage node, FeeShare memory remaining) private {
+		uint256 fees = Math.mulDiv(remaining.fees, node.commitment, remaining.commitment);
+		remaining.fees -= fees;
+		remaining.commitment -= node.commitment;
+		_addFees(node, fees);
 	}
 
 	function _addFees(Node storage node, uint256 fees) private {
@@ -328,8 +317,7 @@ abstract contract SecurityPoolCommitmentTree {
 		while (depth != 0) _push(path[--depth]);
 	}
 
-	function _preview(uint256 leafId) internal view returns (bool released, uint256 collateralFees) {
-		released = nodes[leafId].released;
+	function _preview(uint256 leafId) private view returns (uint256 collateralFees) {
 		uint256[MAX_DEPTH] memory path;
 		uint256 depth;
 		uint256 cursor = leafId;
@@ -369,51 +357,16 @@ abstract contract SecurityPoolCommitmentTree {
 		account.queued = position.queued;
 		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		account.targetCommitment = leaf.targetCommitment;
-		(bool released, uint256 collateralFees) = _preview(position.node);
-		account.feesRawCollateral = collateralFees;
-		if (released) {
-			if (!position.releasedRepClaimed) account.releasedRep = leaf.rep;
-		} else {
-			account.rep = leaf.rep;
-			account.commitment = leaf.commitment;
-		}
+		account.feesRawCollateral = _preview(position.node);
+		account.rep = leaf.rep;
+		account.commitment = leaf.commitment;
 	}
 
-	function _checkTransfer(Node storage source, uint256 rep, uint256 commitment) internal view {
-		require(!source.released && commitment != 0 && commitment <= source.commitment && rep <= source.rep, 'Invalid commitment transfer');
-		require(commitment != source.commitment || rep == source.rep, 'Residual REP has no commitment');
-	}
-
-	/// @dev Split and merge both debit a detached source at its post-transfer price.
-	/// Proportional auction claims keep their price and liquidation history separately.
-	function _debitSource(Node storage source, uint256 rep, uint256 commitment, uint256 remainingMaxPrice) internal returns (uint256) {
-		source.rep -= rep;
-		source.commitment -= commitment;
-		source.lowestMaxHealthyPrice = remainingMaxPrice;
-		return _takeExcessTarget(source);
-	}
-
-	/// @dev After a debit the source keeps as much of its reduction target as
-	/// it can still cover. Only the excess can follow the commitment to the receiver.
-	/// For example, transferring 60 from 100 with a target of 70 leaves a target
-	/// of 40 here and passes 30 to the receiver before the minimum-size check.
-	function _takeExcessTarget(Node storage source) private returns (uint256 excess) {
-		if (source.targetCommitment > source.commitment) {
-			excess = source.targetCommitment - source.commitment;
-			source.targetCommitment = source.commitment;
-		}
-	}
-
-	function _claim(uint96 id) internal returns (uint256 releasedRep, uint256 feesRawCollateral, uint256 commitment) {
+	function _claim(uint96 id) internal returns (uint256 feesRawCollateral, uint256 commitment) {
 		_touch(id);
-		Position storage position = positions[id];
-		Node storage leaf = nodes[position.node];
-		if (leaf.released && !position.releasedRepClaimed) {
-			releasedRep = leaf.rep;
-			position.releasedRepClaimed = true;
-		}
+		Node storage leaf = nodes[positions[id].node];
 		feesRawCollateral = leaf.collateralFees;
 		leaf.collateralFees = 0;
-		if (!leaf.released) commitment = leaf.commitment;
+		commitment = leaf.commitment;
 	}
 }

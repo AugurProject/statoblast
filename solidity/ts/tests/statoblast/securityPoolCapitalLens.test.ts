@@ -72,7 +72,7 @@ describe('capital lens snapshots', () => {
 		expect(stale.pool.priceValid).toBe(false)
 		expect(queued.pool.healthyCommitmentRawCollateral).toBeGreaterThan(0n)
 		expect(stale.pool.healthyCommitmentRawCollateral).toBe(queued.pool.healthyCommitmentRawCollateral)
-		expect(stale.owned.withdrawable).toBe(stale.owned.account.freeAttoRep + stale.owned.position.releasedRep)
+		expect(stale.owned.withdrawable).toBe(stale.owned.account.freeAttoRep)
 		expect(stale.owned.principal).toBe(1_000n * unit)
 	})
 	test('fork snapshots retain coordinator windows and exported owner guards', async () => {
@@ -85,7 +85,7 @@ describe('capital lens snapshots', () => {
 			expect(pool.forkChoiceDeadline).toBeGreaterThan(pool.forkTime)
 			expect(pool.forkRecapitalizationDeadline).toBeGreaterThan(pool.forkChoiceDeadline)
 			expect(owned.forkChoiceExported).toBe(true)
-			expect(owned.withdrawable).toBe(owned.account.freeAttoRep + owned.position.releasedRep)
+			expect(owned.withdrawable).toBe(owned.account.freeAttoRep)
 		})
 	})
 })

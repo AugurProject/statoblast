@@ -63,7 +63,6 @@ describe('security pool abandoned funding integration', () => {
 					maximumOwnerCommitment: commitment,
 					expectedTargetHealthFactorBps: 10_000n,
 					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),
-					expectedSourceQueued: false,
 					liquidationEpoch: 0n,
 				}
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [second.id, commitment, 0n, funding, bounds] }))

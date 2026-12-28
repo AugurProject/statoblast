@@ -53,22 +53,6 @@ library SecurityPoolCapitalMath {
 		return Math.min(cut, Math.saturatingSub(commitment, minimum));
 	}
 
-	/// @dev Only unsupported commitment may be removed ahead of the queue.
-	/// A full exit may queue any remainder, but cannot release pledged REP.
-	function ownerCut(uint256 commitment, uint256 rep, uint256 supported, uint256 target, uint256 minimum, uint256 spare) internal pure returns (uint256 removed) {
-		uint256 deficit = commitment - supported;
-		uint256 requested = commitment - target;
-		removed = Math.min(requested, Math.min(deficit, spare));
-		if (removed < minimum) return 0;
-		if (target == 0) return rep != 0 && removed == commitment ? 0 : removed;
-		// Leave at least the minimum for a pending partial reduction (#1364, #1449).
-		uint256 residual = requested - removed;
-		if (residual != 0 && residual < minimum) {
-			uint256 extra = minimum - residual;
-			return removed >= minimum + extra ? removed - extra : 0;
-		}
-	}
-
 	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice
 	/// the pledge could cover the position first. Pledges are bounded by REP supply.
 	function repairShortfall(uint256 rep, uint256 commitment, uint256 price, uint256 multiplier) internal pure returns (uint256) {

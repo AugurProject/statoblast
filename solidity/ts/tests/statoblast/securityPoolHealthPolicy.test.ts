@@ -217,7 +217,7 @@ describe('Statoblast: owner health policy', () => {
 		await demand(80n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, queued: false, releasedRep: 0n })
+		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, queued: false })
 		await target(alice, 15_000n)
 		expect([...(await collateral(alice))]).toEqual([126n * E, 80n * E, 0n])
 		await demand(0n)
@@ -226,7 +226,7 @@ describe('Statoblast: owner health policy', () => {
 		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, queued: false })
 	})
 
-	test('new partial reduction requests require economic minimums on both reduction and residual', async () => {
+	test('a partial reduction must leave the minimum but may itself be smaller', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await price((3n * E) / 5n)
@@ -237,9 +237,8 @@ describe('Statoblast: owner health policy', () => {
 		await request(100n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, queued: false })
 		await expect(request(10n ** 15n - 1n)).rejects.toThrow('Commitment below minimum')
-		await expect(request(100n * E - 10n ** 15n + 1n)).rejects.toThrow('Reduction below economic minimum')
-		await request(100n * E - 10n ** 15n)
-		expect((await position(id)).targetCommitment).toBe(100n * E - 10n ** 15n)
+		await request(100n * E - 1n)
+		expect((await position(id)).targetCommitment).toBe(100n * E - 1n)
 	})
 
 	test('an owner completes their own reduction without processing older requests or spending their reserved capacity', async () => {

@@ -98,7 +98,6 @@ function decodeTarget(value: unknown) {
 					rep: position.bigint('rep'),
 					commitment: position.bigint('commitment'),
 					maxHealthyPrice: position.bigint('maxHealthyPrice'),
-					releasedRep: position.bigint('releasedRep'),
 					feesRawCollateral: position.bigint('feesRawCollateral'),
 					targetCommitment: position.bigint('targetCommitment'),
 				},

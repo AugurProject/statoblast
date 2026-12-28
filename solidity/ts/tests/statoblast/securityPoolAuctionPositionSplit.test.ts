@@ -18,7 +18,21 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	let outsider: WriteClient
 	let address: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
-	const started = async (id: bigint) => BigInt(await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationStarted', args: [id] }))
+	// The terms read demand from the ledger, which an ordinary account cannot answer. Return zero demand for this read only.
+	const started = async (id: bigint) => {
+		const setCode = (code: string) => getAnvilWindowEthereum().request({ method: 'anvil_setCode', params: [client.account.address, code] })
+		await setCode('0x60206000f3')
+		try {
+			return BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[8])
+		} finally {
+			await setCode('0x')
+		}
+	}
+	const startedAll = async (ids: readonly bigint[]) => {
+		const starts: bigint[] = []
+		for (const id of ids) starts.push(await started(id))
+		return starts
+	}
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.simulateContract({ abi: validatorArtifact.abi, address, functionName: 'validate' })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
@@ -30,9 +44,9 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		return client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 	}
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [price, price, 0n, zeroAddress, 0n] }))
-	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth, 0n] }))
+	const credit = (eth: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [eth] }))
 	const claim = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [id] }))
-	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n, 1n] }))
+	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'requestReduction', args: [id, 0n] }))
 
 	beforeAll(async () => {
 		const ethereum = getAnvilWindowEthereum()
@@ -81,7 +95,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await started(receiver)).toBe(distress)
 	})
 
-	test('repeated splits inherit the start of their source across recoveries', async () => {
+	test('splits inherit the start of a short source and end the history of a recovered one', async () => {
 		const low = await create(1_000n, 100n, 10n)
 		const source = await create(1_000n, 100n, 20n)
 		const high = await create(1_000n, 100n, 30n)
@@ -93,32 +107,31 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await observe(21n)
 		const distress = await started(source)
 		const receiver = await split(source, 250n, 25n)
-		expect(await Promise.all([low, source, receiver, high].map(started))).toEqual([distress, distress, distress, 0n])
+		expect(await startedAll([low, source, receiver, high])).toEqual([distress, distress, distress, 0n])
 		await observe(0n)
 		const later = await split(receiver, 100n, 10n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
-		// The recoveries resolved no position, so each one that fell short before keeps its first start.
+		// The recoveries alone resolved nothing, so untouched positions keep their first start.
+		// Splitting the fully backed receiver resolved it, and the new part starts with it.
 		const first = (await client.getBlock()).timestamp
-		expect(await Promise.all([low, source, receiver, high, later].map(started))).toEqual([distress, distress, distress, first, distress])
+		expect(await startedAll([low, source, receiver, high, later])).toEqual([distress, distress, first, first, first])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})
 
-	test('owner replacement checks the old position before resetting its history', async () => {
+	test('raising the health price ends a liquidation only at full backing', async () => {
 		const source = await create(100n, 10n, 10n)
-		const replace = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'replaceOwnerPosition', args: [source, 120n, 10n, 12n, price] }))
+		const replace = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [source, 120n, 10n, price] }))
 		await observe(11n)
 		const distress = await started(source)
 		expect(distress).toBeGreaterThan(0n)
-		await expect(replace(11n)).rejects.toThrow('Liquidation active')
-		expect(await started(source)).toBe(distress)
-		expect(await account(source)).toMatchObject({ rep: 100n, maxHealthyPrice: 10n })
-		await observe(10n)
-		await replace(10n)
-		await observe(12n)
-		expect(await started(source)).toBe(0n)
 		await observe(13n)
+		await replace(12n)
+		expect(await started(source)).toBe(distress)
+		await replace(13n)
+		expect(await started(source)).toBe(0n)
+		await observe(14n)
 		expect(await started(source)).toBe((await client.getBlock()).timestamp)
 		await validate()
 	})
@@ -126,7 +139,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 	test('a split inherits the boundary left by a controller-certified recovery', async () => {
 		const source = await create(100n, 10n, 10n)
 		await observe(11n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'pledgeDeposit', args: [source, 120n, 12n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [source, 120n, 10n, 12n] }))
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(13n)
 		const distress = await started(source)
@@ -151,7 +164,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await account(first)).toMatchObject({ feesRawCollateral: 50n })
 		expect(await account(last)).toMatchObject({ feesRawCollateral: 75n })
 		const claimable = await client.simulateContract({ abi: artifact.abi, address, functionName: 'claim', args: [source], account: client.account.address })
-		expect([...claimable.result]).toEqual([0n, 175n, (await account(source)).commitment])
+		expect([...claimable.result]).toEqual([175n, 0n])
 		await claim(source)
 		expect(await account(source)).toMatchObject({ feesRawCollateral: 0n })
 		expect(await totals()).toEqual([1_000n, 100n])
@@ -200,7 +213,14 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		await observe(11n)
 		const distress = await started(source)
 		await getAnvilWindowEthereum().advanceTime(100n)
-		await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'transferToNewPosition', args: [source, owner(2), 50n, 5n, 10n, 10n, 0n, 50n] }))
+		await writeContractAndWait(client, () =>
+			client.writeContract({
+				abi: artifact.abi,
+				address,
+				functionName: 'takeOver',
+				args: [{ sourceId: source, receiverId: 0n, receiver: owner(2), epoch: 2n, cut: 0n, commitment: 5n, sourceDebitAttoRep: 50n, sourceMaxPrice: 10n, receiverPrincipalAttoRep: 50n, receiverMaxPrice: 10n, payoutAttoRep: 0n, reporterFeeAttoRep: 0n }],
+			}),
+		)
 		const receiver = await client.readContract({ abi: artifact.abi, address, functionName: 'lastPositionId' })
 		expect(await started(source)).toBe(distress)
 		expect(await started(receiver)).toBe(0n)

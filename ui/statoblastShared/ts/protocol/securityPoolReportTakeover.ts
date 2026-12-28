@@ -39,13 +39,11 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 		blockNumber,
 	)
 	const liquidationStarted = BigInt(started)
-	const [receiverAccount, receiverStarted, currentHealthy, terms] = await Promise.all([
+	const [receiverAccount, currentHealthy, terms] = await Promise.all([
 		account.positionId === 0n ? undefined : client.readContract({ ...index, functionName: 'accountOf', args: [account.positionId], blockNumber }),
-		account.positionId === 0n ? 0 : client.readContract({ ...ledger, functionName: 'liquidationStarted', args: [account.positionId], blockNumber }),
 		liquidationStarted === 0n ? undefined : client.readContract({ ...index, functionName: 'healthyCommitment', args: [currentConservativePrice], blockNumber }),
 		liquidationStarted === 0n ? undefined : client.readContract({ ...index, functionName: 'liquidationTerms', args: [positionId], blockNumber }),
 	])
-	// A finished exit leaves its released REP in the index until the next action credits it back as free REP. A takeover does that first.
 	const receiver = receiverAccount?.commitment === 0n ? undefined : receiverAccount
 	const block = await client.getBlock({ blockNumber })
 	if (block.hash !== snapshot.blockHash) throw new Error(priceErrors.reportStateChanged)
@@ -64,13 +62,11 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 		pool: { ...pool, conservativePrice: prices.conservativePrice, demandRawCollateral, economics: { minimumCommitmentRawCollateral } },
 		funder: {
 			address: owner,
-			freeAttoRep: account.freeAttoRep + (receiverAccount?.releasedRep ?? 0n),
+			freeAttoRep: account.freeAttoRep,
 			targetHealthFactorBps: account.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps,
 			rep: receiver?.rep ?? 0n,
 			commitment: receiver?.commitment ?? 0n,
 			queued: receiver?.queued ?? false,
-			// The report updates the funder's own position too, before the takeover runs.
-			liquidating: receiver !== undefined && securityPoolReportedPosition(pool, { ...receiver, liquidationStarted: BigInt(receiverStarted) }, reported).liquidationStarted !== 0n,
 		},
 	}
 }

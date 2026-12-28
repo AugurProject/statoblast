@@ -111,12 +111,12 @@ describe('Statoblast: funded fork choice imports', () => {
 		expect(await position(1n)).toMatchObject({ commitment: 100n * E, targetCommitment: 60n * E, queued: true })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [60n * E] }))
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [1n] }))
-		expect(await position(1n)).toMatchObject({ rep: 126n * E, commitment: 60n * E, targetCommitment: 0n, queued: false, releasedRep: 0n })
+		expect(await position(1n)).toMatchObject({ rep: 126n * E, commitment: 60n * E, targetCommitment: 0n, queued: false })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [0n] }))
 		expect(await position(1n)).toMatchObject({ rep: 126n * E, commitment: 60n * E, queued: false })
 		expect((await account(buyer.account.address)).targetHealthFactorBps).toBe(12_000n)
 	})
-	test.each([false, true])('fees after activation follow backing at the last accepted preparation price (expired=%s)', async expired => {
+	test.each([false, true])('fees after activation follow backing once the child has a valid accepted price (expired=%s)', async expired => {
 		const until = (await owner.getBlock()).timestamp + 1_000n
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(until)] }))
 		// At a price of 2 the first owner backs half of its commitment and the second backs all of it.
@@ -132,7 +132,9 @@ describe('Statoblast: funded fork choice imports', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundResolutionFees', value: E }))
 		await getAnvilWindowEthereum().advanceTime(4n * 86_400n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		expect((await position(1n)).feesRawCollateral).toBe(0n)
+		// A child without a valid price measures no backing, so all positions share the fees until its first report.
+		if (expired) expect((await position(1n)).feesRawCollateral).toBeGreaterThan(0n)
+		else expect((await position(1n)).feesRawCollateral).toBe(0n)
 		expect((await position(2n)).feesRawCollateral).toBeGreaterThan(0n)
 	})
 })

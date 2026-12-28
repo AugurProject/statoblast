@@ -34,14 +34,15 @@ export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, healt
 	return undefined
 }
 
-/** Collateral a position's REP backs when the fresh liquidation price shows it underwater. */
-export function coveredUnderwaterCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'priceValid' | 'liquidationPrice' | 'securityMultiplierBps'>, position: Pick<SecurityPoolCapitalSnapshot['positions'][number], 'rep' | 'commitment' | 'maxHealthyPrice'>) {
-	if (!snapshot.priceValid || snapshot.liquidationPrice === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice) return undefined
+/** Commitment left after the free cut that a reduction request makes first, or undefined when it cuts nothing. */
+export function commitmentAfterFreeCut(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'healthyCommitmentRawCollateral' | 'demandRawCollateral' | 'economics'>, position: Pick<SecurityPoolCapitalSnapshot['positions'][number], 'rep' | 'commitment' | 'maxHealthyPrice'>) {
+	if (position.maxHealthyPrice >= snapshot.conservativePrice || snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return undefined
 	// Matches the commitment index's rounding: the REP-backed amount rounds down.
-	const covered = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.liquidationPrice
-	return covered < position.commitment ? covered : undefined
+	const backed = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.conservativePrice
+	const minimum = snapshot.economics.minimumCommitmentRawCollateral
+	const remaining = backed > minimum ? backed : minimum
+	return remaining < position.commitment ? remaining : undefined
 }
-
 export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id: bigint, remaining: bigint | undefined) {
 	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.reductionsClosed
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
@@ -49,7 +50,7 @@ export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id
 	if (remaining === undefined || remaining < 0n) return copy.remainingCommitmentRequired
 	if (position.queued) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
 	if (remaining >= position.commitment) return copy.smallerRemainingCommitmentRequired
-	if (remaining !== 0n && (remaining < snapshot.economics.minimumCommitmentRawCollateral || position.commitment - remaining < snapshot.economics.minimumCommitmentRawCollateral)) return copy.reductionBelowMinimum
+	if (remaining !== 0n && remaining < snapshot.economics.minimumCommitmentRawCollateral) return copy.reductionBelowMinimum
 	return undefined
 }
 
@@ -59,7 +60,6 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
 	if (commitment < snapshot.economics.minimumCommitmentRawCollateral) return copy.commitmentBelowMinimum
 	const active = snapshot.positions.find(position => position.commitment > 0n)
-	if (active !== undefined && active.liquidationStarted !== 0n) return copy.liquidationActive
 	if (active?.queued === true) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment

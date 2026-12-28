@@ -21,7 +21,6 @@ abstract contract SecurityPoolCapitalState {
 		uint256 maximumOwnerCommitment;
 		uint256 expectedTargetHealthFactorBps;
 		uint256 expectedAcceptedPriceEpoch;
-		bool expectedSourceQueued;
 		/// @dev The report that started the source's liquidation, found off-chain and checked by the commitment index. Zero names the latest.
 		uint64 liquidationEpoch;
 	}
@@ -59,11 +58,9 @@ abstract contract SecurityPoolCapitalState {
 	uint256 public demandRawCollateral;
 	uint256 public pendingBurnCash;
 	uint256 public totalFreeAttoRep;
-	uint256 public pendingCreditAttoRep;
 	bool public frozen;
 	bool public importing;
 	bool internal entered;
-	bool internal checkpointing;
 
 	struct Owner {
 		uint256 freeAttoRep;
@@ -168,10 +165,7 @@ abstract contract SecurityPoolCapitalState {
 		Owner storage account = owners[owner].account;
 		uint96 id = account.positionId;
 		if (id == 0) return;
-		(uint256 rep, uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
-		account.freeAttoRep += rep;
-		totalFreeAttoRep += rep;
-		pendingCreditAttoRep -= rep;
+		(uint256 collateralFees, uint256 commitment) = commitmentIndex.claim(id);
 		account.feesRawCollateral += collateralFees;
 		if (commitment == 0) account.positionId = 0;
 	}

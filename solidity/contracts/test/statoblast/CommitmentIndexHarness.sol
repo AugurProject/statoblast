@@ -16,50 +16,9 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 	CommitmentTreeValidator private immutable validator = new CommitmentTreeValidator();
 
 	/// Inject arbitrary keys for tree ordering and liquidation start tests.
-	function testUpdate(uint96 id, uint256 rep, uint256 commitment, uint256 price, bool recover) external onlyUnderwriterLedger {
-		_updatePosition(id, rep, commitment, price);
-		if (recover) _resolveAt(id);
-	}
-
-	/// Exercise synthetic cuts independently of a funded transfer, including
-	/// arbitrary multipliers and minimums which a production ledger cannot supply.
-	function testRemoval(uint96 id, uint256 price, uint256 multiplier, uint256 minimum, uint256 demand, uint256 target, bool ownerExit, uint256 maximumCut) external onlyUnderwriterLedger operational returns (uint256 removed, uint256 freedRep) {
-		bool short = isShort(id);
-		Node storage leaf = nodes[positions[id].node];
-		require(!leaf.released && leaf.commitment > target, 'Position is not live');
-		uint256 rep = leaf.rep;
-		uint256 current = repairPrice;
-		(, uint256 total) = totals();
-		uint256 spare = healthyCommitment(current) >= demand ? total - demand : 0;
-		if (short) {
-			price = current;
-			uint256 deficit = Math.saturatingSub(leaf.commitment, CapitalMath.repBackedAmount(rep, backingMultiplierBps, price));
-			if (!ownerExit && target == 0) {
-				spare = _allowance(deficit, 1, price, demand);
-			} else if (healthyCommitment(current) >= demand) {
-				spare = ownerExit ? Math.min(deficit, Math.saturatingSub(leaf.commitment, minimum)) : deficit;
-			}
-		}
-		uint256 supported = CapitalMath.repBackedAmount(rep, multiplier, price);
-		spare = Math.min(spare, maximumCut);
-		if (supported >= leaf.commitment) {
-			_resolveAt(id);
-			return (0, 0);
-		}
-		if (!ownerExit && target == 0) {
-			if (short && supported < minimum) require(spare < leaf.commitment - supported, 'Backing already covers demand');
-			removed = CapitalMath.takeoverCut(leaf.commitment, rep, supported, minimum, spare);
-		} else {
-			// Synthetic full exits may also supply a cap on the requested amount.
-			if (ownerExit) spare = Math.min(spare, leaf.commitment - target);
-			removed = CapitalMath.ownerCut(leaf.commitment, rep, supported, ownerExit ? 0 : target, minimum, spare);
-		}
-		if (removed != 0) {
-			uint256 remaining = leaf.commitment - removed;
-			if (remaining <= supported) _resolveAt(id);
-			_updatePosition(id, rep, remaining, remaining == 0 ? 0 : CapitalMath.maximumHealthyPriceOf(rep, remaining, multiplier));
-		}
-		freedRep = rep - leaf.rep;
+	function testUpdate(uint96 id, uint256 rep, uint256 commitment, uint256 price) external onlyUnderwriterLedger {
+		updatePosition(id, rep, commitment, price);
+		_resolve(positions[id]);
 	}
 
 	/// Ordering tests intentionally supply arbitrary health keys unrelated to
@@ -106,26 +65,26 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 	}
 
 	/// Validate each subtree before relying on its stored aggregates. The only
-	/// ordering key absent from the node itself is its rightmost position ID.
-	function _check(uint256 id, uint256 parent) private view returns (uint96 lastId) {
+	/// ordering key absent from the node itself is its rightmost health price.
+	function _check(uint256 id, uint256 parent) private view returns (uint256 lastPrice) {
 		Node storage node = nodes[id];
-		assert(node.parent == parent && !node.released);
+		assert(node.parent == parent);
 		if (node.left == 0) {
-			assert(node.right == 0 && node.height == 0 && node.lowestMaxHealthyPrice == node.highestMaxHealthyPrice);
+			assert(node.right == 0 && node.height == 0);
 			Position storage position = positions[node.positionId];
 			assert(position.node == id && node.commitment != 0);
 			assert(node.targetCommitment == 0 || (position.queued && node.targetCommitment < node.commitment));
-			return node.positionId;
+			return node.lowestMaxHealthyPrice;
 		}
-		uint96 leftLast = _check(node.left, id);
-		lastId = _check(node.right, id);
+		uint256 leftLast = _check(node.left, id);
+		lastPrice = _check(node.right, id);
 		Node storage left = nodes[node.left];
 		Node storage right = nodes[node.right];
 		assert(left.height <= right.height + 1 && right.height <= left.height + 1);
-		assert(left.highestMaxHealthyPrice < right.lowestMaxHealthyPrice || (left.highestMaxHealthyPrice == right.lowestMaxHealthyPrice && leftLast < right.positionId));
+		assert(leftLast <= right.lowestMaxHealthyPrice);
 		assert(node.rep == left.rep + right.rep && node.commitment == left.commitment + right.commitment);
 		assert(node.height == (left.height > right.height ? left.height : right.height) + 1);
-		assert(node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice && node.highestMaxHealthyPrice == right.highestMaxHealthyPrice && node.positionId == left.positionId);
+		assert(node.lowestMaxHealthyPrice == left.lowestMaxHealthyPrice);
 	}
 }
 
@@ -148,11 +107,9 @@ contract CommitmentIndexHarness {
 
 	InspectableCommitmentIndex public immutable index;
 	uint256 public releasedRep;
-	uint256 public constant demandRawCollateral = 0;
+	uint256 public demandRawCollateral;
 	uint256 public reducedCommitment;
 	uint256 public unassignedRawCollateral;
-	uint256 private lastPrice;
-	mapping(uint96 => uint256) public paidRep;
 	mapping(uint96 => uint256) public paidFeesRawCollateral;
 
 	constructor() {
@@ -163,7 +120,6 @@ contract CommitmentIndexHarness {
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
 		uint256 started;
-		uint256 paidRep;
 		uint256 paidEth;
 	}
 
@@ -171,8 +127,12 @@ contract CommitmentIndexHarness {
 		ICommitmentTreeValidation(address(index)).validateBacking();
 		snapshots = new PositionSnapshot[](count);
 		for (uint96 id = 1; id <= count; ++id) {
-			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), index.liquidationStarted(id), paidRep[id], paidFeesRawCollateral[id]);
+			snapshots[id - 1] = PositionSnapshot(index.accountOf(id), _started(id), paidFeesRawCollateral[id]);
 		}
+	}
+
+	function _started(uint96 id) private view returns (uint48 started) {
+		(, , , , , , , , started) = index.liquidationTerms(id);
 	}
 
 	function validateAll() external view {
@@ -195,40 +155,41 @@ contract CommitmentIndexHarness {
 		return index.create(owner, rep, commitment, price);
 	}
 	function updatePosition(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.testUpdate(id, rep, commitment, price, false);
+		index.updatePosition(id, rep, commitment, price);
 	}
-	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external returns (uint96) {
-		return index.transferToNewPosition(id, owner, rep, commitment, oldPrice, newPrice, minimumCommitment, rep);
+	function transferToNewPosition(uint96 id, address owner, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external returns (uint96) {
+		return _takeOver(id, 0, owner, rep, commitment, oldPrice, newPrice);
 	}
-	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice, uint256 minimumCommitment) external {
-		index.transferToExistingPosition(source, receiver, rep, commitment, oldPrice, newPrice, minimumCommitment, index.accountOf(receiver).rep + rep);
+	function transferToExistingPosition(uint96 source, uint96 receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) external {
+		_takeOver(source, receiver, address(0), rep, commitment, oldPrice, newPrice);
+	}
+	function _takeOver(uint96 source, uint96 receiverId, address receiver, uint256 rep, uint256 commitment, uint256 oldPrice, uint256 newPrice) private returns (uint96) {
+		(, , , , , , , uint64 epoch, ) = index.liquidationTerms(source);
+		return index.takeOver(SecurityPoolCommitmentIndex.Takeover({ sourceId: source, receiverId: receiverId, receiver: receiver, epoch: epoch, cut: 0, commitment: commitment, sourceDebitAttoRep: rep, sourceMaxPrice: oldPrice, receiverPrincipalAttoRep: index.accountOf(receiverId).rep + rep, receiverMaxPrice: newPrice, payoutAttoRep: 0, reporterFeeAttoRep: 0 }));
 	}
 	function request(uint96 id) external {
-		index.requestReduction(id, 0, 1);
+		index.requestReduction(id, 0);
 	}
 	function requestPartial(uint96 id, uint256 targetCommitment) external {
-		index.requestReduction(id, targetCommitment, 1);
-	}
-	function requestWithMinimum(uint96 id, uint256 targetCommitment, uint256 minimumCommitment) external {
-		index.requestReduction(id, targetCommitment, minimumCommitment);
+		index.requestReduction(id, targetCommitment);
 	}
 	function recordObservation(uint256 price) external {
 		index.recordObservation(price, price, 0, address(0), 0);
-		lastPrice = price;
 	}
 	function recordObservationTwice(uint256 first, uint256 second) external {
 		index.recordObservation(first, first, 0, address(0), 0);
 		index.recordObservation(second, second, 0, address(0), 0);
-		lastPrice = second;
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
-		index.testUpdate(id, rep, commitment, price, true);
+		index.testUpdate(id, rep, commitment, price);
 	}
-	function removeUnbackedCommitment(uint96 id, uint256 price, uint256 multiplier, uint256 minimumCommitment, uint256 demand, uint256 target, bool ownerExit) external {
-		index.testRemoval(id, price, multiplier, minimumCommitment, demand, target, ownerExit, type(uint256).max);
+	function settleFreeCut(uint96 id, uint256 demand, uint256 target) external {
+		demandRawCollateral = demand;
+		index.settleFreeCut(id, target);
+		demandRawCollateral = 0;
 	}
 	function credit(uint256 amountRawCollateral) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, lastPrice);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
 	function tryExecuteReduction(uint256 price, uint256 demand) external {
 		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
@@ -243,34 +204,32 @@ contract CommitmentIndexHarness {
 		reducedCommitment += result.commitment;
 	}
 	function claim(uint96 id) external {
-		(uint256 rep, uint256 feesRawCollateral, ) = index.claim(id);
-		paidRep[id] += rep;
+		(uint256 feesRawCollateral, ) = index.claim(id);
 		paidFeesRawCollateral[id] += feesRawCollateral;
 	}
 	function creditAndClaim(uint256 amountRawCollateral, uint96[3] calldata ids) external {
-		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral, lastPrice);
+		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 		for (uint256 i; i < 3; i++) {
-			(uint256 rep, uint256 feesRawCollateral, ) = index.claim(ids[i]);
-			paidRep[ids[i]] += rep;
+			(uint256 feesRawCollateral, ) = index.claim(ids[i]);
 			paidFeesRawCollateral[ids[i]] += feesRawCollateral;
 		}
 	}
 	function createIdentical(uint256 count, uint256 rep, uint256 commitment, uint256 price, bool retiring) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(i + 1)), rep, commitment, price);
-			if (retiring) index.requestReduction(id, 0, 1);
+			if (retiring) index.requestReduction(id, 0);
 		}
 	}
 	function createPartial(uint256 count, uint256 rep, uint256 commitment, uint256 price, uint256 targetCommitment) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(i + 1)), rep, commitment, price);
-			index.requestReduction(id, targetCommitment, 1);
+			index.requestReduction(id, targetCommitment);
 		}
 	}
 	function createSparse(uint256 start, uint256 count, bool retiring) external {
 		for (uint256 i; i < count; i++) {
 			uint96 id = index.create(address(uint160(start + i + 1)), 10, 1, uint256(1) << (start + i));
-			if (retiring) index.requestReduction(id, 0, 1);
+			if (retiring) index.requestReduction(id, 0);
 		}
 	}
 }

@@ -256,7 +256,7 @@ describe('atomic unbacked commitment removal and security pool takeover', () => 
 			const target = current.observation.positions[0]
 			if (target === undefined) throw new Error('Missing test target')
 			expect(target).toMatchObject({ rep: 105n * E, commitment: 100n * E, queued: reductionTarget !== 0n, targetCommitment: reductionTarget })
-			expect(securityPoolTakeoverPlan(current.observation, target, settings, current.totalPrincipal, true).plan).toMatchObject({ commitment: 90n * E, minimumTakeoverReward: 105n * E, ownFunding: 0n, expectedSourceQueued: false })
+			expect(securityPoolTakeoverPlan(current.observation, target, settings, current.totalPrincipal, true).plan).toMatchObject({ commitment: 90n * E, minimumTakeoverReward: 105n * E, ownFunding: 0n })
 			let submitted = 0
 			const submit: typeof submitCall = async (_wallet, _settings, _state, _pool, call) => {
 				await call.preSubmit?.()
@@ -437,7 +437,7 @@ describe('partial takeover that restores conservative backing in a zero-fee secu
 					plan.commitment,
 					plan.minimumTakeoverReward,
 					plan.maximumOwnAttoRep,
-					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, expectedSourceQueued: plan.expectedSourceQueued, liquidationEpoch: plan.liquidationEpoch },
+					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, liquidationEpoch: plan.liquidationEpoch },
 				],
 			}),
 		)

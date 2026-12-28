@@ -77,7 +77,7 @@ describe('Statoblast: targeted reduction preview', () => {
 		expect(await preview(unhealthy, 10n, 5n)).toMatchObject({ status: 3n, queuedAheadCommitment: 3n, commitmentReduction: 5n, releasedRep: 50n })
 		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 5n, spareCommitment: 3n })
 		await tryExecuteReduction(unhealthy, 10n, 4n)
-		expect((await account(unhealthy)).releasedRep).toBe(50n)
+		expect(await account(unhealthy)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect(await preview(unhealthy, 10n, 4n)).toMatchObject({ status: 0n, commitmentReduction: 0n, releasedRep: 0n })
 	})
 

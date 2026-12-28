@@ -197,7 +197,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
-					accountOf: position === undefined ? undefined : [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment],
+					accountOf: position === undefined ? undefined : [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment],
 					liquidationStarted: position?.liquidationStarted ?? 0n,
 					liquidationElapsed: position?.liquidationElapsed ?? 0n,
 					takeoverRewardPaidAttoRep: position?.takeoverRewardPaidAttoRep ?? 0n,
@@ -216,7 +216,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')
-				if (request.functionName === 'accountOf') return [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment]
+				if (request.functionName === 'accountOf') return [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment]
 				return position.liquidationStarted
 			}
 			if (request.functionName === 'previewReduction') {

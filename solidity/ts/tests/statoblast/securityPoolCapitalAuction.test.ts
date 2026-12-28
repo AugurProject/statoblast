@@ -151,8 +151,8 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await materialize(2n)
 		await setCommitment(second, 0n)
 		const secondOwner = await owner(second.account.address)
-		expect(await position(secondOwner.positionId)).toMatchObject({ commitment: 0n, rep: 0n, releasedRep: REP })
-		expect(secondOwner.freeAttoRep).toBe(0n)
+		expect(await position(secondOwner.positionId)).toMatchObject({ commitment: 0n, rep: 0n })
+		expect(secondOwner.freeAttoRep).toBeGreaterThan(0n)
 		expect(await owner(caller.account.address)).toEqual(callerBefore)
 		expect(await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })).toBe(3n * REP)
 		expect(await position(1n)).toMatchObject({ rep: 2n * REP, commitment: 2n * LOT })
@@ -182,9 +182,9 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await owner(caller.account.address)).feesRawCollateral).toBe(0n)
 		// A demand drop now permits the queued exit.
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [LOT / 2n] }))
-		expect(await position(secondId)).toMatchObject({ commitment: LOT, releasedRep: 0n })
+		expect(await position(secondId)).toMatchObject({ commitment: LOT })
 		await writeContractAndWait(second, () => second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'tryExecuteReduction', args: [secondId] }))
-		expect(await position(secondId)).toMatchObject({ commitment: 0n, releasedRep: REP })
+		expect(await position(secondId)).toMatchObject({ commitment: 0n, rep: 0n })
 	})
 
 	test('materialization pays nothing regardless of gas price', async () => {
@@ -214,7 +214,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 3n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [3n * REP] }))
 		if (expired) await getAnvilWindowEthereum().advanceTime(61n)
-		const bounds = { maximumOwnerPrincipal: 5n * REP, maximumOwnerCommitment: LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }), expectedSourceQueued: false, liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 5n * REP, maximumOwnerCommitment: LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }), liquidationEpoch: 0n }
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isPriceValid' })).toBe(!expired)
 		await expect(caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [1n, LOT, 0n, 3n * REP, { ...bounds, maximumOwnerPrincipal: 3n * REP - 1n }] })).rejects.toThrow('Takeover owner principal exceeds limit')
 		expect((await owner(first.account.address)).positionId).toBe(0n)

@@ -65,19 +65,15 @@ export function securityPoolStableFill(observation: SecurityPoolObservation, pos
 	const crossing = wholeCommitmentRepairDelay(snapshot, position, seconds)
 	const afterCrossing = crossing === undefined ? stored : securityPoolSourceAfter(snapshot, position, crossing)
 	const crossingFloor = crossing === undefined ? stored.maximumTakeoverReward : securityPoolSourceAfter(projectedSnapshot, projectedPosition, crossing).maximumTakeoverReward
-	const latest = securityPoolSourceAfter(snapshot, position, seconds)
 	const richest = [projected, securityPoolSourceAfter(projectedSnapshot, projectedPosition, seconds)]
 	if (crossing !== undefined && crossing > 0n) richest.push(securityPoolSourceAfter(projectedSnapshot, projectedPosition, crossing - 1n))
 	return (requested: bigint) => {
 		const current = securityPoolTakeoverFill(stored, requested, minimum)
 		// A fee-only projection must not justify funding a transfer that cannot
-		// run after checkpointing or a complete repair that changes the signed queue state.
-		if (projected.healthy || projected.minimumBlocked || (current.commitment === stored.maximumTakeoverCommitment && projected.queued !== current.queued)) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
+		// run after checkpointing.
+		if (projected.healthy || projected.minimumBlocked) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
 		if (current.commitment === stored.maximumTakeoverCommitment) return { ...current, takeoverReward: projected.maximumTakeoverReward < current.takeoverReward ? projected.maximumTakeoverReward : current.takeoverReward, highestTakeoverReward: current.takeoverReward }
 		const partial = current.commitment <= largestPartial ? current : securityPoolTakeoverFill(stored, largestPartial, minimum)
-		// Fees grow the cut while vesting grows the full repair. Check both
-		// extremes before signing the queue state for a fixed-size partial.
-		if (position.targetCommitment !== 0n && [projected, latest].some(source => securityPoolTakeoverFill(source, partial.commitment, minimum).queued !== partial.queued)) return { ...securityPoolTakeoverFill(stored, 0n, minimum), highestTakeoverReward: 0n }
 		const rewardFrom = (source: typeof stored) => securityPoolTakeoverFill(source, partial.commitment, minimum).takeoverReward
 		const later = rewardFrom({ ...afterCrossing, maximumPayout: crossingFloor, maximumReporterFee: 0n })
 		const floor = rewardFrom({ ...stored, maximumPayout: projected.maximumTakeoverReward, maximumReporterFee: 0n })

@@ -18,7 +18,6 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		priceValid: values['isPriceValid'],
 		demandRawCollateral: values['demandRawCollateral'],
 		totalFreeAttoRep: values['totalFreeAttoRep'],
-		pendingCreditAttoRep: values['pendingCreditAttoRep'] ?? 0n,
 		totalPledgedAttoRep: totals[0],
 		totalCommitmentRawCollateral: totals[1],
 		healthyCommitmentRawCollateral: totals[2],
@@ -34,15 +33,15 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 export function capitalOwnerStateFixture(values: Readonly<Record<string, unknown>>) {
 	const [free, fees, health, id] = decodeFields(values['ownerAccount'], ['freeAttoRep', 'feesRawCollateral', 'targetHealthFactorBps', 'positionId'], 'Fixture owner missing')
 	const active = decodeUint(id, 'Fixture position ID') !== 0n
-	const position = active ? decodeFields(values['accountOf'], ['owner', 'queued', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'], 'Fixture position missing') : [zeroAddress, false, 0n, 0n, 0n, 0n, 0n, 0n]
+	const position = active ? decodeFields(values['accountOf'], ['owner', 'queued', 'rep', 'commitment', 'maxHealthyPrice', 'feesRawCollateral', 'targetCommitment'], 'Fixture position missing') : [zeroAddress, false, 0n, 0n, 0n, 0n, 0n]
 	const collateral = decodeFields(values['ownerCollateral'], ['principal', 'commitment', 'withdrawable'], 'Fixture collateral missing')
 	return {
 		account: { freeAttoRep: free, feesRawCollateral: fees, targetHealthFactorBps: health, positionId: id },
-		position: Object.fromEntries(['owner', 'queued', 'rep', 'commitment', 'maxHealthyPrice', 'releasedRep', 'feesRawCollateral', 'targetCommitment'].map((name, index) => [name, position[index]])),
+		position: Object.fromEntries(['owner', 'queued', 'rep', 'commitment', 'maxHealthyPrice', 'feesRawCollateral', 'targetCommitment'].map((name, index) => [name, position[index]])),
 		principal: collateral[0],
 		commitment: collateral[1],
 		withdrawable: collateral[2],
-		accruedFeesRawCollateral: decodeUint(fees, 'Fixture account fees') + decodeUint(position[6], 'Fixture position fees'),
+		accruedFeesRawCollateral: decodeUint(fees, 'Fixture account fees') + decodeUint(position[5], 'Fixture position fees'),
 		forkChoiceExported: values['forkChoiceExported'],
 		unclaimedRepairAuctionBids: values['unclaimedRepairAuctionBids'] ?? 0n,
 		liquidationStarted: active ? (values['liquidationStarted'] ?? 0n) : 0n,

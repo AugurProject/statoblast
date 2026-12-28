@@ -147,7 +147,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(account.positionId);
 			uint256 pledged = position.rep + amount;
 			uint256 threshold = CapitalMath.maximumHealthyPriceOf(pledged, position.commitment, securityMultiplierBps());
-			commitmentIndex.pledgeDeposit(account.positionId, pledged, threshold);
+			commitmentIndex.updatePosition(account.positionId, pledged, position.commitment, threshold);
 		}
 		repToken().safeTransferFrom(owner, address(this), amount);
 		emit PrincipalDeposited(owner, amount);
@@ -193,10 +193,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	// Commitments and reduction
 	/// @notice Set the owner's single commitment, which all deposited principal backs.
 	/// @dev Raising or keeping it applies at once and must meet the owner's health
-	/// target at a fresh price. Lowering can remove unbacked commitment immediately
-	/// when it meets the economic minimum and capacity permits; a smaller deficit
-	/// queues the whole reduction for partial and full exits alike. A pending
-	/// request accepts only its saved value, which may remove unbacked commitment in place.
+	/// target at a fresh price, which also ends any liquidation. Lowering removes unbacked
+	/// commitment at once, as `settleFreeCut` does, and queues the rest. A pending
+	/// request accepts only its saved value.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
 		return _setCommitment(msg.sender, commitment);
 	}
@@ -208,7 +207,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		bool pending = position.queued;
 		require(!pending || commitment == position.targetCommitment, 'Reduction pending');
 		if (commitment >= position.commitment) {
-			require(!commitmentIndex.isShort(id), 'Liquidation active');
 			_requireFreshPrice();
 			return _authorizeCommitment(owner, commitment, position);
 		}
@@ -219,12 +217,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// and preserve an existing request's place when its owner retries.
 	function _reduceCommitment(uint96 id, uint256 current, uint256 targetCommitment, bool pending) private {
 		require(targetCommitment == 0 || targetCommitment >= minimumCommitmentRawCollateral(), 'Commitment below minimum');
-		if (isPriceValid()) {
-			uint256 removed = commitmentIndex.removeUnbackedCommitment(id, demandRawCollateral, targetCommitment);
-			if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
-			current -= removed;
-		}
-		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment, minimumCommitmentRawCollateral());
+		current -= _settleFreeCut(id, targetCommitment);
+		if (current > targetCommitment && !pending) commitmentIndex.requestReduction(id, targetCommitment);
 		_tryExecuteReduction(id);
 	}
 
@@ -258,8 +252,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 reducedMaxPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.targetCommitment, securityMultiplierBps());
 		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id, reducedMaxPrice);
-		pendingCreditAttoRep += result.rep;
-		if (result.commitment != 0) emit ReductionExecuted(result.rep, result.commitment);
+		if (result.commitment == 0) return;
+		owners[position.owner].account.freeAttoRep += result.rep;
+		totalFreeAttoRep += result.rep;
+		_creditOwner(position.owner);
+		emit ReductionExecuted(result.rep, result.commitment);
 	}
 
 	/// @dev A purchase reserves its full cash before the claim ledger mints. Only an
@@ -297,13 +294,17 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_checkpoint(MaturedClaims.KeepPending);
 	}
 
-	/// @notice Remove your liquidating position's uncovered commitment while the pool covers demand. This ends the liquidation.
-	/// It does nothing if the REP backs less than the minimum.
+	/// @notice Remove your liquidating position's uncovered commitment while the pool covers demand. This ends the liquidation,
+	/// unless the REP backs less than the minimum. The cut then stops at the minimum.
 	/// @dev The cut is permanent and the pool does not need it, so it is the owner's choice.
 	function settleFreeCut(uint96 id) external nonReentrant {
 		_prepareOpenOperation();
 		require(msg.sender == commitmentIndex.accountOf(id).owner, 'Only the owner can cut commitment');
-		uint256 removed = commitmentIndex.settleFreeCut(id);
+		_settleFreeCut(id, 0);
+	}
+
+	function _settleFreeCut(uint96 id, uint256 target) private returns (uint256 removed) {
+		removed = commitmentIndex.settleFreeCut(id, target);
 		if (removed != 0) emit UnbackedCommitmentRemoved(id, removed);
 	}
 
@@ -315,10 +316,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _checkpoint(MaturedClaims maturedClaims) private {
-		if (importing || checkpointing) return;
-		checkpointing = true;
+		if (importing) return;
 		_applyCheckpoint(ICapitalSettlementAccounting(collateralCustody()).checkpointCapitalFees(universeId(), maturedClaims));
-		checkpointing = false;
 	}
 
 	/// @dev Sealing stops holding fees and preserves demand. Both independent
@@ -331,7 +330,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev Income earned with no outstanding underwriting cannot be claimed by future providers.
 	function _creditEarnings(uint256 collateralFees) private {
 		if (collateralFees == 0) return;
-		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees, conservativePrice);
+		pendingBurnCash += commitmentIndex.creditProportionalFees(collateralFees);
 	}
 
 	/// @notice Flush quarantined collateral independently of REP operations.
@@ -525,7 +524,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
 		(uint256 pledged, ) = commitmentIndex.totals();
-		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep + pendingCreditAttoRep, 'Fork principal unfunded');
+		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep, 'Fork principal unfunded');
 		commitmentIndex.sealImports(unclaimedAuctionPosition.positionId, unclaimedAuctionPosition.commitmentPerLot);
 		importing = false;
 		demandRawCollateral = fundedDemand;
@@ -548,8 +547,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
 	}
 
-	function liquidationStarted(uint96 id) public view returns (uint48 started) {
-		return commitmentIndex.liquidationStarted(id);
+	/// @notice When the reward clock of an open liquidation started, or zero. For clients only.
+	function liquidationStarted(uint96 id) external view returns (uint48 started) {
+		(, , , , , , , , started) = commitmentIndex.liquidationTerms(id);
 	}
 
 	// Unclaimed auction position installation and bid claims
@@ -592,7 +592,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		uint256 principal = lots * repPerLot;
 		uint256 commitment = lots * commitmentPerLot;
 		(uint256 existing, ) = commitmentIndex.totals();
-		require(repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep + pendingCreditAttoRep, 'Auction principal unfunded');
+		require(repToken().balanceOf(address(this)) >= existing + principal + totalFreeAttoRep, 'Auction principal unfunded');
 		uint256 threshold = CapitalMath.maximumHealthyPriceOf(repPerLot, commitmentPerLot, multiplier);
 		uint96 id = commitmentIndex.importPosition(adapter, principal, commitment, threshold, 0, 0);
 		unclaimedAuctionPosition = UnclaimedAuctionPosition({ adapter: ISecurityPoolRepairAuctionCapital(adapter), positionId: id, remainingLots: lots, repPerLot: repPerLot, commitmentPerLot: commitmentPerLot, unallocatedFeesRawCollateral: 0, feesPerLot: 0, feesPerLotRemainder: 0 });
