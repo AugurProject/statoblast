@@ -39,6 +39,7 @@ import {
 	bufferedPrice,
 	ceilDiv,
 	checkpoint,
+	claimOperation,
 	collateral,
 	quoteRemoval,
 	eligible,
@@ -255,15 +256,12 @@ const generateTime = (m: Model, random: Random): Operation => {
 	const dt = m.validUntil - m.now + BigInt(random.int(5)) - 3n
 	return { c: 'time', dt: dt > 0n ? dt : 1n }
 }
-/** Mostly the bidder claims its own bid. A stranger's claim of lots outside liquidation is refused, which some draws still cover. */
-const claimantOf = (m: Model, bid: bigint, drawn: number) => (drawn % 4 === 0 ? drawn : (m.bids[bid.toString()]?.owner ?? drawn))
 /** Opening moves: every owner underwrites, then demand fills most of the healthy capacity. */
 const bootstrap = (m: Model, random: Random, owners: number, position: number): Operation => {
 	if (position < owners) {
 		const owner = ownerOf(m, position)
-		// A winning bidder's lots often join its account before anything else.
 		const bid = Object.entries(m.bids).find(([, entry]) => entry.owner === position && entry.positionId === 0n)
-		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return { c: 'materialize', o: claimantOf(m, BigInt(bid[0]), random.int(owners)), bid: BigInt(bid[0]) }
+		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return claimOperation(m, random.int(owners), BigInt(bid[0]))
 		const p = findPosition(m, owner.positionId)
 		const ceiling = maximumCommitment(m, owner.free + (p === undefined ? 0n : p.rep), targetOf(owner))
 		if (ceiling < MINC || (p !== undefined && p.batch !== 0n) || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
@@ -293,10 +291,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (roll < 96) return { c: 'commit', o, value: 0n }
 		if (roll < 97) return generatePrice(m, random)
 		if (roll < 98) return { c: 'tryExecuteReduction', o, id: 0n }
-		if (roll < 99) {
-			const bid = BigInt(1 + random.int(4))
-			return { c: 'materialize', o: claimantOf(m, bid, o), bid }
-		}
+		if (roll < 99) return claimOperation(m, o, BigInt(1 + random.int(4)))
 		return generateTakeover(m, random, owners)
 	}
 	if (!priceValid(m) && random.chance(0.5)) return generatePrice(m, random)
@@ -375,7 +370,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
-		if (random.chance(0.6)) return { c: 'materialize', o: claimantOf(m, bid, o), bid }
+		if (random.chance(0.6)) return claimOperation(m, o, bid)
 		const lots = m.bids[bid.toString()]?.lots ?? 1n
 		const k = random.chance(0.7) ? lots * m.commitmentPerLot : MINC
 		const free = ownerOf(m, o).free

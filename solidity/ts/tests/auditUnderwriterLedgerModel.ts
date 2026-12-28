@@ -641,7 +641,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	m.totalFree += debit - takeoverReward
 	return { cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, sourceBatch, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
-/** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
+/** A random claim, mostly by the bid's own bidder: a stranger's claim of lots outside liquidation is refused, which some draws still cover. */
+export const claimOperation = (m: Model, drawn: number, bid: bigint): Operation => ({ c: 'materialize', o: drawn % 4 === 0 ? drawn : (m.bids[bid.toString()]?.owner ?? drawn), bid })
+/** The bidder claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. Others may claim only a losing bid or lots in liquidation. */
 const materialize = (m: Model, bidId: bigint, caller: number) => {
 	requireModel(!m.importing, 'Auction capital unavailable')
 	const bid = m.bids[bidId.toString()]
