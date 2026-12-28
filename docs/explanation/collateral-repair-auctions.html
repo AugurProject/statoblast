@@ -23,7 +23,7 @@
 			<section id="carried-collateral">
 				<h2>Collateral a child receives</h2>
 				<p>An owner who chooses a branch always carries its own share of the collateral, weighted by its <a href="../reference/glossary.html#underwriting-commitment">commitment</a>. Owners who choose a branch also carry the collateral of owners who choose none, up to a limit: the collateral each unit of commitment carries may reach 60% of the <a href="../reference/glossary.html#security-multiplier">security multiplier</a>. At a 2× multiplier that is 1.2 units of collateral per unit of commitment.</p>
-				<p>The limit exists because the protocol cannot tell which branch is true. An owner who chooses a false branch forfeits its REP there, and moving collateral worth more than that REP could make the choice profitable. The limit leaves room for a 40% fall in the REP price.</p>
+				<p>The limit exists because the protocol cannot tell which branch is true. An owner who chooses a false branch forfeits its REP there, and moving collateral worth more than that REP could make the choice profitable. The limit narrows that risk but <a href="#false-choice-margin">does not remove it</a>.</p>
 				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
 				<p>A child can therefore open with more collateral than commitment. Until redemptions or new commitment close that gap, its owners cannot reduce commitments or withdraw surplus pledged REP, and nobody can buy new complete sets there. After that, these actions must still respect the <a href="./liquidations.html#safety-buffer">safety buffer</a>.</p>
 				<p><strong>Collateral above the limit stays locked in the parent permanently.</strong> Nobody can claim it. Paying it to parent shares would give value to shares that lose in the true branch, and the parent has no answer to tell them apart. If no owner chooses a branch, all collateral backing live questions is locked and each child depends on its auction.</p>
@@ -49,6 +49,49 @@
 				<p>The app claims up to 16 bids per transaction. If your main position is in liquidation, even healthy lots wait in a separate position so other claims in the batch can proceed. Claim again after both positions recover to collect fees and join any remainder. A fork ends parent takeovers and lets claims finish before export. Merging lots after a fork closes any liquidation on the receiving position.</p>
 				<p>Until it claims, the bidder’s vault shows only its own position; the unclaimed lots and their earnings are reported per bid. The protocol counts each bidder’s unclaimed bids, including losing ones, and the bidder cannot choose a branch in a later fork of this universe while that count is above zero. Requiring the claim, rather than moving lots during every vault operation, keeps the cost of each operation independent of how many bids the bidder placed, so there is no limit on bids per address.</p>
 				<p>A cash deficit puts the branch into runoff. Existing claims can settle, redeeming pro rata for less collateral than full backing, while new purchases and ordinary holding fees remain closed. Anyone can finalize a question with a settled outcome. Its unpaid claims then leave underwriting demand at the current rate, so providers need not wait for holders to redeem. Nothing adds collateral to the remaining claims in this branch after the auction closes, though after a later fork a new child’s own auction can raise collateral toward the original full backing. Purchases reopen once no live claims remain.</p>
+			</section>
+			<section id="false-choice-margin">
+				<h2 id="false-choice-pays">When choosing a false branch can pay</h2>
+				<p>The <a href="#carried-collateral">limit on carried collateral</a> does not guarantee that a false choice loses money. Collateral carried up to the limit is worth at least 40% less than the REP the multiplier requires behind it, but that 40% is not the price fall at which a false choice starts to pay. Three things can lower that threshold:</p>
+				<ul>
+					<li><strong>The buyback.</strong> The true branch sells REP to replace the collateral a false choice took away, and that includes the chooser’s own forfeited REP. At a 2× multiplier, a winning lot receives REP worth about twice its payment. The first bidder who asks for the lowest REP limit on every lot wins the whole sale and still receives that much.</li>
+					<li><strong>False-outcome shares.</strong> They lose in the true branch, so they can be cheap to buy, yet they collect collateral in the false one.</li>
+					<li><strong>Low multipliers.</strong> The limit never reduces an owner’s own share, and at a low multiplier the owner forfeits little REP for it.</li>
+				</ul>
+				<p>The table shows when a false choice starts to pay in a pool with 1,000 USDC of commitment. At the starting price, each owner pledges exactly the REP its commitment requires, which includes about 5% for possible price error. The fall counts from that price, so a fall before the fork counts too. The chooser holds 300 USDC of the commitment and every false-outcome share. The pool sold 799 complete sets, about the most its <a href="./liquidations.html#safety-buffer">safety buffer</a> allows, and every other owner chooses the true branch, unless the row says otherwise. The cost of the shares and of causing a fork is not deducted.</p>
+				<div class="table-scroll" role="region" aria-labelledby="false-choice-pays" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Case</th>
+								<th scope="col">Pays after a REP price fall of</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>The chooser bids first, at any multiplier</td>
+								<td>20%</td>
+							</tr>
+							<tr>
+								<td>The chooser bids first, and the pool sold only 500 complete sets</td>
+								<td>50%</td>
+							</tr>
+							<tr>
+								<td>Someone else bids first, 1.05× multiplier</td>
+								<td>28%</td>
+							</tr>
+							<tr>
+								<td>Someone else bids first, 2× multiplier</td>
+								<td>62%</td>
+							</tr>
+							<tr>
+								<td>The chooser bids first, 2× multiplier, and owners of another 300 USDC of commitment choose no branch</td>
+								<td>No fall needed</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p><strong>Holders of true-outcome shares bear the loss once the REP on sale can no longer back the whole repair.</strong> Their branch then stays short. In the first row, a 50% fall gives the chooser 89 USDC and leaves the holders 709 of their 799 USDC. In the last row, without a fall, the holders are paid in full if the auction sells every lot. The chooser’s gain then comes from REP that would otherwise have been burned.</p>
 			</section>
 		</main>
 		<script src="../assets/js/responsiveDocs.js"></script>
