@@ -131,7 +131,7 @@
 					<dt id="target-vault">Target vault</dt>
 					<dd>The unhealthy vault whose underwriting commitment a liquidation reduces.</dd>
 					<dt id="receiver-vault">Receiver vault</dt>
-					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
+					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. After the takeover, its pledged REP must back its whole resulting commitment at its health target. The reward stays pledged.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
 					<dd>REP a receiver vault gains by taking over distressed commitment. It comes from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-hour auction</a> limits the reward by both the pledge and the current REP shortfall. Part of the maximum can go to the <a href="../explanation/liquidations.html#reporter-fee">report’s sponsor</a> instead.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>
