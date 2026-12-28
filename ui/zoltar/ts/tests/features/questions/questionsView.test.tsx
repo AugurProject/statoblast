@@ -70,6 +70,7 @@ function view({ currentTimestamp = 10n, forkHandoff = { kind: 'omitted' }, loadP
 			onZoltarForkQuestionIdChange={onZoltarForkQuestionIdChange}
 			requestContextKey={requestContextKey}
 			zoltarQuestionPage={zoltarQuestionPage}
+			zoltarQuestionPageFailure={undefined}
 			zoltarQuestionsError={zoltarQuestionsError}
 		/>
 	)
@@ -417,8 +418,8 @@ describe('QuestionsView', () => {
 			questions: [{ questionId: '0xBad', unreadable: true }, { questionId: known.questionId, unreadable: true }, createQuestion(3)],
 		}))
 		// A question downloaded earlier keeps its details even though it can no longer be read.
-		expect(getRenderedQuestionTitles()).toEqual(['Numbered question 3', 'Numbered question 2', 'Question details unavailable'])
-		expect(document.body.textContent).toContain('0xbad')
+		expect(getRenderedQuestionTitles()).toEqual(['Numbered question 3', 'Numbered question 2', '0xbad'])
+		expect(document.body.textContent).toContain('Unreadable questions')
 		expect(document.body.textContent).toContain('A different RPC may be able to.')
 		expect(document.body.textContent).not.toContain('could not be loaded')
 
@@ -428,12 +429,12 @@ describe('QuestionsView', () => {
 		await act(() => {
 			input.dispatchEvent(new window.Event('input', { bubbles: true }))
 		})
-		expect(getRenderedQuestionTitles()).toEqual(['Question details unavailable'])
+		expect(getRenderedQuestionTitles()).toEqual(['0xbad'])
 	})
 
 	test('shows a page without a single readable question as unreadable entries rather than an empty registry', async () => {
 		await renderRegistry(() => ({ pageIndex: 0, pageSize: 10, questionCount: 1n, questions: [{ questionId: '0xbad', unreadable: true }] }))
-		expect(getRenderedQuestionTitles()).toEqual(['Question details unavailable'])
+		expect(getRenderedQuestionTitles()).toEqual(['0xbad'])
 		expect(document.body.textContent).not.toContain('No questions')
 	})
 

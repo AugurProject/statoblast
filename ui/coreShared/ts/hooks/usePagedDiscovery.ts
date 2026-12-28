@@ -8,9 +8,14 @@ export type DiscoveredPage<TItem> = Readonly<{
 	totalCount: bigint
 }>
 
+/** Compared by identity, so a page that fails again must be a new object. */
+export type FailedPage = Readonly<{ pageIndex: number; pageSize: number }>
+
 type PagedDiscoveryOptions<TItem> = {
 	/** Changing the context (network, account, environment) restarts the scan from the first page. */
 	contextKey: string
+	/** Reports a failed read of the requested page that did not reject `loadPage`, such as one the caller deferred and issued itself. */
+	failedPage: FailedPage | undefined
 	loadPage: (pageIndex: number, requestKey: string) => Promise<unknown> | void
 	onPage: (page: DiscoveredPage<TItem>) => void
 	pageSize: number
@@ -47,6 +52,11 @@ function applyPageRead(scan: DiscoveryScan, { pageIndex, totalCount }: { pageInd
 	return { ...scan, failedPageIndexes, nextPageIndex, totalCount }
 }
 
+function applyPageFailure(scan: DiscoveryScan, pageIndex: number): DiscoveryScan {
+	const failedPageIndexes = scan.failedPageIndexes.includes(pageIndex) ? scan.failedPageIndexes : [...scan.failedPageIndexes, pageIndex].sort((left, right) => left - right)
+	return { ...scan, failedPageIndexes, nextPageIndex: Math.max(scan.nextPageIndex, pageIndex + 1) }
+}
+
 type DiscoveryRequest = Readonly<{ contextKey: string; key: string; pageIndex: number }>
 
 /** A page that echoes its request key must match it exactly; one without a key is accepted once its load has settled. */
@@ -61,7 +71,7 @@ function matchesDiscoveryRequest<TItem>(page: DiscoveredPage<TItem>, request: Di
  * the pages after it: `discoverNext` moves on and `retry` reads the earliest failed page again.
  * Each result joins the downloaded cache once, so search covers every downloaded page.
  */
-export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSize, receivedPage }: PagedDiscoveryOptions<TItem>) {
+export function usePagedDiscovery<TItem>({ contextKey, failedPage, loadPage, onPage, pageSize, receivedPage }: PagedDiscoveryOptions<TItem>) {
 	const [scan, setScan] = useState(() => createScan(contextKey))
 	const [pendingRequestKey, setPendingRequestKey] = useState<string | undefined>(undefined)
 	const lastRequestRef = useRef<DiscoveryRequest | undefined>(undefined)
@@ -87,6 +97,12 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 		})
 	}, [contextKey, loading, pageSize, receivedPage])
 
+	useEffect(() => {
+		const request = lastRequestRef.current
+		if (failedPage === undefined || failedPage.pageSize !== pageSize || request?.contextKey !== contextKey || request.pageIndex !== failedPage.pageIndex) return
+		setScan(current => (current.contextKey === contextKey ? applyPageFailure(current, failedPage.pageIndex) : current))
+	}, [contextKey, failedPage, pageSize])
+
 	const requestPage = useCallback(
 		(pageIndex: number) => {
 			requestNonceRef.current += 1
@@ -99,11 +115,7 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 				.then(() => load(pageIndex, requestKey))
 				.catch(() => {
 					if (lastRequestRef.current?.key !== requestKey) return
-					setScan(current => {
-						if (current.contextKey !== contextKey) return current
-						const failedPageIndexes = current.failedPageIndexes.includes(pageIndex) ? current.failedPageIndexes : [...current.failedPageIndexes, pageIndex].sort((left, right) => left - right)
-						return { ...current, failedPageIndexes, nextPageIndex: Math.max(current.nextPageIndex, pageIndex + 1) }
-					})
+					setScan(current => (current.contextKey === contextKey ? applyPageFailure(current, pageIndex) : current))
 				})
 				.finally(() => {
 					setPendingRequestKey(current => (current === requestKey ? undefined : current))

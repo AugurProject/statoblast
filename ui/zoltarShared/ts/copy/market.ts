@@ -10,9 +10,9 @@ export const noQuestionsDetail = 'Create the first reusable question for this re
 export const questionPageLoadError = 'Questions could not be loaded.'
 export const formatQuestionRange = (first: CopyTemplateValue, last: CopyTemplateValue) => `${first}–${last}`
 export const formatQuestionRangesLoadError = (ranges: CopyTemplateValue) => `Questions ${ranges} could not be loaded.`
-export const unreadableQuestion = 'Question details unavailable'
+export const unreadableQuestions = 'Unreadable questions'
 export const unreadableQuestionBadge = 'Unreadable'
-export const unreadableQuestionsDetail = 'The connected RPC could not return the details of these questions. A different RPC may be able to.'
+export const unreadableQuestionsDetail = 'The connected RPC could not return their details. A different RPC may be able to.'
 export const scalarPreview = 'Try a scalar answer'
 export const questions = 'Questions'
 export const browseQuestions = 'Browse questions'

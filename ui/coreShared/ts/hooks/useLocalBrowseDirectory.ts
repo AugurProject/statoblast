@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { buildLocalBrowseEntries, normalizeLocalSearchText, type LocalBrowseCollection } from '../lib/localEntityBrowse.js'
 import { normalizeEntityId, type DownloadedEntityStore, type LocalEntityApp, type LocalEntityKind } from '../lib/localEntityStore.js'
 import { getLocalEntityScope, useDownloadedEntities, useFavorites } from './useLocalEntities.js'
-import { usePagedDiscovery, type DiscoveredPage } from './usePagedDiscovery.js'
+import { usePagedDiscovery, type DiscoveredPage, type FailedPage } from './usePagedDiscovery.js'
 
 type LocalBrowseDirectoryOptions<TItem, TData> = {
 	app: LocalEntityApp
@@ -15,6 +15,8 @@ type LocalBrowseDirectoryOptions<TItem, TData> = {
 	loadPage: (pageIndex: number, requestKey: string) => Promise<unknown> | void
 	pageSize: number
 	receivedPage: DiscoveredPage<TItem> | undefined
+	/** The page whose latest read failed, including reads the caller issued outside the scan. */
+	failedPage: FailedPage | undefined
 	/** A page load the caller tracks outside the scan, such as a block refresh of the last scanned page. */
 	externalLoading?: boolean
 	/** The last scanned page as the caller refreshes it; each new page is recorded once a scan has run. */
@@ -24,7 +26,7 @@ type LocalBrowseDirectoryOptions<TItem, TData> = {
 /**
  * Browsing runs over entities already downloaded to this browser: favorites when available, or downloaded summaries otherwise. The first registry page loads automatically; additional pages join the downloaded cache on request.
  */
-export function useLocalBrowseDirectory<TItem, TData>({ app, contextKey, externalLoading = false, kind, loadPage, pageSize, receivedPage, refreshedPage, store, toDownloadedItem }: LocalBrowseDirectoryOptions<TItem, TData>) {
+export function useLocalBrowseDirectory<TItem, TData>({ app, contextKey, externalLoading = false, failedPage, kind, loadPage, pageSize, receivedPage, refreshedPage, store, toDownloadedItem }: LocalBrowseDirectoryOptions<TItem, TData>) {
 	const [searchText, setSearchText] = useState('')
 	const favorites = useFavorites(app, kind)
 	const downloaded = useDownloadedEntities(app, kind, store)
@@ -48,6 +50,7 @@ export function useLocalBrowseDirectory<TItem, TData>({ app, contextKey, externa
 	}
 	const discovery = usePagedDiscovery({
 		contextKey,
+		failedPage,
 		loadPage,
 		onPage: recordPage,
 		pageSize,

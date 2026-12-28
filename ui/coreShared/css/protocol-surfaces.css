@@ -1733,6 +1733,10 @@ html:has(.global-transaction-dialog-nonblocking) {
 	font-size: 1rem;
 	overflow-wrap: anywhere;
 }
+/* The default max-content width would keep a full ID on one line past the edge of a narrow card. */
+.directory-record .entity-card-copy .identifier-value.copyable {
+	width: auto;
+}
 .directory-record .entity-card-body > .detail {
 	margin: 0;
 }

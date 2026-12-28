@@ -5,8 +5,6 @@ import { useId, useMemo } from 'preact/hooks'
 import { RouteHeader } from '@zoltar/ui-core-shared/components/RouteHeader.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { IdentifierValue } from '@zoltar/ui-core-shared/components/IdentifierValue.js'
-import { MetricField } from '@zoltar/ui-core-shared/components/MetricField.js'
-import { MetricGrid } from '@zoltar/ui-core-shared/components/MetricGrid.js'
 import { matchesLocalSearch } from '@zoltar/ui-core-shared/lib/localEntityBrowse.js'
 import { EmptyState } from '@zoltar/ui-core-shared/components/EmptyState.js'
 import { FavoriteToggle } from '@zoltar/ui-core-shared/components/FavoriteToggle.js'
@@ -20,7 +18,7 @@ import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { Question, getQuestionTitle } from '@zoltar/ui-core-shared/components/Question.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { useLocalBrowseDirectory } from '@zoltar/ui-core-shared/hooks/useLocalBrowseDirectory.js'
-import type { DiscoveredPage } from '@zoltar/ui-core-shared/hooks/usePagedDiscovery.js'
+import type { DiscoveredPage, FailedPage } from '@zoltar/ui-core-shared/hooks/usePagedDiscovery.js'
 import type { MarketDetailsPage, RegistryQuestion } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ZoltarView } from '../../types.js'
 import { QUESTION_PAGE_SIZE } from '@zoltar/ui-core-shared/lib/pagination.js'
@@ -40,6 +38,8 @@ type QuestionsViewProps = {
 	onLoadZoltarQuestionPage: (pageIndex: number, pageSize: number) => Promise<void>
 	onZoltarForkQuestionIdChange: (questionId: string) => void
 	zoltarQuestionPage: MarketDetailsPage | undefined
+	/** The page whose latest read failed, whichever part of the app asked for it. */
+	zoltarQuestionPageFailure: FailedPage | undefined
 	zoltarQuestionsError: string | undefined
 	requestContextKey: number
 }
@@ -57,7 +57,7 @@ function getFailedPagesMessage(failedPageIndexes: readonly number[], questionCou
 }
 
 /** The first registry page loads on entry; favorites and downloaded summaries remain searchable while it refreshes. */
-export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQuestions, onActiveViewChange, onLoadZoltarQuestionPage, onZoltarForkQuestionIdChange, requestContextKey, zoltarQuestionPage, zoltarQuestionsError, zoltarQuestionsFreshness }: QuestionsViewProps) {
+export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQuestions, onActiveViewChange, onLoadZoltarQuestionPage, onZoltarForkQuestionIdChange, requestContextKey, zoltarQuestionPage, zoltarQuestionPageFailure, zoltarQuestionsError, zoltarQuestionsFreshness }: QuestionsViewProps) {
 	const receivedPage = useMemo((): DiscoveredPage<RegistryQuestion> | undefined => {
 		if (zoltarQuestionPage === undefined) return undefined
 		return { items: zoltarQuestionPage.questions, pageIndex: zoltarQuestionPage.pageIndex, pageSize: zoltarQuestionPage.pageSize, totalCount: zoltarQuestionPage.questionCount }
@@ -66,6 +66,7 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 		app: 'zoltar',
 		contextKey: requestContextKey.toString(),
 		externalLoading: loadingZoltarQuestions,
+		failedPage: zoltarQuestionPageFailure,
 		kind: 'question',
 		loadPage: pageIndex => onLoadZoltarQuestionPage(pageIndex, QUESTION_PAGE_SIZE),
 		pageSize: QUESTION_PAGE_SIZE,
@@ -163,20 +164,13 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 					))}
 				</div>
 				{unreadableIds.length === 0 ? undefined : (
-					<>
-						<UserMessage detail={marketCopy.unreadableQuestionsDetail} placement='field' />
+					<SectionBlock className='workflow-subsection' description={marketCopy.unreadableQuestionsDetail} title={marketCopy.unreadableQuestions} variant='embedded'>
 						<div className='entity-card-list'>
 							{unreadableIds.map(id => (
-								<EntityCard surface='flat' className='directory-record' badge={<Badge tone='warning'>{marketCopy.unreadableQuestionBadge}</Badge>} key={id} title={marketCopy.unreadableQuestion} variant='compact'>
-									<MetricGrid>
-										<MetricField label={commonCopy.questionId}>
-											<IdentifierValue value={id} />
-										</MetricField>
-									</MetricGrid>
-								</EntityCard>
+								<EntityCard surface='flat' className='directory-record' badge={<Badge tone='warning'>{marketCopy.unreadableQuestionBadge}</Badge>} key={id} title={<IdentifierValue value={id} />} variant='compact' />
 							))}
 						</div>
-					</>
+					</SectionBlock>
 				)}
 			</>
 		)
