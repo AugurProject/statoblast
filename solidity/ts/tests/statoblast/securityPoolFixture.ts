@@ -64,7 +64,11 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 			economics: configuration,
 		})
 		const receipt = await owner().waitForTransactionReceipt({ hash: await owner().sendTransaction({ ...request, gas: 16_777_216n }) })
-		if (receipt.status !== 'success') throw new Error('Security pool deployment must succeed within the transaction gas limit')
+		if (receipt.status !== 'success') {
+			// Replay a failed deployment to surface the contract's revert reason.
+			await owner().call({ ...request, gas: 16_777_216n })
+			throw new Error('Security pool deployment must succeed within the transaction gas limit')
+		}
 		expect(receipt.gasUsed).toBeLessThanOrEqual(16_777_216n)
 		const created = securityPoolAddressFromDeploymentLogs(receipt.logs, infrastructure.securityPoolFactory)
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ securityPoolSetupGas: receipt.gasUsed })
