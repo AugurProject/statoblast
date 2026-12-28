@@ -1,4 +1,5 @@
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
+import type { CopyTemplateValue } from '@zoltar/ui-core-shared/copy/types.js'
 export const childUniverseDeployedReason = 'Child universe already deployed.'
 export const childUniversesNotForkedReason = 'Child universes are unavailable because this universe has not forked.'
 export const childDeploymentWalletRequiredReason = commonCopy.formatConnectWalletBefore('deploying a child universe')
@@ -7,6 +8,11 @@ export const deployingUniverse = 'Deploying universe…'
 export const noQuestions = 'No questions'
 export const noQuestionsDetail = 'Create the first reusable question for this registry.'
 export const questionPageLoadError = 'Questions could not be loaded.'
+export const formatQuestionRange = (first: CopyTemplateValue, last: CopyTemplateValue) => `${first}–${last}`
+export const formatQuestionRangesLoadError = (ranges: CopyTemplateValue) => `Questions ${ranges} could not be loaded.`
+export const unreadableQuestion = 'Question details unavailable'
+export const unreadableQuestionBadge = 'Unreadable'
+export const unreadableQuestionsDetail = 'The connected RPC could not return the details of these questions. A different RPC may be able to.'
 export const scalarPreview = 'Try a scalar answer'
 export const questions = 'Questions'
 export const browseQuestions = 'Browse questions'

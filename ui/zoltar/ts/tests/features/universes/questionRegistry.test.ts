@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
-import type { MarketDetails, MarketDetailsPage } from '@zoltar/ui-core-shared/types/contracts.js'
-import { insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage } from '@zoltar/ui-zoltar-shared/features/universes/lib/questionRegistry.js'
+import type { MarketDetails, MarketDetailsPage, RegistryQuestion, UnreadableQuestion } from '@zoltar/ui-core-shared/types/contracts.js'
+import { insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage, replaceQuestionList } from '@zoltar/ui-zoltar-shared/features/universes/lib/questionRegistry.js'
 import { describe, expect, test } from 'bun:test'
 
 function createQuestion(questionId: string, title = `Question ${questionId}`): MarketDetails {
@@ -22,7 +22,7 @@ function createQuestion(questionId: string, title = `Question ${questionId}`): M
 	}
 }
 
-function createPage(pageIndex: number, pageSize: number, questionCount: bigint, questions: MarketDetails[]): MarketDetailsPage {
+function createPage(pageIndex: number, pageSize: number, questionCount: bigint, questions: RegistryQuestion[]): MarketDetailsPage {
 	return { pageIndex, pageSize, questionCount, questions }
 }
 
@@ -86,4 +86,15 @@ test('authoritative page replacement removes stale question identities (#1751)',
 	const other = createQuestion('0x03')
 	expect(reconcileQuestionPage([a, other], createPage(0, 1, 2n, [a]), createPage(0, 1, 2n, [b]))).toEqual([other, b])
 	expect(reconcileQuestionPage([a, other], createPage(0, 1, 2n, [a]), createPage(1, 1, 2n, [b]))).toEqual([a, other, b])
+})
+
+test('unreadable questions hold their registry position without replacing details loaded earlier', () => {
+	const known = createQuestion('0x01')
+	const created = createQuestion('0x03')
+	const unreadableKnown: UnreadableQuestion = { questionId: '0x1', unreadable: true }
+	const unreadableNew: UnreadableQuestion = { questionId: '0x2', unreadable: true }
+	const refreshedPage = createPage(0, 10, 2n, [unreadableKnown, unreadableNew])
+	expect(reconcileQuestionPage([known], createPage(0, 10, 2n, [known, unreadableNew]), refreshedPage)).toEqual([known])
+	expect(replaceQuestionList([known], [unreadableKnown, unreadableNew, created])).toEqual([known, created])
+	expect(insertCreatedQuestion({ questionCount: 2n, questionPage: refreshedPage, questions: [known] }, created, 3n).questionPage?.questions).toEqual([unreadableKnown, unreadableNew, created])
 })

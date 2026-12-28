@@ -16,7 +16,7 @@ import { useRequestGuard } from '@zoltar/ui-core-shared/lib/requestGuard.js'
 import { normalizeQuestionId } from '@zoltar/ui-core-shared/lib/questionId.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 
-import { buildQuestionPageFromQuestions, includesQuestionId, insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage } from '../lib/questionRegistry.js'
+import { buildQuestionPageFromQuestions, includesQuestionId, insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage, replaceQuestionList } from '../lib/questionRegistry.js'
 import type { MarketDetails, MarketDetailsPage } from '@zoltar/ui-core-shared/types/contracts.js'
 
 import type { UseZoltarUniverseDependencies } from './zoltarUniverseServices.js'
@@ -146,8 +146,8 @@ export function useZoltarQuestions(
 		await runQuestionLoad({
 			load: async readClient => await dependencies.loadAllZoltarQuestions(readClient),
 			onLoaded: questions => {
-				zoltarQuestions.value = questions
-				clearResolvedQuestionLookupError(questions)
+				zoltarQuestions.value = replaceQuestionList(zoltarQuestions.value, questions)
+				clearResolvedQuestionLookupError(zoltarQuestions.value)
 				hasLoadedZoltarQuestions.value = true
 				const currentQuestionPage = zoltarQuestionPage.value
 				if (currentQuestionPage !== undefined) {

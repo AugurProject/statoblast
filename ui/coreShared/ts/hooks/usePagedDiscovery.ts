@@ -21,6 +21,32 @@ function getDiscoveryRequestKey(contextKey: string, pageIndex: number, pageSize:
 	return `${contextKey}:${pageIndex.toString()}:${pageSize.toString()}:${nonce.toString()}`
 }
 
+type DiscoveryScan = Readonly<{
+	contextKey: string
+	/** Pages requested so far that could not be loaded, lowest first. The scan continues past them; Retry reads them again. */
+	failedPageIndexes: readonly number[]
+	/** The page Show more requests: one past the furthest page requested so far. */
+	nextPageIndex: number
+	totalCount: bigint | undefined
+}>
+
+function createScan(contextKey: string): DiscoveryScan {
+	return { contextKey, failedPageIndexes: [], nextPageIndex: 0, totalCount: undefined }
+}
+
+/** Joins a page read to the scan, whether the scan requested it or the caller refreshed it. */
+function applyPageRead(scan: DiscoveryScan, { pageIndex, totalCount }: { pageIndex: number; totalCount: bigint }, pageSize: number): DiscoveryScan {
+	const failedPageIndexes = scan.failedPageIndexes.filter(failedIndex => failedIndex !== pageIndex && BigInt(failedIndex) * BigInt(pageSize) < totalCount)
+	let { nextPageIndex } = scan
+	if (scan.totalCount !== undefined && totalCount > scan.totalCount) {
+		// The registry grew, so the page that held its end is now incomplete unless this read covers it or Retry still will.
+		const endPageIndex = Number(scan.totalCount / BigInt(pageSize))
+		const endPageCovered = endPageIndex === pageIndex || failedPageIndexes.includes(endPageIndex)
+		nextPageIndex = Math.min(nextPageIndex, endPageCovered ? endPageIndex + 1 : endPageIndex)
+	}
+	return { ...scan, failedPageIndexes, nextPageIndex, totalCount }
+}
+
 type DiscoveryRequest = Readonly<{ contextKey: string; key: string; pageIndex: number }>
 
 /** A page that echoes its request key must match it exactly; one without a key is accepted once its load has settled. */
@@ -31,13 +57,13 @@ function matchesDiscoveryRequest<TItem>(page: DiscoveredPage<TItem>, request: Di
 }
 
 /**
- * Loads the first registry page automatically, then one additional page per user request.
+ * Loads the first registry page automatically, then one additional page per user request. A page that fails does not block
+ * the pages after it: `discoverNext` moves on and `retry` reads the earliest failed page again.
  * Each result joins the downloaded cache once, so search covers every downloaded page.
  */
 export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSize, receivedPage }: PagedDiscoveryOptions<TItem>) {
-	const [scan, setScan] = useState<{ contextKey: string; scannedPageCount: number; totalCount: bigint | undefined }>({ contextKey, scannedPageCount: 0, totalCount: undefined })
+	const [scan, setScan] = useState(() => createScan(contextKey))
 	const [pendingRequestKey, setPendingRequestKey] = useState<string | undefined>(undefined)
-	const [loadFailed, setLoadFailed] = useState(false)
 	const lastRequestRef = useRef<DiscoveryRequest | undefined>(undefined)
 	const requestNonceRef = useRef(0)
 	const onPageRef = useRef(onPage)
@@ -47,7 +73,7 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 	onPageRef.current = onPage
 	loadPageRef.current = loadPage
 	receivedPageRef.current = receivedPage
-	const currentScan = scan.contextKey === contextKey ? scan : { contextKey, scannedPageCount: 0, totalCount: undefined }
+	const currentScan = scan.contextKey === contextKey ? scan : createScan(contextKey)
 
 	const loading = pendingRequestKey !== undefined
 	useEffect(() => {
@@ -55,7 +81,10 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 		if (receivedPage === undefined || receivedPage === pageBeforeRequestRef.current || request?.contextKey !== contextKey || !matchesDiscoveryRequest(receivedPage, request, pageSize, loading)) return
 		lastRequestRef.current = undefined
 		onPageRef.current(receivedPage)
-		setScan({ contextKey, scannedPageCount: receivedPage.pageIndex + 1, totalCount: receivedPage.totalCount })
+		setScan(current => {
+			const next = applyPageRead(current.contextKey === contextKey ? current : createScan(contextKey), receivedPage, pageSize)
+			return { ...next, nextPageIndex: Math.max(next.nextPageIndex, receivedPage.pageIndex + 1) }
+		})
 	}, [contextKey, loading, pageSize, receivedPage])
 
 	const requestPage = useCallback(
@@ -64,13 +93,17 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 			const requestKey = getDiscoveryRequestKey(contextKey, pageIndex, pageSize, requestNonceRef.current)
 			lastRequestRef.current = { contextKey, key: requestKey, pageIndex }
 			pageBeforeRequestRef.current = receivedPageRef.current
-			setLoadFailed(false)
 			setPendingRequestKey(requestKey)
 			const load = loadPageRef.current
 			void Promise.resolve()
 				.then(() => load(pageIndex, requestKey))
 				.catch(() => {
-					if (lastRequestRef.current?.key === requestKey) setLoadFailed(true)
+					if (lastRequestRef.current?.key !== requestKey) return
+					setScan(current => {
+						if (current.contextKey !== contextKey) return current
+						const failedPageIndexes = current.failedPageIndexes.includes(pageIndex) ? current.failedPageIndexes : [...current.failedPageIndexes, pageIndex].sort((left, right) => left - right)
+						return { ...current, failedPageIndexes, nextPageIndex: Math.max(current.nextPageIndex, pageIndex + 1) }
+					})
 				})
 				.finally(() => {
 					setPendingRequestKey(current => (current === requestKey ? undefined : current))
@@ -80,28 +113,32 @@ export function usePagedDiscovery<TItem>({ contextKey, loadPage, onPage, pageSiz
 	)
 
 	useEffect(() => {
-		setScan({ contextKey, scannedPageCount: 0, totalCount: undefined })
+		setScan(createScan(contextKey))
 		requestPage(0)
 		return () => {
 			lastRequestRef.current = undefined
 		}
 	}, [contextKey, requestPage])
 
-	const scannedItemCount = (() => {
-		const scanned = BigInt(currentScan.scannedPageCount * pageSize)
-		if (currentScan.totalCount === undefined) return scanned
-		return scanned < currentScan.totalCount ? scanned : currentScan.totalCount
-	})()
-	const hasMore = currentScan.totalCount === undefined || scannedItemCount < currentScan.totalCount
+	const { failedPageIndexes, nextPageIndex, totalCount } = currentScan
+	// Items before `nextPageIndex` that belong to the registry, less those on pages that failed.
+	const getItemCount = (pageIndex: number) => {
+		const end = BigInt(pageIndex) * BigInt(pageSize)
+		return totalCount === undefined || end < totalCount ? end : totalCount
+	}
+	const requestedItemCount = getItemCount(nextPageIndex)
+	const scannedItemCount = failedPageIndexes.reduce((count, pageIndex) => count - (getItemCount(pageIndex + 1) - getItemCount(pageIndex)), requestedItemCount)
+	const hasMore = totalCount === undefined || requestedItemCount < totalCount
 	return {
-		updateTotalCount: (totalCount: bigint) => setScan(current => (current.contextKey !== contextKey || current.totalCount === undefined || current.totalCount === totalCount ? current : { ...current, totalCount })),
-		discoverNext: () => requestPage(hasMore ? currentScan.scannedPageCount : 0),
+		/** Reports a scanned page the caller read again on its own. */
+		noteRefreshedPage: (page: DiscoveredPage<TItem>) => setScan(current => (current.contextKey !== contextKey || current.totalCount === undefined ? current : applyPageRead(current, page, pageSize))),
+		discoverNext: () => requestPage(hasMore ? nextPageIndex : 0),
+		failedPageIndexes,
 		hasMore,
-		hasScanned: currentScan.totalCount !== undefined,
-		loadFailed,
+		hasScanned: totalCount !== undefined,
 		loading,
-		retry: () => requestPage(currentScan.scannedPageCount),
+		retry: () => requestPage(failedPageIndexes[0] ?? nextPageIndex),
 		scannedItemCount,
-		totalCount: currentScan.totalCount,
+		totalCount,
 	}
 }
