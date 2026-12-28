@@ -484,14 +484,25 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	// Fork freeze, position migration and backing release
-	/// @notice Freeze weights at the fork once. Returns the pledged backing and commitment that
-	/// owners then divide among the branches; the fork coordinator keeps them.
-	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral) {
+	/// @notice Freeze weights at the fork once. Returns the pledged backing, the commitment and the backed part of that
+	/// commitment that owners then divide among the branches; the fork coordinator keeps them.
+	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral, uint256 backedRawCollateral) {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
 		_checkpoint(MaturedClaims.KeepPending);
 		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
+		backedRawCollateral = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : commitmentRawCollateral;
 		frozen = true;
+	}
+
+	/// @notice The part of `commitment` that `rep` backs at the last accepted conservative price, even after it expires.
+	/// A universe that never accepted a price cannot tell, so all of its commitment counts.
+	/// @dev The total `freeze` returns can be lower: the index rounds once for the whole pool, and unclaimed auction lots
+	/// count apart from the position they later join.
+	function backedCommitment(uint256 rep, uint256 commitment) external view returns (uint256) {
+		if (!_hasAcceptedPrice()) return commitment;
+		uint256 supported = CapitalMath.repBackedAmount(rep, securityMultiplierBps(), conservativePrice);
+		return supported < commitment ? supported : commitment;
 	}
 
 	/// @notice Export one owner's active backing and reduction intent exactly once.

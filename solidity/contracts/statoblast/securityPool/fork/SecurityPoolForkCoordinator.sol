@@ -20,6 +20,8 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 /// @notice One owner choice and one shared migration per actual native fork.
 /// @dev No operation enumerates questions, owners, bidders or previous forks.
 /// Principal outside pledged positions and old vested income remain in the parent.
+/// Backed commitment carries the collateral first, so REP a provider lacks cannot take collateral from the branch
+/// other providers chose. The position itself moves unchanged.
 /// Collateral above what the chosen commitment may carry stays locked in settlement: the parent cannot
 /// tell which shares are true, so paying it out there would give losing shares value. Each child's
 /// repair auction raises that shortfall for the branch's own claims instead.
@@ -64,6 +66,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 chosenCommitment;
 		bool frozen;
 		bool migrationPrepared;
+		uint256 backedCommitment;
+		uint256 chosenBackedCommitment;
 	}
 
 	struct Branch {
@@ -71,6 +75,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 outcome;
 		uint256 chosenPledgedAttoRep;
 		uint256 chosenCommitment;
+		uint256 chosenBackedCommitment;
 		SecurityPoolRepairAuction repairAuction;
 		uint64 fixedRoot;
 	}
@@ -88,6 +93,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	mapping(uint256 => Fork) public forks;
 	mapping(uint256 => Branch) private branchData;
 	mapping(uint256 => mapping(address => Choice)) public choices;
+	/// @dev Every branch at least one owner chose. Only the `lockedForkCash` view enumerates it.
+	mapping(uint256 source => uint256[] children) private chosenBranches;
 	SecurityPoolQuestionMap.Store private fixedTree;
 
 	event ForkFrozen(uint256 indexed universeId, uint256 pledgedAttoRep, uint256 cash, uint256 units);
@@ -302,7 +309,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(forkTime != 0, 'Native fork missing');
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
+		(fork.pledgedAttoRep, fork.commitment, fork.backedCommitment) = capital.freeze();
 		(fork.cash, fork.units) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
 		capital.reduceDemandTo(fork.cash);
 		securityPool().reporters().freezeFork(universeId);
@@ -324,38 +331,62 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		commitment = position.commitment;
 		require(rep != 0, 'No pledged fork principal');
 		require(rep == expectedRep && commitment == expectedCommitment, 'Fork position changed');
+		uint256 backed = parentCapital.backedCommitment(rep, commitment);
 		Branch storage branch = branchData[child];
+		if (branch.chosenCommitment == 0) chosenBranches[source].push(child);
 		branch.chosenPledgedAttoRep += rep;
 		branch.chosenCommitment += commitment;
+		branch.chosenBackedCommitment += backed;
 		forks[source].chosenCommitment += commitment;
+		forks[source].chosenBackedCommitment += backed;
 		choices[source][msg.sender] = Choice(outcome, true);
 		securityPool().underwriterLedger(child).importChoice(msg.sender, position, target);
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
 	}
 
-	/// @notice Source collateral no branch may carry. It stays locked in settlement and nobody can withdraw it.
-	/// Rounding can lock up to one more raw unit per chosen branch.
+	/// @notice Source collateral no branch may carry, including rounding. It stays locked in settlement and nobody can withdraw it.
 	/// @dev A projection from the choices so far until the choice window closes, then final.
-	function lockedForkCash(uint256 source) external view returns (uint256) {
-		Fork storage fork = forks[source];
-		return fork.cash - _carriedCash(source, fork.chosenCommitment);
+	function lockedForkCash(uint256 source) external view returns (uint256 locked) {
+		locked = forks[source].cash;
+		uint256[] storage children = chosenBranches[source];
+		for (uint256 i; i < children.length; i++) locked -= _parentCash(branchData[children[i]]);
 	}
 
+	/// @dev Source collateral that moves with the owners who chose a branch. The result is final once the choice window
+	/// closes. A branch carries its owners' own share of the collateral. The collateral of owners who chose no branch
+	/// follows in proportion to those shares, up to the limit. No state-changing operation enumerates branches.
 	function _parentCash(Branch storage branch) private view returns (uint256) {
-		return _carriedCash(branch.parent, branch.chosenCommitment);
+		uint256 commitment = branch.chosenCommitment;
+		if (commitment == 0) return 0;
+		Fork storage fork = forks[branch.parent];
+		uint256 ownShare = _ownShare(fork, commitment, branch.chosenBackedCommitment);
+		uint256 totalOwnShare = _ownShare(fork, fork.chosenCommitment, fork.chosenBackedCommitment);
+		// The owners who chose share the whole collateral. Rounding down here keeps all branches within `fork.cash`.
+		uint256 nominalShare = Math.mulDiv(fork.cash, commitment, fork.chosenCommitment);
+		uint256 chosenShare = totalOwnShare == 0 ? nominalShare : Math.mulDiv(fork.cash, ownShare, totalOwnShare);
+		// Backed commitment forfeits the REP the limit counts on. Unbacked commitment does not, so it can raise the limit
+		// only as far as the branch's nominal share. A branch that alone was chosen still carries everything its commitment allows.
+		uint256 multiplierBps = securityPool().underwriterLedger(branch.parent).securityMultiplierBps();
+		uint256 limit = Math.max(_carriedLimit(branch.chosenBackedCommitment, multiplierBps), Math.min(_carriedLimit(commitment, multiplierBps), nominalShare));
+		return Math.max(ownShare, Math.min(chosenShare, limit));
 	}
 
-	/// @dev Source collateral that moves with `commitment`, a part of the commitment that chose a branch. The result is
-	/// final once the choice window closes. Every term is linear in `commitment`, so each branch carries the same
-	/// collateral per unit of commitment and no operation enumerates branches.
-	function _carriedCash(uint256 source, uint256 commitment) private view returns (uint256) {
-		if (commitment == 0) return 0;
-		Fork storage fork = forks[source];
-		uint256 ownShare = Math.mulDiv(fork.cash, commitment, fork.commitment);
-		// The commitment that chose shares the whole collateral. Rounding down here keeps all branches within `fork.cash`.
-		uint256 chosenShare = Math.mulDiv(fork.cash, commitment, fork.chosenCommitment);
-		uint256 limit = Math.mulDiv(commitment, securityPool().underwriterLedger(source).securityMultiplierBps() * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
-		return Math.max(ownShare, Math.min(chosenShare, limit));
+	function _carriedLimit(uint256 commitment, uint256 multiplierBps) private pure returns (uint256) {
+		return Math.mulDiv(commitment, multiplierBps * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
+	}
+
+	/// @dev Collateral that belongs to `commitment`, of which REP backs `backed`. Backed commitment carries the collateral
+	/// first, at most one unit each. Only collateral that no REP backs follows unbacked commitment, so an underbacked owner
+	/// cannot move collateral that the REP of other owners backs. A pool without more commitment than collateral divides it
+	/// by nominal commitment. Each case adds up over owners, so the shares of all branches never exceed `fork.cash`.
+	function _ownShare(Fork storage fork, uint256 commitment, uint256 backed) private view returns (uint256) {
+		uint256 cash = fork.cash;
+		if (fork.commitment <= cash || cash == 0) return Math.mulDiv(cash, commitment, fork.commitment);
+		// Auction lots claimed after the freeze can join a position with spare REP, so the backed part of
+		// all choices can exceed the frozen total.
+		uint256 totalBacked = Math.max(fork.backedCommitment, fork.chosenBackedCommitment);
+		if (totalBacked >= cash) return Math.mulDiv(cash, backed, totalBacked);
+		return backed + Math.mulDiv(cash - totalBacked, commitment - backed, fork.commitment - totalBacked);
 	}
 
 	/// @dev Unprepared -> Prepared. The parent is frozen. Bind the inherited clock

@@ -137,6 +137,7 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	// Child REP is reusable across siblings. Cash is partitioned once by chosen
 	// commitment: each provider's own share, or a share of passive providers' cash
 	// too up to 60% of the security multiplier. The rest (and dust) stays locked.
+	// Every modelled position is fully backed, so own shares follow nominal commitment.
 	const fork = (source: bigint, choices: Map<bigint, string[]>) => {
 		if (economics) throw new Error('Fork allocation requires equal share weights')
 		const parent = collateralState(source)
@@ -159,7 +160,8 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 			const commitment = commitmentOf(child)
 			if (commitment !== 0n) {
 				const own = (parent.cash * commitment) / capital(source).commitment
-				const carried = minimum((parent.cash * commitment) / chosen, (commitment * securityMultiplierBps * 6_000n) / 100_000_000n)
+				const chosenOwn = (parent.cash * chosen) / capital(source).commitment
+				const carried = minimum(chosenOwn === 0n ? 0n : (parent.cash * own) / chosenOwn, (commitment * securityMultiplierBps * 6_000n) / 100_000_000n)
 				child.cash = own > carried ? own : carried
 			}
 			rest -= child.cash

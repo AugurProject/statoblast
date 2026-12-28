@@ -179,7 +179,7 @@ contract UnderwriterLedgerHarness {
 	/// @dev Plays the fork coordinator, which keeps the frozen backing and migrates it once.
 	function setFork(uint256 timestamp) external {
 		zoltar.setFork(timestamp);
-		(frozenBackingAttoRep, frozenCommitmentRawCollateral) = ledger.freeze();
+		(frozenBackingAttoRep, frozenCommitmentRawCollateral, ) = ledger.freeze();
 	}
 	function beginImport() external {
 		ledger.beginForkImport();

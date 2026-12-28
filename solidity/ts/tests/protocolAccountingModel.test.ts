@@ -224,9 +224,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				}
 			}
 			for (const source of [root, child]) {
-				// The model also counts the raw unit each of the two branches can lose to rounding.
-				const dust = model.locked(source) - (await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] }))
-				expect(dust >= 0n && dust <= 2n).toBe(true)
+				expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] })).toBe(model.locked(source))
 			}
 			expect(model.custody().settlement).toBe(model.cash(unstarted) + model.locked(root) + model.locked(child))
 			let distributed = 0n

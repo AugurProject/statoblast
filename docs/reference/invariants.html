@@ -443,7 +443,7 @@
 							<td>
 								<a href="#i-branch-cash"><code>I-BRANCH-CASH</code></a>
 							</td>
-							<td>Cash follows chosen commitment</td>
+							<td>Cash follows chosen backed commitment</td>
 							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
@@ -1671,9 +1671,9 @@
 				<h2>Fork choices</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-branch-cash">
-						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
+						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen backed commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, a branch with chosen commitment <code>k&gt;0</code> receives <code>max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
+							<div class="invariant-property">At a frozen source with cash <code>C</code>, commitment <code>K&gt;0</code> and commitment <code>B</code> that REP backs at the last accepted price, owners with commitment <code>k</code> and backed commitment <code>b</code> have the own share <code>⌊C × k / K⌋</code> if <code>K ≤ C</code>, <code>⌊C × b / B⌋</code> if <code>B ≥ C</code>, and <code>b + ⌊(C − B) × (k − b) / (K − B)⌋</code> otherwise. A branch whose owners have own share <code>s</code>, out of <code>S&gt;0</code> for all owners who chose, receives <code>max(s, min(⌊C × s / S⌋, L))</code> before child funding adjustments. The limit <code>L</code> is <code>max(⌊b × M × 0.6⌋, min(⌊k × M × 0.6⌋, ⌊C × k / N⌋))</code> for multiplier <code>M</code>, that branch’s <code>k</code> and <code>b</code>, and commitment <code>N</code> of all owners who chose. The branches together never receive more than <code>C</code>, including when auction lots are claimed after the freeze. Grouping or reordering owners who make the same choices cannot change these amounts. See <a href="./contracts/questionforker.html#branch-choices">branch choices</a> for the case without an accepted price.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1686,6 +1686,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolBackedForkSplit.test.ts"><code>securityPoolBackedForkSplit.test.ts</code></a> and
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a>
 									</dd>
 								</div>
