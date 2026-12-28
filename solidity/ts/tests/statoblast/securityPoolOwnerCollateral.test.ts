@@ -85,15 +85,17 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 	})
 
 	test('withdrawals stop at the owner collateral floor including a one-attoREP boundary', async () => {
-		await deposit(alice, 158n * E)
+		// 157.5 REP covers the commitment at 1.5 REP per ETH. The 20% buffer raises the floor to 196.875.
+		const floor = (1_575n * E) / 8n
+		await deposit(alice, floor + E / 2n)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
 		await price((3n * E) / 2n)
-		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([158n * E, 100n * E, E / 2n])
+		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([floor + E / 2n, 100n * E, E / 2n])
 		await withdraw(alice, E / 2n)
-		expect((await position(id)).rep).toBe((315n * E) / 2n)
-		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([(315n * E) / 2n, 100n * E, 0n])
-		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
+		expect((await position(id)).rep).toBe(floor)
+		expect([...(await readOwnerCollateral(alice, ledger, alice.account.address))]).toEqual([floor, 100n * E, 0n])
+		await expect(withdraw(alice, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 		expect(await healthy()).toBe(100n * E)
 	})
 
@@ -105,9 +107,9 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 75n * E, releasedRep: 0n })
 		await price(2n * E)
 		expect(await healthy()).toBe(75n * E)
-		await withdraw(alice, (105n * E) / 2n)
-		expect((await position(id)).rep).toBe((315n * E) / 2n)
-		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
+		await withdraw(alice, (105n * E) / 8n)
+		expect((await position(id)).rep).toBe((1_575n * E) / 8n)
+		await expect(withdraw(alice, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 	})
 
 	test('an owner cannot add commitment while a reduction is pending', async () => {
@@ -277,13 +279,14 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 
 	test('a chosen health buffer constrains withdrawals without moving the liquidation floor', async () => {
 		await deposit(alice, 147n * E)
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setHealthTarget', args: [12_000n] }))
+		await writeContractAndWait(alice, () => alice.writeContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'setHealthTarget', args: [13_000n] }))
 		const id = await authorize(alice, 100n * E)
 		await price(E)
 		await demand(60n * E)
-		await withdraw(alice, 21n * E)
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 100n * E })
-		expect((await account(alice)).targetHealthFactorBps).toBe(12_000n)
+		// A target above the 125% withdrawal floor binds first.
+		await withdraw(alice, (21n * E) / 2n)
+		expect(await position(id)).toMatchObject({ rep: (273n * E) / 2n, commitment: 100n * E })
+		expect((await account(alice)).targetHealthFactorBps).toBe(13_000n)
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Owner collateral too low')
 		await price((11n * E) / 10n)
 		expect(await alice.readContract({ abi: ledgerArtifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)

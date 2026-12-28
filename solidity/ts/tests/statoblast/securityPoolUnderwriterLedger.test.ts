@@ -286,11 +286,12 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const a = await authorize(alice, 100n * E)
 		await deposit(alice, 74n * E)
 		const b = await authorize(bob, 100n * E)
-		await withdraw(bob, 295n * E)
+		// Bob keeps 105 REP at the price plus the 20% withdrawal buffer.
+		await withdraw(bob, (1_075n * E) / 4n)
 		expect((await account(alice)).freeAttoRep).toBe(0n)
 		expect((await position(a)).rep).toBe(200n * E)
-		expect((await position(b)).rep).toBe(105n * E)
-		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe(305n * E)
+		expect((await position(b)).rep).toBe((525n * E) / 4n)
+		expect(await alice.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [ledger] })).toBe((1_325n * E) / 4n)
 	})
 
 	test('only a deposit that restores full backing interrupts a running auction, even after the price expires', async () => {
@@ -820,7 +821,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 			await getAnvilWindowEthereum().advanceTime(86_401n)
 			await writeContractAndWait(keeper, () => keeper.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
 			const earned = await position(id)
-			const earnedPerUnit = { empty: 0n, unhealthy: E / 2n, stale: E }[mode]
+			// A lone vault earns everything even without full backing. Only a pool without vaults burns.
+			const earnedPerUnit = { empty: 0n, unhealthy: E, stale: E }[mode]
 			expect(earned.feesRawCollateral).toBe(86_400n * earnedPerUnit)
 			expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'pendingBurnCash' })).toBe(86_400n * E - earned.feesRawCollateral)
 			expect(await burnedCollateralBalance(alice, harness)).toBe(burnedBefore)

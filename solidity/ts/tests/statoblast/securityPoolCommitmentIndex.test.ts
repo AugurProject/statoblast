@@ -221,7 +221,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
-	test.each([true, false])('only the batch retaining commitment contributes its healthy targets (older=%s)', async older => {
+	test.each([true, false])('an exit without backing still takes its whole request from the capacity for new demand (older=%s)', async older => {
 		const healthy = await create(100n, 10n, 20n)
 		const empty = await create(0n, 10n, 0n)
 		const partial = () => requestPartial(healthy, 6n)
@@ -230,10 +230,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await tryExecutePositionReduction(older ? healthy : empty, 10n, 20n)
 		await (older ? full() : partial())
 		expect((await account(healthy)).batch).not.toBe((await account(empty)).batch)
-		// Nominal requests exceed backing. Only the six retained units less
-		// the one-unit rounding allowance for the unsupported exit are available.
+		// Ten units are backed. The requests total fourteen, four from the backed position and ten without backing.
 		expect(await eligible(10n)).toBe(10n)
-		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(5n)
+		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [10n] })).toBe(0n)
 		await validate()
 	})
 
@@ -488,15 +487,15 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		for (let i = 0; i < 3; i++) await create(1n, 10n, 0n)
 		const exiting = await create(6n, 10n, price / 2n)
 		await request(exiting)
-		// 10 fully backed + 5 queued - 3 pooled rounding units. Exiting costs 5.
+		// 10 fully backed + 5 queued - 3 pooled rounding units. The exit is counted at its nominal 10.
 		expect(await eligible(price)).toBe(12n)
 		const limit = await client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitmentForNewDemand', args: [price] })
-		expect(limit).toBe(7n)
+		expect(limit).toBe(2n)
 		await tryExecutePositionReduction(exiting, price, limit)
 		expect((await account(exiting)).commitment).toBe(0n)
 	})
 
-	test('new-demand capacity includes healthy retained commitments from both batches without borrowing their queued reductions', async () => {
+	test('new-demand capacity is healthy backing less every queued reduction in both batches', async () => {
 		await create(50n, 5n, 15n)
 		await create(100n, 10n, 10n)
 		await create(200n, 20n, 20n)
@@ -510,9 +509,9 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect((await account(5n)).batch).not.toBe((await account(2n)).batch)
 		for (const [price, expected] of [
 			[0n, 26n],
-			[11n, 22n],
-			[16n, 17n],
-			[21n, 9n],
+			[11n, 16n],
+			[16n, 11n],
+			[21n, 0n],
 			[41n, 0n],
 		]) {
 			if (price === undefined || expected === undefined) throw new Error('Missing retained-capacity expectation')

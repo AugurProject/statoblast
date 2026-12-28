@@ -830,7 +830,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		return current
 	}
 
-	test('zero pooled backing burns all fees even when one batch retains one raw unit', async () => {
+	test('zero pooled backing shares fees by commitment even when one batch retains one raw unit', async () => {
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 2n, k: 10n, price: WAD / 10n },
@@ -843,7 +843,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(outcome.failure).toBeUndefined()
 		const result = await read(2, [WAD], [])
 		expect(result.eligible).toEqual([0n])
-		expect(result.tallies[2]).toBe(10n)
+		expect(result.tallies[2]).toBe(0n)
+		expect(result.snapshots.map(snapshot => snapshot.account.feesRawCollateral)).toEqual([5n, 5n])
 	})
 
 	test('extreme prices still credit support to the last raw collateral unit (seed 3)', async () => {
@@ -875,7 +876,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(restored.active).toEqual([50n, 49n])
 	})
 
-	test('at zero demand only a complete absence of backing burns the fee credit', async () => {
+	test('a lone position earns the whole credit with partial and with full backing', async () => {
 		baseline = ''
 		const trace: Operation[] = [
 			{ c: 'create', rep: 105n, k: 100n, price: WAD },
@@ -887,8 +888,8 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const outcome = await run(3, trace.length, trace)
 		expect(outcome.failure).toBeUndefined()
 		const { snapshots, tallies } = await read(1, [100n * WAD], [])
-		expect(tallies[2]).toBe(10n)
-		expect(snapshots[0]?.account.feesRawCollateral).toBe(20n)
+		expect(tallies[2]).toBe(0n)
+		expect(snapshots[0]?.account.feesRawCollateral).toBe(30n)
 	})
 
 	test('real health keys preserve rounded backing and fees through rekeys, queue moves, recovery and relapse', async () => {

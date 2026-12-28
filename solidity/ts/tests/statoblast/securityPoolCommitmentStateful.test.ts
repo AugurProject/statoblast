@@ -112,12 +112,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
-				const targets = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
-				// The synthetic undercovered leaves here contribute zero backing.
-				const activeShort = live().filter(entry => entry.batch === 0n && entry.price < price).length
-				const rounded = targets - BigInt(queued().filter(entry => entry.price < price).length + Math.max(0, activeShort - 1))
 				const net = sum(healthy(), entry => entry.commitment) - sum(queued(), entry => entry.commitment - entry.remaining)
-				const retained = [0n, rounded, net].reduce((a, b) => (a > b ? a : b))
+				const retained = net > 0n ? net : 0n
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
 				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
 				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)

@@ -123,7 +123,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			const check = async () => {
 				let feesEth = 0n
 				let healthy = 0n
-				let active = 0n
 				let requested = 0n
 				let totalK = 0n
 				for (let i = 0; i < expected.length; i++) {
@@ -142,17 +141,14 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					const supported = (((entry.principal * 10_000n) / 10_500n) * E) / price
 					const backed = supported < entry.commitment ? supported : entry.commitment
 					healthy += backed
-					if (entry.queued) {
-						requested += entry.commitment - entry.remaining
-						active += backed === entry.commitment ? entry.remaining : -1n
-					} else active += backed
+					if (entry.queued) requested += entry.commitment - entry.remaining
 				}
 				// Schedule 0 holds the purchase fees this ledger custodies.
 				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
 				const custodyRep = (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })) + (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] }))
 				expect((await sender.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(totalK)
 				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })).toBe(healthy)
-				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe([0n, active, healthy - requested].reduce((a, b) => (a > b ? a : b)))
+				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(healthy > requested ? healthy - requested : 0n)
 				// REP custody is principal only, and no path burns REP.
 				expect(custodyRep).toBe(principal)
 				expect(await sender.readContract({ ...fixture.token, functionName: 'totalSupply' })).toBe(initialSupply)
