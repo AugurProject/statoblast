@@ -72,6 +72,38 @@ describe('Statoblast: fork collateral follows backed commitment', () => {
 		expect(total + locked).toBe(cash)
 		return { cash, locked }
 	}
+	/** Recomputes every branch from the documented I-BRANCH-CASH formula. */
+	const expectFormula = async (parent: bigint, choices: readonly { client: WriteClient; outcome: number }[]) => {
+		const [, commitment, cash, , , , , frozenBacked] = await owner().readContract({ ...(await e2e.coordinator()), functionName: 'forks', args: [parent] })
+		const source = await capital(parent)
+		const chosen = await Promise.all(
+			choices.map(async ({ client, outcome }) => {
+				const { rep, commitment: nominal } = await position(parent, client)
+				return { outcome, nominal, backed: await owner().readContract({ ...source, functionName: 'backedCommitment', args: [rep, nominal] }) }
+			}),
+		)
+		const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n)
+		const nominalOf = (entries: typeof chosen) => sum(entries.map(entry => entry.nominal))
+		const backedOf = (entries: typeof chosen) => sum(entries.map(entry => entry.backed))
+		const larger = (left: bigint, right: bigint) => (left > right ? left : right)
+		const smaller = (left: bigint, right: bigint) => (left < right ? left : right)
+		const backing = larger(frozenBacked, backedOf(chosen))
+		const own = (nominal: bigint, backed: bigint) => {
+			if (commitment <= cash) return (cash * nominal) / commitment
+			return backing >= cash ? (cash * backed) / backing : backed + ((cash - backing) * (nominal - backed)) / (commitment - backing)
+		}
+		// The security multiplier is 2x, so the limit is 1.2 per unit of commitment.
+		expect(await owner().readContract({ ...source, functionName: 'securityMultiplierBps' })).toBe(20_000n)
+		const limit = (amount: bigint) => (amount * 12n) / 10n
+		for (const outcome of [INVALID, YES, NO]) {
+			const branch = chosen.filter(entry => entry.outcome === outcome)
+			const nominal = nominalOf(branch)
+			const share = own(nominal, backedOf(branch))
+			const total = own(nominalOf(chosen), backedOf(chosen))
+			const expected = nominal === 0n ? 0n : larger(share, smaller((cash * share) / total, larger(limit(backedOf(branch)), smaller(limit(nominal), (cash * nominal) / nominalOf(chosen)))))
+			expect(await carried(parent, outcome)).toBe(expected)
+		}
+	}
 	const childAuction = async (parent: bigint, outcome: number) => ({ abi: auctionArtifact.abi, address: (await status(parent, outcome)).repairAuction })
 	/** One bidder funds every lot at the backing floor of `price`. Returns the lots offered. */
 	const sellRepair = async (parent: bigint, outcome: number, bidder: WriteClient, price: bigint) => {
@@ -253,6 +285,10 @@ describe('Statoblast: fork collateral follows backed commitment', () => {
 		await e2e.choose(owner(), child, YES)
 		await e2e.choose(bidder, child, NO)
 		await expectConserved(child)
+		await expectFormula(child, [
+			{ client: owner(), outcome: YES },
+			{ client: bidder, outcome: NO },
+		])
 		await e2e.startAndActivateBranch(child, YES)
 		await e2e.startAndActivateBranch(child, NO)
 		const { cash, locked } = await expectConserved(child)
@@ -280,10 +316,14 @@ describe('Statoblast: fork collateral follows backed commitment', () => {
 		for (const price of [2n, 6n, 40n]) {
 			await report(root, price * unit + draw(unit))
 			await forkUnrelated(root)
+			const choices: { client: WriteClient; outcome: number }[] = []
 			for (const client of providers) {
 				const outcome = [INVALID, YES, NO, undefined][Number(draw(4n))]
-				if (outcome !== undefined) await e2e.choose(client, root, outcome)
+				if (outcome === undefined) continue
+				await e2e.choose(client, root, outcome)
+				choices.push({ client, outcome })
 				await expectConserved(root)
+				await expectFormula(root, choices)
 			}
 			await e2e.mock().anvilRevert(snapshot)
 			snapshot = await e2e.mock().anvilSnapshot()
