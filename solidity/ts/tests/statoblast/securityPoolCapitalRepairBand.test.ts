@@ -118,6 +118,48 @@ describe('a position between the liquidation and conservative price stays repair
 		expect(await healthy()).toBeGreaterThanOrEqual(200n * E)
 	})
 
+	test.each([0n, 3n])('a partial deposit made between the two prices keeps the liquidation that an earlier report started (%s reports later)', async later => {
+		await priceError(500_000n)
+		await price(E)
+		const malloryId = await commit(mallory, 400n * E, 100n * E)
+		await commit(bob, 1_000n * E, 100n * E)
+		await demand(200n * E)
+		// Barely starts the liquidation, so a small deposit lifts the position above this report's liquidation price.
+		await price((401n * E) / 100n)
+		const start = await started(malloryId)
+		expect(start).not.toBe(0n)
+		// The liquidation price falls below the health price, but the repair price stays above it.
+		for (let report = 0n; report <= later; report++) await price((39n * E) / 10n)
+		const band = await position(malloryId)
+		expect(band.maxHealthyPrice >= (await read('liquidationPrice'))).toBe(true)
+		expect(band.maxHealthyPrice < (await read('conservativePrice'))).toBe(true)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(mallory, 5n * E)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(mallory, 5n * E)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(carol, 1_000n * E)
+		await getAnvilWindowEthereum().advanceTime(3_600n)
+		await take(carol, malloryId, 10n * E)
+		expect((await account(carol)).positionId).not.toBe(0n)
+	})
+
+	test('a position that was only ever between the two prices starts its clock when it falls below the liquidation price', async () => {
+		await priceError(500_000n)
+		await price(E)
+		const malloryId = await commit(mallory, 400n * E, 100n * E)
+		await commit(bob, 1_000n * E, 100n * E)
+		await demand(200n * E)
+		await price((39n * E) / 10n)
+		await deposit(mallory, 5n * E)
+		// Above the first health price, but not above the one after the deposit.
+		await price((403n * E) / 100n)
+		expect(await started(malloryId)).toBe(0n)
+		await getAnvilWindowEthereum().advanceTime(100n)
+		await price((42n * E) / 10n)
+		expect(await started(malloryId)).toBe((await mallory.getBlock()).timestamp)
+	})
+
 	test('#1571 an owner cut of unbacked commitment with nominal spare repairs to the conservative price', async () => {
 		await priceError(200_000n)
 		await price(E)

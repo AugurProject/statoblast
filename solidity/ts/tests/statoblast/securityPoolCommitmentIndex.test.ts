@@ -621,12 +621,18 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	})
 
 	test('mixed full-width rekeys and exact fee funding agree with a naive live ledger', async () => {
-		type Entry = { id: bigint; rep: bigint; commitment: bigint; price: bigint; resolvedAfter: number; startThreshold: bigint }
+		type Entry = { id: bigint; rep: bigint; commitment: bigint; price: bigint; resolvedAfter: number; changedAfter: number; startThreshold: bigint }
 		const entries: Entry[] = []
 		const observations: { price: bigint; timestamp: bigint }[] = []
 		// The first report above the threshold, while the latest one is above the price too. A partial repair keeps the old threshold.
 		const latestPrice = () => observations.at(-1)?.price ?? 0n
+		// A report that fully backs an unchanged position ends its liquidation.
+		const applyRecovery = (entry: Entry) => {
+			const recovered = observations.findLastIndex((report, index) => index >= Math.max(entry.resolvedAfter, entry.changedAfter) && report.price <= entry.price) + 1
+			if (recovered !== 0) Object.assign(entry, { resolvedAfter: recovered, startThreshold: 0n })
+		}
 		const expectedStart = (entry: Entry) => {
+			applyRecovery(entry)
 			const seen = observations.slice(entry.resolvedAfter)
 			if (latestPrice() <= entry.price) return 0n
 			return seen.find(report => report.price > (entry.startThreshold || entry.price))?.timestamp ?? 0n
@@ -640,14 +646,15 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 			const rep = commitment * 7n
 			if (step < 20 || step % 5 === 0) {
 				const id = await create(rep, commitment, price)
-				entries.push({ id, rep, commitment, price, resolvedAfter: observations.length, startThreshold: 0n })
+				entries.push({ id, rep, commitment, price, resolvedAfter: observations.length, changedAfter: 0, startThreshold: 0n })
 			} else {
 				const entry = entries[Number(seed % BigInt(entries.length))]
 				if (entry === undefined) throw new Error('Missing commitment model entry')
 				await replace(entry.id, rep, commitment, price)
+				applyRecovery(entry)
 				if (price >= latestPrice()) Object.assign(entry, { resolvedAfter: observations.length, startThreshold: 0n })
 				else if (entry.startThreshold === 0n && price > entry.price && latestPrice() > entry.price) entry.startThreshold = entry.price
-				Object.assign(entry, { rep, commitment, price })
+				Object.assign(entry, { rep, commitment, price, changedAfter: observations.length })
 			}
 			const cutoff = step % 2 === 0 ? price : 0n
 			expect(await eligible(cutoff)).toBe(entries.reduce((sum, entry) => sum + (entry.price >= cutoff ? entry.commitment : 0n), 0n))
@@ -789,19 +796,18 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await liquidationStarted(id)).toBe(adverseTime)
 		await observe(10n)
 		expect(await liquidationStarted(id)).toBe(0n)
-		// Nothing resolved the position while it was backed, so a relapse resumes its first breach.
+		// The recovery ended the liquidation without a transaction, so the next breach starts a new one.
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(11n)
-		expect(await liquidationStarted(id)).toBe(adverseTime)
+		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
 	})
 
-	test('a recovery and relapse in one block keep the first breach', async () => {
+	test('a recovery and relapse in one block start a new liquidation', async () => {
 		const id = await create(100n, 10n, 10n)
 		await observe(11n)
-		const previous = await liquidationStarted(id)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationTwice', args: [10n, 11n] }))
-		expect(await liquidationStarted(id)).toBe(previous)
+		expect(await liquidationStarted(id)).toBe((await client.getBlock()).timestamp)
 	})
 
 	test('new positions do not inherit old distress and healthy mutations reset only their own clock', async () => {
@@ -852,8 +858,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(unit)
 		expect((await snapshot()).epoch).toBe(0n)
 		await observe(4n * unit)
-		// The position fell short twice without being resolved, so a caller may name either start.
-		expect(await snapshot(1n)).toMatchObject({ epoch: 1n, supported: 25n * unit, spare: 75n * unit, paidAttoRep: 0n })
+		// Report two fully backed the position, so only the new decline is a valid start.
+		expect((await snapshot(1n)).epoch).toBe(0n)
 		expect(await snapshot(3n)).toMatchObject({ epoch: 3n, supported: 25n * unit, spare: 75n * unit, paidAttoRep: 0n })
 		expect((await snapshot(2n)).epoch).toBe(0n)
 		// The next report belongs to the shortage that report 3 started.
@@ -897,6 +903,42 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect([await named(1n), await named(2n), await named(3n)]).toEqual([1n, 0n, 0n])
 		await replace(id, 420n * unit, 100n * unit, 4n * unit)
 		expect(await liquidationStarted(id)).toBe(0n)
+	})
+
+	test('a recovery through price alone ends the old start after a partial repair, and only the new decline is a valid start', async () => {
+		const unit = 10n ** 18n
+		const id = await create(105n * unit, 100n * unit, unit)
+		const named = async (epoch: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'repairSource', args: [id, epoch] })).epoch
+		await observe(4n * unit)
+		await observe(4n * unit)
+		await replace(id, 210n * unit, 100n * unit, 2n * unit)
+		// Above the health price before the repair, but covered by the health price after it.
+		await observe((3n * unit) / 2n)
+		expect(await named(0n)).toBe(0n)
+		await observe(4n * unit)
+		// Zero is what a takeover attached to report four names.
+		expect([await named(0n), await named(1n), await named(2n), await named(3n), await named(4n)]).toEqual([4n, 0n, 0n, 0n, 4n])
+		const started = await liquidationStarted(id)
+		await observe(4n * unit)
+		expect([await named(0n), await named(1n), await named(4n), await named(5n)]).toEqual([0n, 0n, 4n, 0n])
+		// Another partial repair keeps the start of the current shortage, although report three no longer looks covered before it.
+		await replace(id, 315n * unit, 100n * unit, 3n * unit)
+		expect([await named(0n), await named(1n), await named(4n), await named(5n)]).toEqual([0n, 0n, 4n, 0n])
+		expect(await liquidationStarted(id)).toBe(started)
+	})
+
+	test('a recovery long before the latest report still ends the old start', async () => {
+		const unit = 10n ** 18n
+		const recovered = await create(105n * unit, 100n * unit, unit)
+		const short = await create(105n * unit, 100n * unit, unit / 4n)
+		const named = async (id: bigint, epoch: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'repairSource', args: [id, epoch] })).epoch
+		// The recovery is checked at every distance, because the search skips reports.
+		await observe(2n * unit)
+		await observe(unit)
+		for (let latest = 3n; latest <= 40n; latest++) {
+			await observe(2n * unit)
+			expect([await named(recovered, 1n), await named(recovered, 3n), await named(short, 1n)]).toEqual([0n, 3n, 1n])
+		}
 	})
 
 	test('a position with no REP backing is cut to the minimum and stays in liquidation', async () => {

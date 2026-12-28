@@ -2933,6 +2933,10 @@ export const securityPoolCommitmentIndexAbi = [
 		outputs: [
 			{ name: 'liquidationPrice', type: 'uint256', internalType: 'uint256' },
 			{ name: 'timestamp', type: 'uint48', internalType: 'uint48' },
+			{ name: 'jumpEpoch', type: 'uint64', internalType: 'uint64' },
+			{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' },
+			{ name: 'lowestSinceJump', type: 'uint256', internalType: 'uint256' },
+			{ name: 'highestSinceJump', type: 'uint256', internalType: 'uint256' },
 		],
 	},
 	{
@@ -5234,13 +5238,13 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x88b823bc99481c961f01176b26862ee2cb0fc9250d5b297a608f07f47121048a', runtimeCodeLength: 20764, immutableReferences: { '35920': [{ length: 32, start: 11544 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0xb3acfc873e6e61748162f0a8b66a3edf9c773b5992356dd8f0fbd28ffb75e6d4', runtimeCodeLength: 15525, immutableReferences: {} },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x50612795659cc866623d92909aa5fe8cdbc9aa588884a28728214aec9deaf67f', runtimeCodeLength: 16446, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x2c9689ffb770c233e5dd85b9e7279894bbfc9307b7375e20ad9dcb842fca1f4c', runtimeCodeLength: 3085, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
 		runtimeCodeHash: '0x5ff4a6feca6fc2075d028a670deddb646223f65cfc50e0f3253e01cf723b5cd3',
 		runtimeCodeLength: 17700,
 		immutableReferences: {
-			'57130': [
+			'57461': [
 				{ length: 32, start: 10200 },
 				{ length: 32, start: 10514 },
 				{ length: 32, start: 13995 },

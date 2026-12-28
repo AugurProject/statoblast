@@ -71,6 +71,8 @@ export type ModelPosition = {
 	pinned: number
 	/** Health price before partial repairs raised it, or zero. Starts are checked against it. */
 	startThreshold: bigint
+	/** Reports recorded when a change last left the position short. */
+	changed: number
 	/** Rewards already paid, by the report that started the reward clock. */
 	paid: Record<number, bigint>
 	feesRawCollateral: bigint
@@ -82,7 +84,7 @@ export type Model = {
 	accepted: bigint
 	cons: bigint
 	/** Every report the index recorded. Report `n` is at index `n - 1`. */
-	observations: { time: bigint; liq: bigint }[]
+	observations: { time: bigint; liq: bigint; repair: bigint }[]
 	/** The report that last moved the pool from covered to short. */
 	shortageStart: number
 	/** Conservative price of the last recorded report. */
@@ -210,13 +212,17 @@ export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
 export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owner.target)
 /** Whether REP backs less than the commitment at the last recorded report. */
 export const isShort = (m: Model, p: ModelPosition) => inTree(p) && p.price < m.repair
+/** The last report since the position's last change that fully backed it, or zero. It ends the liquidation as a change would. */
+const recoveryOf = (m: Model, p: ModelPosition) => m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed) && repair <= p.price) + 1
 /** Every report that a takeover may name: the position was short at it, but not at the report just before it. */
 export const validStarts = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return []
-	if (p.pinned !== 0) return [p.pinned]
-	const threshold = p.startThreshold || p.price
+	const recovered = recoveryOf(m, p)
+	if (recovered === 0 && p.pinned !== 0) return [p.pinned]
+	const threshold = recovered !== 0 || p.startThreshold === 0n ? p.price : p.startThreshold
+	const resolved = recovered || p.resolved
 	const shortAt = m.observations.map(({ liq }) => liq > threshold)
-	return m.observations.map((_, index) => index + 1).filter(epoch => epoch > p.resolved && shortAt[epoch - 1] === true && (epoch - 1 === p.resolved || shortAt[epoch - 2] !== true))
+	return m.observations.map((_, index) => index + 1).filter(epoch => epoch > resolved && shortAt[epoch - 1] === true && (epoch - 1 === resolved || shortAt[epoch - 2] !== true))
 }
 /** The start that vests the most, as the read-only views report it. */
 export const startOf = (m: Model, p: ModelPosition) => validStarts(m, p)[0] ?? 0
@@ -280,10 +286,15 @@ const settle = (m: Model, o: number) => {
 		if (!inTree(p)) owner.positionId = 0n
 	}
 }
-const resolve = (m: Model, p: ModelPosition) => {
+const resolve = (m: Model, p: ModelPosition, resolved = m.observations.length) => {
 	p.pinned = 0
 	p.startThreshold = 0n
-	p.resolved = m.observations.length
+	p.resolved = resolved
+}
+/** Every change to a live position starts here. */
+const applyRecovery = (m: Model, p: ModelPosition) => {
+	const recovered = recoveryOf(m, p)
+	if (recovered !== 0) resolve(m, p, recovered)
 }
 /** Every change to a live position ends here. `previous` is its health price before the change. */
 const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
@@ -292,7 +303,10 @@ const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
 		p.queued = false
 	}
 	if (p.price >= m.repair) resolve(m, p)
-	else if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && (m.observations.at(-1)?.liq ?? 0n) > previous) p.startThreshold = previous
+	else {
+		p.changed = m.observations.length
+		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= p.resolved && liq > previous)) p.startThreshold = previous
+	}
 }
 const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxHealthyPrice(rep, k)) => {
 	const p = findPosition(m, id)
@@ -300,6 +314,7 @@ const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxH
 	requireModel(inTree(p), 'Position is not live')
 	if (p.queued) requireModel(k <= p.k, 'Queued commitment cannot increase')
 	if (k === 0n) requireModel(rep === 0n, 'Uncommitted REP must leave index')
+	applyRecovery(m, p)
 	const previous = p.price
 	p.rep = rep
 	p.k = k
@@ -310,7 +325,7 @@ const nextOrder = (m: Model) => m.positions.reduce((last, p) => max(last, p.orde
 const create = (m: Model, owner: number, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, order?: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, owner, queued, rep, k, price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, paid: {}, feesRawCollateral: 0n, dust: 0n })
+	m.positions.push({ id, owner, queued, rep, k, price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, changed: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
@@ -335,6 +350,7 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
 	if (p === undefined || !priceValid(m) || m.frozen || m.forkTime !== 0n) return false
 	if (previewReduction(m, id).status !== 'Ready') return false
+	applyRecovery(m, p)
 	const previous = p.price
 	const freed = p.remaining === 0n ? p.rep : 0n
 	p.price = maxHealthyPrice(p.rep, p.remaining)
@@ -372,7 +388,7 @@ const ownerCut = (m: Model, p: ModelPosition, target: bigint) => {
 	if (remaining < p.k) indexReplace(m, p.id, p.rep, remaining)
 }
 const observe = (m: Model) => {
-	m.observations.push({ time: m.now, liq: m.liq })
+	m.observations.push({ time: m.now, liq: m.liq, repair: m.cons })
 	const previous = m.repair
 	m.repair = m.cons
 	// A covered interval cannot vest rewards for a subsequent pool shortfall.
@@ -502,6 +518,7 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 		requireModel(existingRep + received <= bounds.maximumOwnerPrincipal, 'Takeover owner principal exceeds limit')
 		requireModel(existingK + k <= bounds.maximumOwnerCommitment, 'Takeover owner commitment exceeds limit')
 	}
+	applyRecovery(m, source)
 	// Pinned first, so a completed repair clears it.
 	source.pinned = start
 	const previous = source.price
@@ -597,6 +614,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	requireModel(inTree(source) && !source.queued, 'Auction position is not active')
 	requireModel(k <= source.k && (source.rep * k) / source.k === principal && (source.rep * k) % source.k === 0n, 'Auction split must be proportional')
 	const lotsShort = isShort(m, source)
+	applyRecovery(m, source)
 	source.rep -= principal
 	source.k -= k
 	reinsert(m, source, source.price)
@@ -1229,7 +1247,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: 'a relapse without a reset may use the first start, but neither start may be misnamed',
+		name: 'a recovery through price alone ends the first start, and no other report may be named',
 		trace: genesis => {
 			const until = genesis + 30n * DAY
 			const bounds = (liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n, liquidationEpoch })
@@ -1254,7 +1272,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				takeover(3n),
 				takeover(7n),
 				takeover(5n),
-				// The paid fill pinned its start.
+				// The paid fill pinned its start, so a later one may name any report.
 				takeover(1n),
 			]
 		},

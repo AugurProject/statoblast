@@ -39,6 +39,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	struct Observation {
 		uint256 liquidationPrice;
 		uint48 timestamp;
+		/// @dev An earlier report, chosen so that a search can skip back through the reports in logarithmic steps.
+		uint64 jumpEpoch;
+		uint256 conservativePrice;
+		/// @dev Lowest conservative price after `jumpEpoch`, up to this report.
+		uint256 lowestSinceJump;
+		/// @dev Highest liquidation price after `jumpEpoch`, up to this report.
+		uint256 highestSinceJump;
 	}
 
 	/// @notice Every accepted report, numbered from one. A takeover names the one that started its liquidation.
@@ -134,6 +141,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		require(leaf.commitment != 0, 'Position is not live');
+		_applyRecovery(position);
 		require(!position.queued || commitment <= leaf.commitment, 'Queued commitment cannot increase');
 		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
 		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
@@ -155,6 +163,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(!source.queued && from.commitment != 0, 'Auction position is not active');
 		require(rep != 0 && rep <= from.rep && commitment != 0 && commitment <= from.commitment, 'Invalid auction commitment split');
 		require(Math.mulDiv(from.rep, commitment, from.commitment) == rep && mulmod(from.rep, commitment, from.commitment) == 0, 'Auction split must be proportional');
+		_applyRecovery(source);
 		_detach(source.node);
 		from.rep -= rep;
 		from.commitment -= commitment;
@@ -217,6 +226,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		require(fill.commitment != 0 && fill.commitment <= outstanding && fill.sourceDebitAttoRep <= from.rep, 'Invalid commitment transfer');
 		require(fill.commitment != outstanding || fill.sourceDebitAttoRep == from.rep, 'Residual REP has no commitment');
 		uint256 previousPrice = from.lowestMaxHealthyPrice;
+		_applyRecovery(source);
 		_detach(source.node);
 		from.rep -= fill.sourceDebitAttoRep;
 		from.commitment = outstanding - fill.commitment;
@@ -246,7 +256,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// from the pool. Purchases and exits are limited by actual REP backing.
 	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
 		uint64 epoch = ++latestObservationEpoch;
-		observations[epoch] = Observation(liquidationPrice, CheckedCast.toUint48(block.timestamp));
+		_storeObservation(epoch, liquidationPrice, conservativePrice);
 		uint256 previousPrice = repairPrice;
 		repairPrice = conservativePrice;
 		// Time during which the whole pool could repair without a paid fill
@@ -254,6 +264,43 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (healthyCommitment(conservativePrice) >= demandRawCollateral) return;
 		if (healthyCommitment(previousPrice) >= demandRawCollateral) shortageStart = epoch;
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
+	}
+
+	/// @dev Two jumps of equal length merge into one, so every report stores a single jump and any search stays logarithmic.
+	function _storeObservation(uint64 epoch, uint256 liquidationPrice, uint256 conservativePrice) private {
+		uint64 jumpEpoch = epoch - 1;
+		uint256 lowest = conservativePrice;
+		uint256 highest = liquidationPrice;
+		Observation storage previous = observations[jumpEpoch];
+		Observation storage earlier = observations[previous.jumpEpoch];
+		if (jumpEpoch != 0 && jumpEpoch - previous.jumpEpoch == previous.jumpEpoch - earlier.jumpEpoch) {
+			lowest = Math.min(lowest, Math.min(previous.lowestSinceJump, earlier.lowestSinceJump));
+			highest = Math.max(highest, Math.max(previous.highestSinceJump, earlier.highestSinceJump));
+			jumpEpoch = earlier.jumpEpoch;
+		}
+		observations[epoch] = Observation({ liquidationPrice: liquidationPrice, timestamp: CheckedCast.toUint48(block.timestamp), jumpEpoch: jumpEpoch, conservativePrice: conservativePrice, lowestSinceJump: lowest, highestSinceJump: highest });
+	}
+
+	/// @dev The last report after `afterEpoch` whose conservative price is at most `healthPrice`, or zero.
+	function _lastRecovery(uint64 afterEpoch, uint256 healthPrice) private view returns (uint64) {
+		uint64 epoch = latestObservationEpoch;
+		while (epoch > afterEpoch) {
+			Observation storage observation = observations[epoch];
+			if (observation.conservativePrice <= healthPrice) return epoch;
+			epoch = observation.lowestSinceJump > healthPrice ? observation.jumpEpoch : epoch - 1;
+		}
+		return 0;
+	}
+
+	/// @dev Whether a report after `afterEpoch` had a liquidation price above `healthPrice`.
+	function _breachedSince(uint64 afterEpoch, uint256 healthPrice) private view returns (bool) {
+		uint64 epoch = latestObservationEpoch;
+		while (epoch > afterEpoch) {
+			Observation storage observation = observations[epoch];
+			if (observation.liquidationPrice > healthPrice) return true;
+			epoch = observation.highestSinceJump <= healthPrice ? observation.jumpEpoch : epoch - 1;
+		}
+		return false;
 	}
 
 	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
@@ -286,22 +333,38 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Check the report that a caller names as the start of a liquidation, or return zero. The position
 	/// must be short at that report but not at the one before it, unless the position was resolved in between.
 	/// This keeps a caller from naming a later report of the same shortage to redirect the reporter fee.
-	/// A position that recovered and fell short again without being resolved has one valid start per shortage.
+	/// A report that fully backed the position resolved it, so no start before that report is valid.
 	/// The first paid fill pins its start for every later one. Zero names the latest report, for a takeover
 	/// attached to a report whose number is not known yet. A partial repair does not change which reports qualify.
 	function _liquidationEpoch(uint96 id, uint64 named) private view returns (uint64) {
 		if (!isShort(id)) return 0;
 		Position storage position = positions[id];
-		if (position.pinnedEpoch != 0) return position.pinnedEpoch;
+		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(position);
+		if (pinnedEpoch != 0) return pinnedEpoch;
 		if (named == 0) named = latestObservationEpoch;
-		uint256 threshold = _startThreshold(position);
-		if (named <= position.lastResolvedEpoch || observations[named].liquidationPrice <= threshold) return 0;
-		if (named - 1 != position.lastResolvedEpoch && observations[named - 1].liquidationPrice > threshold) return 0;
+		if (named <= resolvedEpoch || observations[named].liquidationPrice <= threshold) return 0;
+		if (named - 1 != resolvedEpoch && observations[named - 1].liquidationPrice > threshold) return 0;
 		return named;
 	}
 
-	function _startThreshold(Position storage position) private view returns (uint256) {
-		return position.startThreshold == 0 ? nodes[position.node].lowestMaxHealthyPrice : position.startThreshold;
+	/// @dev The pinned start, the last resolution and the health price that later reports are checked against.
+	/// A recovery through price alone counts as a resolution here, and `_applyRecovery` stores it before the next change.
+	function _startRule(Position storage position) private view returns (uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) {
+		uint256 healthPrice = nodes[position.node].lowestMaxHealthyPrice;
+		uint64 recovery = _recoverySinceChange(position);
+		if (recovery != 0) return (0, recovery, healthPrice);
+		return (position.pinnedEpoch, position.lastResolvedEpoch, position.startThreshold == 0 ? healthPrice : position.startThreshold);
+	}
+
+	function _recoverySinceChange(Position storage position) private view returns (uint64) {
+		uint64 changed = position.lastChangeEpoch > position.lastResolvedEpoch ? position.lastChangeEpoch : position.lastResolvedEpoch;
+		return _lastRecovery(changed, nodes[position.node].lowestMaxHealthyPrice);
+	}
+
+	/// @dev Called before a change to a live position's health price. An auction merge skips it, because it resolves its receiver anyway.
+	function _applyRecovery(Position storage position) private {
+		uint64 recovery = _recoverySinceChange(position);
+		if (recovery != 0) _resolveAt(position, recovery);
 	}
 
 	/// @dev Find the start that vests the most, for clients to name in a takeover. Only `liquidationTerms`
@@ -309,9 +372,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function _findLiquidationEpoch(uint96 id) private view returns (uint64) {
 		if (!isShort(id)) return 0;
 		Position storage position = positions[id];
-		if (position.pinnedEpoch != 0) return position.pinnedEpoch;
-		uint256 threshold = _startThreshold(position);
-		for (uint64 epoch = position.lastResolvedEpoch + 1; epoch <= latestObservationEpoch; epoch++) {
+		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(position);
+		if (pinnedEpoch != 0) return pinnedEpoch;
+		for (uint64 epoch = resolvedEpoch + 1; epoch <= latestObservationEpoch; epoch++) {
 			if (observations[epoch].liquidationPrice > threshold) return epoch;
 		}
 		return 0;
@@ -378,9 +441,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	function _resolve(Position storage position) internal {
+		_resolveAt(position, latestObservationEpoch);
+	}
+
+	function _resolveAt(Position storage position, uint64 epoch) private {
 		position.pinnedEpoch = 0;
 		position.startThreshold = 0;
-		position.lastResolvedEpoch = latestObservationEpoch;
+		position.lastResolvedEpoch = epoch;
 	}
 
 	/// @notice Allocate fees to positions fully backed at the latest repair price, or to all while none is.
@@ -420,6 +487,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
 		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
+		_applyRecovery(position);
 		_detach(position.node);
 		result.commitment = preview.commitmentReduction;
 		result.rep = preview.releasedRep;
@@ -540,7 +608,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		leaf.positionId = id;
 		leaf.targetCommitment = targetCommitment;
 		_refreshBacking(leaf);
-		positions[id] = Position({ owner: owner, queued: queued, node: node, lastResolvedEpoch: latestObservationEpoch, pinnedEpoch: 0, startThreshold: 0 });
+		positions[id] = Position({ owner: owner, queued: queued, node: node, lastResolvedEpoch: latestObservationEpoch, pinnedEpoch: 0, lastChangeEpoch: 0, startThreshold: 0 });
 		_insert(node);
 		if (queued) _registerReduction(id, order, commitment - targetCommitment);
 	}
@@ -548,7 +616,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev The leaf must be detached before changing its health key or amounts. Every change to a live position ends here:
 	/// - A commitment at or below its reduction target has fulfilled the request.
 	/// - Full backing at the latest repair price ends the liquidation.
-	/// - Otherwise a change that raises the health price of a position below the liquidation price keeps the old
+	/// - Otherwise a change that raises the health price after a report started the liquidation keeps the old
 	///   price for checking the start, so a partial repair cannot move the reward clock.
 	function _reinsert(Position storage position, uint256 previousPrice) private {
 		Node storage leaf = nodes[position.node];
@@ -558,8 +626,9 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		}
 		if (leaf.lowestMaxHealthyPrice >= repairPrice) {
 			_resolve(position);
-		} else if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && observations[latestObservationEpoch].liquidationPrice > previousPrice) {
-			position.startThreshold = previousPrice;
+		} else {
+			position.lastChangeEpoch = latestObservationEpoch;
+			if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && _breachedSince(position.lastResolvedEpoch, previousPrice)) position.startThreshold = previousPrice;
 		}
 		if (leaf.commitment != 0) {
 			_refreshBacking(leaf);
