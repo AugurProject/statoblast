@@ -6,6 +6,7 @@ import { sendRawTransactionToRpc } from '@zoltar/bot-shared/monitoring/connectiv
 import type { TransactionActivity } from '#state/operator-state'
 import { decimalSignedEth, decimalWeth } from '#state/operator-state'
 import type { Account, Address, Chain, Hex, PublicClient, TransactionReplacement, Transport, WalletClient } from '@zoltar/bot-shared/ethereum'
+import { boundedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 
 type ReadClient = PublicClient<Transport, Chain>
@@ -48,7 +49,8 @@ export function trackedActivity(submission: TrackedSubmission, status: Transacti
 		acceptedTargets: submission.acceptedTargets,
 		actualGasCostEth,
 		estimatedNetProfitEth: submission.estimatedNetProfitEth,
-		failedTargets: submission.failedTargets,
+		// A relay or RPC chooses its error text, and the dashboard keeps up to 100 activities.
+		failedTargets: submission.failedTargets.map(target => (target.error === undefined ? target : { ...target, error: boundedErrorText(target.error) })),
 		hash,
 		kind: submission.kind,
 		mode: submission.mode,

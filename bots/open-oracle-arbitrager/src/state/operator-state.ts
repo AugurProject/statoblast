@@ -1,6 +1,7 @@
 import type { UniverseIdentity } from '@zoltar/bot-shared/monitoring/universe-policy'
 import type { MissingContractDeployment } from '@zoltar/bot-shared/monitoring/deployed-contracts'
 import { appendFileDurably, durableFilesystem, type DurableAppendFilesystem } from '@zoltar/bot-shared/config/durable-file'
+import { boundedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import { isErrorCode } from '@zoltar/bot-shared/infrastructure/error-code'
 import { formatDecimalAmount, parseDecimalAmount, parseSignedDecimalAmount } from '@zoltar/bot-shared/infrastructure/json-validation'
 import { bigintToSafeNumber, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
@@ -289,7 +290,9 @@ export type OperatorState = PollStatus & {
 }
 
 export function recordOperation(state: Pick<OperatorState, 'operationLog'>, entry: Omit<OperationEntry, 'timestamp'> & { timestamp?: string | undefined }) {
-	state.operationLog = [{ ...entry, timestamp: entry.timestamp ?? new Date().toISOString() }, ...state.operationLog].slice(0, 500)
+	// Warnings and errors can carry text an endpoint chose. Informational text is the bot's own and is published only when all of it is safe.
+	const bounded = (text: string | undefined) => (text === undefined || entry.level === 'info' ? text : boundedErrorText(text))
+	state.operationLog = [{ ...entry, details: bounded(entry.details), reason: bounded(entry.reason), timestamp: entry.timestamp ?? new Date().toISOString() }, ...state.operationLog].slice(0, 500)
 }
 
 export function clearWalletDerivedState(state: OperatorState) {

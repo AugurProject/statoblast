@@ -1,6 +1,7 @@
 import { decodeSnapshot } from '../../src/dashboard/api-validation.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { startDashboardServer } from '../../src/dashboard/dashboard-server.ts'
+import { initialRuntimeState, recordActivity } from '../../src/state/operator-state.ts'
 import { EndpointCheckFailure } from '@zoltar/bot-shared/monitoring/connectivity'
 
 const servers: ReturnType<typeof startDashboardServer>[] = []
@@ -245,6 +246,24 @@ describe('liquidator dashboard server', () => {
 		expect(mutationResponse.status).toBe(400)
 		expect(mutationBody).not.toContain('operator-secret')
 		expect(mutationBody).not.toContain('rpc.example')
+	})
+
+	test('answers state requests quickly while an endpoint error and the activity log hold long repetitive text', async () => {
+		const flood = `rpc rate limited ${'='.repeat(10_000)}`
+		const state = initialRuntimeState(false, undefined, 1)
+		for (let scan = 0; scan < 500; scan += 1) recordActivity(state, { details: flood, kind: 'error', message: 'Scan failed', status: 'failed' })
+		// The alert repeats the scan error; this run is slow for the check that looks for credentials in alerts.
+		const alert = `rpc rate limited ${'https://a:'.repeat(20_000)}`
+		const server = startServer({ getState: () => ({ activities: state.activities, alerts: [{ message: alert, severity: 'warning' }], error: flood, rpcEndpointHealth: [{ error: flood, status: 'offline', target: 'https://rpc.example' }] }) })
+		const startedAt = performance.now()
+		const response = await fetch(new URL('/api/state', server.url))
+		const body = await response.text()
+		// Unbounded cleaning needed several seconds here.
+		expect(performance.now() - startedAt).toBeLessThan(1_000)
+		expect(response.status).toBe(200)
+		expect(body).toContain('rpc rate limited')
+		expect(body).not.toContain('====')
+		expect(body).not.toContain('https://a:')
 	})
 
 	test('serves the dashboard and protects configuration mutations by origin', async () => {
