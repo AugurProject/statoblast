@@ -28,7 +28,7 @@ function getDiscoveryRequestKey(contextKey: string, pageIndex: number, pageSize:
 
 type DiscoveryScan = Readonly<{
 	contextKey: string
-	/** Pages requested so far that could not be loaded, lowest first. The scan continues past them; Retry reads them again. */
+	/** Pages requested so far that could not be loaded, least recent failure first. The scan continues past them; Retry reads the first one again. */
 	failedPageIndexes: readonly number[]
 	/** The page Show more requests: one past the furthest page requested so far. */
 	nextPageIndex: number
@@ -53,7 +53,8 @@ function applyPageRead(scan: DiscoveryScan, { pageIndex, totalCount }: { pageInd
 }
 
 function applyPageFailure(scan: DiscoveryScan, pageIndex: number): DiscoveryScan {
-	const failedPageIndexes = scan.failedPageIndexes.includes(pageIndex) ? scan.failedPageIndexes : [...scan.failedPageIndexes, pageIndex].sort((left, right) => left - right)
+	// A page that fails again goes last, so one that always fails does not keep Retry from the others.
+	const failedPageIndexes = [...scan.failedPageIndexes.filter(failedIndex => failedIndex !== pageIndex), pageIndex]
 	return { ...scan, failedPageIndexes, nextPageIndex: Math.max(scan.nextPageIndex, pageIndex + 1) }
 }
 
@@ -68,7 +69,7 @@ function matchesDiscoveryRequest<TItem>(page: DiscoveredPage<TItem>, request: Di
 
 /**
  * Loads the first registry page automatically, then one additional page per user request. A page that fails does not block
- * the pages after it: `discoverNext` moves on and `retry` reads the earliest failed page again.
+ * the pages after it: `discoverNext` moves on and `retry` reads the failed pages again in turn.
  * Each result joins the downloaded cache once, so search covers every downloaded page.
  */
 export function usePagedDiscovery<TItem>({ contextKey, failedPage, loadPage, onPage, pageSize, receivedPage }: PagedDiscoveryOptions<TItem>) {
@@ -145,7 +146,8 @@ export function usePagedDiscovery<TItem>({ contextKey, failedPage, loadPage, onP
 		/** Reports a scanned page the caller read again on its own. */
 		noteRefreshedPage: (page: DiscoveredPage<TItem>) => setScan(current => (current.contextKey !== contextKey || current.totalCount === undefined ? current : applyPageRead(current, page, pageSize))),
 		discoverNext: () => requestPage(hasMore ? nextPageIndex : 0),
-		failedPageIndexes,
+		/** Failed pages, lowest first. */
+		failedPageIndexes: [...failedPageIndexes].sort((left, right) => left - right),
 		hasMore,
 		hasScanned: totalCount !== undefined,
 		loading,

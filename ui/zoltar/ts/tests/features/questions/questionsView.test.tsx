@@ -391,6 +391,23 @@ describe('QuestionsView', () => {
 		expect(document.body.textContent).toContain('Questions 1–10 could not be loaded.')
 	})
 
+	test('retries every failed page even while an earlier one keeps failing', async () => {
+		let lastPageFails = true
+		const { press, requests } = await renderRegistry(pageIndex => {
+			if (pageIndex === 1 || (pageIndex === 2 && lastPageFails)) throw new Error('Page read failed')
+			return registryPage(pageIndex)
+		})
+		await press('Show more')
+		await press('Show more')
+		lastPageFails = false
+		await press('Retry')
+		expect(document.body.textContent).toContain('Questions 11–20, 21–25 could not be loaded.')
+		await press('Retry')
+		expect(requests).toEqual([0, 1, 2, 1, 2])
+		expect(getRenderedQuestionTitles()).toContain('Numbered question 25')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded.')
+	})
+
 	test('names the failed questions together with the reason of the latest failure', async () => {
 		const zoltarQuestionsError = 'Questions could not be loaded. Reason: The network RPC is busy.'
 		const { press } = await renderRegistry(
