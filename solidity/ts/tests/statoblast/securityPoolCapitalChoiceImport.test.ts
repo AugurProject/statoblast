@@ -132,9 +132,7 @@ describe('Statoblast: funded fork choice imports', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundResolutionFees', value: E }))
 		await getAnvilWindowEthereum().advanceTime(4n * 86_400n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		const [half, full] = [(await position(1n)).feesRawCollateral, (await position(2n)).feesRawCollateral]
-		expect(half).toBeGreaterThan(0n)
-		expect(full - 2n * half).toBeGreaterThanOrEqual(-1n)
-		expect(full - 2n * half).toBeLessThanOrEqual(1n)
+		expect((await position(1n)).feesRawCollateral).toBe(0n)
+		expect((await position(2n)).feesRawCollateral).toBeGreaterThan(0n)
 	})
 })

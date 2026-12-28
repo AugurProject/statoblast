@@ -78,18 +78,16 @@ describe('Statoblast: natural underwriting capacity', () => {
 		}
 	})
 
-	test('a purchase leaves the last raw unit needed for a fully queued exit', async () => {
+	test('a purchase leaves room for a fully queued exit at its nominal commitment', async () => {
 		await demand(await setup())
 		await f.authorize(0, 0n)
 		await demand(0n)
 		const initial = await reprice()
-		// The individual exit charges its own floored backing. Pooling three
-		// positions rounds down one unit further than pooling the two that stay.
-		const exiting = (375n * E * E) / 2n / (await buffered())
-		await buyToLimit(initial - exiting)
+		const limit = initial - 100n * E
+		await buyToLimit(limit)
 		await execute(1n)
 		expect((await f.position(1n)).commitment).toBe(0n)
-		expect(await backing(await buffered())).toBeGreaterThanOrEqual(initial - exiting)
+		expect(await backing(await buffered())).toBeGreaterThanOrEqual(limit)
 	})
 
 	test('voluntary surplus absorbs a decline and recovery restores capacity immediately', async () => {

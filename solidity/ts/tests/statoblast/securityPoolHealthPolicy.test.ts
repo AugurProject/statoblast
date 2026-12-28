@@ -75,13 +75,13 @@ describe('Statoblast: owner health policy', () => {
 	})
 
 	test('withdrawals cannot cross the saved target even while above the protocol floor', async () => {
-		await target(alice, 12_000n)
-		await deposit(alice, 130n * E)
+		await target(alice, 14_000n)
+		await deposit(alice, 151n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
 		await expect(withdraw(alice, 4n * E + 1n)).rejects.toThrow('Owner collateral too low')
 		await withdraw(alice, 4n * E)
-		expect((await position(id)).rep).toBe(126n * E)
+		expect((await position(id)).rep).toBe(147n * E)
 	})
 
 	test('accepts the shared minimum health target and rejects one basis point below it', async () => {
