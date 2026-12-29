@@ -94,7 +94,7 @@ async function launch(report: boolean) {
 	try {
 		const junit = join(directory, 'results.xml')
 		const files = inventory.flatMap(group => group.files)
-		const env: NodeJS.ProcessEnv = { ...process.env, TRADING_REPORT_GAS: '1' }
+		const env: NodeJS.ProcessEnv = { ...process.env, TRADING_REPORT_GAS: '1', ZOLTAR_FULL_FUZZ: '1' }
 		delete env['ZOLTAR_TEST_COVERAGE_DIRECTORY']
 		// A developer's single-seed replay must never replace the release corpus.
 		if (report) for (const key of ['AUDIT_FUZZ_SEEDS', 'AUDIT_FUZZ_SEED_START', 'CAPITAL_MODEL_SEED']) delete env[key]

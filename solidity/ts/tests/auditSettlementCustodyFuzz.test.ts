@@ -7,6 +7,7 @@ import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilN
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
+import { fuzzDefault } from './auditFuzzBudget'
 
 // Custody fuzz of SecurityPoolCollateralCustody around the claim ledger, with real ERC20
 // collateral. No reference model: after every accepted call the collateral held by the custody
@@ -15,7 +16,7 @@ import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
 // The collateral state's own arithmetic is checked by auditClaimLedgerFuzz.test.ts.
 // Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=160 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementCustodyFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '5')
+const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? fuzzDefault('5', '2'))
 const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
 const STEPS = Number(process.env['AUDIT_FUZZ_STEPS'] ?? '130')
 const QUESTIONS = [1, 2, 3, 4] as const

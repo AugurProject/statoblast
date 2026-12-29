@@ -1,11 +1,10 @@
-import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import * as process from 'node:process'
 import { getUiAppPaths } from '../../../../../tooling/ui/appPaths.mts'
-import { getSimulationSnapshotPaths, readSimulationSnapshotManifest } from '../../../../../tooling/ui/simulationSnapshots.mts'
 import { createSimulationBackend } from '../../simulation/tevmBackend.js'
 import { setRuntimeNetworkProfile } from '../../wallet/networkProfile.js'
 import type { SimulationScenario } from '../../simulation/scenarios.js'
+import { readSeededScenario, SEEDED_SCENARIO_CACHE_DIRECTORY, writeSeededScenario } from './seededScenarioCache.js'
 
 export type SimulationBackend = Awaited<ReturnType<typeof createSimulationBackend>>
 
@@ -21,41 +20,49 @@ export function activateSimulationBackendProfile(backend: SimulationBackend) {
 	setRuntimeNetworkProfile(backend.profile)
 }
 
-const snapshotChecks = new Map<SimulationTestAppId, Promise<boolean>>()
+const workerKeys = new Map<SimulationTestAppId, Promise<string | undefined>>()
 
-/** Runs the snapshot freshness check in its own process: the key comes from a bundler pass that `bun test` cannot host. */
-async function hasCurrentSnapshots(appId: SimulationTestAppId) {
-	const check = snapshotChecks.get(appId) ?? Bun.spawn([process.execPath, path.join(getUiAppPaths(appId).repositoryRoot, 'tooling/ui/simulationSnapshots.mts'), appId, '--check'], { stderr: 'ignore', stdout: 'ignore' }).exited.then(exitCode => exitCode === 0)
-	snapshotChecks.set(appId, check)
-	return await check
+/** The key of the files the scenarios seed from, computed in its own process because the bundler pass behind it cannot run inside `bun test`. */
+async function readWorkerKey(appId: SimulationTestAppId) {
+	const child = Bun.spawn([process.execPath, path.join(getUiAppPaths(appId).repositoryRoot, 'tooling/ui/simulationSnapshots.mts'), appId, '--executed-key'], { stderr: 'ignore', stdout: 'pipe' })
+	const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited])
+	const key = output.trim()
+	return exitCode === 0 && /^[0-9a-f]{64}$/.test(key) ? key : undefined
+}
+
+/** Where the scenario's seeded state is kept between tests, or `undefined` when it must be seeded live. Set `ZOLTAR_SIMULATION_SNAPSHOTS=0` to seed every scenario live. */
+async function locateSeededScenario(appId: SimulationTestAppId, scenario: SimulationScenario) {
+	if (process.env['ZOLTAR_SIMULATION_SNAPSHOTS'] === '0') return undefined
+	const pending = workerKeys.get(appId) ?? readWorkerKey(appId)
+	workerKeys.set(appId, pending)
+	const key = await pending
+	return key === undefined ? undefined : { directory: path.join(getUiAppPaths(appId).repositoryRoot, SEEDED_SCENARIO_CACHE_DIRECTORY, appId), key, scenario }
 }
 
 /**
- * The prepared state `bun run ui:snapshots` wrote for the scenario, when it still matches the sources the test would
- * otherwise seed from; the key check protects a test from a snapshot that predates a scenario edit. Set
- * `ZOLTAR_SIMULATION_SNAPSHOTS=0` to seed every scenario live.
+ * Boots a scenario, restoring the state an earlier test seeded from the same files and saving it after a live seed.
+ * Seeding replays every deployment and takes seconds to minutes; restoring takes about a second.
  */
-async function loadPreparedScenarioSnapshot(appId: SimulationTestAppId, scenario: SimulationScenario) {
-	if (process.env['ZOLTAR_SIMULATION_SNAPSHOTS'] === '0' || !(await hasCurrentSnapshots(appId))) return undefined
-	const paths = getSimulationSnapshotPaths(getUiAppPaths(appId))
-	const entry = (await readSimulationSnapshotManifest(paths))?.scenarios[scenario]
-	if (entry === undefined) return undefined
-	return await fs.readFile(path.join(paths.directory, entry.file), 'utf8')
-}
-
 export async function createBootstrappedSimulationBackendWithRetry(scenario: SimulationScenario, maxAttempts = 2, appId: SimulationTestAppId = 'zoltar') {
-	const scenarioSnapshot = await loadPreparedScenarioSnapshot(appId, scenario)
+	const seeded = await locateSeededScenario(appId, scenario)
+	const scenarioSnapshot = seeded === undefined ? undefined : await readSeededScenario(seeded)
 	let lastError: unknown
 	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
 		const backend = await createSimulationBackend({ appId, scenario, ...(scenarioSnapshot === undefined ? {} : { scenarioSnapshot }) })
 		activateSimulationBackendProfile(backend)
 		try {
 			await backend.bootstrap()
-			return backend
 		} catch (error) {
 			lastError = error
 			await backend.dispose()
+			continue
 		}
+		if (seeded !== undefined && scenarioSnapshot === undefined) {
+			const serialized = await backend.exportState(scenario)
+			// The seeded chain is already usable, so a full disk or read-only checkout only costs the next test its head start.
+			await writeSeededScenario(seeded, serialized).catch((error: unknown) => console.warn(`Could not save the seeded ${scenario} scenario: ${error instanceof Error ? error.message : String(error)}`))
+		}
+		return backend
 	}
 	throw lastError instanceof Error ? lastError : new Error(`Failed to bootstrap ${scenario} simulation backend`)
 }
