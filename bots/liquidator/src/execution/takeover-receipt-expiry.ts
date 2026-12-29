@@ -79,9 +79,10 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 		return settledQuorumValue(
 			'finalized question evidence',
 			readers.map(async ({ client, endpoint }) => {
-				const [signed, included] = await Promise.all([intent.submissionBlock, receipt.blockNumber].map(blockNumber => maturedDemand(client, ledger, multicall3, blockNumber)))
+				const [signed, included] = await Promise.all([maturedDemand(client, ledger, multicall3, intent.submissionBlock), maturedDemand(client, ledger, multicall3, receipt.blockNumber)])
 				if ((await client.getBlock({ blockNumber: receipt.blockNumber })).hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
-				return { endpoint, value: signed === included ? undefined : 'A question became final after signing' }
+				// Reserving the same claims can move one more raw unit of rounding dust out of demand, which is no new question.
+				return { endpoint, value: included > signed + 1n ? 'A question became final after signing' : undefined }
 			}),
 			quorum,
 		)

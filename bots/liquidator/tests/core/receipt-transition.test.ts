@@ -115,6 +115,8 @@ test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as
 	}
 	expect(await explain(0n, 40n)).toBe('A question became final after signing')
 	expect(await explain(40n, 40n)).toBeUndefined()
+	expect(await explain(40n, 41n)).toBeUndefined()
+	expect(await explain(41n, 40n)).toBeUndefined()
 })
 
 test('a queued auction position at receipt alone cannot establish a queue change', async () => {
