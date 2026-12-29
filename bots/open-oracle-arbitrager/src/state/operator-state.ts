@@ -154,6 +154,7 @@ export type OperatorSnapshot = PollStatus & {
 	operationLog: readonly OperationEntry[]
 	opportunities: readonly OpportunitySnapshot[]
 	positions: readonly PositionRecord[]
+	pauseNotSaved?: boolean | undefined
 	paused: boolean
 	queuedSettings: readonly QueuedSettingsSection[]
 	queuedSigner: QueuedSigner | undefined
@@ -242,6 +243,7 @@ export type PublicOperatorSnapshot = PollStatus &
 		operationLog: readonly PublicOperationEntry[]
 		opportunities: readonly OpportunitySnapshot[]
 		positions: readonly PublicPositionRecord[]
+		pauseNotSaved?: boolean | undefined
 		paused: boolean
 		queuedSettings: readonly QueuedSettingsSection[]
 		queuedSigner: QueuedSigner | undefined
@@ -279,6 +281,8 @@ export type OperatorState = PollStatus & {
 	positions: PositionRecord[]
 	positionArchive?: PositionJournalArchive | undefined
 	operationLog: OperationEntry[]
+	/** The last pause holds in this process, but its save failed, so a restart may start the bot again. */
+	pauseNotSaved?: boolean | undefined
 	paused: boolean
 	status: OperatorSnapshot['status']
 	universes?: UniverseIdentity[] | undefined
@@ -499,6 +503,7 @@ export function operatorSnapshot(
 		opportunities: state.opportunities,
 		positions: state.positions.slice(0, 500),
 		operationLog: state.operationLog,
+		pauseNotSaved: state.pauseNotSaved,
 		paused: state.paused,
 		queuedSettings,
 		queuedSigner: fixed.queuedSigner,

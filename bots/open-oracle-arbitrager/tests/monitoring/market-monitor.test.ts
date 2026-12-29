@@ -176,6 +176,24 @@ test('loads valid price history around truncated and structurally invalid record
 	expect(await loadPriceHistory(path, 1)).toEqual([valid, valid])
 })
 
+test('#2149: bounds oversized symbols read back from an existing price history file', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'zoltar-market-history-symbol-'))
+	temporaryDirectories.push(directory)
+	const path = join(directory, 'prices.jsonl')
+	const sample = {
+		blockNumber: '123',
+		pool: '0x0000000000000000000000000000000000000002' as Address,
+		priceWeth: '0.0042',
+		sampledAt: '2026-07-25T00:00:00.000Z',
+		symbol: 'REPv2',
+		token: '0x0000000000000000000000000000000000000001' as Address,
+		venue: 'Uniswap V3 0.3%',
+	}
+	const stored = ['\0'.repeat(280_000), 'x'.repeat(280_000), 'REPv2'].map(symbol => JSON.stringify({ chainId: 1, point: { ...sample, symbol } }))
+	await writeFile(path, `${stored.join('\n')}\n`, 'utf8')
+	expect(await loadPriceHistory(path, 1)).toEqual([{ ...sample, symbol: 'Unknown' }, { ...sample, symbol: 'x'.repeat(64) }, sample])
+})
+
 test('keeps the next sample after a torn final price history record', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'zoltar-market-history-torn-'))
 	temporaryDirectories.push(directory)

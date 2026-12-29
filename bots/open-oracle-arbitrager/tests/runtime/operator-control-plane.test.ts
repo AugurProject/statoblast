@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { privateKeyToAccount, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { createSignerOperationGate } from '@zoltar/bot-shared/execution/signer-operation-gate'
 import { loadConfiguration } from '#config/configuration'
-import { loadOperatorSettings, parseOperatorSettings, saveOperatorSettings } from '#config/settings-store'
+import { loadOperatorSettings, loadOperatorSettingsWithRevision, parseOperatorSettings, saveOperatorSettings, serializeOperatorSettings } from '#config/settings-store'
 import type { ExecutionLockManager } from '#execution/execution-locks'
 import type { OperatorSnapshotFixedState, OperatorState } from '#state/operator-state'
 import type { ExclusiveProcessLock } from '#state/position-store'
@@ -16,6 +16,7 @@ import { executorDeploymentIntentPath, saveExecutorDeploymentIntent } from '#exe
 import { deterministicDeploymentProxy, executorDeploymentPlan } from '#execution/executor-deployment-primitives'
 import { keccak256 } from '@zoltar/bot-shared/ethereum'
 import { applyQueuedExecutionSettings, applyQueuedSigner } from '../../src/runtime/operator-execution-state.ts'
+import { PAUSE_NOT_SAVED } from '#state/executor-deployment-recovery'
 import { operatorStateFixture } from '../support/operator-state.ts'
 import { serveSepoliaChainIdRpc } from '../support/sepolia-rpc.ts'
 
@@ -398,6 +399,155 @@ test('resume names the pending executor deployment recovery and the snapshot rep
 
 	clearDeploymentRecovery(deploymentRecovery)
 	expect((await publicState())['executorDeploymentRecovery']).toBeUndefined()
+})
+
+/** A control plane for a bot that is running, both live and in its saved settings, plus an RPC endpoint that holds every save checking it. */
+async function startRunningControlPlane() {
+	const opened = Promise.withResolvers<void>()
+	const contacted = Promise.withResolvers<void>()
+	const rpc = Bun.serve({
+		fetch: async request => {
+			contacted.resolve()
+			await opened.promise
+			const { id, method } = (await request.json()) as { id: number; method: string }
+			if (method === 'eth_sendRawTransaction') return Response.json({ error: { code: -32000, message: 'rlp: value size exceeds available input length' }, id, jsonrpc: '2.0' })
+			return Response.json({ id, jsonrpc: '2.0', result: '0xaa36a7' })
+		},
+		hostname: '127.0.0.1',
+		port: 0,
+	})
+	rpcServers.push(rpc)
+	const controlPlane = await startControlPlane({ readRpcUrl: rpc.url.href })
+	const { config, put, settingsFile, state } = controlPlane
+	const saved = await loadOperatorSettings(settingsFile)
+	if (saved === undefined) throw new Error('Expected saved operator settings')
+	await saveOperatorSettings(settingsFile, { ...saved, paused: false })
+	config.paused = false
+	state.paused = false
+	state.status = 'running'
+	/** Starts a connectivity save and returns once it is waiting for the endpoint. */
+	const startSlowSave = async () => {
+		const response = put('/api/connectivity', { connectivity: { publicRpcUrls: [rpc.url.href], readRpcUrl: rpc.url.href }, network: 'sepolia', quorumRpcUrls: [], rpcQuorum: 1 })
+		await contacted.promise
+		return { response }
+	}
+	return { ...controlPlane, contacted: contacted.promise, openRpc: () => opened.resolve(), startSlowSave }
+}
+
+async function waitUntil(condition: () => boolean, description: string) {
+	for (let attempt = 0; attempt < 200 && !condition(); attempt++) await Bun.sleep(10)
+	if (!condition()) throw new Error(`Timed out waiting until ${description}`)
+}
+
+async function savedPaused(settingsFile: string) {
+	return (await loadOperatorSettings(settingsFile))?.paused
+}
+
+test('pause stops the bot while another save still waits for its RPC endpoint', async () => {
+	const { config, openRpc, pending, put, settingsFile, startSlowSave, state } = await startRunningControlPlane()
+	const slowSave = await startSlowSave()
+	const pause = put('/api/paused', { paused: true })
+	await waitUntil(() => state.paused, 'the bot is paused')
+	expect(state.status).toBe('paused')
+	// The save is still queued, and a scan boundary reached meanwhile keeps the pause.
+	expect(await savedPaused(settingsFile)).toBe(false)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(config.paused).toBe(true)
+
+	openRpc()
+	expect((await slowSave.response).status).toBe(200)
+	expect((await pause).status).toBe(200)
+	expect(await savedPaused(settingsFile)).toBe(true)
+})
+
+test('a resume queued or saved before the pause cannot start the bot again', async () => {
+	const { config, openRpc, pending, put, settingsFile, startSlowSave, state } = await startRunningControlPlane()
+	// A resume that was saved but not applied yet is overridden at once.
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	const slowSave = await startSlowSave()
+	const resume = put('/api/paused', { paused: false })
+	await Bun.sleep(50)
+	const pause = put('/api/paused', { paused: true })
+	await waitUntil(() => state.paused, 'the bot is paused')
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+
+	openRpc()
+	await slowSave.response
+	const superseded = await resume
+	expect(superseded.status).toBe(400)
+	expect(await superseded.json()).toEqual({ error: 'A newer pause replaced this resume' })
+	expect((await pause).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+
+	// A resume requested after the pause keeps working and still applies only at the scan boundary.
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	expect(state.paused).toBe(true)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(false)
+	expect(await savedPaused(settingsFile)).toBe(false)
+})
+
+test('a complete configuration save already under way cannot start the bot again', async () => {
+	const { config, contacted, openRpc, pending, put, settingsFile, state } = await startRunningControlPlane()
+	const loaded = await loadOperatorSettingsWithRevision(settingsFile)
+	if (loaded === undefined) throw new Error('Expected saved operator settings')
+	const save = put('/api/configuration', { configuration: serializeOperatorSettings(loaded.settings, true), revision: loaded.revision })
+	await contacted
+	const pause = put('/api/paused', { paused: true })
+	await waitUntil(() => state.paused, 'the bot is paused')
+	openRpc()
+	const saved = await save
+	expect(saved.status, await saved.clone().text()).toBe(200)
+	expect((await pause).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+})
+
+test('a pause that cannot be saved still stops the bot and says so', async () => {
+	const { config, openRpc, pending, publicState, put, settingsFile, state } = await startRunningControlPlane()
+	openRpc()
+	const loaded = await loadOperatorSettingsWithRevision(settingsFile)
+	if (loaded === undefined) throw new Error('Expected saved operator settings')
+	await writeFile(settingsFile, '{ "unfinished edit": ')
+	const pause = await put('/api/paused', { paused: true })
+	expect(pause.status).toBe(400)
+	expect(await pause.json()).toEqual({ error: PAUSE_NOT_SAVED })
+	expect(state.paused).toBe(true)
+	expect(state.status).toBe('paused')
+	expect((await publicState())['pauseNotSaved']).toBe(true)
+	expect(state.operationLog[0]).toMatchObject({ level: 'error', message: 'Operator paused, but the pause was not saved' })
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+
+	// The repaired file still says running. Saving another setting from it keeps the bot paused and saves the pause.
+	await saveOperatorSettings(settingsFile, loaded.settings)
+	const save = await put('/api/configuration', { configuration: serializeOperatorSettings(loaded.settings, true), revision: loaded.revision })
+	expect(save.status, await save.clone().text()).toBe(200)
+	expect((await publicState())['pauseNotSaved']).toBeUndefined()
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
+
+	expect((await put('/api/paused', { paused: false })).status).toBe(200)
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(false)
+})
+
+test('a pause pressed during a chain switch counts as saved because the switch saves both profiles paused', async () => {
+	const { put, settingsFile, state } = await startRunningControlPlane()
+	const profileSwitch = put('/api/network-profile', { network: 'mainnet' })
+	const pause = put('/api/paused', { paused: true })
+	const [switched, paused] = await Promise.all([profileSwitch, pause])
+	expect(switched.status, await switched.clone().text()).toBe(200)
+	expect(paused.status, await paused.clone().text()).toBe(200)
+	expect(state.paused).toBe(true)
+	expect(state.pauseNotSaved).toBeUndefined()
+	expect(await loadOperatorSettings(settingsFile)).toMatchObject({ network: 'mainnet', paused: true })
 })
 
 test('resume names the missing chain configuration instead of the generic run-state fallback', async () => {
