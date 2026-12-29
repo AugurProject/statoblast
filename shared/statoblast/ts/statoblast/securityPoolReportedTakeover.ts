@@ -50,11 +50,11 @@ export function securityPoolReportedPosition<T extends { rep: bigint; commitment
 	const spare = total > demandRawCollateral ? total - demandRawCollateral : 0n
 	// A new liquidation needs the lower price bound to breach. An open one continues until the upper bound recovers.
 	const trigger = position.liquidationStarted === 0n ? liquidationPrice : conservativePrice
-	if (position.commitment === 0n || trigger <= position.maxHealthyPrice) return { ...position, liquidationStarted: 0n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, repairDepositsAttoRep: 0n, liquidationTerms: [0n, 0n, 0n] as const }
+	if (position.commitment === 0n || trigger <= position.maxHealthyPrice) return { ...position, liquidationStarted: 0n, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, liquidationTerms: [0n, 0n, 0n] as const }
 	const supported = (((position.rep * BPS) / pool.securityMultiplierBps) * UNIT) / conservativePrice
 	const deficit = position.commitment > supported ? position.commitment - supported : 0n
 	const allowance = healthyCommitmentRawCollateral >= demandRawCollateral ? deficit : (deficit * spare) / (total - healthyCommitmentRawCollateral)
-	return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, repairDepositsAttoRep: 0n, reporterBudget, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
+	return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, reporterBudget, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
 }
 
 /** Open a report that runs one encoded takeover when it settles, unless disputes move the price outside the tolerance. */

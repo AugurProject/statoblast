@@ -15,24 +15,23 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 	alreadyOpen: false,
 	aggregateAuction: false,
 	sourceOwner: other,
+	liquidationEpoch: 1n,
 	position: {
 		owner: other,
-		releasedRep: 0n,
 		feesRawCollateral: 0n,
 		targetCommitment: 100n * unit,
 		rep: 400n * unit,
 		commitment: 100n * unit,
-		batch: 0n,
+		queued: false,
 		maxHealthyPrice: 2n * unit,
 		liquidationStarted: 1_000n,
 		liquidationElapsed: 0n,
 		takeoverRewardPaidAttoRep: 0n,
-		repairDepositsAttoRep: 0n,
 		reporterBudget,
 		liquidationTerms: [4n * unit, 4n * unit, 50n * unit],
 	},
 	pool: { securityMultiplierBps: 20_000n, totalCommitmentRawCollateral: 100n * unit, conservativePrice: 4n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } },
-	funder: { address: owner, freeAttoRep: 3_000n * unit, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps, rep: 0n, commitment: 0n, batch: 0n, liquidating: false },
+	funder: { address: owner, freeAttoRep: 3_000n * unit, targetHealthFactorBps: minimumSecurityPoolHealthFactorBps, rep: 0n, commitment: 0n, queued: false },
 	...overrides,
 })
 
@@ -50,8 +49,7 @@ test.each([
 	['the reporter’s own position', { sourceOwner: owner }, copy.notTransferable],
 	['a position already open to takeover', { alreadyOpen: true }, copy.alreadyLiquidating],
 	['a price that keeps the position healthy', { position: { ...state().position, liquidationStarted: 0n } }, copy.noLiquidation],
-	['a liquidating receiver', { funder: { ...state().funder, liquidating: true } }, 'A liquidating position cannot receive a takeover.'],
-	['a receiver in another batch', { funder: { ...state().funder, batch: 3n } }, 'Different queue rounds. Release your queued reduction first.'],
+	['a receiver with a queued reduction', { funder: { ...state().funder, queued: true } }, 'Your position has a queued reduction. It must complete before you can take over another position.'],
 ] satisfies [string, Partial<SecurityPoolReportTakeover>, string][])('explains %s', (_name, overrides, reason) => {
 	expect(quoteReportTakeover(state(overrides), undefined, undefined).reason).toBe(reason)
 })

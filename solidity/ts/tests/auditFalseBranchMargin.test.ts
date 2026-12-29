@@ -21,8 +21,14 @@ type Scenario = {
 	pledgeBps: bigint
 	/** Which branch the chooser picks. `YES` is the control. */
 	choice: typeof YES | typeof NO
-	/** Who bids first in the Yes branch's repair auction. That bid takes every lot. */
+	/** Who bids first in the Yes branch's repair auction. */
 	firstBidder: 'chooser' | 'rival'
+	/**
+	 * `everyLot`: the first bid takes every lot at the smallest limit. `oneLot`: it is the only bid and asks for all the
+	 * REP on sale in return for a single lot. `everyLotAtLargestLimit`: it asks for as much on every lot, so only one can fill.
+	 * `oneLotContested`: like `oneLot`, but the other bidder then bids for every lot at the smallest limit.
+	 */
+	bid: 'everyLot' | 'oneLot' | 'everyLotAtLargestLimit' | 'oneLotContested'
 	/** Complete sets sold. 799 is just under the 80% of commitment that the safety buffer lets a pool sell. */
 	sold: bigint
 	/** Commitment whose owner never chooses a branch. The remaining owners choose Yes. */
@@ -33,13 +39,13 @@ type Scenario = {
 
 const COMMITMENT = 1_000n
 const CHOOSER_COMMITMENT = 300n
-const base: Scenario = { fallBps: 0n, reportedFallBps: 0n, pledgeBps: 10_000n, choice: NO, firstBidder: 'chooser', sold: 799n, abstaining: 0n, holding: 'falseShares' }
+const base: Scenario = { fallBps: 0n, reportedFallBps: 0n, pledgeBps: 10_000n, choice: NO, firstBidder: 'chooser', bid: 'everyLot', sold: 799n, abstaining: 0n, holding: 'falseShares' }
 const priceAfterFall = (fallBps: bigint) => (unit * 10_000n) / (10_000n - fallBps)
 const inEth = (value: bigint) => Number(value / 10n ** 12n) / 1e6
 
 /**
  * Issue #2125. An owner who chooses a false branch forfeits its pledged REP, takes collateral there with the shares that
- * win there, and can buy the forfeited REP back in the true branch's repair auction, which sells it at its backing floor.
+ * win there, and can buy the forfeited REP back in the true branch's repair auction, which sells it at its backing floor or, if nobody else bids, for a single lot.
  * These tests record what that is worth today. They describe a known weakness, not a wanted property: if a design
  * change makes one fail, update docs/explanation/collateral-repair-auctions.html with it.
  *
@@ -101,16 +107,19 @@ const measure = (multiplierBps: bigint) => {
 			await auction.open()
 			const [lots, smallestLimit] = await Promise.all([owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'targetLots' }), owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'repGrid' })])
 			const [first, second] = scenario.firstBidder === 'chooser' ? [chooser, rival] : [rival, chooser]
-			// The first bid at the smallest limit costs its bidder nothing, because every winner gets at least the backing
-			// floor, and it shuts out all later bids.
-			const { id } = await auction.bid(first, lots, smallestLimit)
-			await expect(auction.bid(second, 1n, smallestLimit)).rejects.toThrow('Better bids already exclude this bid')
+			// Asking for the smallest limit costs a bidder nothing, because every winner gets at least the backing floor, and
+			// such a bid for every lot shuts out all later bids. Without competition no floor limits what one lot can ask for.
+			const largestLimit = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'maximumBidAttoRepPerLot' })
+			const { id } = scenario.bid === 'everyLot' ? await auction.bid(first, lots, smallestLimit) : await auction.bid(first, scenario.bid === 'everyLotAtLargestLimit' ? lots : 1n, largestLimit)
+			if (scenario.bid === 'oneLotContested') await auction.bid(second, lots, smallestLimit)
+			if (scenario.bid === 'everyLot') await expect(auction.bid(second, 1n, smallestLimit)).rejects.toThrow('Better bids already exclude this bid')
 			await auction.closingQuote(priceAfter)
 			await auction.finalize()
 			await writeContractAndWait(first, () => first.writeContract({ ...yesLedger, functionName: 'claimRepairAuctionBids', args: [[id]], gas: BRANCH_GAS }))
-			const [, filledLots, , soldRep] = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'clearing' })
-			if (scenario.firstBidder === 'chooser') bought = soldRep
-			if (filledLots < lots) await writeContractAndWait(first, () => first.writeContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'refundBid', args: [id, first.account.address] }))
+			const { filledLots, principalAttoRep, refundRawCollateral } = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'previewBid', args: [id] })
+			if (scenario.bid !== 'everyLot') expect(filledLots).toBe(scenario.bid === 'oneLotContested' ? 0n : 1n)
+			if (scenario.firstBidder === 'chooser') bought = principalAttoRep
+			if (refundRawCollateral !== 0n) await writeContractAndWait(first, () => first.writeContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'refundBid', args: [id, first.account.address] }))
 		}
 		if (scenario.choice === NO) {
 			const no = await e2e.startAndActivateBranch(genesis, NO)
@@ -181,6 +190,11 @@ suite('false branch choice at a 2x multiplier (#2125)', 20_000n, [
 	['with half of the commitment sold, pays at a 52% fall', { sold: 500n, fallBps: 5_200n }, { net: 6, short: 6 }],
 	['counts a fall reported before the fork: a pool that used up its buffer pays after 5% more', { pledgeBps: 12_500n, sold: 999n, reportedFallBps: 2_000n, fallBps: 2_400n }, { net: 14.33, short: 15.04 }],
 	['control: the same pool does not pay without the further fall', { pledgeBps: 12_500n, sold: 999n, reportedFallBps: 2_000n, fallBps: 2_000n }, { net: -0.63, short: 0 }],
+	['pays without any fall or abstainer when nobody else bids, because one lot buys all the REP on sale', { bid: 'oneLot' }, { net: 238.7, short: 238.7 }],
+	['pays the same after a 50% fall when nobody else bids', { bid: 'oneLot', fallBps: 5_000n }, { net: 238.7, short: 238.7 }],
+	['leaves holders as short when the only bid covers every lot at the largest limit', { bid: 'everyLotAtLargestLimit' }, { net: 238.7, short: 238.7 }],
+	['loses when somebody else bids for every lot after the one-lot bid', { bid: 'oneLotContested' }, { net: -391.88, short: 0 }],
+	['loses when somebody else makes the only one-lot bid, although holders are as short', { bid: 'oneLot', ...rivalFirst }, { net: -391.88, short: 238.7 }],
 	['pays without any fall when 30% of the commitment abstains', { abstaining }, { net: 89.32, short: 0 }],
 	['a 20% fall with 30% abstaining raises the profit while the auction still pays holders in full', { abstaining, fallBps: 2_000n }, { net: 215.64, short: 0 }],
 	['loses with 30% abstaining when somebody else bids first', { abstaining, ...rivalFirst }, { net: -289.15, short: 0 }],
@@ -209,10 +223,15 @@ suite('false branch choice at a 1.05x multiplier (#2166)', 10_500n, [
 
 describe('false branch choice profit is realizable (#2125)', () => {
 	const run = measure(20_000n)
-	test('the chooser can withdraw all the REP it bought back', async () => {
-		const { withdraw } = await run({ abstaining })
-		const { withdrawn, bought } = await withdraw()
-		expect(bought).toBeGreaterThan(0n)
-		expect(withdrawn).toBe(bought)
-	})
+	const buybacks: readonly [string, Partial<Scenario>][] = [
+		['by bidding first for every lot', { abstaining }],
+		['with a single lot when nobody else bids', { bid: 'oneLot' }],
+	]
+	for (const [how, scenario] of buybacks)
+		test(`the chooser can withdraw all the REP it bought back ${how}`, async () => {
+			const { withdraw } = await run(scenario)
+			const { withdrawn, bought } = await withdraw()
+			expect(bought).toBeGreaterThan(0n)
+			expect(withdrawn).toBe(bought)
+		})
 })

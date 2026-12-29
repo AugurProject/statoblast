@@ -1,4 +1,4 @@
-import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
+import { liquidationProgress, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -100,10 +100,10 @@ describe('Statoblast: linear liquidation auction', () => {
 	})
 
 	test.each([
-		{ units: 1n, spare: 1n },
-		{ units: 4n, spare: 4n },
-		{ units: 8n, spare: 2n },
-	])('settlement skips an incomplete repair for a $units-minimum commitment with $spare minimums available', async ({ units, spare }) => {
+		{ units: 1n, spare: 1n, left: 1n },
+		{ units: 4n, spare: 4n, left: 1n },
+		{ units: 8n, spare: 2n, left: 8n },
+	])('an owner cut takes a $units-minimum commitment with $spare minimums spare to $left and keeps the liquidation', async ({ units, spare, left }) => {
 		const minimum = E / 1000n
 		const commitment = units * minimum
 		await f.fundOwners()
@@ -115,8 +115,8 @@ describe('Statoblast: linear liquidation auction', () => {
 		const before = await terms()
 		expect(before[2]).toBeGreaterThan(0n)
 		await settle(id)
-		expect([...(await terms())]).toEqual([before[0], before[1], before[2], before[3] + 1n, ...before.slice(4)])
-		expect((await f.position(id)).commitment).toBe(commitment)
+		expect([...(await terms())]).toEqual([before[0], before[1], before[2] - (units - left) * minimum, before[3] + 1n, ...before.slice(4)])
+		expect((await f.position(id)).commitment).toBe(left * minimum)
 	})
 
 	test('settlement skips a partial allowance below the minimum without ending liquidation', async () => {
@@ -160,7 +160,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect((await f.position(source)).commitment).toBe(minimum)
 	})
 
-	test.each([1n, 3n])('zero support at %s minimums permitted through a voluntary queue exit when demand is zero', async units => {
+	test.each([1n, 3n])('zero support at %s minimums is cut to the minimum and can exit when demand is zero', async units => {
 		const minimum = E / 1000n
 		const commitment = units * minimum
 		await f.fundOwners()
@@ -169,9 +169,9 @@ describe('Statoblast: linear liquidation auction', () => {
 		const source = await f.authorize(0, commitment)
 		await f.price((1n << 254n) - 1n)
 		await settle(source)
-		expect(await f.position(source)).toMatchObject({ commitment, rep })
+		expect(await f.position(source)).toMatchObject({ commitment: minimum, rep })
 		await f.authorize(0, 0n)
-		expect(await f.position(source)).toMatchObject({ commitment: 0n, releasedRep: rep })
+		expect(await f.position(source)).toMatchObject({ commitment: 0n, rep: 0n })
 	})
 
 	test('settlement cannot consume a fractional share or change another quote', async () => {
@@ -205,7 +205,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ commitment: 100n * E, rep: 105n * E })
 	})
 
-	test('anyone can cut an idle queued position at a fresh price to unblock a later exit', async () => {
+	test('anyone can run a queued reduction during liquidation, but only its owner can cut further', async () => {
 		await f.fundOwners()
 		await f.deposit(0, 105n * E)
 		const idle = await f.authorize(0, 100n * E)
@@ -219,16 +219,9 @@ describe('Statoblast: linear liquidation auction', () => {
 		await accept(600n)
 		await demand(90n * E)
 		const execute = (id: bigint) => writeContractAndWait(f.client(3), () => f.client(3).writeContract({ ...f.capital, functionName: 'tryExecuteReduction', args: [id] }))
-		// The idle request cannot execute while liquidating, and still reserves more than the 50 spare.
-		await execute(idle)
-		await execute(exit)
-		expect((await f.position(idle)).commitment).toBe(100n * E)
-		expect((await f.position(exit)).commitment).toBe(100n * E)
-		await f.getAnvilWindowEthereum().advanceTime(601n)
 		await expect(settleAs(3, idle)).rejects.toThrow('Only the owner can cut commitment')
-		await accept(600n)
-		await settleAs(3, idle)
-		expect(await f.position(idle)).toMatchObject({ commitment: 50n * E, targetCommitment: 40n * E, rep: 105n * E })
+		await execute(idle)
+		expect(await f.position(idle)).toMatchObject({ commitment: 40n * E, targetCommitment: 0n, queued: false, rep: 105n * E })
 		await execute(exit)
 		expect((await f.position(exit)).commitment).toBe(60n * E)
 	})
@@ -239,7 +232,6 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(3600n)
 		await takeWithSurplus(source, 10n * E)
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
-		const status = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationStatus', args: [source] })
 		const trigger = (await terms())[0]
 		expect((await terms())[4]).toBeGreaterThan(0n)
 		// The pool covers demand for a while, then a worse report opens a new shortage.
@@ -247,8 +239,9 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.price(2n * E)
 		await f.price(4n * E)
 		const restarted = (await f.client().getBlock()).timestamp
-		expect(await terms()).toMatchObject({ 0: trigger, 3: 0n, 4: 0n })
-		expect([...(await status())]).toEqual([restarted, 0n])
+		const restartedTerms = await terms()
+		expect([restartedTerms[0], restartedTerms[3], restartedTerms[4]]).toEqual([trigger, 0n, 0n])
+		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(restarted)
 		await f.getAnvilWindowEthereum().setTime(restarted + 1799n)
 		const before = (await f.position(source)).rep
 		await takeWithSurplus(source, 10n * E)
@@ -443,7 +436,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBeGreaterThan(0n)
 		expect(await order()).toBe(before)
 		await f.deposit(0, 1n)
-		expect(await f.position(source)).toMatchObject({ rep: 315n * E, commitment: 100n * E, batch: queued.batch, targetCommitment: 0n })
+		expect(await f.position(source)).toMatchObject({ rep: 315n * E, commitment: 100n * E, queued: queued.queued, targetCommitment: 0n })
 		expect(await order()).toBe(before)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
 		await expect(take(source, 100n * E, 0n)).rejects.toThrow('Adverse observation missing')
@@ -463,7 +456,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await take(source, E, 0n)
 		const terms = () => f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] })
 		const cut = (49n * E * 2n) / 3n
-		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1800n, (7n * E) / 10n, zeroAddress, 0n, 0n])
+		expect([...(await terms())]).toEqual([2n * E, 2n * E, 49n * E - cut, 1800n, (7n * E) / 10n, zeroAddress, 0n, 2n, await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })])
 		const first = await f.position(source)
 		expect(first.commitment).toBe(99n * E - cut)
 		expect(105n * E - first.rep).toBe((7n * E) / 10n)
@@ -497,11 +490,11 @@ describe('Statoblast: linear liquidation auction', () => {
 		const remainder = await f.position(source)
 		const needed = (remainder.commitment * 21n) / 10n - remainder.rep
 		await f.deposit(0, needed - 1n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBeGreaterThan(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBeGreaterThan(0n)
 		await f.deposit(0, 1n)
 		expect(await f.position(receiver)).toEqual(received)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(0n)
 		await expect(take(source, E, 0n)).rejects.toThrow('Adverse observation missing')
 	})
 
@@ -515,7 +508,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.price(2n * E)
 		await take(source, 1n, 0n)
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E - 1n })
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(0n)
 		await f.deposit(0, 105n * E)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
 		expect((await f.position((await f.owner(2)).positionId)).commitment).toBe(10n * E + 1n)
@@ -597,7 +590,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		for (const amount of [25n * E, 10n * E]) {
 			await take(source, amount, 0n)
 			const current = await f.position(source)
-			const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })
+			const paid = (await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep
 			const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })
 			const elapsed = (await f.client().getBlock()).timestamp - started
 			expect(paid).toBe(105n * E - current.rep)
@@ -625,7 +618,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(remaining.maxHealthyPrice).toBeGreaterThanOrEqual(3n * E)
 		expect((await terms()).conservative).toBe(0n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(0n)
 	})
 
 	test('a started auction can be fully taken over after expiry', async () => {
@@ -642,7 +635,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
 		await f.price(E)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })).toBe(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).elapsed).toBe(0n)
 		await expect(take(source, 100n * E, 105n * E)).rejects.toThrow('Adverse observation missing')
 		await f.deposit(0, 1n)
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E + 1n, commitment: 100n * E })
@@ -664,7 +657,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(await f.position(source)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
 		expect(await f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })).toBe(30n * E)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(0n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(0n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(0n)
 	})
 
 	test('an expired healthy quote cannot authorize takeover without an adverse observation', async () => {
@@ -687,24 +680,24 @@ describe('Statoblast: linear liquidation auction', () => {
 		await f.getAnvilWindowEthereum().advanceTime(900n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
 		await take(source, 25n * E, 0n)
-		const paid = await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })
+		const paid = (await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep
 		expect(paid).toBeGreaterThan(0n)
 		expect(paid).toBe(105n * E - (await f.position(source)).rep)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
 		for (const price of [2n * E, 3n * E, 2n * E]) {
 			await f.price(price)
-			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n, 0n])
+			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n, 2n, started])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
-			expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
+			expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(paid)
 		}
-		const beforeGap = await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })
+		const beforeGap = (await liquidationProgress(f.client(), f.commitments.address, source)).elapsed
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })).toBeGreaterThanOrEqual(beforeGap + 7200n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).elapsed).toBeGreaterThanOrEqual(beforeGap + 7200n)
 		await f.price(2n * E)
-		const resumed = await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [source] })
+		const resumed = (await liquidationProgress(f.client(), f.commitments.address, source)).elapsed
 		expect(resumed).toBeGreaterThanOrEqual(beforeGap + 7200n)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'takeoverRewardPaidAttoRep', args: [source] })).toBe(paid)
+		expect((await liquidationProgress(f.client(), f.commitments.address, source)).paidAttoRep).toBe(paid)
 		const remaining = await f.position(source)
 		await take(source, remaining.commitment, remaining.rep)
 		expect(await f.position(source)).toMatchObject({ rep: 0n, commitment: 0n })

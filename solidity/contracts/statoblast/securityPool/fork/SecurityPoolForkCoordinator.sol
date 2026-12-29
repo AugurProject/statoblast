@@ -36,7 +36,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// @dev A false choice forfeits that REP to move the collateral. The remaining 40% is not the price fall at which a
 	/// false choice starts to pay: it ignores the forfeited REP the chooser can buy back in the true branch's repair
 	/// auction, collateral claimed with false-outcome shares, and low multipliers, because this limit never reduces the
-	/// commitment's own share. A smaller fall can then be enough, or none when other owners choose no branch.
+	/// commitment's own share. A smaller fall can then be enough, or none when nobody else bids or other owners choose no branch.
 	uint256 public constant CARRIED_COLLATERAL_LIMIT_BPS = 6_000;
 
 	/// @dev Each coordinator clone binds its security pool, Zoltar and the origin universe as ABI words.

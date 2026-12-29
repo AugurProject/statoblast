@@ -20,16 +20,16 @@ function Harness({ snapshot = capitalSnapshot(), lastFailedAction, displayedAt, 
 	return <SecurityPoolAggregatePanel model={model} positionMode={positionMode} actions={{ scope: unscopedTransaction, busy: undefined, ...(lastFailedAction === undefined ? {} : { lastFailedAction }) }} />
 }
 
-test.each(['ready', 'insufficient-spare', 'retry', 'liquidating', 'earlier-requests', 'imports-open', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
+test.each(['ready', 'insufficient-spare', 'retry', 'earlier-requests', 'imports-open', 'demand-exceeds-healthy', 'no-request'] as const)('redesigned reduction shows the saved queue with %s action', async state => {
 	const base = capitalSnapshot()
 	const coversAll = state !== 'insufficient-spare'
 	const snapshot = {
 		...base,
 		positions: base.positions.map(position => ({
 			...position,
-			batch: 1n,
+			queued: true,
 			targetCommitment: 6n * unit,
-			reductionPreview: { status: state === 'retry' ? ('ready' as const) : state, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
+			reductionPreview: { status: state === 'retry' ? ('ready' as const) : state, healthyCommitment: 20n * unit, spareCommitment: (coversAll ? 9n : 3n) * unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 4n * unit, releasedRep: 0n },
 		})),
 	}
 	const failedAction = state === 'retry' ? { lastFailedAction: 'serveSecurityPoolReduction' } : {}
@@ -44,7 +44,7 @@ test.each(['ready', 'insufficient-spare', 'retry', 'liquidating', 'earlier-reque
 	expect(text).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(text).not.toContain('future fees')
 	// A queued owner can only withdraw what their own position does not need.
-	expect(view.container.textContent).toContain(copy.withdrawHint(true))
+	expect(view.container.textContent).toContain(copy.withdrawHint)
 	const label = state === 'retry' ? copy.retryRelease : 'Release reduction (keep 6 WETH)'
 	const button = [...(reduction?.querySelectorAll('button') ?? [])].find(button => button.textContent?.replaceAll('\u00a0', ' ') === label)
 	const blocked = state !== 'ready' && state !== 'retry'
@@ -120,7 +120,7 @@ test('personal capital shows exact principal and keeps distinct approval, deposi
 	const amounts = (label: string) => [...view.container.querySelectorAll('.metric-label')].filter(node => node.textContent === label).map(node => node.parentElement?.querySelector('.currency-value')?.getAttribute('title')?.replaceAll(/\s/g, ''))
 	// The saved 120% target keeps 10 WETH × 2 REP/WETH × 1.05 × 1.2 = 25.2 REP.
 	expect(amounts(copy.withdrawableRep)).toEqual(['4.8REP'])
-	expect(text).toContain(copy.withdrawHint(false))
+	expect(text).toContain(copy.withdrawHint)
 	expect(amounts(copy.principalRep)).toEqual(['30REP'])
 	expect(amounts(copy.commitment)).toEqual(['10WETH'])
 	expect(amounts(copy.ethEarnings)).toEqual(['1WETH'])
@@ -158,10 +158,10 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 		...base,
 		positions: base.positions.map(position => ({
 			...position,
-			batch: 1n,
+			queued: true,
 			targetCommitment: 5n * unit,
 			liquidationStarted: 900n,
-			reductionPreview: { status: 'earlier-requests' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'earlier-requests' as const, healthyCommitment: 20n * unit, spareCommitment: unit, queuedAheadCommitment: 2n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
@@ -180,7 +180,7 @@ test('earlier reductions and free capacity remain visible when a release cannot 
 
 test('stale prices and closed universes never present a ready reduction preview', async () => {
 	const base = capitalSnapshot()
-	const positions = base.positions.map(position => ({ ...position, batch: 1n, reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
+	const positions = base.positions.map(position => ({ ...position, queued: true, reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: position.commitment, releasedRep: position.rep } }))
 	for (const [overrides, expected] of [
 		[{ priceValid: false }, copy.reductionPreviewStale],
 		[{ forkTime: 900n }, copy.reductionPreviewClosed],
@@ -230,7 +230,7 @@ test('claims remain usable and describe the age of the last successful Capital r
 
 test('a pending reduction keeps the saved amount locked', async () => {
 	const base = capitalSnapshot()
-	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	const view = lifecycle.trackRendered(await renderIntoDocument(<Harness snapshot={snapshot} />))
 	const queue = view.container.querySelector('section:has([id$="-commitment"])')
 	expect(queue?.textContent?.replaceAll('\u00a0', ' ')).toContain('5 WETH')
