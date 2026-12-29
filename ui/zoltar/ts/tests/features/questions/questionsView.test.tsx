@@ -14,6 +14,7 @@ import type { ForkHandoff } from '@zoltar/ui-zoltar-shared/features/zoltarSurfac
 import { describe, expect, mock, test } from 'bun:test'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
+import { useState } from 'preact/hooks'
 
 const question: MarketDetails = {
 	answerUnit: '',
@@ -69,6 +70,7 @@ function view({ currentTimestamp = 10n, forkHandoff = { kind: 'omitted' }, loadP
 			onZoltarForkQuestionIdChange={onZoltarForkQuestionIdChange}
 			requestContextKey={requestContextKey}
 			zoltarQuestionPage={zoltarQuestionPage}
+			zoltarQuestionPageFailure={undefined}
 			zoltarQuestionsError={zoltarQuestionsError}
 		/>
 	)
@@ -254,7 +256,7 @@ describe('QuestionsView', () => {
 		questionDownloadStore.recordRegistryPage(
 			getLocalEntityScope('zoltar', 'question'),
 			{ ids: [survivor.questionId, reorganized.questionId], startIndex: 0, totalCount: 2n },
-			fullPage.questions.map((item, index) => ({ data: item, id: item.questionId, registryIndex: index })),
+			[survivor, reorganized].map((item, index) => ({ data: item, id: item.questionId, registryIndex: index })),
 		)
 		const reloaded = await renderIntoDocument(view({ loadPage }))
 		cleanupRenderedComponent = reloaded.cleanup
@@ -315,6 +317,158 @@ describe('QuestionsView', () => {
 		})
 		expect(loadPage).toHaveBeenCalledTimes(2)
 		expect(loadPage).toHaveBeenLastCalledWith(0, 10)
+	})
+
+	/** Renders the browser over a registry whose pages load through `readPage`, recording every page it asks for. */
+	async function renderRegistry(readPage: (pageIndex: number) => MarketDetailsPage, overrides: ViewOverrides = {}) {
+		const requests: number[] = []
+		const Harness = () => {
+			const [page, setPage] = useState<MarketDetailsPage>()
+			return view({
+				loadPage: async pageIndex => {
+					requests.push(pageIndex)
+					setPage(readPage(pageIndex))
+				},
+				zoltarQuestionPage: page,
+				...overrides,
+			})
+		}
+		const renderedComponent = await renderIntoDocument(<Harness />)
+		cleanupRenderedComponent = renderedComponent.cleanup
+		const settle = async () => {
+			await act(async () => await Bun.sleep(0))
+		}
+		await settle()
+		return {
+			press: async (name: string) => {
+				await act(() => fireEvent.click(within(document.body).getByRole('button', { name })))
+				await settle()
+			},
+			requests,
+		}
+	}
+
+	function registryPage(pageIndex: number, questionCount = 25): MarketDetailsPage {
+		const start = pageIndex * 10
+		const questions = Array.from({ length: Math.max(0, Math.min(10, questionCount - start)) }, (_, offset) => createQuestion(start + offset + 1))
+		return { pageIndex, pageSize: 10, questionCount: BigInt(questionCount), questions }
+	}
+
+	test('continues past a page that failed and still retries it', async () => {
+		let failing = true
+		const { press, requests } = await renderRegistry(pageIndex => {
+			if (pageIndex === 1 && failing) throw new Error('Page read failed')
+			return registryPage(pageIndex)
+		})
+		await press('Show more')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded.')
+		expect(document.body.textContent).toContain('10 of 25 questions checked')
+
+		await press('Show more')
+		expect(requests).toEqual([0, 1, 2])
+		expect(getRenderedQuestionTitles()).toContain('Numbered question 25')
+		expect(within(document.body).queryByRole('button', { name: 'Show more' })).toBeNull()
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded.')
+
+		await press('Retry')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded.')
+		failing = false
+		await press('Retry')
+		expect(requests).toEqual([0, 1, 2, 1, 1])
+		expect(getRenderedQuestionTitles()).toHaveLength(25)
+		expect(document.body.textContent).not.toContain('could not be loaded')
+	})
+
+	test('continues past a first page that failed', async () => {
+		const { press, requests } = await renderRegistry(pageIndex => {
+			if (pageIndex === 0) throw new Error('Page read failed')
+			return registryPage(pageIndex, 12)
+		})
+		expect(document.body.textContent).toContain('Questions could not be loaded.')
+		await press('Show more')
+		expect(requests).toEqual([0, 1])
+		expect(getRenderedQuestionTitles()).toEqual(['Numbered question 11', 'Numbered question 12'])
+		expect(document.body.textContent).toContain('Questions 1–10 could not be loaded.')
+	})
+
+	test('retries every failed page even while an earlier one keeps failing', async () => {
+		let lastPageFails = true
+		const { press, requests } = await renderRegistry(pageIndex => {
+			if (pageIndex === 1 || (pageIndex === 2 && lastPageFails)) throw new Error('Page read failed')
+			return registryPage(pageIndex)
+		})
+		await press('Show more')
+		await press('Show more')
+		lastPageFails = false
+		await press('Retry')
+		expect(document.body.textContent).toContain('Questions 11–20, 21–25 could not be loaded.')
+		await press('Retry')
+		expect(requests).toEqual([0, 1, 2, 1, 2])
+		expect(getRenderedQuestionTitles()).toContain('Numbered question 25')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded.')
+	})
+
+	test('names the failed questions together with the reason of the latest failure', async () => {
+		const zoltarQuestionsError = 'Questions could not be loaded. Reason: The network RPC is busy.'
+		const { press } = await renderRegistry(
+			pageIndex => {
+				if (pageIndex > 0) throw new Error('Page read failed')
+				return registryPage(pageIndex)
+			},
+			{ zoltarQuestionsError },
+		)
+		await press('Show more')
+		expect(document.body.textContent).toContain('Questions 11–20 could not be loaded. Reason: The network RPC is busy.')
+		await press('Show more')
+		expect(document.body.textContent).toContain('Questions 11–20, 21–25 could not be loaded. Reason: The network RPC is busy.')
+	})
+
+	test('reads the last page again when retrying an earlier page shows that the registry grew', async () => {
+		let questionCount = 25
+		let failing = true
+		const { press, requests } = await renderRegistry(pageIndex => {
+			if (pageIndex === 1 && failing) throw new Error('Page read failed')
+			return registryPage(pageIndex, questionCount)
+		})
+		await press('Show more')
+		await press('Show more')
+		questionCount = 27
+		failing = false
+		await press('Retry')
+		expect(document.body.textContent).toContain('20 of 27 questions checked')
+		await press('Show more')
+		expect(requests).toEqual([0, 1, 2, 1, 2])
+		expect(getRenderedQuestionTitles()).toHaveLength(27)
+	})
+
+	test('lists unreadable questions by ID beside the questions that loaded', async () => {
+		const known = createQuestion(2)
+		seedQuestions([known], { favorite: false })
+		await renderRegistry(() => ({
+			pageIndex: 0,
+			pageSize: 10,
+			questionCount: 3n,
+			questions: [{ questionId: '0xBad', unreadable: true }, { questionId: known.questionId, unreadable: true }, createQuestion(3)],
+		}))
+		// A question downloaded earlier keeps its details even though it can no longer be read.
+		expect(getRenderedQuestionTitles()).toEqual(['Numbered question 3', 'Numbered question 2', '0xbad'])
+		expect(document.body.textContent).toContain('Unreadable questions')
+		expect(document.body.textContent).toContain('A different RPC may be able to.')
+		expect(document.body.textContent).not.toContain('could not be loaded')
+
+		const input = within(document.body).getByLabelText('Search downloaded questions')
+		if (!(input instanceof window.HTMLInputElement)) throw new Error('Expected search input')
+		input.value = '0xbad'
+		await act(() => {
+			input.dispatchEvent(new window.Event('input', { bubbles: true }))
+		})
+		expect(getRenderedQuestionTitles()).toEqual(['0xbad'])
+	})
+
+	test('shows a page without a single readable question as unreadable entries rather than an empty registry', async () => {
+		await renderRegistry(() => ({ pageIndex: 0, pageSize: 10, questionCount: 1n, questions: [{ questionId: '0xbad', unreadable: true }] }))
+		expect(getRenderedQuestionTitles()).toEqual(['0xbad'])
+		expect(document.body.textContent).not.toContain('No questions')
 	})
 
 	test('offers question creation when the registry scan finds nothing', async () => {

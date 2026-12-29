@@ -1,8 +1,9 @@
 import { loadOutcomeLabels, readLabelRange } from './outcomeLabels.js'
 import { formatDistribution } from '@zoltar/zoltar-shared/questions/constantSum'
-import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
+import { errorChain } from '@zoltar/core-shared/errors/errorChain'
+import { isRateLimitError, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken, Zoltar_Zoltar, ZoltarQuestionData_ZoltarQuestionData } from '@zoltar/ui-core-shared/contractArtifact.js'
-import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
+import type { MarketCreationResult, MarketDetails, MarketDetailsPage, MarketType, QuestionData, ReadClient, RegistryQuestion, WriteClient, ZoltarUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
 import { readRequiredMulticall, writeContractAndWait } from './core.js'
 import { formatCategoricalOutcomeLabel, getMarketType, isDistribution, getProtocolPageOffset, requireUniverseTupleArray, type UniverseTuple } from './helpers.js'
 import { formatQuestionIdHex } from '@zoltar/ui-core-shared/lib/questionId.js'
@@ -42,19 +43,57 @@ function getDeploymentStepAddress(id: 'zoltar' | 'zoltarQuestionData') {
 	return step.address
 }
 
-async function loadQuestionRange(client: ReadClient, start: bigint, count: bigint): Promise<MarketDetails[]> {
+async function loadQuestionRange(client: ReadClient, start: bigint, count: bigint): Promise<RegistryQuestion[]> {
 	const address = getDeploymentStepAddress('zoltarQuestionData')
 	const registry = { abi: ZoltarQuestionData_ZoltarQuestionData.abi, address }
-	const questions: MarketDetails[] = []
+	const questions: RegistryQuestion[] = []
 	for (let offset = 0n; offset < count; offset += CONTRACT_PAGE_SIZE) {
 		const size = count - offset < CONTRACT_PAGE_SIZE ? count - offset : CONTRACT_PAGE_SIZE
 		const ids = requireBigintArray(await client.readContract({ ...registry, functionName: 'getQuestions', args: [start + offset, size] }), 'question id page')
 		if (ids.length === 0) break
-		const page = await loadMarketDetailsByIds(client, address, ids)
-		for (const entry of page) if (entry.exists) questions.push(entry)
+		const page = await loadReadableMarketDetails(client, address, ids)
+		for (const entry of page) if ('unreadable' in entry || entry.exists) questions.push(entry)
 		if (BigInt(ids.length) < size) break
 	}
 	return questions
+}
+
+/** Failures where the node never processed the call: HTTP errors, bodies that are not JSON-RPC, and rate limits. Fetch failures and timeouts are not `RpcError`s at all. */
+const TRANSPORT_FAILURE_PATTERN = /^(HTTP \d+|Malformed JSON-RPC (response|error)) while calling/
+
+/**
+ * Whether a failed question read is down to the questions it asked for. Nodes word an exceeded gas, time, or size limit in
+ * different ways, so no message is matched: the node must have answered with an error of its own, and must still answer a
+ * small read from the same contract. A wallet reports an unreachable endpoint as an ordinary error, which only the second check catches.
+ */
+async function isQuestionReadTooExpensive(client: ReadClient, error: unknown) {
+	if (isRateLimitError(error)) return false
+	const answeredByNode = [...errorChain(error)].some(cause => cause instanceof Error && cause.name === 'RpcError' && !TRANSPORT_FAILURE_PATTERN.test(cause.message))
+	if (!answeredByNode) return false
+	// The original failure is what gets reported, so why the small read failed as well does not matter.
+	return await loadZoltarQuestionCount(client).then(
+		() => true,
+		() => false,
+	)
+}
+
+/**
+ * Reads questions in one call. Description length is unlimited on chain, so a few long questions can exceed what the node
+ * allows for the call; the batch is then halved until the rest loads and only a question that fails by itself is unreadable.
+ * The halves are read one after the other, and an unavailable endpoint fails the whole batch.
+ */
+async function loadReadableMarketDetails(client: ReadClient, address: Address, ids: readonly bigint[]): Promise<RegistryQuestion[]> {
+	try {
+		return await loadMarketDetailsByIds(client, address, ids)
+	} catch (error) {
+		if (!(await isQuestionReadTooExpensive(client, error))) throw error
+		const [firstId] = ids
+		if (firstId === undefined) throw error
+		if (ids.length === 1) return [{ questionId: formatQuestionIdHex(firstId), unreadable: true }]
+		const middle = Math.ceil(ids.length / 2)
+		const firstHalf = await loadReadableMarketDetails(client, address, ids.slice(0, middle))
+		return [...firstHalf, ...(await loadReadableMarketDetails(client, address, ids.slice(middle)))]
+	}
 }
 
 async function loadMarketDetailsByIds(client: ReadClient, address: Address, ids: readonly bigint[], blockNumber?: bigint): Promise<MarketDetails[]> {
@@ -76,7 +115,7 @@ export async function loadMarketDetails(client: ReadClient, questionId: bigint, 
 	return question
 }
 
-export async function loadAllZoltarQuestions(client: ReadClient): Promise<MarketDetails[]> {
+export async function loadAllZoltarQuestions(client: ReadClient): Promise<RegistryQuestion[]> {
 	return await loadQuestionRange(client, 0n, await loadZoltarQuestionCount(client))
 }
 
