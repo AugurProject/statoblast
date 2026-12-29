@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { securityPoolStableFill, securityPoolUnbackedRemovalOutcome } from '../../src/core/security-pool-unbacked-removal.ts'
+import { securityPoolUnbackedRemovalOutcome } from '../../src/core/security-pool-unbacked-removal.ts'
 import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { assertSecurityPoolPlanStillAllowed } from '../../src/execution/security-pool-executor.ts'
@@ -17,7 +17,7 @@ test('funded takeover bounds the entire transferred obligation, owner collateral
 	const observation = securityPoolObservation()
 	observation.snapshot.economics.annualFeeBps = 0n
 	const plan = evaluate(observation).plan
-	expect(plan).toMatchObject({ commitment: 17_142_857_142_857_142_858n, minimumTakeoverReward: 12n * unit, ownFunding: 15n * unit + 2n, maximumOwnAttoRep: 15n * unit + 2n, maximumOwnerPrincipal: 1000n * unit, expectedSourceBatch: 0n })
+	expect(plan).toMatchObject({ commitment: 17_142_857_142_857_142_858n, minimumTakeoverReward: 12n * unit, ownFunding: 15n * unit + 2n, maximumOwnAttoRep: 15n * unit + 2n, maximumOwnerPrincipal: 1000n * unit })
 	expect(plan?.netRewardAttoEth).toBeGreaterThan(0n)
 })
 
@@ -115,13 +115,13 @@ test('a growing full repair can require an approval only after projecting the de
 	expect(plan(17n * unit)?.ownFunding).toBe(17_953_541_666_666_666_668n)
 })
 
-test('receiver batch and exact health consent are required; dust spare capacity cannot block takeover', () => {
+test('receiver queue and exact health consent are required; dust spare capacity cannot block takeover', () => {
 	const observation = securityPoolObservation()
 	observation.snapshot.ownerAccount.targetHealthFactorBps = 10_000n
 	expect(evaluate(observation).reason).toContain('health target')
 	observation.snapshot.ownerAccount.targetHealthFactorBps = 15_000n
-	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 2n, rep: unit, commitment: unit, maxHealthyPrice: unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
-	expect(evaluate(observation).reason).toContain('batches differ')
+	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, queued: true, rep: unit, commitment: unit, maxHealthyPrice: unit, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
+	expect(evaluate(observation).reason).toContain('Receiver has a pending reduction and cannot accept a takeover')
 	observation.snapshot.positions = []
 	observation.snapshot.demandRawCollateral--
 	expect(evaluate(observation).plan).toBeDefined()
@@ -147,11 +147,10 @@ test('managed scopes, projected income, principal and commitment caps, wallet ga
 	expect(evaluate(observation, settings).reason).toContain('Wallet REP')
 })
 
-test('each prerequisite is followed by fresh funding, batch, exposure and takeover reward revalidation', () => {
+test('each prerequisite is followed by fresh funding, exposure and takeover reward revalidation', () => {
 	const plan = evaluate().plan
 	if (plan === undefined) throw new Error('Fixture plan missing')
 	expect(() => assertSecurityPoolPlanStillAllowed(plan, { ...plan, ownFunding: plan.ownFunding + 1n }, 'principal')).toThrow('funding requirement')
-	expect(() => assertSecurityPoolPlanStillAllowed(plan, { ...plan, expectedSourceBatch: 2n }, 'approval')).toThrow('batch')
 	expect(() => assertSecurityPoolPlanStillAllowed(plan, { ...plan, maximumOwnerPrincipal: plan.maximumOwnerPrincipal - 1n }, 'principal')).toThrow('exposure')
 	const funded = { ...plan, ownFunding: 0n }
 	expect(() => assertSecurityPoolPlanStillAllowed(funded, { ...funded, minimumTakeoverReward: (funded.minimumTakeoverReward * 98n) / 100n }, 'takeover')).toThrow('terms')
@@ -217,18 +216,18 @@ test('removing unbacked commitment is unpaid and takes exactly the rounded-up de
 	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: position.commitment - supported - 1n, commitment: supported + 1n, rep: position.rep, healthy: false, maximumTakeoverReward: 2n })
 })
 
-test('removing unbacked commitment respects minimum commitments without freeing backed REP', () => {
+test('removing unbacked commitment stops at the minimum commitment without freeing backed REP', () => {
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
 	const principalAttoRep = position.rep
 	const supported = (((principalAttoRep * 10_000n) / observation.snapshot.securityMultiplierBps) * unit) / observation.snapshot.conservativePrice
-	// With a minimum above the supported commitment, removing the deficit would leave less than the minimum.
+	// With a minimum above the supported commitment, the owner’s cut stops there and leaves the position short.
 	observation.snapshot.economics.minimumCommitmentRawCollateral = supported + 1n
 	// Even with spare for the whole commitment, a removal cannot free REP that still backs it.
 	position.liquidationTerms = [unit, unit, position.commitment - supported]
 	observation.snapshot.demandRawCollateral = 0n
-	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 100n * unit, rep: principalAttoRep, healthy: false })
+	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 100n * unit - supported - 1n, commitment: supported + 1n, rep: principalAttoRep, healthy: false })
 	// At exactly the supported commitment the same cut leaves a whole minimum.
 	observation.snapshot.economics.minimumCommitmentRawCollateral = supported
 	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 100n * unit - supported, commitment: supported, rep: principalAttoRep, healthy: true })
@@ -251,44 +250,42 @@ test('takeover prerequisites reject demand or total-capacity changes even below 
 	}
 })
 
-test('#1255 active keepers accept queued targets while queued keepers retain their batch bounds', () => {
+test('#1255 active keepers accept queued targets while queued keepers accept none', () => {
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	Object.assign(position, { rep: 105n * unit, batch: 2n, targetCommitment: 90n * unit })
+	Object.assign(position, { rep: 105n * unit, queued: true, targetCommitment: 90n * unit })
 	Object.assign(observation.snapshot, { demandRawCollateral: 90n * unit, liquidationPrice: 2n * unit, conservativePrice: 2n * unit, ownerPrincipalAttoRep: 200n * unit })
 	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
 	const result = evaluate(observation)
-	expect(result.plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 0n })
+	expect(result.plan).toMatchObject({ commitment: 90n * unit })
 	const partial = () => securityPoolTakeoverPlan(observation, position, securityPoolSettings(), 200n * unit, true, 10n * unit)
-	expect(partial().reason).toContain('requires an existing receiver')
-	const receiver = { id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: 200n * unit, commitment: unit, maxHealthyPrice: 100n * unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
+	expect(partial().plan).toMatchObject({ commitment: 10n * unit })
+	const receiver = { id: 2n, owner: observation.snapshot.owner, queued: false, rep: 200n * unit, commitment: unit, maxHealthyPrice: 100n * unit, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
 	observation.snapshot.positions = [receiver]
 	observation.snapshot.ownerAccount.freeAttoRep = 0n
 	observation.snapshot.ownerCommitmentRawCollateral = unit
 	observation.snapshot.totalCommitmentRawCollateral += unit
 	observation.snapshot.demandRawCollateral += unit
-	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 0n })
-	expect(partial().plan).toMatchObject({ commitment: 10n * unit, expectedSourceBatch: 2n })
-	receiver.batch = 2n
-	expect(partial().plan).toMatchObject({ commitment: 10n * unit, expectedSourceBatch: 2n })
-	expect(evaluate(observation).reason).toContain('batches differ')
-	position.targetCommitment = 80n * unit
-	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 2n })
-	receiver.batch = 0n
-	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit, expectedSourceBatch: 2n })
+	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit })
+	expect(partial().plan).toMatchObject({ commitment: 10n * unit })
+	receiver.queued = true
+	expect(partial().reason).toContain('Receiver has a pending reduction and cannot accept a takeover')
+	expect(evaluate(observation).reason).toContain('Receiver has a pending reduction and cannot accept a takeover')
+	receiver.queued = false
+	expect(evaluate(observation).plan).toMatchObject({ commitment: 90n * unit })
 })
 
-test('inherited dust does not reset reduction intent when no unbacked commitment can be removed', () => {
+test('inherited dust below the minimum has no unbacked commitment to remove', () => {
 	const observation = securityPoolObservation()
 	const position = observation.positions[0]
 	if (position === undefined) throw new Error('Fixture position missing')
-	Object.assign(position, { rep: 1n, commitment: 9n, batch: 2n, targetCommitment: 8n })
+	Object.assign(position, { rep: 1n, commitment: 9n })
 	observation.snapshot.totalCommitmentRawCollateral = 9n
 	observation.snapshot.demandRawCollateral = 1n
-	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, targetCommitment: 8n })
+	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n })
 	observation.snapshot.demandRawCollateral = 0n
-	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, batch: 2n, targetCommitment: 8n, healthy: false })
+	expect(securityPoolUnbackedRemovalOutcome(observation, position)).toMatchObject({ removed: 0n, commitment: 9n, healthy: false })
 })
 
 test('pending auction commitments consume the same managed commitment budget as direct takeovers', () => {
@@ -322,7 +319,7 @@ test('a pledged takeover reward can justify repair without projecting future fee
 
 test('#1448: a liquidating keeper cannot receive another position', () => {
 	const observation = securityPoolObservation()
-	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, batch: 0n, rep: unit, commitment: unit, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 1n, targetCommitment: 0n, reductionPreview: undefined }]
+	observation.snapshot.positions = [{ id: 2n, owner: observation.snapshot.owner, queued: false, rep: unit, commitment: unit, maxHealthyPrice: 0n, feesRawCollateral: 0n, liquidationStarted: 1n, targetCommitment: 0n, reductionPreview: undefined }]
 	observation.snapshot.ownerPrincipalAttoRep = unit
 	observation.snapshot.ownerCommitmentRawCollateral = unit
 	const result = evaluate(observation)
@@ -382,17 +379,6 @@ test('capital funding includes pending auction exposure in the pool cap (#1635)'
 	).rejects.toThrow('exposure')
 })
 
-test('#1912 a free-only keeper skips a queued source and remains available for an ordinary target', () => {
-	const observation = securityPoolObservation()
-	const target = observation.positions[0]
-	if (target === undefined) throw new Error('Missing target')
-	observation.snapshot.ownerPrincipalAttoRep = 200n * unit
-	observation.snapshot.ownerAccount.freeAttoRep = 200n * unit
-	target.batch = 1n
-	expect(evaluate(observation).plan).toBeUndefined()
-	expect(securityPoolTakeoverPlan(observation, { ...target, id: 2n, batch: 0n }, securityPoolSettings(), 200n * unit, true).plan).toBeDefined()
-})
-
 test('#1911 a full repair that grows past wallet or commitment limits cannot be signed at its snapshot amount', () => {
 	const observation = securityPoolObservation()
 	const settings = securityPoolSettings()
@@ -425,7 +411,8 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	const target = observation.positions[0]
 	if (target === undefined) throw new Error('Missing target')
 	Object.assign(target, { rep: 105n * unit - 10n, liquidationElapsed: 500n, liquidationTerms: [unit, (11n * unit) / 10n, 0n], takeoverRewardPaidAttoRep: 10n * unit })
-	Object.assign(observation.snapshot, { ownerCommitmentRawCollateral: 10n * unit, ownerPrincipalAttoRep: (1733n * unit) / 100n, conservativePrice: (11n * unit) / 10n })
+	Object.assign(observation.snapshot, { ownerPrincipalAttoRep: unit / 200n, conservativePrice: (11n * unit) / 10n })
+	observation.snapshot.ownerAccount.freeAttoRep = unit / 200n
 	const source = securityPoolUnbackedRemovalOutcome(observation, target)
 	const funding = evaluate(observation).plan
 	if (funding === undefined) throw new Error('Missing full repair funding')
@@ -433,6 +420,7 @@ test('#1920 after a partial repair, fund past finality when the only supported f
 	expect(funding.ownFunding).toBeGreaterThan(0n)
 	expect(funding.approvalRep).toBeGreaterThanOrEqual(funding.ownFunding)
 	observation.snapshot.ownerPrincipalAttoRep += funding.ownFunding
+	observation.snapshot.ownerAccount.freeAttoRep = observation.snapshot.ownerPrincipalAttoRep
 	observation.walletRep -= funding.ownFunding
 	target.liquidationElapsed = 659n
 	const ready = evaluate(observation).plan
@@ -476,17 +464,6 @@ function partialRepairObservation(annualFeeBps: bigint, principal = 105n * unit)
 	observation.snapshot.economics.annualFeeBps = annualFeeBps
 	return { observation, target }
 }
-
-test('a changing proportional cut must not change the signed source batch', () => {
-	const { observation, target } = partialRepairObservation(0n)
-	target.batch = 2n
-	const requested = 10n * unit
-	const current = securityPoolTakeoverFill(securityPoolTakeoverSource(observation.snapshot, target), requested, unit)
-	target.targetCommitment = target.commitment - current.removed
-	expect(securityPoolStableFill(observation, target, 0n)(requested)).toMatchObject({ commitment: requested, batch: 0n })
-	// More vesting increases the full repair and shrinks this fixed fill's cut.
-	expect(securityPoolStableFill(observation, target, 300n)(requested).commitment).toBe(0n)
-})
 
 test('#2030 a partial keeps its size as holding fees lower demand through the inclusion window', () => {
 	const settings = securityPoolSettings()
@@ -585,7 +562,7 @@ test('#2030 fees beyond the projection expire a signed partial before submission
 	observation.holdingFees = { accruedRawCollateral: unit / 10n, elapsedSeconds: 12n }
 	const current = securityPoolTakeoverPlan(observation, target, settings, 0n, true, plan.commitment).plan
 	if (current === undefined) throw new Error('Missing revalidated plan')
-	expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).toThrow('exposure or batch changed')
+	expect(() => assertSecurityPoolPlanStillAllowed(plan, current, 'takeover')).toThrow('exposure changed')
 })
 
 test('#2045 a partial that restores conservative backing leaves the minimum commitment after fees shrink the source', () => {

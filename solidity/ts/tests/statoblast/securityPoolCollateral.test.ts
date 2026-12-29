@@ -127,14 +127,6 @@ describe('ERC20 security pool collateral', () => {
 		await openOracleSettle(owner, report)
 		await fixture.authorize(200n * unit, owner, securityPool)
 		await fixture.mint(100n * unit, fixture.base.questionId, { namespace: securityPool })
-		if (mode === 'burn-blocked') {
-			// Distressed backing leaves subsequent prepaid income unassigned, exercising
-			// the capital burn queue.
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [8n * unit, 50n * unit, bounty, MAX_UINT256], value: bounty }))
-			const adverseReport = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
-			await fixture.base.mockWindow.advanceTime(481n)
-			await openOracleSettle(owner, adverseReport)
-		}
 		const pool = fixture.poolFor(fixture.base.questionId, undefined, undefined, securityPool).questionLedger
 		for (const sender of [owner, other]) await approveToken(sender, getRepTokenAddress(fixture.base.genesisUniverse), pool)
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
@@ -154,17 +146,14 @@ describe('ERC20 security pool collateral', () => {
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]).toBeGreaterThan(0n)
 		// Schedule 1 vests resolution fees.
 		expect(await owner.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [1] })).toBeGreaterThan(0n)
-		const pending = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })
-		if (mode === 'burn-blocked') expect(pending).toBeGreaterThan(0n)
-		else expect(pending).toBe(0n)
+		// A live vault earns every fee, so nothing waits to be burned.
+		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })).toBe(0n)
 		const claim = () => writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [owner.account.address] }))
 		if (mode === 'paused') await expect(claim()).rejects.toThrow('SafeERC20Ops token call reverted')
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'setPaused', args: [false] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'setBlocked', args: ['0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF', false] }))
 		const before = await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [owner.account.address] })
 		await claim()
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'flushBurn' }))
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'pendingBurnCash' })).toBe(0n)
 		const after = await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [owner.account.address] })
 		expect(after).toBeGreaterThan(before)
 		await claim()

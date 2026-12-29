@@ -1,4 +1,4 @@
-import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
+import { liquidationProgress, takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
@@ -74,7 +74,7 @@ describe('capital issue regressions', () => {
 		const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [id] })
 		expect((await f.client().getBlock()).timestamp - started).toBeGreaterThanOrEqual(7200n)
 		await f.deposit(2, 210n * E)
-		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationElapsed', args: [id] })).toBeGreaterThanOrEqual(7200n)
+		expect((await liquidationProgress(f.client(), f.commitments.address, id)).elapsed).toBeGreaterThanOrEqual(7200n)
 		await writeContractAndWait(f.client(2), async () => f.client(2).sendTransaction(await takeoverRequest(f.client(2), f.capital.address, id, 100n * E, 105n * E, 210n * E)))
 		expect((await f.position(id)).rep).toBe(0n)
 		expect((await f.position((await f.owner(2)).positionId)).rep).toBe(315n * E)

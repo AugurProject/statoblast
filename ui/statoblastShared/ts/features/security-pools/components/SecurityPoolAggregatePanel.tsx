@@ -319,7 +319,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 					</ol>
 				)}
 			</SectionBlock>
-			<SectionBlock headingId={`${capitalId}-withdraw`} title={copy.withdraw} description={actionDescription(copy.withdrawHint(queued))}>
+			<SectionBlock headingId={`${capitalId}-withdraw`} title={copy.withdraw} description={actionDescription(copy.withdrawHint)}>
 				<SecurityPoolInput
 					label={copy.repAmount}
 					value={model.withdrawalAmount}
