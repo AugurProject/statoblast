@@ -95,6 +95,28 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(deeper - 300n)
 	})
 
+	test('#2119 a position that became short later keeps its own start when the shortage grows a little', async () => {
+		await f.fundOwners()
+		await f.deposit(OWNER, 105n * E)
+		const first = await f.authorize(OWNER, 100n * E)
+		await f.deposit(1, 210n * E)
+		const second = await f.authorize(1, 100n * E)
+		await seedDemand(160n * E)
+		await f.price(2n * E)
+		const start = (await f.client().getBlock()).timestamp
+		expect(await started(second)).toBe(0n)
+		const joined = await priceAt(5n * E, start + VESTING)
+		// The shortage of 10 becomes 100. Rounding each position separately can lose a second.
+		const pool = await started(first)
+		expect(pool - (joined - VESTING / 10n)).toBeLessThanOrEqual(1n)
+		expect(await started(second)).toBe(joined)
+		await priceAt((51n * E) / 10n, joined + 600n)
+		// The pool's clock moves but still counts from before the second position became short.
+		expect(await started(first)).toBeGreaterThan(pool)
+		expect(await started(first)).toBeLessThan(joined)
+		expect(await started(second)).toBe(joined)
+	})
+
 	test('#2119 returned demand is not counted as shortage that aged', async () => {
 		const { id, start } = await prepare(60n * E, 2n * E)
 		// Demand of 55 leaves half of the first shortage. The next report raises the shortage to 35.
