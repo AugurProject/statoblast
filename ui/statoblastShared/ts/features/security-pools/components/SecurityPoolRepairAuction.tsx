@@ -240,13 +240,13 @@ function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: b
 		{ label: copy.highestAsk, value: highest, color: 'max' },
 	].flatMap(mark => (mark.value === undefined ? [] : [{ ...mark, value: mark.value }]))
 	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), 1n)
-	const position = (value: bigint) => 4 + Number((value * 9_200n) / max) / 100
-	const range = highest === undefined ? undefined : { left: position(0n), width: position(highest) - position(0n) }
+	// The scale starts at zero, the end where bids win first.
+	const position = (value: bigint) => Number((value * 9_800n) / max) / 100
 	return (
 		<div className='statoblast-auction-ask-scale'>
 			<strong>{copy.askScale}</strong>
 			<div className='statoblast-auction-ask-track' aria-hidden='true'>
-				{range !== undefined && <span className='statoblast-auction-ask-range' style={{ insetInlineStart: `${range.left}%`, inlineSize: `${range.width}%` }} />}
+				{highest !== undefined && <span className='statoblast-auction-ask-range' style={{ insetInlineStart: '0%', inlineSize: `${position(highest)}%` }} />}
 				{marks.map(mark => (
 					<span key={mark.label} className='statoblast-auction-ask-mark' data-tone={mark.color} style={{ insetInlineStart: `${position(mark.value)}%` }} />
 				))}
