@@ -5,7 +5,7 @@ import type { StoredCentralizedMarketSettings, StoredRuntimeLimits } from '#conf
 import { CONFIGURATION_REVISION_CONFLICT } from '@zoltar/bot-shared/config/durable-file'
 import type { SubmissionSettings } from '#execution/transaction-submission'
 import type { OperatorSnapshot, StrategySettings } from '#state/operator-state'
-import { EXECUTOR_DEPLOYMENT_MESSAGES, EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED, RESUME_REQUIRES_CONFIGURED_CHAIN } from '#state/executor-deployment-recovery'
+import { EXECUTOR_DEPLOYMENT_MESSAGES, EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED, PAUSE_NOT_SAVED, RESUME_REQUIRES_CONFIGURED_CHAIN, RESUME_SUPERSEDED } from '#state/executor-deployment-recovery'
 import { publicOperatorSnapshot } from '#state/public-snapshot'
 import type { SettlementSettings } from '#state/settlement-store'
 import { publicPollFailure } from '@zoltar/bot-shared/dashboard/public-failures'
@@ -70,12 +70,14 @@ function publicExecutionUpdateError(error: unknown) {
 	return 'Execution mode could not be changed. Review the signer, quorum RPCs, and protected bot logs.'
 }
 
-const PAUSE_UPDATE_MESSAGES = new Set([CHAIN_CONFIGURATION_REQUIRED, RESUME_REQUIRES_CONFIGURED_CHAIN, EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED])
+const PAUSE_UPDATE_MESSAGES = new Set([CHAIN_CONFIGURATION_REQUIRED, RESUME_REQUIRES_CONFIGURED_CHAIN, RESUME_SUPERSEDED, EXECUTOR_DEPLOYMENT_RECOVERY_REQUIRED])
 
-/** Resume refusals name the operator step that unblocks them; anything else stays in protected logs. */
+/** Resume refusals name the operator step that unblocks them, and an unsaved pause says that the bot is paused; anything else stays in protected logs. */
 function publicPauseUpdateError(error: unknown) {
 	const message = errorMessage(error)
 	if (PAUSE_UPDATE_MESSAGES.has(message)) return message
+	// The reason the save failed follows this prefix and stays in protected logs.
+	if (message.startsWith(PAUSE_NOT_SAVED)) return PAUSE_NOT_SAVED
 	return 'The bot run state could not be changed. Wait for the next state update and check protected bot logs.'
 }
 

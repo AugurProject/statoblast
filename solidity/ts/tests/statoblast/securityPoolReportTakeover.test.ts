@@ -87,6 +87,17 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			},
 		}
 	}
+	test('the commitment index derives the same price limits as the feed and the ledger', async () => {
+		const { sponsor, feed, intent } = await prepare()
+		const index = await sponsor.readContract({ ...capital(), functionName: 'commitmentIndex' })
+		const [liquidation, conservative] = await sponsor.readContract({ abi: commitmentArtifact.abi, address: index, functionName: 'liquidationTerms', args: [intent.positionId] })
+		expect(liquidation).toBeLessThan(4n * unit)
+		expect(conservative).toBeGreaterThan(4n * unit)
+		expect(await sponsor.readContract({ ...feed, functionName: 'liquidationPrice' })).toBe(liquidation)
+		expect(await sponsor.readContract({ ...feed, functionName: 'conservativePrice' })).toBe(conservative)
+		expect(await sponsor.readContract({ ...capital(), functionName: 'liquidationPrice' })).toBe(liquidation)
+		expect(await sponsor.readContract({ ...capital(), functionName: 'conservativePrice' })).toBe(conservative)
+	})
 	test('a competing settler executes the funded sponsor takeover before they can take it', async () => {
 		const { sponsor, feed, intent } = await prepare()
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))

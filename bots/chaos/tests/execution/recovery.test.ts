@@ -1123,6 +1123,21 @@ describe('pending chaos transaction recovery decisions', () => {
 		expect(fixture.environment.state.pendingTransactions[0]?.observation).toMatchObject({ head: 99n, kind: 'in-mempool' })
 	})
 
+	test('recovers with an agreeing quorum while a third reader refuses every request', async () => {
+		const fixture = await forkedRecoveryEnvironment({ exactTransactionVisible: true })
+		fixture.setNonces(4n)
+		const refusing = Bun.serve({ port: 0, fetch: () => Response.json({ id: 1, jsonrpc: '2.0', error: { code: -32001, message: 'project disabled' } }) })
+		servers.push(refusing)
+		const connectivity = fixture.environment.settings.connectivity
+		if (connectivity === undefined || refusing.port === undefined) throw new Error('Recovery fixture is missing its RPC readers')
+		connectivity.quorumRpcUrls = [...connectivity.quorumRpcUrls, `http://127.0.0.1:${refusing.port.toString()}`]
+		fixture.environment.pool = createRpcEndpointPool([connectivity.readRpcUrl, ...connectivity.quorumRpcUrls])
+
+		await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).resolves.toBeTrue()
+
+		expect(fixture.environment.state.pendingTransactions[0]?.observation).toMatchObject({ head: 99n, kind: 'in-mempool' })
+	})
+
 	test('enters manual reconciliation after exact transaction visibility is ruled out for a nonce mismatch', async () => {
 		const fixture = await forkedRecoveryEnvironment()
 		fixture.setNonces(4n)
