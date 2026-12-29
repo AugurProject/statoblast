@@ -76,7 +76,7 @@ export const pages = (start: bigint, count: number, total: bigint) => `${start +
 export const bidReview = (lots: bigint, bidRawCollateral: bigint, minimumAttoRepPerLot: bigint, decimals = 18, symbol = 'collateral') =>
 	`Bid ${formatUnits(bidRawCollateral, decimals)} ${symbol} for ${lots} lots with at least ${formatEther(minimumAttoRepPerLot)} REP per winning lot. That REP backs the commitment of your winning lots. No REP price is checked. Claim the bid after closing to add the lots to your position. If your bid is outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
 
-export const noAdmissibleLimit = 'No new bid can enter. Lower asks already fill every lot.'
+export const noAdmissibleLimit = 'No new bid can enter. Earlier bids at the lowest ask already fill every lot.'
 
 export const inContention = 'In contention'
 export const outbid = 'Outbid'

@@ -179,6 +179,15 @@ test('redesigned branch steps keep six rows and show confirmed progress after re
 	expect(view.container.textContent?.match(/Recapitalization deadline/g)).toHaveLength(1)
 	expect(view.container.querySelector('.statoblast-price-summary')).toBeNull()
 	expect(steps()[3]?.querySelector('h4')?.textContent).toContain('auction')
+	expect(steps()[3]?.textContent).not.toContain('Bid for REP')
+})
+
+test('the auction step invites bids without naming a collateral token until the branch is active', async () => {
+	const fixture = await setup()
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	await waitFor(() => expect(view.container.textContent).toContain('Optional. Bid for REP until the recapitalization deadline.'))
+	expect(view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]?.textContent).not.toContain('WETH')
 })
 
 test('the choice page states that missing the deadline loses the pledged REP and ends the commitment', async () => {

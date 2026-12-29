@@ -124,7 +124,9 @@ test('#1371 a full book with no admissible grid point reports no available limit
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
-	expect(view.container.textContent).toContain('No new bid can enter')
+	expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
+	expect(view.container.textContent).toContain('No new bid can enter. Earlier bids at the lowest ask already fill every lot.')
+	expect(view.container.textContent).not.toContain('Enter at least one')
 })
 
 test('auction funding controls and bid rows stay in place through reload and failure', async () => {
@@ -287,7 +289,7 @@ test('an early refund becomes available once better bids exclude the bid and clo
 
 test.each([
 	{ maximumAcceptableBid: (49n * unit) / 10n, reason: 'Better funded bids exclude this limit' },
-	{ maximumAcceptableBid: 0n, reason: 'Better funded bids leave no admissible new limit' },
+	{ maximumAcceptableBid: 0n, reason: 'No new bid can enter. Earlier bids at the lowest ask already fill every lot.' },
 ])('#1371 excluded bids show $reason without an allowance-read failure', async ({ maximumAcceptableBid, reason }) => {
 	const fixture = await auctionFixture()
 	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = maximumAcceptableBid

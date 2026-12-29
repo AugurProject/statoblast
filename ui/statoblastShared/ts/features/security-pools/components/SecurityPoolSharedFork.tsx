@@ -197,7 +197,7 @@ export function SecurityPoolSharedFork({
 						title={pageCopy.repairAuction}
 						body={auctionPanel}
 						done={finalized}
-						detail={pageCopy.auctionSummary}
+						detail={branch?.ready === true ? undefined : pageCopy.auctionSummary}
 						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openAuctionStep} pendingLabel={pageCopy.openAuctionStep} availability={{ disabled: auctionReason !== undefined, reason: auctionReason }} onClick={() => openSection(auctionSection.current)} />}
 					/>
 					<ForkStep title={copy.finalize} done={branch?.ready === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={activateBranch} />
@@ -209,7 +209,7 @@ export function SecurityPoolSharedFork({
 	)
 }
 
-function ForkStep({ title, done, detail, children, body, action, actionDataNotice }: { title: string; done: boolean; detail?: string; children?: ComponentChildren; body?: ComponentChildren; action: ComponentChildren; actionDataNotice?: string | undefined }) {
+function ForkStep({ title, done, detail, children, body, action, actionDataNotice }: { title: string; done: boolean; detail?: string | undefined; children?: ComponentChildren; body?: ComponentChildren; action: ComponentChildren; actionDataNotice?: string | undefined }) {
 	return (
 		<li data-done={done}>
 			<div className='statoblast-fork-step-row'>

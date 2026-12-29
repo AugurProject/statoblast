@@ -256,7 +256,6 @@ function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint |
 					</div>
 				))}
 			</dl>
-			{highest === undefined && <UserMessage detail={copy.noAdmissibleLimit} />}
 		</div>
 	)
 }
