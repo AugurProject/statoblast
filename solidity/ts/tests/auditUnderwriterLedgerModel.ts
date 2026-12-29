@@ -212,23 +212,35 @@ export const priceValid = (m: Model) => m.accepted > 0n && m.now < m.validUntil
 export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owner.target)
 /** Whether REP backs less than the commitment at the last recorded report. */
 export const isShort = (m: Model, p: ModelPosition) => inTree(p) && p.price < m.repair
+/** Accepted reports that the index keeps. */
+const PRICE_HISTORY = 32
+/** Number of reports that the index no longer keeps. */
+export const droppedReports = (m: Model) => Math.max(0, m.observations.length - PRICE_HISTORY)
 /** The last report since the position's last change that fully backed it, or zero. It ends the liquidation as a change would. */
-const recoveryOf = (m: Model, p: ModelPosition) => m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed) && repair <= p.price) + 1
+const recoveryOf = (m: Model, p: ModelPosition) => m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed, droppedReports(m)) && repair <= p.price) + 1 || unseenThrough(m, p)
+/** A dropped report may have backed the position since its last change, so nothing up to it can start a liquidation. */
+const unseenThrough = (m: Model, p: ModelPosition) => (Math.max(p.resolved, p.changed) < droppedReports(m) ? droppedReports(m) : 0)
 /** Every report that a takeover may name: the position was short at it, but not at the report just before it. */
 export const validStarts = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return []
 	const recovered = recoveryOf(m, p)
 	if (recovered === 0 && p.pinned !== 0) return [p.pinned]
 	const threshold = recovered !== 0 || p.startThreshold === 0n ? p.price : p.startThreshold
-	const resolved = recovered || p.resolved
+	const resolved = Math.max(recovered || p.resolved, droppedReports(m))
 	const shortAt = m.observations.map(({ liq }) => liq > threshold)
 	return m.observations.map((_, index) => index + 1).filter(epoch => epoch > resolved && shortAt[epoch - 1] === true && (epoch - 1 === resolved || shortAt[epoch - 2] !== true))
 }
 /** The start that vests the most, as the read-only views report it. */
-export const startOf = (m: Model, p: ModelPosition) => validStarts(m, p)[0] ?? 0
+export const startOf = (m: Model, p: ModelPosition) => {
+	const start = validStarts(m, p)[0] ?? 0
+	// Safety holds against the full history: a report that fully backed the position ended every earlier start.
+	const backed = m.observations.findLastIndex(({ repair }, index) => index >= Math.max(p.resolved, p.changed) && repair <= p.price) + 1
+	if (start !== 0 && start <= backed) throw new Error('A liquidation started before the position was last fully backed')
+	return start
+}
 export const paidOn = (m: Model, p: ModelPosition, start: number) => p.paid[Math.max(start, m.shortageStart)] ?? 0n
 const clockStart = (m: Model, start: number) => {
-	const observation = m.observations[Math.max(start, m.shortageStart) - 1]
+	const observation = m.observations[Math.max(start, m.shortageStart, droppedReports(m) + 1) - 1]
 	if (observation === undefined) throw new Error('Model observation missing')
 	return observation.time
 }
@@ -305,7 +317,7 @@ const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
 	if (p.price >= m.repair) resolve(m, p)
 	else {
 		p.changed = m.observations.length
-		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= p.resolved && liq > previous)) p.startThreshold = previous
+		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= Math.max(p.resolved, droppedReports(m)) && liq > previous)) p.startThreshold = previous
 	}
 }
 const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxHealthyPrice(rep, k)) => {
@@ -462,8 +474,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	const starts = target === undefined ? [] : validStarts(m, target)
 	// Without explicit bounds the driver names the start that the read-only view reports. Zero names the latest report.
 	const named = bounds === undefined ? starts[0] : Number(bounds.liquidationEpoch) || m.observations.length
-	// A pinned start applies whatever the caller names.
-	const start = target !== undefined && target.pinned !== 0 ? starts[0] : starts.find(epoch => epoch === named)
+	// A pinned start applies whatever the caller names. The first valid start replaces a named report that is no longer kept.
+	const replaced = target !== undefined && ((target.pinned !== 0 && recoveryOf(m, target) === 0) || (named !== undefined && named <= droppedReports(m)))
+	const start = replaced ? starts[0] : starts.find(epoch => epoch === named)
 	if (target === undefined || start === undefined) return fail('Adverse observation missing')
 	const source = target
 	requireModel(k > 0n && k <= source.k, 'Invalid takeover commitment')
@@ -1274,6 +1287,45 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 				takeover(5n),
 				// The paid fill pinned its start, so a later one may name any report.
 				takeover(1n),
+			]
+		},
+	},
+	{
+		name: 'a start older than every kept report stays open for a first and for a later paid fill',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			const takeover = (expectedAcceptedPriceEpoch: bigint, liquidationEpoch: bigint): Operation => ({
+				c: 'takeover',
+				o: 1,
+				id: 1n,
+				k: MINC,
+				minimumTakeoverReward: 0n,
+				maxOwn: MAX_UINT,
+				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch, liquidationEpoch },
+			})
+			const reports = Array.from({ length: PRICE_HISTORY }, (): Operation[] => [
+				{ c: 'time', dt: 480n },
+				{ c: 'price', price: 3n * WAD, until },
+			]).flat()
+			return [
+				{ c: 'price', price: WAD, until },
+				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, 2n * WAD, BPS) },
+				{ c: 'commit', o: 0, value: 10n * MINC },
+				{ c: 'deposit', o: 1, amount: 100n * MINC },
+				{ c: 'seedDemand', value: 10n * MINC },
+				{ c: 'price', price: 3n * WAD, until },
+				...reports,
+				// Report two started the liquidation and has just left the history. Later reports of the shortage are still refused.
+				takeover(BigInt(PRICE_HISTORY) + 2n, 5n),
+				takeover(BigInt(PRICE_HISTORY) + 2n, 2n),
+				...reports,
+				// Every report since the paid fill is kept, so its start still applies.
+				takeover(2n * BigInt(PRICE_HISTORY) + 2n, 2n),
+				// A price recovery ends that start for good, also after its own report is gone.
+				{ c: 'price', price: WAD, until },
+				...reports,
+				{ c: 'price', price: 3n * WAD, until },
+				takeover(3n * BigInt(PRICE_HISTORY) + 4n, 2n),
 			]
 		},
 	},

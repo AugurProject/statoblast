@@ -6,7 +6,7 @@ import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { erc20Abi, poolAbi } from '#contracts/abi'
 import { uniswapV3FactoryAbi } from '@zoltar/core-shared/evm/uniswapAbis'
 import { networkConfiguration } from '#config/network'
-import { createTokenMetadataCache, discoverTokenPools, loadTokenMarkets } from '#monitoring/market-monitor'
+import { createTokenMetadataCache, discoverTokenPools, loadTokenMarkets, pricePoints } from '#monitoring/market-monitor'
 import { poolsForTokens } from '#monitoring/execution-pools'
 import { multicallProvider } from '../helpers/multicall-provider.ts'
 
@@ -19,7 +19,7 @@ const emptyPool = getAddress('0x0000000000000000000000000000000000010000')
 
 type PoolState = { liquidity: bigint; slot0?: 'invalid' | undefined; tick: bigint; tickCumulatives: readonly [bigint, bigint] }
 
-function clientWithFactory(code: '0x' | '0x01', options: { pools?: Map<string, PoolState> | undefined; poolResult?: 'invalid' | ((fee: number) => Address) | undefined } = {}) {
+function clientWithFactory(code: '0x' | '0x01', options: { metadata?: { name: string; symbol: string } | undefined; pools?: Map<string, PoolState> | undefined; poolResult?: 'invalid' | ((fee: number) => Address) | undefined } = {}) {
 	let contractCalls = 0
 	let batchedCalls = 0
 	const codeReads: unknown[] = []
@@ -45,8 +45,8 @@ function clientWithFactory(code: '0x' | '0x01', options: { pools?: Map<string, P
 			}
 			if (to.toLowerCase() === token.toLowerCase()) {
 				const decoded = decodeFunctionData({ abi: erc20Abi, data })
-				if (decoded.functionName === 'name') return encodeAbiParameters([{ type: 'string' }], ['Reputation'])
-				if (decoded.functionName === 'symbol') return encodeAbiParameters([{ type: 'string' }], ['REP'])
+				if (decoded.functionName === 'name') return encodeAbiParameters([{ type: 'string' }], [options.metadata?.name ?? 'Reputation'])
+				if (decoded.functionName === 'symbol') return encodeAbiParameters([{ type: 'string' }], [options.metadata?.symbol ?? 'REP'])
 				if (decoded.functionName === 'decimals') return encodeAbiParameters([{ type: 'uint8' }], [18n])
 			}
 			throw new Error(`Unexpected contract read ${to}`)
@@ -157,6 +157,28 @@ test('market overview skips one unreadable pool while keeping the token and cach
 	} finally {
 		logged.mockRestore()
 	}
+})
+
+async function marketWithMetadata(metadata: { name: string; symbol: string }) {
+	const { client } = clientWithFactory('0x01', { metadata, poolResult: fee => (fee === 500 ? pool500 : zeroAddress), pools: new Map<string, PoolState>([[pool500.toLowerCase(), { liquidity: 10n, tick: 5n, tickCumulatives: [0n, 600n] }]]) })
+	const [market] = await loadTokenMarkets(client, { blockNumber: 100n, explorerUrl: 'https://explorer.example', metadataCache: createTokenMetadataCache(), multicall3: network.multicall3, pools: await discover(client, 100n), wallet: undefined, weth: network.weth })
+	if (market === undefined) throw new Error('Expected the token market to stay listed')
+	return market
+}
+
+test('#2149: an oversized token name and symbol are truncated before they reach markets and price samples', async () => {
+	const market = await marketWithMetadata({ name: `Evil ${'n'.repeat(280_000)}`, symbol: `\0E\u202eV\nIL${'😀'.repeat(70_000)}` })
+	expect(market.name).toBe(`Evil ${'n'.repeat(59)}`)
+	// The limit counts whole characters, so an emoji is never cut in half.
+	expect(market.symbol).toBe(`EVIL${'😀'.repeat(60)}`)
+	const samples = pricePoints([market], 100n, '2026-07-25T00:00:00.000Z')
+	expect(samples.map(sample => sample.symbol)).toEqual([market.symbol])
+})
+
+test('#2149: a token whose name and symbol hold no printable text keeps a visible label', async () => {
+	const market = await marketWithMetadata({ name: ' '.repeat(100), symbol: '\0'.repeat(280_000) })
+	expect(market).toMatchObject({ name: 'Unknown', symbol: 'Unknown' })
+	expect(market.pools).toHaveLength(1)
 })
 
 test('keeps missing V3 factory status for the UI without logging it on each poll', async () => {
