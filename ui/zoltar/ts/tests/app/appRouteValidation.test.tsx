@@ -135,6 +135,7 @@ describe('Zoltar App route validation', () => {
 				zoltarQuestionLookupError: undefined,
 				zoltarQuestionLookupId: undefined,
 				zoltarQuestionPage: undefined,
+				zoltarQuestionPageFailure: undefined,
 				zoltarQuestions: [],
 				zoltarQuestionsError: undefined,
 				zoltarUniverse: undefined,
