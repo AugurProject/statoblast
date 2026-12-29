@@ -2,7 +2,7 @@ import { securityPoolUnderwriterLedgerAbi as capitalAbi, securityPoolCommitmentI
 import { createPublicClient } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
-import { securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS, SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { describe, expect, test } from 'bun:test'
 import { createE2E, NO, YES } from '../../../../solidity/ts/tests/auditE2EHarness'
 import { branchPriceReports } from '../../../../solidity/ts/tests/statoblast/securityPoolCollateralRepairAuctionFixture'
@@ -15,6 +15,7 @@ import { approveToken } from '../../../../solidity/ts/testSupport/simulator/util
 import { reportCandidates } from '../../src/core/security-pool-report-strategy.ts'
 import { securityPoolTakeoverPlan } from '../../src/core/security-pool-strategy.ts'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
+import { loadReportConditions } from '../../src/monitoring/security-pool-report-conditions.ts'
 import { securityPoolSettings } from '../support/security-pool-observation.ts'
 
 describe('uncollected leftover REP of a fork branch', () => {
@@ -58,8 +59,8 @@ describe('uncollected leftover REP of a fork branch', () => {
 		const scope = { address: fixture.securityPool, universeId: child, nextPositionId: 1n, sweepEnd: 0n }
 		settings.selectedSecurityPools = [scope]
 		settings.approvedUniverses = [child]
-		const observe = async () => {
-			const observation = await loadSecurityPoolObservation(reader, settings, keeper.account.address, scope, await reader.getBlockNumber())
+		const observe = async (wallet = keeper) => {
+			const observation = await loadSecurityPoolObservation(reader, settings, wallet.account.address, scope, await reader.getBlockNumber())
 			const position = observation.positions.find(candidate => candidate.owner === holder.account.address)
 			if (position === undefined) throw new Error('Position missing')
 			return { observation, position }
@@ -92,6 +93,21 @@ describe('uncollected leftover REP of a fork branch', () => {
 		expect(collected.position.uncollectedAttoRep).toBeUndefined()
 		expect(collected.observation.snapshot.healthyCommitmentRawCollateral).toBe(position.poolHealthyRawCollateral ?? 0n)
 		expect(reportCandidates(collected.observation, 3n * unit).map(({ id }) => id)).toContain(position.id)
+	})
+
+	test('a report reserves gas to collect the share of the wallet that funds its takeover', async () => {
+		const { holder, reader, settings, observe, collect } = await shortBranch(2n * unit)
+		const conditions = async () => {
+			const loaded = await loadReportConditions(reader, (await observe(holder)).observation, settings.deployment.multicall3, 2n * unit)
+			if (loaded.status !== 'open') throw new Error(`Report is ${loaded.status}`)
+			return loaded
+		}
+		const before = await conditions()
+		expect(before.takeoverBatchGas).toBe(SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS)
+		await collect()
+		const after = await conditions()
+		expect(after.takeoverBatchGas).toBe(SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS)
+		expect(before.funding.bounty).toBeGreaterThan(after.funding.bounty)
 	})
 
 	test('a short position is quoted on the terms its takeover gets', async () => {

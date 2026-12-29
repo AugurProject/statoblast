@@ -8,7 +8,7 @@ import {
 	buildSecurityPoolPriceTakeoverRequest,
 	buildSecurityPoolPriceWrapRequest,
 	quoteSecurityPoolPriceFunding,
-	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS,
 	securityPoolSettlementBountyRampSeconds,
 	type SecurityPoolPriceSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -91,7 +91,8 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 	const shownTarget = target ?? displayTarget
 	const shownLedger = shownTarget?.underwriterLedger
 	const takeover = useReportTakeoverDraft(shownLedger === zeroAddress ? undefined : shownLedger)
-	const operationsGas = takeover.attached ? SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS : 0n
+	// The funder may still have a share of leftover REP to collect.
+	const operationsGas = takeover.attached ? SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS : 0n
 	const takeoverResult = useSignal<{ identity: string | undefined; reportId: bigint; outcome: 'waiting' | 'succeeded' | 'failed' } | undefined>(undefined)
 	const loaded = useSignal<{ backend: typeof backend; key: string; snapshot?: SecurityPoolPriceSnapshot; balance?: SecurityPoolPriceBalance | undefined; readAt?: number; error?: string } | undefined>(undefined)
 	const reports = useSignal<{ backend: typeof backend; key: string; report?: SecurityPoolPriceReport; readAt?: number; error?: string } | undefined>(undefined)
@@ -428,7 +429,7 @@ export function useSecurityPoolPrice({ target, displayTarget = target, bidder, a
 					const preview = takeoverQuote.preview
 					if (preview === undefined || takeover.underwriterLedger === undefined) throw new Error(takeoverCopy.readFailed)
 					return {
-						...buildSecurityPoolPriceTakeoverRequest(selected, price, funding.amountRawCollateral, preview.uncertainty, reportTakeoverData(selected.owner, takeover.underwriterLedger, preview)),
+						...buildSecurityPoolPriceTakeoverRequest(selected, price, funding.amountRawCollateral, preview.uncertainty, reportTakeoverData(selected.owner, takeover.underwriterLedger, preview), operationsGas),
 						reviewDescription: `${reportReview} ${takeoverCopy.review(preview.positionId.toString(), formatUnits(preview.commitment, collateral.decimals), collateral.symbol, formatEther(preview.minimumReward))}`,
 					}
 				},

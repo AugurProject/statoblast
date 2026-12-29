@@ -1,6 +1,7 @@
 import { decodeEventLog, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
+import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS, SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
@@ -187,7 +188,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const buyer = fixture.client(1)
 			const baseline = await ethereum.anvilSnapshot()
-			const measurements: { owners: number; estimate: bigint; used: bigint }[] = []
+			const measurements: { owners: number; estimate: bigint; used: bigint; funderCollection: bigint }[] = []
 			for (const count of [64, 512]) {
 				if (count === 512) await ethereum.anvilRevert(baseline)
 				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E, uncollected ? BigInt(count) * 10n ** 12n : 0n)
@@ -236,12 +237,16 @@ describe('Statoblast: production bounded takeover gas', () => {
 				// Receipt gas includes storage refunds; only the upfront estimate is
 				// suitable for the transaction's gas allowance and gas-cost screen.
 				const estimate = await buyer.estimateContractGas(request)
+				// A funder that chose the branch collects its own share in the same takeover. Another owner's share costs the same.
+				const otherOwner = (await fixture.position(id + 2n)).owner
+				const funderCollection = uncollected ? await buyer.estimateContractGas({ ...fixture.capital, functionName: 'collectLeftoverRep', args: [otherOwner] }) : 0n
 				await buyer.simulateContract({ ...request, gas: estimate })
 				const hash = await writeContractAndWait(buyer, () => buyer.writeContract({ ...request, gas: estimate }))
 				const used = (await buyer.waitForTransactionReceipt({ hash })).gasUsed
 				expect(estimate).toBeGreaterThan(used)
 				// A mature full fill closes the source and inserts a funded receiver.
-				expect(estimate).toBeLessThan(5_500_000n)
+				expect(estimate).toBeLessThan(SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS - 100_000n)
+				expect(estimate + funderCollection).toBeLessThan(SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS - 100_000n)
 				expect((await fixture.position(id)).rep).toBe(0n)
 				expect((await fixture.position(id)).commitment).toBe(0n)
 				const receiver = await fixture.owner(1)
@@ -255,7 +260,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				expect(previous.freeAttoRep).toBe(source.rep - reward)
 				expect(repaired.commitment + (await fixture.position(id)).commitment).toBe(source.commitment)
 				expect((await buyer.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(demand)
-				measurements.push({ owners: count, estimate, used })
+				measurements.push({ owners: count, estimate, used, funderCollection })
 			}
 			const small = measurements[0]
 			const large = measurements[1]

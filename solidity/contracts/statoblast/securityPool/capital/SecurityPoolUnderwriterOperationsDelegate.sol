@@ -67,11 +67,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
 		liquidationPrice = OraclePriceMath.liquidationPrice(price, uncertainty);
 		priceValidUntil = validUntil;
-		// Child reports can fund the fork auction before capital activation.
-		// Imported positions have no operating health history until imports seal.
-		if (!importing) {
-			commitmentIndex.recordObservation(price, demandRawCollateral, reporter, reporterBudgetAttoRep);
-		}
+		commitmentIndex.recordObservation(price, demandRawCollateral, reporter, reporterBudgetAttoRep);
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 

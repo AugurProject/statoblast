@@ -176,6 +176,7 @@ export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from '
 export {
 	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
 	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	SECURITY_POOL_REPORT_TAKEOVER_WITH_SHARE_BATCH_GAS,
 	buildSecurityPoolPriceTakeoverRequest,
 	securityPoolReportedPosition,
 	securityPoolReportedPrices,
