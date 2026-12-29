@@ -122,8 +122,8 @@ async function startupFailure(child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>, d
 	return { exitCode, output: `${await new Response(child.stdout).text()}${await new Response(child.stderr).text()}` }
 }
 
-function putJson(origin: string, endpoint: string, body: unknown) {
-	return fetch(`${origin}${endpoint}`, { body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin }, method: 'PUT' })
+async function putJson(origin: string, endpoint: string, body: unknown) {
+	return fetch(`${origin}${endpoint}`, { body: JSON.stringify(body), headers: await mutationHeaders(origin), method: 'PUT' })
 }
 
 test('keeps the dashboard available until initial chain and RPC settings are saved', async () => {
@@ -331,3 +331,8 @@ test('pins deployment bytecode to the observed block without scanning an undeplo
 	expect(summaries[0]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} Sepolia unknown: ProcessedMs=\d+/)
 	expect(summaries[0]).toContain('status=waiting')
 })
+
+async function mutationHeaders(origin: string) {
+	const state = await fetch(origin + '/api/state')
+	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
+}

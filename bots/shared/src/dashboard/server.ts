@@ -1,7 +1,7 @@
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { join } from 'node:path'
 import { buildDashboardScript, dashboardHealthResponse, sharedDashboardAssetResponse } from './assets.ts'
-import { dashboardAuthenticationChallenge, dashboardAuthorities, dashboardJson, dashboardRequestAuthorityIsAccepted, dashboardRequestIsAuthenticated, dashboardRequestIsSameOrigin, dashboardSecurityHeaders, validateDashboardAuthentication } from './security.ts'
+import { boundedDashboardJson, dashboardAuthenticationChallenge, dashboardAuthorities, dashboardJson, dashboardRequestAuthorityIsAccepted, dashboardRequestIsAuthenticated, dashboardRequestIsSameOrigin, dashboardSecurityHeaders, validateDashboardAuthentication } from './security.ts'
 
 /**
  * How the dashboard may be reached. A password-protected dashboard may bind to a network when it is either published only on
@@ -13,9 +13,11 @@ type BotDashboardRouteContext = {
 	/** Host authorities the server answers for; requests must pass these before any route runs. */
 	readonly acceptedAuthorities: ReadonlySet<string>
 	readonly url: URL
+	readonly mutationIsCurrent: () => boolean
 }
 
 export type BotDashboardServerOptions = {
+	readonly guardMutations?: boolean
 	/** Directory holding the bot's `index.html`, `styles.css`, `favicon.svg`, and `dashboard.ts` browser entrypoint. */
 	readonly directory: string
 	readonly exposure: DashboardExposure
@@ -77,6 +79,10 @@ export function startBotDashboardServer(options: BotDashboardServerOptions) {
 		reportUnhandledError(error)
 		return dashboardJson({ error: 'The dashboard request failed unexpectedly. Check protected bot logs for details.' }, 500)
 	}
+	// A fresh server incarnation invalidates all outstanding decisions. Consume the revision
+	// synchronously before dispatch, and never issue a usable one during a pending mutation.
+	let revision = crypto.randomUUID()
+	let pending = 0
 	const respond = async (request: Request) => {
 		if (!dashboardRequestAuthorityIsAccepted(request, acceptedAuthorities)) return dashboardJson({ error: 'Request authority is not accepted' }, 403)
 		const url = new URL(request.url)
@@ -93,7 +99,32 @@ export function startBotDashboardServer(options: BotDashboardServerOptions) {
 			const asset = await sharedDashboardAssetResponse(url.pathname, join(options.directory, 'favicon.svg'))
 			if (asset !== undefined) return asset
 		}
-		return (await options.route(request, { acceptedAuthorities, url })) ?? notFound()
+		const route = async (claimed = revision) => (await options.route(request, { acceptedAuthorities, url, mutationIsCurrent: () => claimed === revision })) ?? notFound()
+		if (!options.guardMutations) return route()
+		const mutation = (request.method === 'PUT' && url.pathname !== '/api/test-market-sources') || (request.method === 'POST' && url.pathname === '/api/executor-deployment')
+		const header = 'x-operator-revision'
+		if (!mutation) {
+			const observed = revision
+			const response = await route()
+			if (request.method === 'GET' && url.pathname === '/api/state' && pending === 0 && observed === revision) response.headers.set(header, observed)
+			return response
+		}
+		// A stale tab must still be able to stop execution. Parse the bounded body before
+		// consuming the revision so a delayed resume cannot cross a more recent pause.
+		const body = url.pathname === '/api/paused' ? await boundedDashboardJson(request.clone()).catch(() => undefined) : undefined
+		const pause = typeof body === 'object' && body !== null && 'paused' in body && body['paused'] === true
+		const current = pending === 0 && request.headers.get(header) === revision
+		if (!pause && !current) return dashboardJson({ error: 'Operator settings changed. Reload the dashboard and review the action again.' }, 409)
+		const claimed = crypto.randomUUID()
+		revision = claimed
+		pending++
+		try {
+			const response = await route(claimed)
+			if (current && pending === 1 && revision === claimed) response.headers.set(header, claimed)
+			return response
+		} finally {
+			pending--
+		}
 	}
 	const server = Bun.serve({
 		// Bun's development error page would answer a failure with stack and source detail and without the security headers.

@@ -1,10 +1,9 @@
 import type { DeploymentSettings } from '#config/deployment-settings'
 import { ensureExecutionHistoryWritable, recordOperation } from '#state/operator-state'
-import { savePositionJournalState } from '#state/position-store'
 import type { TransactionLog } from '@zoltar/bot-shared/ethereum'
 import { deploymentUpdateMustWait } from './deployment-transition.ts'
 import { applyQueuedExecutionSettings, applyQueuedSigner, resetReportScanState } from './operator-execution-state.ts'
-import { clearReportCaches, createOperatorWallet, resetReadClients, type OperatorContext, type OperatorRuntime } from './operator-runtime.ts'
+import { commitPositions, clearReportCaches, createOperatorWallet, resetReadClients, type OperatorContext, type OperatorRuntime } from './operator-runtime.ts'
 
 function applyQueuedSettingsWithScanReset(runtime: OperatorRuntime, context: OperatorContext) {
 	const appliedSettings = applyQueuedExecutionSettings(context.config, context.state, context.pending)
@@ -40,10 +39,7 @@ async function applyQueuedExecutionMode(runtime: OperatorRuntime, context: Opera
 	if (executionActivationPending) {
 		if (context.lockManager === undefined) throw new Error('Execution requires exclusive journal and signer lock management')
 		await ensureExecutionHistoryWritable(config.historyFile)
-		runtime.positionJournal = await savePositionJournalState(config.positionFile, { archived: runtime.positionJournal.archived, positions: runtime.positions }, config.network.chain.id)
-		runtime.positions = runtime.positionJournal.positions
-		state.positions = runtime.positions
-		state.positionArchive = runtime.positionJournal.archived
+		await commitPositions(runtime, context, positions => positions)
 		config.execute = true
 		state.paused = true
 		runtime.startupValidated = false
