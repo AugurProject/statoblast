@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { createPublicClient, getAddress, privateKeyToAccount, type Hex, type TransactionReceipt } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { waitForTrackedTransaction, type TrackedSubmission } from '#execution/transaction-tracker'
+import { trackedActivity, waitForTrackedTransaction, type TrackedSubmission } from '#execution/transaction-tracker'
 import type { TransactionActivity } from '#state/operator-state'
 
 const hash = `0x${'12'.repeat(32)}` as const
@@ -88,4 +88,15 @@ test('nets a known pre-gas profit against the receipt gas costs, and only the ga
 		['confirmed', hash, '0.000000000000042', undefined],
 		['confirmed', replacementHash, '0.000000000000042', undefined],
 	])
+})
+
+test('bounds the relay error text kept with a tracked transaction', () => {
+	const failedTargets = [
+		{ error: `RPC -32000: relay busy ${'='.repeat(20_000)}`, target: 'https://relay.example' },
+		{ error: 'fetch failed', rejected: false, target: 'https://other.example' },
+		{ error: undefined, target: 'https://silent.example' },
+	]
+	const tracked = trackedActivity({ ...submission(), failedTargets }, 'submission-failed').failedTargets
+	expect(tracked[0]).toEqual({ error: 'RPC -32000: relay busy …', target: 'https://relay.example' })
+	expect(tracked.slice(1)).toEqual(failedTargets.slice(1))
 })

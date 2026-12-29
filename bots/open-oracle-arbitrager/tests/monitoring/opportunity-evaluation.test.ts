@@ -12,6 +12,8 @@ import type { RiskLimits } from '#core/safety-controls'
 import { candidateRiskMismatch, evaluate, executionReadQuorum, type EvaluationConfiguration } from '#monitoring/opportunity-evaluation'
 import { executableVenueQuotes, quoteVenue } from '#monitoring/venue-quotes'
 import { inspectReport, type ReportInspectionConfiguration } from '#monitoring/report-inspection'
+import { publicOpportunity } from '#state/opportunity-snapshot'
+import { recordOperation, type OperationEntry } from '#state/operator-state'
 import type { Pool } from '#core/operator-types'
 import type { Configuration } from '#config/configuration'
 import { attoWethValue, valuationFromSqrtPrice, WETH_VALUATION } from '#core/collateral-valuation'
@@ -295,6 +297,33 @@ describe('report inspection over batched pool evaluations', () => {
 		} finally {
 			logged.mockRestore()
 		}
+	})
+
+	test('bounds the endpoint error behind a skipped report and publishes it without blocking', async () => {
+		const flood = 'rate limited '.concat('http://a '.repeat(40_000))
+		const client = createPublicClient({
+			chain: network.chain,
+			transport: custom({
+				request: async () => {
+					throw new Error(flood)
+				},
+			}),
+		})
+		const recorded: OperationEntry[] = []
+		const state = { operationLog: recorded }
+		const evaluated = await inspectReport(client, undefined, inspectionConfig, report, [pool], 100n, marketBlock.hash, blockTimestamp, 10n ** 9n, undefined, metadata, true, true, false, [policy], (message, reason, details) =>
+			recordOperation(state, { category: 'decision', details, level: 'info', message, reason, reportId: '7' }),
+		)
+		const opportunity = evaluated?.opportunity
+		if (opportunity?.decision !== 'skipped') throw new Error('Expected a skipped report')
+		expect(opportunity.reasonDetails).toContain('rate limited')
+		expect(opportunity.reasonDetails?.length).toBeLessThanOrEqual(4_000)
+		expect(state.operationLog[0]?.details?.length).toBeLessThanOrEqual(4_000)
+		const startedAt = performance.now()
+		// The raw text took seconds to check and was then published in full.
+		expect(publicOpportunity({ ...opportunity, reasonDetails: flood })).toMatchObject({ reason: opportunity.reason, reasonDetails: undefined })
+		expect(publicOpportunity(opportunity)).toMatchObject({ reasonDetails: undefined })
+		expect(performance.now() - startedAt).toBeLessThan(250)
 	})
 
 	test('names the spot/TWAP limit when it removes every pool before quoting', async () => {
