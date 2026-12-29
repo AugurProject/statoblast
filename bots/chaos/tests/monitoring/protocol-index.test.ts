@@ -4,7 +4,7 @@ import { ChaosProtocolIndexReorgError } from '../../src/monitoring/protocol-inde
 import { describe, expect, test } from 'bun:test'
 import { bytesToHex, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
-import { encodeAbiParameters, keccak256, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, keccak256, RpcError, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
 import { escalationDepositId } from '../../src/operations/carry-types.ts'
 import { deriveChildUniverseId } from '../support/universe.ts'
 import { OPEN_ORACLE_SETTLEMENT_STEP_GAS_LIMIT, trustedOpenOracleReportPredicate, updateProtocolIndex, type ChaosProtocolIndex } from '../../src/monitoring/protocol-index.ts'
@@ -263,6 +263,8 @@ describe('durable protocol index', () => {
 		const resumed = await updateProtocolIndexWithQuorum({ ...context, maxBlockSpan: 10n, previous: partial.index }, [archive, prunedReader], 2)
 		expect(resumed.index.availableStartBlock).toBe('60')
 		expect(resumed.toBlock).toBe('100')
+		const refusing = { endpoint: 'refusing', client: eventIndexClient([], [], undefined, undefined, () => new RpcError('project disabled', { code: -32001 })) }
+		expect((await updateProtocolIndexWithQuorum(context, [refusing, ...readers], 2)).index.availableStartBlock).toBe('60')
 	})
 
 	test('continues to reject disagreements between providers serving the same suffix', async () => {

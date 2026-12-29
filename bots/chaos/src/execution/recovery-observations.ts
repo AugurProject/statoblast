@@ -38,7 +38,7 @@ export async function availableHeads(environment: ExecutionEnvironment, intent: 
 			rpcUrl,
 		})),
 	)
-	const heads = availableSettledValues(settled)
+	const heads = availableSettledValues(settled, { requirement: connectivity.rpcQuorum, endpointOf: observation => observation.endpoint })
 	if (heads.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError(`Transaction ${intent.hash} recovery does not satisfy the configured RPC quorum requirement`)
 	}
@@ -72,25 +72,25 @@ export function assertIntentIdentity(environment: ExecutionEnvironment, intent: 
 export async function exactIntentIsVisible(environment: ExecutionEnvironment, intent: PendingTransactionIntent) {
 	const connectivity = requiredConnectivity(environment.settings)
 	const settled = await Promise.allSettled(
-		executionReadClients(environment).map(async ({ client }) => {
+		executionReadClients(environment).map(async ({ client, endpoint }) => {
 			try {
 				const transaction = await client.getTransaction({ hash: intent.hash })
 				assertRequestedTransactionHash(transaction.hash, intent.hash, 'Pending intent lookup')
 				if (!transactionMatchesIntent(transaction, intent)) {
 					throw new Error(`Transaction ${intent.hash} does not match the persisted intent semantics`)
 				}
-				return true
+				return { endpoint, visible: true }
 			} catch (error) {
 				if (error instanceof Error && (error.name === 'TransactionNotFoundError' || error.message.toLowerCase().includes('could not be found'))) {
-					return false
+					return { endpoint, visible: false }
 				}
 				throw error
 			}
 		}),
 	)
-	const observations = availableSettledValues(settled)
+	const observations = availableSettledValues(settled, { requirement: connectivity.rpcQuorum, endpointOf: observation => observation.endpoint })
 	if (observations.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError(`Transaction ${intent.hash} visibility does not satisfy the configured RPC quorum requirement`)
 	}
-	return observations.filter(Boolean).length >= connectivity.rpcQuorum
+	return observations.filter(observation => observation.visible).length >= connectivity.rpcQuorum
 }

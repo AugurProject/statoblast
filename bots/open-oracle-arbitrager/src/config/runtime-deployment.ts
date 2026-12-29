@@ -124,7 +124,7 @@ async function inspectCanonicalDeployments(clients: readonly ReadClient[], confi
 	if (!config.execute) return (await observe(primary, 0)).value
 	const requirement = config.rpcQuorum
 	const settled = await Promise.allSettled(clients.map(observe))
-	const available = availableSettledValues(settled)
+	const available = availableSettledValues(settled, { requirement, endpointOf: observation => observation.endpoint })
 	const verified = available.filter(observation => canonicalDeploymentFailure(observation.value) === undefined)
 	if (verified.length >= requirement) return quorumValue('Canonical deployments', verified, requirement)
 	const incomplete = available.find(observation => canonicalDeploymentFailure(observation.value) !== undefined)
@@ -152,7 +152,7 @@ export async function verifyCanonicalExecutorDeployed(clients: readonly ReadClie
 			}
 		}),
 	)
-	const available = availableSettledValues(settled)
+	const available = availableSettledValues(settled, { requirement, endpointOf: observation => observation.endpoint })
 	if (available.length < requirement) {
 		const failures = settled.flatMap(result => (result.status === 'rejected' ? [errorMessage(result.reason)] : []))
 		throw new ConnectivityDegradedError(`Executor deployment verification requires at least ${rpcQuorumDescription(requirement)}${failures.length === 0 ? '' : `; ${failures.join('; ')}`}`)
