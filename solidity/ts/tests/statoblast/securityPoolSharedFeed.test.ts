@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, getAddress, zeroAddress, createPublicClient, custom, keccak256, encodeAbiParameters, parseAbiParameters, toHex } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, getAddress, zeroAddress, createPublicClient, custom, keccak256, encodeAbiParameters, encodeFunctionData, parseAbiParameters, toHex } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
@@ -17,6 +17,7 @@ import {
 	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { sendInSharedBlocks, type SetupTransaction } from '../../testSupport/simulator/utils/sharedBlocks'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { fundCoordinatorInitialReport, getOpenOracleReportMeta, getOpenOracleReportStatus, getPendingReportId, getRequestPriceCostAttoEth, loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
@@ -546,7 +547,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await approveToken(root, collateral, fixture.underwriterLedger)
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'beginForkImport' }))
 		let backing = 0n
-		let positionSetupGas = 0n
+		const imports: SetupTransaction[] = []
 		for (let i = 0; i < 768; i++) {
 			const rep = 2n * (unit + BigInt(i))
 			const holder =
@@ -558,14 +559,15 @@ describe('Statoblast: central capital shared price feed', () => {
 								.padStart(40, '0')}`,
 						)
 			const position = { rep, commitment: unit, targetCommitment: 0n, reductionOrder: i % 3 === 0 ? 0n : BigInt(i) }
-			const hash = await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'importChoice', args: [holder, position, 10_000n] }))
-			positionSetupGas += (await root.waitForTransactionReceipt({ hash })).gasUsed
+			imports.push({ from: fixture.securityPool, to: fixture.underwriterLedger, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [holder, position, 10_000n] }) })
 			backing += rep
 		}
+		const positionSetupGas = await sendInSharedBlocks(mock, imports)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [fixture.underwriterLedger, backing] }))
-		const claimLedgerAuthority = createWriteClient(mock, BigInt(settlement))
 		await mock.impersonateAccount(settlement)
 		await mock.setBalance(settlement, unit)
+		const fundedQuestions: SetupTransaction[] = []
+		const claims: SetupTransaction[] = []
 		for (let i = 0; i < 128; i++) {
 			const pool = getAddress(
 				`0x${BigInt(100_000 + i)
@@ -573,16 +575,19 @@ describe('Statoblast: central capital shared price feed', () => {
 					.padStart(40, '0')}`,
 			)
 			const questionId = 1n << BigInt(i * 2)
-			await writeContractAndWait(root, () => root.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'registerQuestion', args: [pool, universe, questionId] }))
-			// Services funds custody before minting; the authority mirrors that order here.
-			await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [settlement, unit] }))
-			await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }))
-			if (i % 3 === 0) {
-				await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'scheduleFinality', args: [collateralStateId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
-			} else {
-				await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'replaceFeeStream', args: [collateralStateId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }))
-			}
+			fundedQuestions.push({ from: fixture.securityPool, to: settlement, data: encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'registerQuestion', args: [pool, universe, questionId] }) })
+			fundedQuestions.push({ from: fixture.securityPool, to: collateral, data: encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'transfer', args: [settlement, unit] }) })
+			claims.push({ from: settlement, to: claimLedger, data: encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }) })
+			const end = now + 500n + (1n << BigInt(i % 47))
+			const schedule =
+				i % 3 === 0
+					? encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'scheduleFinality', args: [collateralStateId, questionId, end, now, 0n] })
+					: encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'replaceFeeStream', args: [collateralStateId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, end, now] })
+			claims.push({ from: settlement, to: claimLedger, data: schedule })
 		}
+		// Services funds custody before minting; the authority mirrors that order here.
+		await sendInSharedBlocks(mock, fundedQuestions)
+		await sendInSharedBlocks(mock, claims)
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'finishForkImport', args: [128n * unit] }))
 		const validUntil = Number((await owner.getBlock()).timestamp + 1_000n)
 		// Leave an older whole-tree observation above newer partial-range stamps.

@@ -6,6 +6,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { getUiAppPaths } from './appPaths.mts'
 import {
+	computeExecutedWorkerKeyFromMetafile,
 	computeSimulationSnapshotKeyFromMetafile,
 	generateSimulationSnapshots,
 	getSimulationSnapshotScenarios,
@@ -83,6 +84,25 @@ describe('simulation snapshots', () => {
 		expect(await computeSimulationSnapshotKeyFromMetafile({ inputs }, root, root)).not.toBe(sourceChanged)
 		await fs.rm(path.join(root, 'bun.lock'))
 		await expect(computeSimulationSnapshotKeyFromMetafile({ inputs }, root, root)).rejects.toThrow('bun.lock is missing')
+	})
+
+	test('keys executed workers by compiled output, so stale output never shares a key with its rebuild', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'executed-worker-key-'))
+		temporaryDirectories.push(root)
+		await fs.mkdir(path.join(root, 'ui/coreShared/ts'), { recursive: true })
+		await fs.mkdir(path.join(root, 'ui/coreShared/js'), { recursive: true })
+		await fs.writeFile(path.join(root, 'ui/coreShared/ts/seed.ts'), 'export const seed = 1')
+		await fs.writeFile(path.join(root, 'ui/coreShared/js/seed.js'), 'export const seed = 1')
+		await fs.writeFile(path.join(root, 'bun.lock'), 'lock')
+		const metafile = { inputs: { 'node:events': {}, 'node_modules/viem/index.js': {}, 'ui/coreShared/js/seed.js': {} } }
+		const key = await computeExecutedWorkerKeyFromMetafile(metafile, root, root)
+		await fs.writeFile(path.join(root, 'ui/coreShared/ts/seed.ts'), 'export const seed = 2')
+		expect(await computeExecutedWorkerKeyFromMetafile(metafile, root, root)).toBe(key)
+		await fs.writeFile(path.join(root, 'ui/coreShared/js/seed.js'), 'export const seed = 2')
+		const rebuilt = await computeExecutedWorkerKeyFromMetafile(metafile, root, root)
+		expect(rebuilt).not.toBe(key)
+		await fs.writeFile(path.join(root, 'bun.lock'), 'lock2')
+		expect(await computeExecutedWorkerKeyFromMetafile(metafile, root, root)).not.toBe(rebuilt)
 	})
 
 	test('reports absent, stale and current snapshots and prunes the stale ones', async () => {

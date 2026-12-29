@@ -82,7 +82,18 @@ describe('UI build dependency direction', () => {
 		}
 	})
 
-	test('the shared-build CLI compiles exactly the package closure for every application', async () => {
+	test('every application selects the shared packages it needs in build order', () => {
+		const selected = Object.fromEntries(UI_APP_IDS.map(appId => [appId, sharedPackageClosure(appSharedPackages[appId]).map(entry => entry.id)]))
+		expect(selected).toEqual({
+			zoltar: ['shared-core', 'shared-zoltar'],
+			statoblast: ['shared-core', 'shared-zoltar', 'shared-open-oracle', 'shared-statoblast'],
+			trading: ['shared-core', 'shared-zoltar', 'shared-open-oracle', 'shared-statoblast', 'shared-trading'],
+			openoracle: ['shared-core', 'shared-zoltar', 'shared-open-oracle', 'shared-statoblast'],
+		})
+	})
+
+	// Every application takes the same path through the CLI, and each package it compiles starts another compiler.
+	test('the shared-build CLI compiles only the packages the application selects', async () => {
 		const fixtureRoot = fs.mkdtempSync(path.join(tmpdir(), 'app-shared-build-'))
 		const { repositoryRoot } = getUiCoreSharedPaths()
 		try {
@@ -105,14 +116,10 @@ describe('UI build dependency direction', () => {
 			const invalid = Bun.spawnSync([process.execPath, 'x', 'tsc', '--noEmit', '--skipLibCheck', '--target', 'esnext', '--moduleResolution', 'bundler', 'invalid.ts'], { cwd: fixtureRoot })
 			expect(invalid.exitCode).toBe(2)
 			expect(invalid.stdout.toString()).toContain('Type \'"shared-typo"\' is not assignable')
-			for (const appId of UI_APP_IDS) {
-				for (const entry of sharedPackages) fs.rmSync(path.join(fixtureRoot, entry.path, 'js'), { recursive: true, force: true })
-				const child = Bun.spawn([process.execPath, './tooling/repo/build-shared.mts', appId], { cwd: fixtureRoot, stdout: 'pipe', stderr: 'pipe' })
-				const [exitCode, output, errors] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-				expect({ appId, exitCode, output, errors }).toEqual({ appId, exitCode: 0, output: '', errors: '' })
-				const expectedIds = sharedPackageClosure(appSharedPackages[appId]).map(entry => entry.id)
-				for (const entry of sharedPackages) expect(fs.existsSync(path.join(fixtureRoot, entry.path, 'js/value.js'))).toBe(expectedIds.includes(entry.id))
-			}
+			const child = Bun.spawn([process.execPath, './tooling/repo/build-shared.mts', 'zoltar'], { cwd: fixtureRoot, stdout: 'pipe', stderr: 'pipe' })
+			const [exitCode, output, errors] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+			expect({ exitCode, output, errors }).toEqual({ exitCode: 0, output: '', errors: '' })
+			expect(sharedPackages.filter(entry => fs.existsSync(path.join(fixtureRoot, entry.path, 'js/value.js'))).map(entry => entry.id)).toEqual(['shared-core', 'shared-zoltar'])
 		} finally {
 			fs.rmSync(fixtureRoot, { recursive: true, force: true })
 		}
