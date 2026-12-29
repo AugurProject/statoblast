@@ -248,27 +248,20 @@ test.each(['gas', 'simulation'])('a batch declined during %s preflight leaves si
 	expect(state.pendingTransactions).toHaveLength(0)
 })
 
-test('mixed reduction batches require an existing active receiver, while a queued receiver accepts only its own batch', () => {
+test('a new or active receiver takes over queued targets, and a queued receiver takes over none', () => {
 	const { observation, snapshot, plan } = fixture()
-	const [first, second] = observation.positions
-	if (first === undefined || second === undefined) throw new Error('Missing fixture')
-	first.batch = 1n
-	second.batch = 2n
-	first.targetCommitment = second.targetCommitment = 10n * unit
-	// A new receiver would join a queue on the first leg. Keep both out.
-	expect(plan()).toBeUndefined()
-	const receiver = { id: 3n, owner: snapshot.owner, batch: 0n, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: 100n * unit, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
+	for (const position of observation.positions) Object.assign(position, { queued: true, targetCommitment: 10n * unit })
+	expect(plan()?.legs).toHaveLength(2)
+	const receiver = { id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: 100n * unit, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }
 	snapshot.ownerAccount.positionId = receiver.id
 	snapshot.ownerAccount.freeAttoRep = 0n
 	snapshot.ownerCommitmentRawCollateral = receiver.commitment
 	snapshot.positions = [receiver]
 	snapshot.totalCommitmentRawCollateral += receiver.commitment
 	snapshot.demandRawCollateral += receiver.commitment
-	expect(plan()?.legs.map(leg => leg.expectedSourceBatch)).toEqual([1n, 2n])
-	receiver.batch = 1n
+	expect(plan()?.legs).toHaveLength(2)
+	receiver.queued = true
 	expect(plan()).toBeUndefined()
-	second.batch = 1n
-	expect(plan()?.legs.map(leg => leg.expectedSourceBatch)).toEqual([1n, 1n])
 })
 
 /** After the shock a two-minimum position backs 1.5. A whole repair takes
@@ -281,7 +274,7 @@ function smallPositions() {
 	snapshot.ownerAccount.freeAttoRep = 0n
 	snapshot.ownerCommitmentRawCollateral = unit
 	snapshot.ownerPrincipalAttoRep = (45n * unit) / 10n
-	snapshot.positions = [{ id: 3n, owner: snapshot.owner, batch: 0n, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: snapshot.ownerPrincipalAttoRep, releasedRep: 0n, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
+	snapshot.positions = [{ id: 3n, owner: snapshot.owner, queued: false, rep: snapshot.ownerPrincipalAttoRep, commitment: unit, maxHealthyPrice: snapshot.ownerPrincipalAttoRep, feesRawCollateral: 0n, liquidationStarted: 0n, targetCommitment: 0n, reductionPreview: undefined }]
 	snapshot.totalCommitmentRawCollateral = 5n * unit
 	snapshot.healthyCommitmentRawCollateral = 4n * unit
 	snapshot.demandRawCollateral = (46n * unit) / 10n
@@ -408,8 +401,24 @@ test('a single restorative fill must still restore through the inclusion window 
 	})
 })
 
+/** The same positions seen by a keeper whose REP is still free, so it earns no fees yet. */
+function newReceiver() {
+	const state = smallPositions()
+	const { snapshot } = state
+	snapshot.ownerAccount.positionId = 0n
+	snapshot.ownerAccount.freeAttoRep = snapshot.ownerPrincipalAttoRep
+	snapshot.ownerCommitmentRawCollateral = 0n
+	snapshot.positions = []
+	snapshot.totalCommitmentRawCollateral -= unit
+	snapshot.healthyCommitmentRawCollateral -= unit
+	snapshot.demandRawCollateral -= unit
+	return state
+}
+/** A full repair replaces the 1.5 units the source backed with the transferred commitment. */
+const backingAfter = (snapshot: { healthyCommitmentRawCollateral: bigint }, commitment: bigint) => snapshot.healthyCommitmentRawCollateral - (15n * unit) / 10n + commitment
+
 test('a configured rate cannot justify a takeover without scheduled holding fees', () => {
-	const { snapshot, observation, settings } = smallPositions()
+	const { snapshot, observation, settings } = newReceiver()
 	const target = observation.positions[0]
 	if (!target) throw new Error('Missing target')
 	snapshot.economics.annualFeeBps = 100n
@@ -423,47 +432,38 @@ test('a configured rate cannot justify a takeover without scheduled holding fees
 	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: 0n }
 	expect(quote()).toBeUndefined()
 	observation.holdingFees.projection.scheduledRawCollateral = snapshot.demandRawCollateral / 200n
-	expect(quote()?.netRewardAttoEth).toBe(base.netRewardAttoEth + base.commitment / 200n)
+	expect(quote()?.netRewardAttoEth).toBe(base.netRewardAttoEth + ((snapshot.demandRawCollateral / 200n) * base.commitment) / backingAfter(snapshot, base.commitment))
 	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 3600
 	expect(quote()).toBeUndefined()
 })
 
-test('single projected fees use the backed share after repair, including the uncovered demand burn', () => {
-	const { snapshot, observation, settings } = smallPositions()
+test('a new receiver projects its share of every fee, understated by the backing of partly backed positions', () => {
+	const { snapshot, observation, settings } = newReceiver()
 	const target = observation.positions[0]
 	if (!target) throw new Error('Missing target')
 	snapshot.economics.annualFeeBps = 100n
 	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
-	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: snapshot.demandRawCollateral / 100n }
+	const scheduled = snapshot.demandRawCollateral / 100n
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: scheduled }
 	const before = quote()
 	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
 	const after = quote()
 	if (!before || !after) throw new Error('Missing single plan')
-	// Demand still exceeds backing. One backed unit earns the full 1% annual rate.
-	expect(after.netRewardAttoEth - before.netRewardAttoEth).toBe(after.commitment / 100n)
+	expect(after.netRewardAttoEth - before.netRewardAttoEth).toBe((scheduled * after.commitment) / backingAfter(snapshot, after.commitment))
 })
 
-test('a minimum-sized repair that leaves excess backing discounts dilution of existing income', () => {
+test('a receiver that already has commitment projects no extra income', () => {
 	const { snapshot, observation, settings } = smallPositions()
 	const target = observation.positions[0]
 	if (!target) throw new Error('Missing target')
-	const other = observation.positions[1]
-	if (!other) throw new Error('Missing second position')
-	other.rep = 2n * unit
-	target.rep = (8n * unit) / 10n
-	target.liquidationTerms = [unit, unit, (11n * unit) / 10n]
-	snapshot.healthyCommitmentRawCollateral = (38n * unit) / 10n
-	snapshot.demandRawCollateral = (39n * unit) / 10n
 	snapshot.economics.annualFeeBps = 100n
-	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
 	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: snapshot.demandRawCollateral / 100n }
+	const quote = () => securityPoolTakeoverPlan(observation, target, settings, snapshot.ownerPrincipalAttoRep, true).plan
 	const before = quote()
 	settings.securityPoolPolicy.takeoverIncomeHorizonSeconds = 31_536_000
-	const after = quote()
-	if (!before || !after) throw new Error('Missing minimum-sized repair')
-	expect(after.commitment).toBe(unit)
-	// The keeper earned 0.01 before. Afterwards it earns half of 0.039.
-	expect(after.netRewardAttoEth - before.netRewardAttoEth).toBe((95n * unit) / 10_000n)
+	// The keeper is the only fully backed position and already earns every fee.
+	expect(before).toBeDefined()
+	expect(quote()?.netRewardAttoEth).toBe(before?.netRewardAttoEth)
 })
 
 test('batch preflight rechecks the original restorative amount as rewards vest, without sliding its sizing window', async () => {

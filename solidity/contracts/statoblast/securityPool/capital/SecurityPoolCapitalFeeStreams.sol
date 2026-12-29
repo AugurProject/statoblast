@@ -80,17 +80,15 @@ contract SecurityPoolCapitalFeeStreams is SecurityPoolCapitalModule {
 		schedule.accountedIntegral += amountRawCollateral * releasedThrough;
 	}
 
-	/// @notice Return income both schedules earned since the previous checkpoint.
-	function release(uint48 until) public onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
-		require(until <= block.timestamp, 'Future fee checkpoint');
-		amountRawCollateral = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
-		releasedThrough = until;
+	/// @notice Checkpoint old eligibility before the authority changes it. Returns
+	/// all income both schedules earned since the previous checkpoint for the authority to credit.
+	function checkpoint() external onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
+		if (block.timestamp > releasedThrough) return _releaseThrough(CheckedCast.toUint48(block.timestamp));
 	}
 
-	/// @notice Checkpoint old eligibility before the authority changes it. Returns
-	/// all income earned since the previous checkpoint for the authority to credit.
-	function checkpoint() external onlyUnderwriterLedger returns (uint256 amountRawCollateral) {
-		if (block.timestamp > releasedThrough) return release(CheckedCast.toUint48(block.timestamp));
+	function _releaseThrough(uint48 until) internal returns (uint256 amountRawCollateral) {
+		amountRawCollateral = _release(PURCHASE_FEES, until) + _release(RESOLUTION_FEES, until);
+		releasedThrough = until;
 	}
 
 	/// @dev Future quote times are permitted. They do not release any assets.
