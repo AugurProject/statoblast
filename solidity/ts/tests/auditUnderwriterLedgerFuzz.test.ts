@@ -1,7 +1,7 @@
 import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
-import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
 import { createRandom, randomAmount, type Random } from './auditFuzzRandom'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -1512,7 +1512,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const failures: string[] = []
 		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots. The last four collect leftover REP
 		// in a takeover, a fork export, a claim after a fork, and a withdrawal.
-		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153, 6222, 6122, 6108, 6103])
+		const seeds = auditFuzzSeeds(fuzzDefault([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153, 6222, 6122, 6108, 6103], [1, 33, 89, 1536, 3692, 5153, 6222, 6122, 6108, 6103]))
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

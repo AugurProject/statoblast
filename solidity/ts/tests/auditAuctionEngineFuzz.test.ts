@@ -12,6 +12,7 @@ import {
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
 	test_statoblast_RepairAuctionTestHarness_RepairAuctionTestHarness as harnessArtifact,
 } from '../types/contractArtifact'
+import { fuzzDefault } from './auditFuzzBudget'
 
 // Randomized and exhaustive-small differential test of the repair auction's uniform-price bid book
 // against an independent brute-force model (sections A and B of the audit brief). Real auction clones
@@ -19,7 +20,7 @@ import {
 // coordinator, so every configuration has exact shortfalls, inventories, minimum asks and REP grids.
 // Long run: AUDIT_FUZZ_SECONDS=30 (random test budget; the exhaustive test stops after 2.5x that) AUDIT_FUZZ_DEPTH=3 (enumeration depth) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditAuctionEngineFuzz.test.ts
 
-const SECONDS = Number(process.env['AUDIT_FUZZ_SECONDS'] ?? '3')
+const SECONDS = Number(process.env['AUDIT_FUZZ_SECONDS'] ?? fuzzDefault('3', '1'))
 const DEPTH = Number(process.env['AUDIT_FUZZ_DEPTH'] ?? '2')
 let seed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
 const random = () => {

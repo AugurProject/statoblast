@@ -395,7 +395,9 @@ ${command}`,
 			const job = requireRecord(jobs[jobName], jobName)
 			expect(requireRecord(job, jobName)['needs']).toContain('timing-history-input')
 			const steps = workflowSteps(job)
-			expect(steps.some(step => usesAction(step, 'actions/cache/restore'))).toBe(false)
+			// A shard that restored its own timing history could split the files differently from the others.
+			const restoredPaths = steps.filter(step => usesAction(step, 'actions/cache/restore')).map(step => String(requireRecord(step['with'], 'cache restore inputs')['path']))
+			expect(restoredPaths.filter(path => path !== 'node_modules/.cache/zoltar-seeded-scenarios')).toEqual([])
 			const download = steps.find(step => usesAction(step, 'actions/download-artifact') && String(requireRecord(step['with'], `${jobName} timing input`)['name']).includes('test-timing-history-input'))
 			expect(requireRecord(download?.['with'], `${jobName} timing input`)).toMatchObject({ path: '.ci' })
 		}

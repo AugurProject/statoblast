@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 
+import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
 import { getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -690,6 +691,72 @@ void describe('OpenOracleSection', () => {
 		} finally {
 			await browse.cleanup()
 		}
+	})
+
+	void test('keeps the confirmed report accessible and alerts after two missing downloads', async () => {
+		await withFakeClock(async ({ advance }) => {
+			const loadBrowseReports = mock(async () => createReportPage(0, 8n, [createReportSummary(8n)]))
+			const browse = await renderBrowseSection({ activeView: 'create', loadBrowseReports, openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' } })
+			try {
+				const alerts: unknown[] = []
+				window.addEventListener('zoltar:flow-alert', event => {
+					if (event instanceof CustomEvent) alerts.push(event.detail)
+				})
+				await advance(0)
+				expect(browse.container.textContent).toContain('missing from your downloaded reports')
+				expect(browse.container.textContent).toContain('Open report #9')
+				expect(alerts).toEqual([])
+				await advance(5000)
+				expect(loadBrowseReports).toHaveBeenCalledTimes(2)
+				expect(alerts).toEqual(['created_oracle_report_missing'])
+			} finally {
+				await browse.cleanup()
+			}
+		})
+	})
+
+	void test('a stalled report download alerts at one minute without losing the receipt', async () => {
+		await withFakeClock(async ({ advance }) => {
+			const browse = await renderBrowseSection({ activeView: 'create', loadBrowseReports: async () => await new Promise<never>(() => {}), openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' } })
+			try {
+				const alert = mock(() => undefined)
+				window.addEventListener('zoltar:flow-alert', alert)
+				await advance(59999)
+				expect(alert).not.toHaveBeenCalled()
+				await advance(1)
+				expect(alert).toHaveBeenCalledTimes(1)
+				expect(browse.container.textContent).toContain('missing from your downloaded reports')
+				expect(browse.container.textContent).toContain('Open report #9')
+			} finally {
+				await browse.cleanup()
+			}
+		})
+	})
+
+	void test('a rejected page clears its warning if the retry downloads the confirmed ID', async () => {
+		await withFakeClock(async ({ advance }) => {
+			let calls = 0
+			const browse = await renderBrowseSection({
+				activeView: 'create',
+				loadBrowseReports: async () => {
+					if (++calls === 1) throw new Error('Offline')
+					return createReportPage(0, 9n, [createReportSummary(9n)])
+				},
+				openOracleResult: { action: 'createReportInstance', reportId: 9n, hash: '0x1234000000000000000000000000000000000000000000000000000000000000' },
+			})
+			try {
+				const alert = mock(() => undefined)
+				window.addEventListener('zoltar:flow-alert', alert)
+				await advance(0)
+				expect(browse.container.textContent).toContain('missing from your downloaded reports')
+				await advance(5000)
+				await advance(60000)
+				expect(browse.container.textContent).not.toContain('missing from your downloaded reports')
+				expect(alert).not.toHaveBeenCalled()
+			} finally {
+				await browse.cleanup()
+			}
+		})
 	})
 
 	void test('adds a newly created report to the downloaded reports without favoriting it', async () => {

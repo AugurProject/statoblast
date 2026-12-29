@@ -53,6 +53,7 @@ export const marketsCopy = {
 	loadingMarkets: 'Loading markets…',
 	noMarketsInUniverse: 'No markets in this universe yet',
 	noMarketsInUniverseDetail: 'Create one from a registered question, or paste a question ledger address above.',
+	confirmedPairMissing: 'A previously confirmed market is missing from this update. Retry to refresh the list.',
 	registryFailedLead: 'Market discovery failed',
 	pageRange: (first: bigint, last: bigint, total: bigint) => `Markets ${first.toString()}–${last.toString()} of ${total.toString()}`,
 	questionDescription: 'Question description',

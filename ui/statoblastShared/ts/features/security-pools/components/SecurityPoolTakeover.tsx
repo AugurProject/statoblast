@@ -1,3 +1,5 @@
+import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
+import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -347,6 +349,20 @@ export function SecurityPoolTakeover({
 		await actions.runSecurityPoolAction('takeOverSecurityPoolPosition', copy.takeOver, () => ({ ...buildSecurityPoolCapitalTakeOverWithBoundsRequest(selectedTakeover.leg), ...selectedTakeover.review }))
 	}
 	const duration = displayedSnapshot?.liquidationDuration
+	const missingTiming = useRef<{ key: string; snapshot: typeof snapshot; alerted: boolean } | undefined>(undefined)
+	useEffect(() => {
+		if (snapshot === undefined || fresh === undefined) return
+		if (!distressed || duration !== undefined) {
+			missingTiming.current = undefined
+			return
+		}
+		const key = `${snapshot.chainId}:${snapshot.commitmentIndex}:${snapshot.universeId}:${id}:${fresh.started}`
+		if (missingTiming.current?.key !== key) missingTiming.current = { key, snapshot, alerted: false }
+		else if (missingTiming.current.snapshot !== snapshot && !missingTiming.current.alerted) {
+			missingTiming.current.alerted = true
+			emitFlowAlert('liquidation_timing_unavailable')
+		}
+	}, [snapshot, fresh, distressed, duration, id])
 	const liveElapsed = preview === undefined ? undefined : preview.elapsed + elapsedSinceRead
 	const now = displayedSnapshot === undefined ? undefined : displayedSnapshot.timestamp + elapsedSinceRead
 	const fullRewardAt = displayedSnapshot === undefined || preview === undefined || duration === undefined || displayedSnapshot.timestamp < preview.elapsed ? undefined : displayedSnapshot.timestamp - preview.elapsed + duration
@@ -440,7 +456,7 @@ export function SecurityPoolTakeover({
 			{distressed && preview !== undefined && (
 				<div className='statoblast-liquidation-reward'>
 					<strong>{copy.takeoverReward}</strong>
-					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration), String(Number(securityPoolReporterFeeBps) / 100))}</p>}
+					{duration === undefined ? <UserMessage tone='warning' announcement='polite' detail={copy.timingUnavailable} /> : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration), String(Number(securityPoolReporterFeeBps) / 100))}</p>}
 					<div className='statoblast-liquidation-timeline'>
 						<div>
 							<span>{copy.startedPoint}</span>
@@ -452,7 +468,7 @@ export function SecurityPoolTakeover({
 						</div>
 						<div>
 							<span>{copy.fullRewardPoint}</span>
-							{fullRewardAt === undefined ? undefined : <LiquidationTime timestamp={fullRewardAt} />}
+							{fullRewardAt === undefined ? common.metricUnavailablePlaceholder : <LiquidationTime timestamp={fullRewardAt} />}
 						</div>
 					</div>
 					{rewardProgress === undefined ? undefined : <progress aria-label={copy.takeoverReward} max={1} value={rewardProgress} />}
