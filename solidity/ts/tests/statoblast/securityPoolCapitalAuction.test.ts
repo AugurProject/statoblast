@@ -907,8 +907,14 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 			// Lots never join a position the bidder already had.
 			expect(await owner(first.account.address)).toMatchObject(existingPosition ? { positionId } : { freeAttoRep: 0n })
 			expect((await isolated(1n)) !== 0n).toBe(existingPosition)
-			await withdraw(second, FREE)
-			expect(await wallet(second)).toBe(FREE)
+			await withdraw(second, REP)
+			expect(await wallet(second)).toBe(REP)
+			// After recovery the bidder protects the joined lots by setting its commitment again; its repeat claim changes nothing.
+			await setPrice(ATTO_ETH_PER_ETH)
+			await claimAs(second, [2n])
+			expect(await freeRep(second)).toBe(FREE - REP)
+			await setCommitment(second, LOT)
+			expect(await freeRep(second)).toBe(0n)
 		})
 
 		test('#2027 stays fixed: the bidder’s own claim protects its lots with the free REP', async () => {
