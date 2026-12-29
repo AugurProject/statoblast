@@ -136,7 +136,7 @@ describe('manual takeover against native security pool contracts', () => {
 		const snapshot = { ...(await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })), collateral: { symbol: 'WETH', decimals: 18 } }
 		const source = (await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: owner.account.address, securityPool: fixture.securityPool })).positions[0]
 		if (source === undefined) throw new Error('Missing distressed position')
-		expect(source.batch).not.toBe(0n)
+		expect(source.queued).toBe(true)
 		installActiveEnvironmentForTesting({ ...createFakeBackend({ accountAddress: keeper.account.address }), createReadClient: () => keeper })
 		let submitted = false
 		let failure: unknown
@@ -183,6 +183,6 @@ describe('manual takeover against native security pool contracts', () => {
 		const acquired = await loadSecurityPoolCapitalSnapshot({ client: keeper, owner: keeper.account.address, securityPool: fixture.securityPool })
 		expect(acquired.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 		expect(acquired.ownerPrincipalAttoRep).toBeGreaterThan(snapshot.ownerPrincipalAttoRep)
-		expect(acquired.positions[0]?.batch).toBe(0n)
+		expect(acquired.positions[0]?.queued).toBe(false)
 	}, 300_000)
 })

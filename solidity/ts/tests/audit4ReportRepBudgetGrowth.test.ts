@@ -11,11 +11,10 @@ import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 // At 1 REP/ETH, pledged REP rather than collateral exposure sets the minimum report size.
 const candidatePrice = unit
 
-// #1822: REP-side sibling of #1341. A capital deposit raises pledged REP without an
-// oracle check, and settlement rechecks the REP budget against live pledged REP. The
-// short report is rejected, but its bounded operations still run against a fresh
-// accepted price instead of being voided.
-describe('audit4: a live REP-budget shortfall rejects a report without voiding its operations', () => {
+// #1822: a capital deposit raises pledged REP without an oracle check, and settlement rechecks
+// the REP budget against live pledged REP. A short report is rejected and runs none of its
+// operations, so a sponsor funds above the minimum to keep a small deposit from voiding them.
+describe('audit4: a live REP-budget shortfall rejects a report and its operations', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 
@@ -63,7 +62,7 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		return { rejections, attempts }
 	}
 
-	test('#1822 a 1 attoREP deposit rejects an exact-minimum report, but its operations still run', async () => {
+	test('#1822 a 1 attoREP deposit rejects an exact-minimum report and voids its operations', async () => {
 		const { sponsor, feed, address, report } = await requestExactMinimumReport(0n)
 		const lastSettlementBefore = await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 
@@ -75,25 +74,25 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
 		expect(await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })).toBe(lastSettlementBefore)
-		// Rejection grants no price authority; the signed withdrawal uses the fresh accepted price.
-		expect(attempts).toEqual([true])
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
-
-		// The griefer recovers the attoREP immediately.
-		const griefer = fixture.owner()
-		await writeContractAndWait(griefer, () => griefer.writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [1n, griefer.account.address] }))
+		// The earlier accepted price is still fresh, yet no operation uses it.
+		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(true)
+		expect(attempts).toEqual([])
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
+		// Nothing pends afterwards, and the sponsor can send the same operation directly.
+		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }))
 	})
 
-	test('#1822 one REP of headroom raises the grief deposit to 100 REP + 1, and operations still run', async () => {
+	test('#1822 funding above the minimum keeps the operations through deposits it covers', async () => {
 		const { sponsor, feed, address, report } = await requestExactMinimumReport(unit)
-		await fixture.deposit(100n * unit + 1n, fixture.owner())
+		await fixture.deposit(100n * unit, fixture.owner())
 		const { rejections, attempts } = await settle(address, report)
-		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
+		expect(rejections).toEqual([])
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect(attempts).toEqual([true])
 	})
 
-	test('a REP-budget rejection above the base-fee cap is deferred, then recovered with its operations', async () => {
+	test('a rejected report retires above the base-fee cap instead of deferring', async () => {
 		const { sponsor, feed, report } = await requestExactMinimumReport(0n)
 		const griefer = fixture.owner()
 		await fixture.deposit(1n, griefer)
@@ -102,26 +101,8 @@ describe('audit4: a live REP-budget shortfall rejects a report without voiding i
 		const spike = ceiling + 1n
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${spike.toString(16)}`] })
 		await openOracleSettleWithGasPrice(griefer, report, spike)
-		// Settling in an expensive block neither rejects the report nor discards its operations.
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(0n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
-		await expect(sponsor.simulateContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: spike })).rejects.toThrow('Base fee too high')
-
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${ceiling.toString(16)}`] })
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 5_000_000n }))
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
-	})
-
-	test('a REP-budget rejection drops operations once the accepted price is stale', async () => {
-		const { sponsor, feed, address, report } = await requestExactMinimumReport(0n)
-		await fixture.deposit(1n, fixture.owner())
-		// The accepted price expires before settlement, so no price authorises the operations.
-		const { rejections, attempts } = await settle(address, report, 800n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(false)
-		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect(attempts).toEqual([])
+		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
 	})
 

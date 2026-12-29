@@ -29,7 +29,6 @@ import {
 
 /** A tenth of the fixture's 1.01 WETH minimum report at 4 REP per WETH, which is below 2% of the 400 REP pledge. */
 const cappedReporterFee = (404n * unit) / 1000n
-const receiverLiquidating = 'A liquidating position cannot receive a takeover.'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
 
 describe('a price report with an attached takeover against native security pool contracts', () => {
@@ -144,9 +143,7 @@ describe('a price report with an attached takeover against native security pool 
 		const { sponsor, outcome, click, attach, advance } = await setup(3_000n * unit, [50n * unit, 0n])
 		const ledger = { abi: ledgerArtifact.abi, address: await fixture.capitalFor() }
 		const account = await sponsor.readContract({ ...ledger, functionName: 'ownerAccount', args: [sponsor.account.address] })
-		// The exit has finished, but nothing has credited its REP back yet.
-		expect(account.freeAttoRep).toBeLessThan(3_000n * unit)
-		expect(account.positionId).toBeGreaterThan(0n)
+		expect(account.freeAttoRep).toBe(3_000n * unit)
 		await attach('4')
 		await click(copy.request)
 		if (outcome.failure !== undefined) throw outcome.failure
@@ -158,11 +155,11 @@ describe('a price report with an attached takeover against native security pool 
 		expect(after.ownerPrincipalAttoRep).toBe(3_000n * unit + cappedReporterFee)
 	}, 300_000)
 
-	test('refuses a price that would also liquidate the reporter’s own position', async () => {
+	test('asks for the REP that would keep the reporter’s own position backed at the reported price', async () => {
 		// Healthy at the accepted price of 1, but not at the reported price.
 		const { view, button, attach } = await setup(300n * unit, [100n * unit])
 		await attach('4')
-		await waitFor(() => expect(view.container.querySelector('.statoblast-report-takeover')?.textContent).toContain(receiverLiquidating), { timeout: 20_000 })
+		await waitFor(() => expect(view.container.querySelector('.statoblast-report-takeover')?.textContent).toContain('more REP in the Capital tab first'), { timeout: 20_000 })
 		expect(button(copy.request).disabled).toBe(true)
 	}, 300_000)
 

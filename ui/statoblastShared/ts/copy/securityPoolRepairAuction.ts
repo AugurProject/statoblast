@@ -54,7 +54,7 @@ export const allBidsClaimed = 'All your bids are claimed.'
 export const claimAfterClose = 'Bids can be claimed after the auction closes.'
 export const claimIndividually = 'Use Claim bid to review each remaining bid separately.'
 export const claimedStatus = 'Claimed'
-const claimPledge = 'Before a fork, lots that join your position also pledge all your free REP in this pool, unless the position is in liquidation.'
+const claimPledge = 'Before a fork, lots that join your position also pledge all your free REP in this pool if the position is fully backed.'
 const claimTiming = 'If someone separates winning lots before this transaction runs, it can use surplus pledged REP to meet your health target at a fresh price.'
 export const claimBidReview = (id: bigint, winning: boolean, repeatClaim?: 'primary' | 'merge') => {
 	if (repeatClaim === 'primary') return `Claim bid ${id} again as this wallet’s main position. Its liquidation continues.`

@@ -8,7 +8,7 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { lastReport: bigint; id: bigint; rep: bigint; commitment: bigint; price: bigint; batch: bigint; remaining: bigint; order: bigint; released: bigint; paid: bigint; eth: bigint; paidEth: bigint }
+type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; order: bigint; released: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
 const priority = (a: Position, b: Position) => {
 	if (a.order < b.order) return -1
@@ -42,8 +42,6 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			}
 			const entries: Position[] = []
 			const trace: string[] = []
-			let current = 0n
-			let next = 1n
 			let lastOrder = 0n
 			let price = 5n
 			let feePrice = 0n
@@ -57,17 +55,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			const buffered = () => live().filter(entry => entry.price >= bufferedPrice())
 			const queued = () =>
 				live()
-					.filter(entry => entry.batch !== 0n)
+					.filter(entry => entry.queued)
 					.sort(priority)
 			const pick = (values: Position[]) => (values.length === 0 ? undefined : values[Number(random(BigInt(values.length)))])
-			const promote = () => {
-				if (live().some(entry => entry.batch === current && current !== 0n)) return
-				current = 0n
-				if (live().some(entry => entry.batch === next)) {
-					current = next
-					next++
-				}
-			}
 			const reduce = (entry: Position, amount: bigint) => {
 				entry.commitment -= amount
 				if (entry.commitment === 0n) {
@@ -75,19 +65,11 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					entry.rep = 0n
 				} else if (entry.remaining !== 0n && entry.commitment === entry.remaining) {
 					entry.remaining = 0n
-					entry.batch = 0n
-					entry.lastReport = 0n
+					entry.queued = false
 				}
-			}
-			// Synthetic underbacked keys have zero backing units in this
-			// harness, so a complete exit can release a sub-minimum position.
-			const liquidating = (target: Position, demand: bigint, eligible: bigint) => {
-				const smallExit = target.remaining === 0n && target.price < price && eligible >= demand
-				return !smallExit && target.lastReport > target.price
 			}
 			const tryExecuteReduction = (demand: bigint, target?: Position) => {
 				if (target === undefined) return
-				if (target !== undefined) promote()
 				const eligible = sum(buffered(), entry => entry.commitment)
 				if (eligible < demand) return
 				const available = eligible - demand
@@ -97,7 +79,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						entry => entry.commitment - entry.remaining,
 					)
 					const reduction = target.commitment - target.remaining
-					if (!liquidating(target, demand, eligible) && available >= ahead + (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
+					if (available >= ahead + (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
 					return
 				}
 			}
@@ -107,19 +89,16 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					const entry = entries[i]
 					const state = actual[i]
 					if (entry === undefined || state === undefined) throw new Error('Model entry missing')
-					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, releasedRep: entry.released, feesRawCollateral: entry.eth })
-					if (entry.commitment !== 0n) expect(state).toMatchObject({ batch: entry.batch, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
+					expect(state).toMatchObject({ rep: entry.rep, commitment: entry.commitment, feesRawCollateral: entry.eth })
+					if (entry.commitment !== 0n) expect(state).toMatchObject({ queued: entry.queued, maxHealthyPrice: entry.price, targetCommitment: entry.remaining })
 				}
 				expect([...(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' }))]).toEqual([sum(live(), entry => entry.rep), sum(live(), entry => entry.commitment)])
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [price] })).toBe(sum(healthy(), entry => entry.commitment))
-				const targets = sum(healthy(), entry => (entry.batch === 0n ? entry.commitment : entry.remaining))
-				// The synthetic undercovered leaves here contribute zero backing.
-				const activeShort = live().filter(entry => entry.batch === 0n && entry.price < price).length
-				const rounded = targets - BigInt(queued().filter(entry => entry.price < price).length + Math.max(0, activeShort - 1))
 				const net = sum(healthy(), entry => entry.commitment) - sum(queued(), entry => entry.commitment - entry.remaining)
-				const retained = [0n, rounded, net].reduce((a, b) => (a > b ? a : b))
+				const retained = net > 0n ? net : 0n
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
-				expect(sum(entries, entry => entry.rep + entry.released + entry.paid)).toBe(principal)
+				expect(sum(entries, entry => entry.rep + entry.released)).toBe(principal)
+				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(sum(entries, entry => entry.released))
 				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)
 				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'unassignedRawCollateral' })).toBe(unassigned)
 				await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
@@ -134,28 +113,27 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ lastReport: 0n, id, rep, commitment, price: threshold, batch: 0n, remaining: 0n, order: 0n, released: 0n, paid: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, order: 0n, released: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = step % 30 === 1 ? 1n : random(12n) + 1n
 						feePrice = price
-						for (const entry of live()) entry.lastReport = price
 						trace.push(`${step}:price(${price})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 					} else if (operation === 2 || operation === 3) {
-						const entry = pick(live().filter(entry => entry.batch === 0n))
+						const entry = pick(live().filter(entry => !entry.queued))
 						if (entry !== undefined) {
 							entry.remaining = operation === 2 ? entry.commitment / 2n : 0n
-							entry.batch = next
+							entry.queued = true
 							entry.order = ++lastOrder
 							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
 						}
 					} else if (operation === 4) {
-						const entry = pick(live().filter(entry => entry.batch === 0n && entry.commitment >= 3n))
+						const entry = pick(live().filter(entry => !entry.queued && entry.commitment >= 3n))
 						if (entry !== undefined) {
 							entry.remaining = entry.commitment / 3n
-							entry.batch = next
+							entry.queued = true
 							entry.order = ++lastOrder
 							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
@@ -174,8 +152,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 							const spare = eligible > demand ? eligible - demand : 0n
 							trace.push(`${step}:tryExecuteReduction(${price},${demand},${target.id})`)
 							let status = 5n
-							if (liquidating(target, demand, eligible)) status = 6n
-							else if (eligible < demand) status = 2n
+							if (eligible < demand) status = 2n
 							else if (spare < ahead) status = 3n
 							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 4n
 							expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [target.id, price, demand] })).toMatchObject({
@@ -203,8 +180,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 					} else if (operation === 8) {
 						const entry = pick(live())
 						if (entry === undefined) throw new Error('Live rekey absent')
-						// The harness rekeys directly without pinning a liquidation.
-						// Both earnings and liquidation reflect the new key at the last report.
+						// The harness rekeys directly, so earnings follow the new key at the last report.
 						entry.price = random(12n) + 1n
 						const added = random(17n)
 						entry.rep += added
@@ -216,15 +192,9 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						if (entry === undefined) throw new Error('Claim owner absent')
 						trace.push(`${step}:claim(${entry.id})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'claim', args: [entry.id] }))
-						entry.paid += entry.released
-						entry.released = 0n
 						entry.paidEth += entry.eth
 						entry.eth = 0n
-						for (const [functionName, expected] of [
-							['paidRep', entry.paid],
-							['paidFeesRawCollateral', entry.paidEth],
-						] as const)
-							expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName, args: [entry.id] })).toBe(expected)
+						expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'paidFeesRawCollateral', args: [entry.id] })).toBe(entry.paidEth)
 					}
 					await check()
 				}

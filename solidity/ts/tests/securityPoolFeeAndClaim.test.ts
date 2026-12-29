@@ -110,7 +110,7 @@ describe('repair claim ordering', () => {
 
 		const before = await position()
 		// Nobody else can add healthy lots to the bidder's commitment; its own earlier claim still can.
-		await expect(claimAs(stranger)).rejects.toThrow('Only the bidder can claim lots outside liquidation')
+		await expect(claimAs(stranger)).rejects.toThrow('Only the bidder can claim fully backed lots')
 		expect(await position()).toBe(before)
 		await claimAs(bidder)
 		expect(await position()).toBeGreaterThan(250n * unit)

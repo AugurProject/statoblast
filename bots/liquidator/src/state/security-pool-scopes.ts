@@ -25,7 +25,7 @@ export function parseSecurityPoolScopes(value: unknown): SecurityPoolScope[] {
 				if (typeof raw !== 'string' || !/^(0|[1-9]\d*)$/.test(raw) || BigInt(raw) >= 2n ** 256n) throw new Error('Invalid reduction observation integer')
 				return BigInt(raw)
 			}
-			return { id: field('id'), commitment: field('commitment'), batch: field('batch'), since: field('since') }
+			return { id: field('id'), commitment: field('commitment'), since: field('since') }
 		})
 		return { ...selection, ...auctionPage, nextPositionId: BigInt(cursor), sweepEnd: BigInt(end), reductionObservations }
 	})

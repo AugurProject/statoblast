@@ -44,7 +44,7 @@ describe('security pool operator funded auction capital integration', () => {
 		expect(ownerExposure.managedCommitmentRawCollateral).toBe(ownerExposure.snapshot.ownerCommitmentRawCollateral + firstLots.commitment)
 		expect(ownerExposure.pendingAuction).toBeUndefined()
 		const initial = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
-		// Only the bidder can claim lots outside liquidation (#2162), so the keeper has no auction target yet.
+		// Only the bidder can claim fully backed lots (#2162), so the keeper has no auction target yet.
 		expect(initial.positions.filter(position => position.auctionTarget !== undefined)).toEqual([])
 		const auctionPosition = await context.owner.readContract({ address: context.capital, abi: capitalAbi, functionName: 'unclaimedAuctionPosition' })
 		expect(initial.positions.filter(position => position.auctionTarget === undefined).some(position => position.id === auctionPosition[1])).toBe(false)

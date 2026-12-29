@@ -236,8 +236,8 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).slice(0, 2)).toEqual(base.slice(0, 2))
 		const [unclaimedFirst] = await readRepairAuctionPositions(context.owner, context.capital, [first.id])
 		expect(unclaimedFirst).toMatchObject({ bidder: first.bidder, principal: firstFill.principalAttoRep, commitment: 2n * unit, claimed: false })
-		// Only the bidder may claim lots outside liquidation.
-		await expect(context.other.simulateContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] })).rejects.toThrow('Only the bidder can claim lots outside liquidation')
+		// Only the bidder may claim fully backed lots.
+		await expect(context.other.simulateContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] })).rejects.toThrow('Only the bidder can claim fully backed lots')
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
 		const virtual = [base[0] + firstFill.principalAttoRep, base[1] + 2n * unit]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).toEqual(totalsBefore)
