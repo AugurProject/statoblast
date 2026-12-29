@@ -53,22 +53,6 @@ library SecurityPoolCapitalMath {
 		return Math.min(cut, Math.saturatingSub(commitment, minimum));
 	}
 
-	/// @dev Only unsupported commitment may be removed ahead of the queue.
-	/// A full exit may queue any remainder, but cannot release pledged REP.
-	function ownerCut(uint256 commitment, uint256 rep, uint256 supported, uint256 target, uint256 minimum, uint256 spare) internal pure returns (uint256 removed) {
-		uint256 deficit = commitment - supported;
-		uint256 requested = commitment - target;
-		removed = Math.min(requested, Math.min(deficit, spare));
-		if (removed < minimum) return 0;
-		if (target == 0) return rep != 0 && removed == commitment ? 0 : removed;
-		// Leave at least the minimum for a pending partial reduction (#1364, #1449).
-		uint256 residual = requested - removed;
-		if (residual != 0 && residual < minimum) {
-			uint256 extra = minimum - residual;
-			return removed >= minimum + extra ? removed - extra : 0;
-		}
-	}
-
 	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice
 	/// the pledge could cover the position first. Pledges are bounded by REP supply.
 	function repairShortfall(uint256 rep, uint256 commitment, uint256 price, uint256 multiplier) internal pure returns (uint256) {
@@ -78,9 +62,9 @@ library SecurityPoolCapitalMath {
 
 	/// @dev REP a full repair may take from the source now, and the reporter's part of it. The receiver's
 	/// reward vests linearly from zero to the full ceiling. The reporter's share is due at once while `reporterBudget`
-	/// lasts. The index lowers that budget to what is left of the share this position owes. Both limits hold, and the sum never exceeds the ceiling. Only the original pledge includes prior payments. The live
-	/// shortfall already excludes the work of earlier fills. `remainingRep` leaves out REP the owner added since the clock
-	/// started, which lowers the shortfall but cannot raise the pledge ceiling.
+	/// lasts. The index lowers that budget to what is left of the share this position owes. Both limits hold, and the sum never exceeds the ceiling. The pledge
+	/// limit counts prior payments, so it covers the starting pledge and later deposits. The live shortfall already
+	/// excludes the work of earlier fills.
 	function payoutRemaining(uint256 remainingRep, uint256 paid, uint256 elapsed, uint256 shortfall, uint256 reporterBudget) internal pure returns (uint256 payout, uint256 reporterFee) {
 		uint256 scale = LIQUIDATION_AUCTION_DURATION * SecurityPoolUtils.BPS_DENOMINATOR;
 		uint256 rewardWeight = Math.min(elapsed, LIQUIDATION_AUCTION_DURATION) * SecurityPoolUtils.BPS_DENOMINATOR;

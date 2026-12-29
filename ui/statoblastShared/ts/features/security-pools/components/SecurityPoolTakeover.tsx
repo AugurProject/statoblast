@@ -44,8 +44,8 @@ import { TakeoverBatch } from './TakeoverBatch.js'
 import { LiquidationPositionsTable, type LiquidationPositionRow } from './LiquidationPositionsTable.js'
 
 /** The target as the quote reads it, `liquidationElapsed` seconds into its reward clock. */
-function takeoverPosition({ position, triggerPrice, repairPrice, spare, started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }: LiquidationTarget, liquidationElapsed: bigint) {
-	return { ...position, liquidationTerms: [triggerPrice, repairPrice, spare] as const, liquidationStarted: started, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep, liquidationElapsed }
+function takeoverPosition({ position, triggerPrice, repairPrice, spare, started, takeoverRewardPaidAttoRep, reporterBudget }: LiquidationTarget, liquidationElapsed: bigint) {
+	return { ...position, liquidationTerms: [triggerPrice, repairPrice, spare] as const, liquidationStarted: started, takeoverRewardPaidAttoRep, reporterBudget, liquidationElapsed }
 }
 
 function LiquidationTime({ timestamp }: { timestamp: bigint }) {
@@ -103,8 +103,7 @@ function TakeoverAmounts({ snapshot, source, projected, disabled, onUse }: { sna
 	)
 }
 
-/** The full repair quote can differ from the actual batch and cut for a partial transfer. */
-type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
+type ReviewTarget = Pick<LiquidationTarget, 'epoch' | 'position' | 'liquidationEpoch'> & { source: ReturnType<typeof securityPoolTakeoverSource> }
 
 function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, positionId: bigint, build: (target: ReviewTarget) => { data: `0x${string}` }, compare: (target: ReviewTarget) => readonly ReviewRow[]) {
 	let rows: readonly ReviewRow[] = []
@@ -112,7 +111,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }] = await Promise.all([
+		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
 			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
@@ -121,9 +120,9 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		// A covering report ends the auction. A change in backing or demand can
 		// also switch between a paid transfer and a standalone removal.
 		if (liquidationTerms[0] === 0n) throw new Error(changedSinceReview)
-		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, repairDepositsAttoRep }, snapshot.owner)
+		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral, demandRawCollateral }, { ...position, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget }, snapshot.owner)
 		if (source.minimumBlocked !== expected.source.minimumBlocked || source.healthy !== expected.source.healthy) throw new Error(changedSinceReview)
-		return { epoch, position, source }
+		return { epoch, position, liquidationEpoch, source }
 	}
 	let baseline = expected
 	return {
@@ -138,18 +137,7 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 			const target = await readTarget(block)
 			const { epoch, position, source } = target
 			const original = baseline.position
-			if (
-				epoch !== baseline.epoch ||
-				position.rep !== original.rep ||
-				position.commitment !== original.commitment ||
-				position.owner !== original.owner ||
-				position.batch !== original.batch ||
-				position.targetCommitment !== original.targetCommitment ||
-				source.batch !== baseline.source.batch ||
-				(source.healthy && source.removed !== baseline.source.removed) ||
-				source.targetCut !== baseline.source.targetCut ||
-				build(target).data !== build(baseline).data
-			)
+			if (epoch !== baseline.epoch || position.rep !== original.rep || position.commitment !== original.commitment || position.owner !== original.owner || ((source.healthy || source.minimumBlocked) && source.removed !== baseline.source.removed) || build(target).data !== build(baseline).data)
 				throw new Error(changedSinceReview)
 			rows = compare(target)
 		},
@@ -265,31 +253,28 @@ export function SecurityPoolTakeover({
 	if (reason === undefined && fresh === undefined) reason = target.error !== undefined ? copy.currentTargetRequired : (target.error ?? copy.loading)
 	if (reason === undefined && snapshot !== undefined && (snapshot.forkTime !== 0n || snapshot.frozen || snapshot.importing)) reason = copy.inactive
 	const distressed = preview !== undefined && displayedSnapshot !== undefined && preview.position.commitment !== 0n && preview.started !== 0n
-	// Takeover rewards remain pledged in the receiver vault. A removal of unbacked commitment that restores health stands without a transfer.
-	const removalRestoresHealth = distressed && source?.healthy === true && source.removed !== 0n && source.commitment > 0n
+	// While the pool covers demand, nobody can take over and the owner can cut the unbacked commitment without a transfer.
+	const cutAvailable = distressed && source !== undefined && (source.healthy || source.minimumBlocked) && source.removed !== 0n && source.commitment > 0n
 	if (reason === undefined && fresh?.aggregateAuction) reason = copy.aggregateAuction
-	// With too little REP to back the minimum, only a queued target can shrink the position. That cut does not end liquidation.
-	const removalReachesTarget = distressed && source !== undefined && source.targetCut !== 0n
-	if (reason === undefined && source?.minimumBlocked && !removalReachesTarget) reason = copy.minimumBlocked
 	const ownPosition = preview !== undefined && preview.position.owner === displayedSnapshot?.owner
-	// The ledger lets only the owner cut, except for a queued position at a current price.
-	const canRemove = ownPosition || (preview !== undefined && preview.position.batch !== 0n && snapshot?.priceValid === true)
 	let removalReason = reason
-	if (reason === undefined && (!distressed || (source?.healthy === true && !removalRestoresHealth))) reason = removalReason = copy.notEligible
-	if (reason === undefined && (removalRestoresHealth || removalReachesTarget)) {
-		reason = removalReachesTarget ? copy.removeToTargetInstead : copy.removeUnbackedInstead
-		if (!canRemove) reason = copy.ownerCutOnly
-		if (!canRemove) removalReason = copy.ownerCutOnly
+	if (reason === undefined && (!distressed || (source?.healthy === true && !cutAvailable))) reason = removalReason = copy.notEligible
+	if (reason === undefined && source?.minimumBlocked === true && !cutAvailable) reason = removalReason = copy.minimumBlocked
+	if (reason === undefined && cutAvailable) {
+		// The ledger lets only the owner cut.
+		const cutHint = source?.minimumBlocked ? copy.minimumBlocked : copy.removeUnbackedInstead
+		reason = ownPosition ? cutHint : copy.ownerCutOnly
+		if (!ownPosition) removalReason = copy.ownerCutOnly
 	}
 	if (reason === undefined && ownPosition) reason = removalReason = copy.notEligible
 	if (reason === undefined && source?.maximumTakeoverCommitment === 0n) reason = copy.additionalBacking
-	if (removalReason === undefined && !removalRestoresHealth && !removalReachesTarget) removalReason = copy.takeOverInstead
+	if (removalReason === undefined && !cutAvailable) removalReason = copy.takeOverInstead
 	const canSuggestAmount = reason === undefined
 	if (reason === undefined && fresh !== undefined && commitment !== undefined && commitment > fresh.position.commitment) reason = copy.commitmentTooHigh
 	if (reason === undefined && (commitment === undefined || commitment === 0n || maximumOwnAttoRep === undefined || maximumOwnerPrincipal === undefined || maximumOwnerCommitment === undefined)) reason = copy.enterBounds
 	if (reason === undefined && snapshot !== undefined && source !== undefined && commitment !== undefined && maximumOwnAttoRep !== undefined && maximumOwnerPrincipal !== undefined && maximumOwnerCommitment !== undefined) {
 		const selectedFill = securityPoolTakeoverFill(source, commitment, snapshot.economics.minimumCommitmentRawCollateral)
-		const { commitment: transferred, takeoverReward, batch } = selectedFill
+		const { commitment: transferred, takeoverReward } = selectedFill
 		const receiver = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)
 		// The ledger pledges idle REP only up to the signed limit.
 		const idle = snapshot.ownerAccount.freeAttoRep < maximumOwnAttoRep ? snapshot.ownerAccount.freeAttoRep : maximumOwnAttoRep
@@ -299,8 +284,7 @@ export function SecurityPoolTakeover({
 		else if (usingSmaller.value && !securityPoolFillRestoresSource(source, selectedFill, snapshot.economics.minimumCommitmentRawCollateral)) reason = copy.repairChanged
 		else if (rewardInput.value.trim() !== '' && (rewardFloor === undefined || rewardFloor === 0n || rewardFloor > takeoverReward)) reason = copy.rewardFloorError
 		else if (snapshot.ownerAccount.positionId !== 0n && receiver === undefined) reason = copy.receiverMissing
-		else if (receiver !== undefined && receiver.liquidationStarted !== 0n) reason = copy.receiverLiquidating
-		else if (receiver !== undefined && receiver.batch !== 0n && receiver.batch !== batch) reason = copy.receiverBatch
+		else if (receiver?.queued === true) reason = copy.receiverBatch
 		else if (principal < requiredSecurityPoolCollateral(snapshot, totalCommitment)) reason = principal - idle + snapshot.ownerAccount.freeAttoRep < requiredSecurityPoolCollateral(snapshot, totalCommitment) ? copy.receiverCollateral : copy.receiverOwnRepLimit
 		else if (totalCommitment < snapshot.economics.minimumCommitmentRawCollateral) reason = copy.receiverMinimum
 		else if (principal > maximumOwnerPrincipal) reason = copy.receiverPrincipalBound
@@ -313,12 +297,11 @@ export function SecurityPoolTakeover({
 		const build = () => buildSecurityPoolCapitalSettleFreeCutRequest({ owner: snapshot.owner, underwriterLedger: snapshot.underwriterLedger, positionId: id })
 		await actions.runSecurityPoolAction('removeSecurityPoolUnbackedCommitment', copy.removeUnbacked, () => ({
 			...build(),
-			reviewDescription: removalReachesTarget ? copy.removeToTargetReview : copy.removeUnbackedReview,
+			reviewDescription: source.minimumBlocked ? copy.cutToMinimumReview : copy.removeUnbackedReview,
 			...liquidationReview(snapshot, reviewed, id, build, target => {
 				const { position, source: reduced } = target
-				const remaining = reduced.targetCut === 0n ? reduced.commitment : position.commitment - reduced.targetCut
-				if (reduced.targetCut === 0n && (!reduced.healthy || reduced.removed === 0n || reduced.commitment === 0n)) throw new Error(changedSinceReview)
-				return [reviewBalance(copy.targetCommitment, position.commitment, remaining, snapshot.collateral.decimals, snapshot.collateral.symbol)]
+				if (!(reduced.healthy || reduced.minimumBlocked) || reduced.removed === 0n || reduced.commitment === 0n) throw new Error(changedSinceReview)
+				return [reviewBalance(copy.targetCommitment, position.commitment, reduced.commitment, snapshot.collateral.decimals, snapshot.collateral.symbol)]
 			}),
 		}))
 	}
@@ -329,14 +312,12 @@ export function SecurityPoolTakeover({
 		const preserveRepair = usingSmaller.value || (reviewedFill.commitment < source.maximumTakeoverCommitment && securityPoolFillRestoresSource(source, reviewedFill, minimum))
 		const minimumTakeoverReward = rewardFloor ?? securityPoolTakeoverRewardFloor(reviewedFill.takeoverReward)
 		const reviewed = { ...fresh, source }
-		const receiverBatch = snapshot.positions.find(position => position.id === snapshot.ownerAccount.positionId)?.batch ?? 0n
 		const legFor = (target: ReviewTarget) => {
 			if (commitment > target.position.commitment) throw new Error(changedSinceReview)
 			const freshFill = securityPoolTakeoverFill(target.source, commitment, minimum)
 			if (preserveRepair && !securityPoolFillRestoresSource(target.source, freshFill, minimum)) throw new Error(changedSinceReview)
-			const { batch: expectedSourceBatch, takeoverReward } = freshFill
+			const { takeoverReward } = freshFill
 			if (takeoverReward < minimumTakeoverReward) throw new Error(changedSinceReview)
-			if (receiverBatch !== 0n && receiverBatch !== expectedSourceBatch) throw new Error(changedSinceReview)
 			return {
 				owner: snapshot.owner,
 				underwriterLedger: snapshot.underwriterLedger,
@@ -344,7 +325,7 @@ export function SecurityPoolTakeover({
 				commitment,
 				minimumTakeoverReward,
 				maximumOwnAttoRep,
-				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, expectedSourceBatch },
+				bounds: { maximumOwnerPrincipal, maximumOwnerCommitment, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, expectedAcceptedPriceEpoch: target.epoch, liquidationEpoch: target.liquidationEpoch },
 			}
 		}
 		const build = (target: ReviewTarget) => buildSecurityPoolCapitalTakeOverWithBoundsRequest(legFor(target))
@@ -511,7 +492,7 @@ export function SecurityPoolTakeover({
 				<legend>{copy.limits}</legend>
 				<p className='detail'>{copy.limitsHint(formatUnits(SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS, 2))}</p>
 				{limitFields}
-				<button type='button' className='secondary' disabled={!distressed || removalRestoresHealth || source === undefined || source.maximumTakeoverCommitment === 0n || actions.busy !== undefined} onClick={applySuggestedBound}>
+				<button type='button' className='secondary' disabled={!distressed || cutAvailable || source === undefined || source.maximumTakeoverCommitment === 0n || actions.busy !== undefined} onClick={applySuggestedBound}>
 					{copy.suggestLimit}
 				</button>
 			</fieldset>
