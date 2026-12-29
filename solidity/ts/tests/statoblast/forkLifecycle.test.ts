@@ -58,7 +58,7 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		await chain.startBranch(root, NO)
 		expect((await status(no)).repairAuction).not.toBe(zeroAddress)
 		await chain.mock().setTime(activation - 1n)
-		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: true, ready: false })
+		expect((await snapshot()).branch).toMatchObject({ stage: 'started', reportingOpen: false, ready: false })
 		await expect(owner.simulateContract({ ...coordinator, functionName: 'activateBranch', args: [yes] })).rejects.toThrow('Fork activation window still open')
 		await chain.mock().setTime(activation)
 		expect(await poolState()).toMatchObject({ forkTime, forkChoiceDeadline: choice, forkRecapitalizationDeadline: activation })

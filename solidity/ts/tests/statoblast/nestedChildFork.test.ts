@@ -175,7 +175,7 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await deadlines()).toEqual([0n, 0n])
 		await expect(e2e.owner().simulateContract({ ...coordinator, functionName: 'choose', args: [A, BigInt(NO), 0n, 0n, MAX_UINT256] })).rejects.toThrow('Prepare source branch first')
 		await e2e.startBranch(U0, YES)
-		expect(await status()).toMatchObject({ stage: 2n, reportingOpen: true })
+		expect(await status()).toMatchObject({ stage: 2n, reportingOpen: false })
 		expect((await schedule()).phase).toBe(0n)
 		expect(await deadlines()).toEqual([0n, 0n])
 		await e2e.activateBranch(U0, YES)

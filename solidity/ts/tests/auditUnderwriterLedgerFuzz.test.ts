@@ -417,7 +417,6 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 	if (variant < 3) {
 		// Child-style start: imported queued reductions and a funded auction position, then sealed imports.
 		setup.push({ c: 'beginImport' })
-		if (random.chance(0.5)) setup.push({ c: 'price', price, until })
 		const lots = BigInt(3 + random.int(20))
 		const repPerLot = 21n * BigInt(1 + random.int(100_000)) * 10n ** BigInt(8 + random.int(4))
 		let taken = 0n
@@ -442,13 +441,9 @@ const createScenario = (random: Random, steps: number, now: bigint): Scenario =>
 		}
 		// The installed auction position holds exactly the winning bids' lots.
 		if (taken !== 0n) setup.splice(installAt, 0, { c: 'installRepairAuction', lots: taken, repPerLot, commitmentPerLot: MINC })
-		// A price can expire between preparation and activation. Fees must still follow it.
-		if (random.chance(0.4)) {
-			const expires = random.chance(0.5)
-			setup.push({ c: 'price', price, until: expires ? now + 300n : until })
-			if (expires) setup.push({ c: 'time', dt: 301n })
-		}
 		setup.push({ c: 'finishImport', demand: random.chance(0.5) ? 0n : MINC * BigInt(random.int(20_000)) })
+		// A branch accepts its first price only after it activates, sometimes long after.
+		if (random.chance(0.4)) setup.push({ c: 'time', dt: 301n })
 		setup.push({ c: 'price', price, until })
 	} else {
 		if (variant < 9) setup.push({ c: 'price', price, until })

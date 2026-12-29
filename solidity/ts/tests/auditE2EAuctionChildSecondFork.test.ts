@@ -6,7 +6,6 @@ import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
-	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
@@ -23,7 +22,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('tie at the margin, higher closing price, lazy winners, second fork', async () => {
+	test('tie at the margin, lazy winners, second fork', async () => {
 		const { base } = fixture
 		const U0 = base.genesisUniverse
 		const q1 = base.questionId
@@ -48,21 +47,19 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const targetLots = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'targetLots' })
 		const inventory = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		expect(targetLots).toBe(10n)
-		expect(inventory).toBe(1_000n * unit)
+		// The other provider's 1,000 REP chose No; 90% of it is for sale here.
+		expect(inventory).toBe(900n * unit)
 		// The fork coordinator keeps the inventory; the auction only records its amount.
 		expect(await e2e.rep(C, context.forks)).toBe(inventory)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
 
 		// ---- the auction ----
-		await context.report(unit)
-		await context.open()
-		const opening = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'openingConservativePrice' })
 		for (const bidder of [loser, b3, b4, b5]) await wrapWeth(bidder, 20n * unit)
 		const wallets = { loser: loser.account.address, b3: b3.account.address, b4: b4.account.address, b5: b5.account.address }
 		const cashBeforeBids = await cashOf(wallets)
 		// The expensive bid arrives first; the three better bids then exclude it.
-		const losing = await context.bid(loser, 2n, 100n * unit)
-		const best = await context.bid(b3, 4n, 4n * unit)
+		const losing = await context.bid(loser, 2n, 80n * unit)
+		const best = await context.bid(b3, 4n, 5n * unit)
 		const tieA = await context.bid(b4, 3n, 6n * unit)
 		const tieB = await context.bid(b5, 5n, 6n * unit)
 		expect(await e2e.cash(context.auction)).toBe(14n * unit)
@@ -70,23 +67,16 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await owner.readContract({ ...auction, functionName: 'earlyRefundRawCollateral', args: [losing.id] })).toBe(2n * unit)
 		await writeContractAndWait(loser, () => loser.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [losing.id, loser.account.address] }))
 		expect(await e2e.cash(loser.account.address)).toBe(cashBeforeBids['loser'] ?? 0n)
-		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, 100n * unit, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, 80n * unit, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 
-		// The closing report is three times the opening price: the REP floor per lot now exceeds every bid.
-		await context.closingQuote(3n * unit)
-		const closing = await owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'conservativePrice' })
-		expect(closing).toBeGreaterThan(opening)
 		const supplyBeforeClose = await e2e.supply(C)
 		await context.finalize()
 		const clearing = await owner.readContract({ ...auction, functionName: 'clearing' })
 		const [repPerLot, filledLots, raised, sold] = clearing
-		const grid = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'repGrid' })
-		const required = await owner.readContract({ ...capitalC, functionName: 'requiredRep', args: [unit, 10_000n] })
 		expect(filledLots).toBe(10n)
 		expect(raised).toBe(10n * unit)
-		expect(repPerLot).toBeGreaterThan(6n * unit)
-		expect(repPerLot).toBeGreaterThanOrEqual(required)
-		expect(repPerLot - required).toBeLessThan(grid)
+		// Every winner receives the highest winning ask.
+		expect(repPerLot).toBe(6n * unit)
 		expect(sold).toBe(10n * repPerLot)
 		const fills = await Promise.all([losing, best, tieA, tieB].map(bid => owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] })))
 		// Four lots at the best price; equal limits fill in submission order, so the earlier tied bid fills first.
@@ -109,7 +99,9 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (inventory - sold))
 		// One settlement engine holds every universe: 20 sealed in the origin (10 carried here, 10 reserved for the No child) plus 10 raised.
 		expect(await e2e.cash(settlement)).toBe(30n * unit)
-		// Activation reserved the fork question, whose claims are final; the other question's claims stay live.
+		// The first price after activation reserves the fork question, whose claims are final; the other question's claims stay live.
+		expect((await e2e.collateralStateTotals(C))[0]).toBe(20n * unit)
+		await context.report()
 		expect((await e2e.collateralStateTotals(C))[0]).toBe(10n * unit)
 		expect((await e2e.collateralStateQuestionClaim(C, q1))[1]).toBe(10n * unit)
 
@@ -264,13 +256,10 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
 		const settlement = await e2e.settlement()
 		const fork0 = await e2e.forkTime(U0)
-		await context.report(unit)
-		await context.open()
 		for (const bidder of [b3, b4]) await wrapWeth(bidder, 20n * unit)
-		// Three of five lots are funded: each buys the marginal price and the unsold rest is burned.
-		const first = await context.bid(b3, 1n, 4n * unit)
+		// Three of five lots are funded: each receives the highest winning ask and the unsold rest is burned.
+		const first = await context.bid(b3, 1n, 5n * unit)
 		const second = await context.bid(b4, 2n, 6n * unit)
-		await context.closingQuote(unit)
 		const supplyBeforeClose = await e2e.supply(C)
 		await context.finalize()
 		const [repPerLot, filledLots, , sold] = await owner.readContract({ ...auction, functionName: 'clearing' })
@@ -280,7 +269,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		// Claims are backed by collateral only: no REP reaches settlement and the unsold inventory left supply.
 		expect(await e2e.rep(C, settlement)).toBe(0n)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
-		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (1_000n * unit - sold))
+		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (900n * unit - sold))
 		// b3's bid is claimed before the fork, b4's only afterwards, on the frozen ledger.
 		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
 		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [YES])

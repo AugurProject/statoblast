@@ -20,13 +20,13 @@ import {
 
 type Measurement = { label: string; gas: bigint; status: 'success' | 'reverted' }
 type Bid = { id: bigint; bidder: WriteClient }
-const bestPrice = 3n * unit
+const bestPrice = 5n * unit
 const tiedPrice = 6n * unit
 const losingPrice = 50n * unit
 const health = 12_000n
 const bookSizes = [8, 256] as const
 // Branch closing, the first branch choice and branch starting deploy child modules.
-const branchTransactions = new Set(['close: activate branch and install the auction position', 'fork: winner chooses a branch', 'fork: start the chosen branch'])
+const branchTransactions = new Set(['fork: start the branch with a repair auction', 'close: activate branch and install the auction position', 'fork: winner chooses a branch', 'fork: start the chosen branch'])
 const withdrawPrincipalData = (amount: bigint, recipient: Address) => encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [amount, recipient] })
 
 // Production composition: the security pool fork coordinator, the real repair auction
@@ -39,6 +39,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 	// multi-lot book instead of measuring the fractional-deficit sizing case.
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const expectedLabels = [
+		'fork: start the branch with a repair auction',
 		'bid: first bid in an empty book',
 		'bid: later losing bid',
 		'bid: last tied bid in the book',
@@ -147,8 +148,11 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const positionIdOf = async (holder: Address) => (await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [holder] })).positionId
 		const claim = (label: string, client: WriteClient) => gasOf(label, client, () => client.writeContract({ ...capital, functionName: 'claimEarnings', args: [client.account.address] }))
 
-		await context.report()
-		await context.open()
+		// The fixture started the branch, so read that transaction's receipt back from the auction's opening event.
+		const [opening] = await owner.getLogs({ address: context.auction, fromBlock: 0n })
+		if (opening?.transactionHash === undefined || opening.transactionHash === null) throw new Error('Auction opening transaction missing')
+		record('fork: start the branch with a repair auction', (await owner.waitForTransactionReceipt({ hash: opening.transactionHash })).gasUsed)
+
 		// The measured winner leads the book; the early loser is admissible until
 		// demand ranked before it covers the five saleable lots. Equal limits fill in
 		// submission order, so a deep book needs each filler to outrank the earlier
@@ -195,7 +199,6 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await gasOf('early refund: bidder refunds an excluded bid', other, () => other.writeContract({ ...auction, functionName: 'refundBid', args: [loser.id, stranger.account.address] }))
 		await revertedGasOf('refund failure: a bid already refunded', other, context.auction, encodeFunctionData({ abi: auctionArtifact.abi, functionName: 'refundBid', args: [loser.id, stranger.account.address] }))
 		await restore(earlySnapshot)
-		await context.closingQuote()
 		await mock.setTime(context.deadline)
 		await gasOf('close: activate branch and install the auction position', owner, () => owner.writeContract({ ...forks, functionName: 'activateBranch', args: [context.child] }))
 		expect((await fill(winner.id)).filledLots).toBe(2n)
@@ -211,6 +214,8 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		}
 		if (partial === undefined || empty === undefined) throw new Error('Expected both partial and unfilled tied bids')
 		const auctionPosition = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
+		// The branch accepts its first price only now. The owner operations below need one.
+		await withdrawSettledReportFunding(owner, await context.report())
 		const finalized = await snapshot()
 
 		// Refunds after closing: the full loser, an unfilled tied bid, and a partially filled bid.

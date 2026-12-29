@@ -42,20 +42,19 @@ describe('holding fee budget', () => {
 		await e2e.materialize(fixture.poolFor(q).questionLedger, child, trader)
 		expect(await isCashFunded(child)).toBe(false)
 
-		// The idle provider makes no choice in the next fork, so its REP is sold there for the whole shortfall.
+		// The idle provider chooses No in the next fork, so its REP is for sale there for the whole shortfall.
 		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [1])
 		await writeContractAndWait(forker, () => forker.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(child), functionName: 'transfer', args: [owner.account.address, 200n * unit] }))
 		const forkTime = await e2e.forkOn(forker, child, await e2e.unrelatedQuestion('holding fee budget: second fork'))
 		await e2e.choose(owner, child, 1)
+		await e2e.choose(idle, child, 2)
 		await e2e.startBranch(child, 1)
 		const context = await repairAuctionControls(fixture, { forks: await owner.readContract({ ...e2e.securityPool(), functionName: 'forkController' }), parent: child, outcome: 1, deadline: forkTime + 63n * DAY })
-		await context.report(unit)
-		await context.open()
-		const read = (functionName: 'targetLots' | 'minimumCollateralAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
-		await context.bid(passive, await read('targetLots'), await read('minimumCollateralAttoRepPerLot'))
-		await context.closingQuote(unit)
+		const read = (functionName: 'targetLots' | 'minimumBidAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
+		await context.bid(passive, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
 		await context.finalize()
 		expect(await isCashFunded(context.child)).toBe(true)
+		await context.report(unit)
 
 		const capital = { abi: capitalArtifact.abi, address: context.capital }
 		await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + 365n * DAY)
@@ -96,11 +95,8 @@ describe('repair claim ordering', () => {
 		// The bidder chooses Yes with a live position. The passive provider's share is auctioned.
 		const { forks, forkTime } = await fixture.forkAndStartYesBranch()
 		const context = await repairAuctionControls(fixture, { forks, parent: U0, outcome: 1, deadline: forkTime + 63n * DAY })
-		await context.report(unit)
-		await context.open()
-		const read = (functionName: 'targetLots' | 'minimumCollateralAttoRepPerLot') => bidder.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
-		const bid = await context.bid(bidder, await read('targetLots'), await read('minimumCollateralAttoRepPerLot'))
-		await context.closingQuote(unit)
+		const read = (functionName: 'targetLots' | 'minimumBidAttoRepPerLot') => bidder.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
+		const bid = await context.bid(bidder, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
 		await context.finalize()
 		await context.report(unit)
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }

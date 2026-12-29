@@ -55,19 +55,27 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	const closed = checkedTime !== undefined && closesAt !== undefined && checkedTime >= closesAt
 	let deadlineReason = closed ? copy.closed : undefined
 	if (checking) deadlineReason = deadlineChecking
-	const isOpen = !checking && !closed && auction?.opened === true && !auction.finalized && snapshot !== undefined
-	const noSale = auction?.finalized === true && auction.shortfallRawCollateral > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
-	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.repGrid ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
+	const isOpen = !checking && !closed && auction !== undefined && !auction.finalized
+	const filledLots = auction?.clearing?.filledLots
+	let saleWarning: string | undefined
+	if (auction?.finalized && filledLots === 0n) saleWarning = copy.closedWithShortfall
+	else if (auction?.finalized && filledLots !== undefined && filledLots < auction.targetLots) saleWarning = copy.partlySold(filledLots, auction.targetLots)
+	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.minimumBidAttoRepPerLot ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
 	let askHint = copy.priceHint(auction?.repGrid)
-	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.repGrid), formatCurrencyBalance(highest))
+	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.minimumBidAttoRepPerLot), formatCurrencyBalance(highest))
 	const collateral = snapshot?.collateral ?? { symbol: collateralCopy.fallback, decimals: 18 }
 	const collateralAmount = (amount: bigint | undefined) => <CurrencyValue value={amount} suffix={collateral.symbol} units={collateral.decimals} />
-	let status = copy.states.unopened
-	if (auction?.opened) status = copy.states.bidding
+	let status = copy.states.bidding
 	if (closed) status = copy.states.waiting
 	if (checking) status = deadlineChecking
 	if (auction?.finalized) status = copy.states.finalized
 	const refreshReason = (disabled ? copy.busy : undefined) ?? (model.loading ? copy.loading : undefined) ?? (parameters.bidder === undefined ? copy.connect : undefined) ?? (parameters.fork?.branch === undefined ? copy.selectBranch : undefined)
+	if (snapshot !== undefined && auction === undefined)
+		return (
+			<WorkflowSubsection title={copy.title}>
+				<UserMessage detail={copy.noAuction} />
+			</WorkflowSubsection>
+		)
 	return (
 		<WorkflowSubsection title={copy.title}>
 			{actionDataNotice !== undefined && <p className='detail'>{actionDataNotice}</p>}
@@ -94,8 +102,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					{collateralAmount(auction?.shortfallRawCollateral)}
 				</MetricField>
 			</MetricGrid>
-			<SecurityPoolButton model={parameters.actions} action='openSecurityPoolAuction' label={copy.open} pendingLabel={copy.opening} reason={deadlineReason ?? model.openReason} onClick={model.open} />
-			{auction !== undefined && auction.shortfallRawCollateral > 0n && auction.lotRawCollateral > 0n && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
+			{auction !== undefined && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
 			{auction?.finalized === true && (
 				<MetricGrid>
 					<MetricField label={copy.clearingRep} loading={loadingDetails}>
@@ -103,26 +110,33 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					</MetricField>
 				</MetricGrid>
 			)}
-			{noSale && <UserMessage tone='warning' detail={copy.closedWithShortfall} />}
+			{saleWarning !== undefined && <UserMessage tone='warning' detail={saleWarning} />}
 			{!closed && auction?.finalized !== true && (
 				<>
+					<MetricGrid>
+						<MetricField label={copy.collateralPerLot(collateral.symbol)} loading={loadingDetails}>
+							{collateralAmount(auction?.lotRawCollateral)}
+						</MetricField>
+						<MetricField label={copy.lowestAsk} loading={loadingDetails}>
+							<CurrencyValue value={auction?.minimumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
+						</MetricField>
+						<MetricField label={copy.maximumAsk} loading={loadingDetails}>
+							<CurrencyValue value={auction?.maximumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
+						</MetricField>
+					</MetricGrid>
 					<MetricGrid>
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
 						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale floor={auction.repGrid} ask={model.ask} highest={highest} />}
+					{isOpen && <AuctionAskScale floor={auction.minimumBidAttoRepPerLot} ask={model.ask} highest={highest} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
 							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
-						{isOpen && model.currentBackingAttoRepPerLot !== undefined && (
-							<MetricField label={copy.currentBacking}>
-								<CurrencyValue value={model.currentBackingAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
-							</MetricField>
-						)}
 					</MetricGrid>
-					<UserMessage tone='warning' detail={copy.ownership} />
+					<UserMessage tone='warning' detail={copy.priceNotChecked} />
+					<UserMessage detail={copy.ownership} />
 					<UserMessage detail={copy.fairness} />
 					<TokenApprovalControl
 						actionLabel={copy.bid}
@@ -190,7 +204,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 }
 
 function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bigint | undefined; collateral: Collateral }) {
-	const target = (auction.shortfallRawCollateral + auction.lotRawCollateral - 1n) / auction.lotRawCollateral
+	const target = auction.targetLots
 	const label = copy.lotsForShortfall(target, formatCurrencyBalanceWithUnit(auction.lotRawCollateral, collateral.symbol, collateral.decimals))
 	const selected = lots === undefined ? undefined : copy.bidLots(lots)
 	const covered = lots === undefined || lots <= target ? (lots ?? 0n) : target

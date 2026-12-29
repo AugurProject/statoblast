@@ -1,4 +1,3 @@
-import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
@@ -11,7 +10,6 @@ import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMi
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
@@ -21,8 +19,6 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 
 	test('a bidder with no child REP or allowance buys only its priced REP under weak demand', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
 		const balance = await context.balance(context.other.account.address)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [context.owner.account.address, balance] }))
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'approve', args: [context.auction, 0n] }))
@@ -51,29 +47,24 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 
 		// The auction holds the bid collateral itself.
 		expect(await collateralBalance(context.other, fixture.securityPool, context.auction)).toBe(2n * unit)
-		await context.closingQuote()
 		await context.finalize()
 		const position = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(position.commitment).toBe(2n * unit)
 		expect(position.principal).toBe(2n * minimum)
 	})
 
-	test.each([false, true])('closing a repair auction without bids finalizes it and burns its whole inventory (opened %s) (#1412)', async opened => {
+	test('closing a repair auction without bids finalizes it and burns its whole inventory (#1412)', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const inventory = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		// The fork coordinator keeps the inventory; the auction never holds REP.
 		expect(inventory).toBeGreaterThan(0n)
 		expect(await context.balance(context.forks)).toBe(inventory)
 		expect(await context.balance(context.auction)).toBe(0n)
-		if (opened) {
-			await context.report()
-			await context.open()
-		}
 		const supply = () => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 		const supplyBefore = await supply()
 		await context.finalize()
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'finalized' })).toBeTrue()
-		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [0n, 0n] })
+		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		expect(clearing).toMatchObject({ filledLots: 0n, soldAttoRep: 0n, raisedRawCollateral: 0n })
 		expect(supplyBefore - (await supply())).toBe(inventory)
 		expect(await context.balance(context.forks)).toBe(0n)
@@ -82,16 +73,13 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 	test('branch settlement moves sold REP to capital and burns the rest of the inventory', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const inventory = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
-		await context.report()
-		await context.open()
-		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumCollateralAttoRepPerLot' })
+		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
 		await context.bid(context.other, 2n, minimum)
-		await context.closingQuote()
 		const supply = () => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 		const [supplyBefore, capitalBefore] = await Promise.all([supply(), context.balance(context.capital)])
 		expect(await context.balance(context.forks)).toBe(inventory)
 		await context.finalize()
-		const { soldAttoRep } = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [0n, 0n] })
+		const { soldAttoRep } = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		expect(soldAttoRep).toBeGreaterThan(0n)
 		expect(soldAttoRep).toBeLessThan(inventory)
 		const burned = supplyBefore - (await supply())
@@ -105,8 +93,6 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 
 	test('a losing bidder deploys nothing and withdraws its refund before finalization (#1410)', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
 		const loser = await context.bid(context.other, 2n, 100n * unit)
 		await expect(context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [loser.id, context.other.account.address] })).rejects.toThrow('Bid may still win')
 		const winner = await context.bid(context.owner, 5n, 10n * unit)
@@ -117,7 +103,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await expect(context.bid(context.other, 2n, 100n * unit)).rejects.toThrow('Better bids already exclude this bid')
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'bidCount' })).toBe(2n)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(7n * unit)
-		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [5n, 0n] })
+		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		// Only the original bidder takes back the excluded bid's collateral, to any recipient it chooses.
 		await expect(context.owner.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [loser.id, context.owner.account.address] })).rejects.toThrow('Auction bid belongs to another bidder')
 		const recipient = context.owner.account.address
@@ -125,10 +111,9 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [loser.id, recipient] }))
 		expect((await collateralBalance(context.owner, fixture.securityPool, recipient)) - before).toBe(2n * unit)
 
-		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [5n, 0n] })).toEqual(clearing)
+		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })).toEqual(clearing)
 		// A new bid is an independent decision; the refund is not locked into rebidding.
 		const replacement = await context.bid(context.other, 2n, 6n * unit)
-		await context.closingQuote()
 		await context.finalize()
 		expect((await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [loser.id] })).filledLots).toBe(0n)
 		expect((await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [replacement.id] })).filledLots).toBe(2n)
@@ -138,8 +123,6 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 	test('a bidder refunds each bid once, before and after closing', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		await expect(context.other.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [1n, context.other.account.address] })).rejects.toThrow('Auction bid belongs to another bidder')
-		await context.report()
-		await context.open()
 		const loser = await context.bid(context.other, 2n, 100n * unit)
 		// Equal limits fill in submission order: the owner's earlier bid fills first, leaving the tied bid a partial fill.
 		const full = await context.bid(context.owner, 3n)
@@ -152,7 +135,6 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [loser.id, recipient] }))
 		expect((await collateralBalance(context.owner, fixture.securityPool, recipient)) - before).toBe(2n * unit)
 		await expect(context.other.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [loser.id, recipient] })).rejects.toThrow('Auction bid has already been settled')
-		await context.closingQuote()
 		await context.finalize()
 		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [tied.id] })
 		expect(fill.refundRawCollateral).toBeGreaterThan(0n)
@@ -164,26 +146,18 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		expect((await repairAuctionPositionOf(context.owner, context.capital, tied.id)).claimed).toBe(false)
 	})
 
-	test('purchased collateral backs each lot at the protocol floor without selling unsold inventory', async () => {
+	test('winners keep the REP of each lot through a second fork and get none of the unsold inventory', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		const grid = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'repGrid' })
-		const price = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'openingConservativePrice' })
-		const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
-		const { harness: math } = await deployCommitmentIndexHarness(context.owner)
-		const required = await context.owner.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [unit, price, multiplier, 10_000n] })
-		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumCollateralAttoRepPerLot' })
-		expect(minimum).toBe(((required + grid - 1n) / grid) * grid)
-		const bid = await context.bid(context.other, 3n, minimum - grid)
-		await context.closingQuote()
+		// The lowest ask is the REP that backed a lot's commitment before the fork.
+		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
+		expect(minimum).toBe(5n * unit)
+		const bid = await context.bid(context.other, 3n, minimum)
 		await context.finalize()
-		const result = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [5n, 0n] })
+		const result = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		expect(result.soldAttoRep).toBe(3n * minimum)
 		expect(result.soldAttoRep).toBe(result.filledLots * result.attoRepPerLot)
 		const virtual = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(virtual.principal).toBe(3n * result.attoRepPerLot)
-		expect(virtual.principal).toBeGreaterThanOrEqual(3n * required)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 		const materialized = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(materialized.principal).toBe(3n * minimum)
@@ -202,43 +176,5 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const before = await context.balance(context.other.account.address)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimEarnings', args: [context.other.account.address] }))
 		expect(await context.balance(context.other.account.address)).toBe(before + 0n)
-	})
-
-	test.each([1n, 2n * unit])('#1242 an adequately backed clearing survives an upward closing price %s', async price => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		const bid = await context.bid(context.other, 2n)
-		await context.closingQuote(price === 1n ? unit + 1n : price)
-		await context.finalize()
-		expect((await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(2n)
-	})
-
-	test('#1241 an accepted quote hours before close remains usable', async () => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		const bid = await context.bid(context.other, 2n)
-		await context.mock.setTime(context.deadline - 6n * 3600n)
-		await context.report()
-		await context.finalize()
-		expect((await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(2n)
-	})
-	test('a higher closing floor backs every filled lot without charging bidders REP', async () => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		const bid = await context.bid(context.other, 5n)
-		await context.closingQuote(10n * unit)
-		await context.finalize()
-		const fill = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })
-		expect(fill.filledLots).toBe(5n)
-		expect(fill.refundRawCollateral).toBe(0n)
-		const lot = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'lotRawCollateral' })
-		const required = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'requiredRep', args: [lot, 10_000n] })
-		expect(fill.principalAttoRep / fill.filledLots).toBeGreaterThanOrEqual(required)
-		// No collateral is owed back, and the bidder paid no REP.
-		await expect(context.other.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [bid.id, context.other.account.address] })).rejects.toThrow('Auction bid has no refund')
-		expect(await context.balance(context.other.account.address)).toBe(0n)
 	})
 })

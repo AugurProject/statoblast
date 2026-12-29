@@ -65,6 +65,7 @@ export function repairAuctionCloneBindings(auction: {
 	underwriterLedger: Address
 	collateralToken: Address
 	minimumCommitmentRawCollateral: bigint
+	minimumRepPerCollateral: bigint
 	securityMultiplierBps: bigint
 }): Hex {
 	return encodeAbiParameters(parseAbiParameters('address, address, uint256, uint256, uint256, uint256, address, address, uint256, uint256, uint256'), [
@@ -77,7 +78,7 @@ export function repairAuctionCloneBindings(auction: {
 		auction.underwriterLedger,
 		auction.collateralToken,
 		auction.minimumCommitmentRawCollateral,
-		auction.securityMultiplierBps,
+		auction.minimumRepPerCollateral,
 		repairRepGrid(auction.securityMultiplierBps),
 	])
 }

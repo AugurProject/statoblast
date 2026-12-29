@@ -9,68 +9,22 @@ export const waitForBaseFee = 'Wait for the block base fee to fall to the report
 export const formatSettlementReview = (baseFee: string | undefined, ceiling: string) =>
 	`Settle the selected oracle report. The report’s base-fee ceiling is ${ceiling} ${reportBaseFeeUnit}. ${baseFee === undefined ? 'The current block base fee is unavailable.' : `The current block base fee is ${baseFee} ${reportBaseFeeUnit}.`} The transaction fails if the fee is above the ceiling at inclusion.`
 
-/** A fork branch reports before activation; an open security pool account reports for its own universe. */
-export type SecurityPoolPriceScope = 'branch' | 'universe'
-type ScopeCopy = {
-	missingTarget: string
-	waitForStart: string
-	loading: string
-	prepared: string
-	prepareFirst: string
-	closed: string
-	walletRep: string
-	insufficientRep: string
-	request: string
-	requesting: string
-	reportLoading: string
-	releasedRep: string
-	formatApprovalReview: (feed: string, amount: string, token: 'collateral' | 'rep', collateral: string) => string
-	formatRequestReview: (stake: string, rep: string, bounty: string, collateral: string, settlementGrowth: string) => string
-}
-export const scopes: Record<SecurityPoolPriceScope, ScopeCopy> = {
-	branch: {
-		missingTarget: 'Select a fork branch first.',
-		waitForStart: 'Start branch migration before funding its price report.',
-		loading: 'Checking branch price requirements…',
-		prepared: 'The branch price feed is already prepared.',
-		prepareFirst: 'Start branch migration price feed first.',
-		closed: 'The branch price reporting window is closed.',
-		walletRep: 'Wallet branch REP',
-		insufficientRep: 'Insufficient branch REP to fund the report.',
-		request: 'Report branch price',
-		requesting: 'Reporting branch price…',
-		reportLoading: 'Loading this branch report…',
-		releasedRep: 'Released branch REP',
-		formatApprovalReview: (feed, amount, token, collateral) => `Allow branch price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'branch REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (stake, rep, bounty, collateral, settlementGrowth) =>
-			`Fund this branch price report with ${stake} ${collateral}, ${rep} branch REP and ${bounty} ETH bounty. The settler’s share grows from zero to the whole bounty over ${settlementGrowth}, and any rest returns to you. Both arrive as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. This does not activate the branch. An accepted price can enable position fees once the branch is active.`,
-	},
-	universe: {
-		// The universe report renders only once an account has been shown, so a missing target means it is reloading.
-		missingTarget: readUnavailable,
-		waitForStart: 'Before this branch activates, report its price in the Fork tab.',
-		loading: 'Checking price requirements…',
-		prepared: 'This universe’s price feed is already prepared.',
-		prepareFirst: 'This universe has no shared price feed.',
-		closed: 'Price reporting closed when this universe forked.',
-		walletRep: 'Wallet REP',
-		insufficientRep: 'Insufficient REP to fund the report.',
-		request: 'Report a price',
-		requesting: 'Reporting a price…',
-		reportLoading: 'Loading this report…',
-		releasedRep: 'Released REP',
-		formatApprovalReview: (feed, amount, token, collateral) => `Allow this universe’s price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'REP'} from your wallet. This sets the total allowance for reporting.`,
-		formatRequestReview: (stake, rep, bounty, collateral, settlementGrowth) =>
-			`Fund this REP price report with ${stake} ${collateral}, ${rep} REP and ${bounty} ETH bounty. The settler’s share grows from zero to the whole bounty over ${settlementGrowth}, and any rest returns to you. Both arrive as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`,
-	},
-}
-export const prepare = 'Prepare price feed'
-export const preparing = 'Preparing price feed…'
+// The report renders only once an account has been shown, so a missing target means it is reloading.
+export const missingTarget = readUnavailable
+export const waitForActivation = 'Price reports open when this branch activates.'
+export const loading = 'Checking price requirements…'
+export const noFeed = 'This universe has no shared price feed.'
+export const closed = 'Price reporting closed when this universe forked.'
+export const walletRep = 'Wallet REP'
+export const insufficientRep = 'Insufficient REP to fund the report.'
+export const request = 'Report a price'
+export const requesting = 'Reporting a price…'
+export const reportLoading = 'Loading this report…'
+export const formatApprovalReview = (feed: string, amount: string, token: 'collateral' | 'rep', collateral: string) => `Allow this universe’s price feed ${feed} to spend up to ${amount} ${token === 'collateral' ? collateral : 'REP'} from your wallet. This sets the total allowance for reporting.`
+export const formatRequestReview = (stake: string, rep: string, bounty: string, collateral: string, settlementGrowth: string) =>
+	`Fund this REP price report with ${stake} ${collateral}, ${rep} REP and ${bounty} ETH bounty. The settler’s share grows from zero to the whole bounty over ${settlementGrowth}, and any rest returns to you. Both arrive as withdrawable OpenOracle credit. Disputes may change the token amounts returned to your wallet. An accepted price renews the shared price for this universe.`
 export const reportPending = (id: bigint) => `Report #${id} is still pending.`
 export const reportPendingNotice = (id: bigint) => `${reportPending(id)} You can prepare another now, but can open it only after report #${id} is accepted or rejected.`
-export const tooLate = 'Too little time remains to challenge and accept a new report before the preparation reporting window closes.'
-export const reportingDeadline = 'Preparation reporting closes'
-export const earliestSettlement = 'New report can settle from'
 export const priceInvalid = 'Enter a positive REP price.'
 export const collateralHint = 'Leave blank to use the suggested collateral amount shown below.'
 export const collateralInvalid = 'Enter a nonnegative collateral amount in the token’s precision.'
@@ -83,7 +37,6 @@ export const insufficientCollateral = 'Insufficient collateral to fund the repor
 export const approvalRequired = 'Approve both tokens before reporting a price.'
 export const approveCollateral = 'Approve collateral for report'
 export const approveRep = 'Approve REP for report'
-export const currentPrice = (collateral: string) => `Last accepted price (REP per ${collateral})`
 export const validUntil = 'Price valid until'
 export const pricePage = 'REP price'
 export const priceCurrent = 'Current'
@@ -93,13 +46,11 @@ export const acceptedPrice = 'Accepted REP price'
 export const priceUnits = (collateral: string) => `REP per ${collateral}`
 export const priceDraftLabel = (collateral: string) => `REP price (${priceUnits(collateral)})`
 export const referencePrice = (reference: string) => `Last accepted: ${reference}`
-export const branchReferencePrice = (reference: string) => `Last accepted in the parent: ${reference}`
 export const suggestedStake = (minimum: string, suggested: string, collateral: string) => `Minimum ${minimum} ${collateral} · suggested ${suggested} ${collateral}`
 export const minimumStake = (minimum: string, collateral: string) => `Minimum ${minimum} ${collateral}`
 export const wrapStep = 'Wrap ETH'
 export const approveStep = (symbol: string) => `Approve ${symbol}`
 export const adjustAmount = 'Adjust amount'
-export const preparedStep = 'Prepared'
 export const stepComplete = 'Completed'
 export const recoverStep = 'Recover'
 export const settleReportStep = (id: bigint) => `Settle report #${id}`
@@ -152,9 +103,6 @@ export const tokenWithdrawalReview = (symbol: string, recipient: string) => `Sen
 export const formatInvertedPriceWarning = (reference: string, collateral: string) => `This looks inverted (${collateral} per REP). Enter REP per ${collateral}; the last accepted price is ${reference}\u00a0REP per ${collateral}.`
 export const formatPriceAboveReferenceWarning = (reference: string, collateral: string) => `More than double the last accepted price of ${reference}\u00a0REP per ${collateral}. Check the price before sending.`
 export const formatPriceBelowReferenceWarning = (reference: string, collateral: string) => `Less than half the last accepted price of ${reference}\u00a0REP per ${collateral}. Check the price before sending.`
-
-export const deviation = 'Deviation'
-export const formatDeviation = (percent: string) => `${percent}%`
 
 export const invalidReportFunding = 'Invalid report funding.'
 export const wrappingUnavailable = 'Wrapping does not apply to this collateral.'

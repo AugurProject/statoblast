@@ -3,7 +3,6 @@ import { address } from '../operations/fixture.ts'
 
 export function auctionFixture(): AuctionSnapshot {
 	return {
-		openingExpectedSuccess: true,
 		address: address(600),
 		collateralToken: address(7),
 		walletCollateral: '1000000000000000000',
@@ -12,11 +11,10 @@ export function auctionFixture(): AuctionSnapshot {
 		universeId: '2',
 		forkController: address(602),
 		endTime: '2100000000',
-		opened: true,
 		finalized: false,
 		lotRawCollateral: 1000n.toString(),
 		repGrid: '3',
-		unroundedCollateralAttoRepPerLot: 10n.toString(),
+		minimumBidAttoRepPerLot: 12n.toString(),
 		maximumBidAttoRepPerLot: 900n.toString(),
 		maximumAdmissibleBidAttoRepPerLot: 900n.toString(),
 		bids: [{ bidId: '1', lots: '2', minimumAttoRepPerLot: 15n.toString(), settled: false }],

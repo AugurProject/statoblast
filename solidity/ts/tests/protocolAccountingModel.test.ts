@@ -39,8 +39,8 @@ test.each([
 	{ multiplier: 20_000n, cash: 100n, carried: 100n },
 	{ multiplier: 20_000n, cash: 309n, carried: 240n },
 	{ multiplier: 20_000n, cash: 400n, carried: 240n },
-	{ multiplier: 10_500n, cash: 200n, carried: 126n },
-	{ multiplier: 10_500n, cash: 300n, carried: 150n },
+	{ multiplier: 13_000n, cash: 200n, carried: 156n },
+	{ multiplier: 13_000n, cash: 320n, carried: 160n },
 ])('a half-chosen fork carries $carried of $cash at multiplier $multiplier', ({ multiplier, cash, carried }) => {
 	const model = accountingModel(0n, 1n, undefined, multiplier)
 	for (const owner of ['a', 'b']) model.underwrite(owner, 1_000n, 200n)
@@ -154,10 +154,10 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				]),
 			)
 			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
-			const inventory = model.capital(root).rep - model.capital(child).rep
+			// A tenth of the REP that chose No is burned when the Yes branch starts, and the rest is for sale.
+			const forfeited = model.capital(root).rep - model.capital(child).rep
+			const inventory = (forfeited * 9n) / 10n
 			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
-			await controls.report()
-			await controls.open()
 			// Both seeds leave a deficit of 10 ETH plus 1 attoETH, split over ten lots.
 			const lot = unit + 1n
 			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotRawCollateral' })).toBe(lot)
@@ -172,13 +172,11 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				bids.push({ sender, owner: sender.account.address, id, lots, limit, before })
 			}
 			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * lot, 0n))
-			await controls.closingQuote()
-			// Both asks exceed the conservative floor for the unit quote.
-			const result = model.repair(child, inventory, lot, 0n, bids)
+			const result = model.repair(child, inventory, lot, bids)
 			const beforeClose = await chain.cash(burnAddress)
 			await controls.finalize()
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
-			expect(await chain.supply(child)).toBe(childSupply - result.burned)
+			expect(await chain.supply(child)).toBe(childSupply - (forfeited - inventory) - result.burned)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)
 			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
 			for (const bid of bids) {

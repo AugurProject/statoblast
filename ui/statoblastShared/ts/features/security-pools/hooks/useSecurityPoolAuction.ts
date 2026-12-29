@@ -5,16 +5,13 @@ import { useEffect, useMemo, useRef } from 'preact/hooks'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	buildSecurityPoolAuctionBidRequest,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionRefundRequest,
 	quoteSecurityPoolAuctionRefund,
 	buildSecurityPoolAuctionMaterializeRequest,
 	buildSecurityPoolAuctionClaimAllRequest,
 	MAX_REPAIR_AUCTION_CLAIM_BATCH,
 	securityPoolAuctionClaimReason,
-	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
-	securityPoolAuctionCurrentBackingPerLot,
 	type SecurityPoolAuctionBid,
 	type SecurityPoolForkSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -30,6 +27,9 @@ import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/dr
 import { reviewBalance, type ReviewRow } from '../lib/reviewRows.js'
 import * as copy from '../../../copy/securityPoolRepairAuction.js'
 import * as collateralCopy from '../../../copy/collateral.js'
+
+/** The builders' own sentences are complete reasons, so they get no generic prefix. */
+const reasonFrom = (error: unknown) => (error instanceof Error ? error.message : copy.quoteError)
 
 export type SecurityPoolAuctionParameters = { fork: SecurityPoolForkSnapshot | undefined; savedBranch?: { securityPool: Address; universeId: bigint } | undefined; bidder: Address | undefined; actions: SecurityPoolSharedForkParameters['actions'] }
 export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: SecurityPoolAuctionParameters) {
@@ -83,8 +83,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const savedSnapshot = snapshot === undefined ? saved : undefined
 	const auction = snapshot?.auction
 	const auctionReason = baseReason ?? (auction === undefined ? copy.noAuction : undefined)
-	const openReason = baseReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionOpeningReason(snapshot))
-	const biddingReason = auctionReason ?? (!auction?.opened ? copy.openFirst : undefined) ?? (auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt) ? copy.closed : undefined)
+	const biddingReason = auctionReason ?? (auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt) ? copy.closed : undefined)
 	const lots = securityPoolUnsignedId(lotsInput.value)
 	const minimumAttoRepPerLot = securityPoolAmountOrUndefined(repInput.value)
 	const inputReason = (lots === undefined || lots === 0n ? copy.lotsInvalid : undefined) ?? (minimumAttoRepPerLot === undefined || minimumAttoRepPerLot === 0n ? copy.repInvalid : undefined)
@@ -94,7 +93,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		try {
 			quote = quoteSecurityPoolAuctionBid(snapshot, { lots, minimumAttoRepPerLot })
 		} catch (error) {
-			quoteError = getErrorMessage(error, copy.quoteError)
+			quoteError = reasonFrom(error)
 		}
 	}
 	const fundingReason = biddingReason ?? inputReason ?? quoteError
@@ -103,7 +102,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		try {
 			buildSecurityPoolAuctionBidRequest(snapshot, quote)
 		} catch (error) {
-			bidReason = getErrorMessage(error, copy.quoteError)
+			bidReason = reasonFrom(error)
 		}
 	}
 	if (bidReason === undefined && snapshot !== undefined && quote !== undefined && snapshot.collateralAllowance < quote.bidRawCollateral) bidReason = collateralCopy.approvalRequired
@@ -113,8 +112,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 			quoteSecurityPoolAuctionRefund(snapshot, bid.id)
 			return undefined
 		} catch (error) {
-			// The quote's own sentence is the complete reason; no generic prefix.
-			return error instanceof Error ? error.message : copy.quoteError
+			return reasonFrom(error)
 		}
 	}
 	// Batch claims span all pages and leave distressed repeat claims for individual review.
@@ -128,8 +126,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(snapshot, claimableBidIds)
 		} catch (error) {
-			// The claim builder's sentence is the complete reason; the bid-funding prefix does not apply to claims.
-			claimAllReason = error instanceof Error ? error.message : copy.quoteError
+			claimAllReason = reasonFrom(error)
 		}
 	}
 	const run = (
@@ -196,7 +193,6 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		displayedAt: snapshot === undefined ? savedSnapshot?.savedAt : current?.readAt,
 		savedAt: savedSnapshot?.savedAt ?? (loading || current?.error !== undefined || fork?.branch === undefined ? current?.readAt : undefined),
 		quote,
-		currentBackingAttoRepPerLot: snapshot?.auction === undefined ? undefined : securityPoolAuctionCurrentBackingPerLot(snapshot),
 		loading,
 		error: current?.error,
 		lotsInput: lotsInput.value,
@@ -209,7 +205,6 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		setRep: (value: string) => {
 			repInput.value = value
 		},
-		openReason,
 		fundingReason,
 		bidReason,
 		refundReason,
@@ -226,11 +221,6 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		nextPage: () => {
 			if (auction !== undefined && pageStart.value + 16n < auction.totalBidCount) pageStart.value += 16n
 		},
-		open: () =>
-			run('openSecurityPoolAuction', copy.open, openReason, buildSecurityPoolAuctionOpenRequest, latest => {
-				buildSecurityPoolAuctionOpenRequest(latest)
-				return [{ label: copy.status, value: `${copy.states.unopened} → ${copy.states.bidding}` }]
-			}),
 		bid: () =>
 			run(
 				'bidSecurityPoolAuction',

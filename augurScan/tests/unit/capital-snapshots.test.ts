@@ -54,7 +54,7 @@ const ledgerOutputs: Outputs = {
 	demandRawCollateral: [25n],
 	totalFreeAttoRep: [5n],
 	forkController: [controller],
-	forks: [0n, 0n, 0n, 0n, 0n, false, false],
+	forks: [0n, 0n, 0n, 0n, 0n, 0n, false, false],
 	lastPositionId: [9n],
 	priceFeed: [feed],
 	collateralToken: [token],

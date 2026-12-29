@@ -19,10 +19,10 @@ test('branch events discover the repair auction, index its opening event and sam
 			...position,
 			address: auction,
 			logIndex: 1n,
-			topics: [keccak256(stringToHex('RepairAuctionOpened(uint256,uint256,uint256,uint256,uint256,uint256,uint256)'))],
+			topics: [keccak256(stringToHex('RepairAuctionOpened(uint256,uint256,uint256,uint256,uint256,uint256)'))],
 			data: encodeAbiParameters(
-				Array.from({ length: 7 }, () => ({ type: 'uint256' })),
-				[200n, 1n, 100n, 200n, 1n, 2n, 200n],
+				Array.from({ length: 6 }, () => ({ type: 'uint256' })),
+				[200n, 1n, 100n, 200n, 1n, 2n],
 			),
 		},
 	]
@@ -70,7 +70,6 @@ test('branch events discover the repair auction, index its opening event and sam
 		const snapshot = await sampleEntityStateWithRead({ entityType: 'auction', entityIdentity: indexed.address.toLowerCase(), address: indexed.address }, async (address, abi, name) => {
 			expect(address).toBe(auction)
 			expect(abi.some(item => item.type === 'function' && item.name === name && toFunctionSelector(item).length === 10)).toBe(true)
-			if (name === 'opened') return true
 			if (name === 'finalized') return false
 			if (name === 'clearing') return [0n, 0n, 0n, 0n, false]
 			return 1n

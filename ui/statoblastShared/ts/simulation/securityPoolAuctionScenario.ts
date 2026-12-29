@@ -2,19 +2,14 @@ import { auctionSetup } from '../copy/simulation.js'
 import { encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	buildSecurityPoolAuctionBidRequest,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalDepositRequest,
 	buildSecurityPoolCapitalSetHealthRequest,
+	buildSecurityPoolForkChoiceRequest,
 	buildSecurityPoolForkStartRequest,
-	buildSecurityPoolPriceApprovalRequest,
-	buildSecurityPoolPricePreparationRequest,
-	buildSecurityPoolPriceRequest,
-	buildSecurityPoolPriceWrapRequest,
 	loadSecurityPoolAuctionSnapshot,
+	loadSecurityPoolCapitalSnapshot,
 	loadSecurityPoolForkSnapshot,
-	loadSecurityPoolPriceSnapshot,
-	quoteSecurityPoolPriceFunding,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { Zoltar_Zoltar as zoltarArtifact } from '@zoltar/ui-core-shared/contractArtifact.js'
@@ -31,6 +26,7 @@ import { DAY_IN_SECONDS, settleOracleReportIfNeeded, settleSeededOracleReport, t
 
 const unit = 10n ** 18n
 const FORK_OUTCOME = 1n
+const RIVAL_OUTCOME = 2n
 
 /** Seeding failures name the step, since the simulation worker only relays the revert reason. */
 async function sendSecurityPoolTransaction(client: Parameters<typeof sendUnlabelled>[0], request: SecurityPoolTransaction, title: string) {
@@ -43,15 +39,15 @@ async function sendSecurityPoolTransaction(client: Parameters<typeof sendUnlabel
 }
 
 /**
- * Seeds the shared security pool, forks it on its first question and opens the Yes
- * branch collateral repair auction with the owner's winning bid, the owner's excluded bid and
- * a rival's tied bids, so refunds and moving winning lots into the bidder's account are both reachable.
+ * Seeds the shared security pool, forks it on its first question and starts the Yes
+ * branch, which opens its collateral repair auction. The auction gets the owner's winning bid, the
+ * owner's excluded bid and a rival's tied bids, so refunds and moving winning lots into the bidder's account are both reachable.
  */
 export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedParameters) {
 	const seeded = await seedSecurityPoolScenario(parameters)
 	const { accounts, createReadClient, createWriteClient, memoryClient, onProgress, profile } = parameters
 	// Every step reports progress: the browser worker restarts its request timeout on each report.
-	const reportStep = createRangeProgressReporter(onProgress, { start: 0.99, end: 0.999 }, 35)
+	const reportStep = createRangeProgressReporter(onProgress, { start: 0.99, end: 0.999 }, 28)
 	const owner = requireQaAccount(accounts[0], auctionSetup.ownerMissing)
 	const rival = requireQaAccount(accounts[1], auctionSetup.bidderMissing)
 	const ownerClient = createWriteClient(owner)
@@ -104,10 +100,14 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	await sendSecurityPoolTransaction(ownerClient, { account: owner, to: zoltar, value: 0n, data: encodeFunctionData({ abi: zoltarArtifact.abi, functionName: 'forkUniverse', args: [0n, questionId, (1n << 256n) - 1n] }) }, auctionSetup.forkOrigin)
 	await reportStep(auctionSetup.originForked)
 	const controller = await readClient.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController' })
-	// Keep both underwriters unchosen so the deficit is the exact claim total.
-	// Fractional inherited cash can otherwise leave a one-lot auction, where
-	// the first winning bid correctly excludes every later bid at its floor.
-	await reportStep(auctionSetup.backingAvailable)
+	// Nobody chooses the Yes branch, so its deficit is the exact claim total. Fractional inherited cash can
+	// otherwise leave a one-lot auction, where the first winning bid correctly excludes every later bid.
+	// The rival chooses No: the Yes auction then sells more REP per lot than backed it, which leaves room between the lowest and highest ask.
+	const rivalCapital = await loadSecurityPoolCapitalSnapshot({ client: reader, securityPool, owner: rival, universeId: 0n })
+	const [rivalPosition] = rivalCapital.positions
+	if (rivalPosition === undefined) throw new Error(auctionSetup.rivalPositionMissing)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolForkChoiceRequest({ owner: rival, controller, universeId: 0n, outcomeIndex: RIVAL_OUTCOME, position: rivalPosition, deadline: rivalCapital.timestamp + 1200n }), auctionSetup.chooseNo)
+	await reportStep(auctionSetup.rivalChose)
 	await advanceSimulationTime(memoryClient, FORK_MIGRATION_DURATION_SECONDS + 60n)
 	await reportStep(auctionSetup.branchChoiceClosed)
 	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolForkStartRequest({ owner, controller, universeId: 0n, outcomeIndex: FORK_OUTCOME }), auctionSetup.startYes)
@@ -116,34 +116,14 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	if (child === undefined) throw new Error(auctionSetup.yesBranchUnavailable)
 	await reportStep(auctionSetup.yesStarted)
 
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolPricePreparationRequest(await loadSecurityPoolPriceSnapshot({ client: reader, securityPool, owner, universeId: child })), auctionSetup.preparePriceFeed)
-	await reportStep(auctionSetup.priceFeedPrepared)
-	let price = await loadSecurityPoolPriceSnapshot({ client: reader, securityPool, owner, universeId: child })
-	const funding = quoteSecurityPoolPriceFunding(price, unit)
-	// The fork credited the owner's migration balance; mint branch REP from it for the report.
-	await sendSecurityPoolTransaction(ownerClient, { account: owner, to: zoltar, value: 0n, data: encodeFunctionData({ abi: zoltarArtifact.abi, functionName: 'splitMigrationRep', args: [0n, 2n * funding.rep, [FORK_OUTCOME], 0n] }) }, auctionSetup.mintRep)
-	await reportStep(auctionSetup.repMinted)
-	if (funding.wrap > 0n) await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolPriceWrapRequest(price, funding.wrap), auctionSetup.wrapEth)
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolPriceApprovalRequest(price, 'collateral', funding.amountRawCollateral), auctionSetup.approveWeth)
-	await reportStep(auctionSetup.wethApproved)
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolPriceApprovalRequest(price, 'rep', funding.rep), auctionSetup.approveRep)
-	await reportStep(auctionSetup.repApproved)
-	price = await loadSecurityPoolPriceSnapshot({ client: reader, securityPool, owner, universeId: child })
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolPriceRequest(price, unit), auctionSetup.reportPrice)
-	await reportStep(auctionSetup.priceReported)
-	price = await loadSecurityPoolPriceSnapshot({ client: reader, securityPool, owner, universeId: child })
-	if (price.observation === undefined || price.observation.pendingReportId === 0n) throw new Error(auctionSetup.priceReportMissing)
-	await settleOracleReportIfNeeded({ memoryClient, readClient, writeClient: ownerClient, openOracleAddress: price.observation.openOracle, pendingReportId: price.observation.pendingReportId })
-	await reportStep(auctionSetup.priceSettled)
-
 	const auctionFor = (bidder: Address) => loadSecurityPoolAuctionSnapshot({ client: reader, securityPool, bidder, universeId: child })
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionOpenRequest(await auctionFor(owner)), auctionSetup.openAuction)
-	await reportStep(auctionSetup.auctionOpened)
 	let snapshot = await auctionFor(owner)
 	const auction = snapshot.auction
 	if (auction === undefined) throw new Error(auctionSetup.auctionMissing)
 	if (auction.targetLots <= 2n) throw new Error(auctionSetup.insufficientBidCapacity)
-	const minimum = auction.minimumCollateralAttoRepPerLot
+	const lowestAsk = auction.minimumBidAttoRepPerLot
+	const highestAsk = auction.maximumBidAttoRepPerLot
+	if (highestAsk <= lowestAsk) throw new Error(auctionSetup.askRangeMissing)
 	for (const [account, client] of [
 		[owner, ownerClient],
 		[rival, rivalClient],
@@ -151,14 +131,14 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 		await sendSecurityPoolTransaction(client, { account, to: profile.wethAddress, value: 0n, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [auction.address, (1n << 256n) - 1n] }) }, auctionSetup.approveCollateral)
 	snapshot = await auctionFor(owner)
 
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, minimumAttoRepPerLot: minimum }), auctionSetup.submitWinningBid)
+	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, minimumAttoRepPerLot: lowestAsk }), auctionSetup.submitWinningBid)
 	await reportStep(auctionSetup.winningBidPlaced)
 	snapshot = await auctionFor(owner)
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 1n, minimumAttoRepPerLot: 50n * minimum }), auctionSetup.submitExpensiveBid)
+	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 1n, minimumAttoRepPerLot: highestAsk }), auctionSetup.submitExpensiveBid)
 	await reportStep(auctionSetup.expensiveBidPlaced)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: minimum }), auctionSetup.submitRivalBids)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: lowestAsk }), auctionSetup.submitRivalBids)
 	const final = await auctionFor(owner)
-	const excluded = final.auction?.bids.find(bid => bid.minimumAttoRepPerLot === 50n * minimum)
+	const excluded = final.auction?.bids.find(bid => bid.minimumAttoRepPerLot === highestAsk)
 	if (excluded === undefined || excluded.earlyRefundRawCollateral === 0n) throw new Error(auctionSetup.bidNotRefundable)
 	await reportStep(auctionSetup.ready)
 	return seeded

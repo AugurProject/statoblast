@@ -276,7 +276,7 @@ Set `securityPoolInstructions` in the operator configuration while paused, then 
 }
 ```
 
-The example address and terms are placeholders. A bid must satisfy the auction’s actual lot size, REP grid, collateral requirement, independent price checks, wallet reserve and configured principal/commitment caps. Exposure budgeting reserves the entire possible inventory award, not merely the minimum bid REP. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
+The example address and terms are placeholders. A bid must satisfy the auction’s lot size, REP grid, REP limits per lot, wallet reserve and configured principal/commitment caps. The bot skips a bid outside the auction’s REP limits. Neither the auction nor the bot checks the REP price for a bid, so compare `minimumRepPerLot` with the market yourself. Exposure budgeting reserves the entire possible inventory award, not merely the minimum bid REP. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
 
 | Action | Additional fields | Effect |
 | --- | --- | --- |
@@ -290,7 +290,7 @@ The example address and terms are placeholders. A bid must satisfy the auction�
 | `capital-earnings` | none | Collect the signer’s earnings |
 | `fork-choice` | `outcome` | Record the signer’s irreversible choice |
 
-Winning auction lots belong to the signer’s own capital account; no contract is deployed per bid. Use `auction-claim` to claim a bid. A keeper takeover of a winning bid also claims that bid first. Distressed lots stay separate if the bidder has an existing position. On a direct repeat claim, the bidder can adopt those lots if the original position closed, or merge them if the combined position meets the required target at a fresh price. Until claimed, winning lots are not part of the account’s capital view, so exposure accounting adds them per bid. The merged position keeps the account’s health target, and lots arrive at the protocol floor, so set the target with `capital-health` or `capital-deposit` after claiming. Use a separate signer to keep auction lots apart from an existing position. There is no per-signer bid limit.
+Winning auction lots belong to the signer’s own capital account; no contract is deployed per bid. Use `auction-claim` to claim a bid. A keeper takeover of a winning bid also claims that bid first. Distressed lots stay separate if the bidder has an existing position. On a direct repeat claim, the bidder can adopt those lots if the original position closed, or merge them if the combined position meets the required target at a fresh price. Until claimed, winning lots are not part of the account’s capital view, so exposure accounting adds them per bid. The merged position keeps the account’s health target. The auction does not check that the won REP backs the new commitment, so claim promptly and add REP with `capital-deposit` if the position is short, before the branch accepts its first price report. Use a separate signer to keep auction lots apart from an existing position. There is no per-signer bid limit.
 
 Prepare the child underwriter ledger in the Statoblast interface, then select and approve that child before recording a fork choice. The contract refuses a choice while any of the signer’s repair auction bids in that universe is unclaimed, so `fork-choice` first submits a claim of the signer’s claimable bids (at most 64 per transaction) and records the choice on a later cycle; it waits while a bid cannot be claimed yet. Existing choice deadlines still apply.
 

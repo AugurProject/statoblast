@@ -66,7 +66,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		await fixture.prepare()
 		for (const minimum of [0n, 3n]) {
 			// A 100% annual fee for 1 day charges principal / 365, rounded up.
-			const created = await fixture.deploySecurityPool(undefined, { ...securityPoolEconomics, annualFeeBps: 10_000n, purchaseFeePeriod: 86_400n, minimumPurchaseFeeRawCollateral: minimum }, { securityMultiplierBps: 10_500n })
+			const created = await fixture.deploySecurityPool(undefined, { ...securityPoolEconomics, annualFeeBps: 10_000n, purchaseFeePeriod: 86_400n, minimumPurchaseFeeRawCollateral: minimum }, { securityMultiplierBps: 13_000n })
 			for (const [cash, expected] of [
 				[1n, 1n],
 				[365n, 1n],

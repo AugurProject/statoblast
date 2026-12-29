@@ -278,12 +278,13 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		Collateral.send(collateralToken(), recipient, amountRawCollateral);
 	}
 
-	/// @notice Highest grid-aligned limit that a new bid can enter at this block.
+	/// @notice Highest grid-aligned limit that a new bid can enter at this block, or zero while no bid can enter.
 	/// Inclusive demand gives every existing equal-price bid its submission priority.
 	function maximumAdmissibleBidAttoRepPerLot() external view returns (uint256) {
 		if (block.timestamp >= closesAt() || lotRawCollateral > type(uint128).max - depositedRawCollateral) return 0;
 		uint256 grid = repGrid();
-		uint256 low;
+		uint256 low = minimumBidAttoRepPerLot / grid;
+		if (_isBidExcluded(low * grid)) return 0;
 		uint256 high = maximumBidAttoRepPerLot / grid;
 		while (low < high) {
 			uint256 middle = low + (high - low + 1) / 2;

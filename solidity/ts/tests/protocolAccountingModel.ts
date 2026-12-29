@@ -169,18 +169,20 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	}
 	// Uniform lots, one bid per new provider. Enumerate affordable lots in
 	// stable price order instead of reproducing the on-chain auction tree.
-	const repair = (id: bigint, inventory: bigint, lot: bigint, floor: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
+	const repair = (id: bigint, inventory: bigint, lot: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
 		const child = collateralState(id)
 		if (lot <= 0n || locked.has(id)) throw new Error('Invalid repair')
 		const deficit = sum(child.shares.values()) - child.cash
 		const fills = new Map<string, bigint>()
 		let filled = 0n
-		let price = floor
+		let price = 0n
+		const lots = ceil(deficit, lot)
 		for (const bid of [...bids].sort((a, b) => Number(a.limit - b.limit))) {
+			if (bid.limit * lots > inventory) throw new Error('Ask above the share of one lot')
 			if (fills.has(bid.owner) || child.positions.has(bid.owner)) throw new Error('Expected one bid per new provider')
 			const next = bid.limit > price ? bid.limit : price
 			let count = 0n
-			while (count < bid.lots && filled * lot < deficit && (filled + 1n) * next <= inventory) {
+			while (count < bid.lots && filled * lot < deficit) {
 				count++
 				filled++
 				price = next

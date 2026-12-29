@@ -72,7 +72,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	const implementation = (index: number) => getAddress(`0x${(170 + index).toString(16).padStart(40, '0')}`)
 	const pool = snapshot.securityPool
 	const protocol = settings.deployment.zoltar
-	const securityMultiplierBps = 10_500n
+	const securityMultiplierBps = 13_000n
 	const word = (type: string, value: Address | bigint) => encodeAbiParameters([{ type }], [value]).slice(2)
 	setClone(
 		snapshot.underwriterLedger,
@@ -97,7 +97,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	setClone(module('SecurityPoolClaimLedger'), implementation(4), `0x${word('address', module('SecurityPoolCollateralCustody'))}${word('uint256', snapshot.economics.minimumOutcomeRate)}`)
 	setClone(module('SecurityPoolReporterLedger'), implementation(5), `0x${word('address', pool)}${word('address', protocol)}`)
 	setClone(module('SecurityPoolForkCoordinator'), implementation(7), `0x${word('address', pool)}${word('address', protocol)}${word('uint256', 0n)}`)
-	const auctionTerms = { closesAt: 1_000n, inventoryAttoRep: 2_000n, shortfallRawCollateral: 30n }
+	const auctionTerms = { closesAt: 1_000n, inventoryAttoRep: 2_000n, shortfallRawCollateral: 30n, minimumRepPerCollateral: 40n }
 	setClone(
 		module('SecurityPoolRepairAuction'),
 		implementation(9),

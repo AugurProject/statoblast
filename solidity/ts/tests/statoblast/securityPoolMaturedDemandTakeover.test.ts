@@ -140,12 +140,11 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			test(`#2078 a ${path} takeover in ${funded ? 'a funded' : 'an underfunded'} child is rejected because acceptance reserved the fork question`, async () => {
 				const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 				const { owner, other } = context
-				await context.report()
-				await context.open()
-				const winner = await context.bid(other, 3n, (35n * unit) / 10n)
-				if (funded) await context.bid(owner, 2n, (35n * unit) / 10n)
-				await context.closingQuote()
+				const lowest = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
+				const winner = await context.bid(other, 3n, lowest)
+				if (funded) await context.bid(owner, 2n, lowest)
 				await context.finalize()
+				await withdrawSettledReportFunding(owner, await context.report())
 				const capital = capitalAt(context.capital)
 				const settlement = await settlementOf(owner, fixture.securityPool)
 				const ledger = await e2e.claimLedger()
@@ -208,22 +207,20 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				expect(settlement.address).toBe(await e2e.settlement())
 			})
 
-	// A price accepted while the branch prepares becomes the child's first observation at activation.
+	// The first price a branch accepts after it activates is its first observation.
 	for (const funded of [true, false])
-		test(`#2078 ${funded ? 'a funded' : 'an underfunded'} child activated at an adverse price does not count the fork question as demand`, async () => {
+		test(`#2078 ${funded ? 'a funded' : 'an underfunded'} child whose first price is adverse does not count the fork question as demand`, async () => {
 			const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 180n * unit)
 			const { owner, other } = context
 			const capital = capitalAt(context.capital)
 			const price = 4n * unit
-			await context.report(price)
-			await context.open()
 			if (funded) {
 				const auction = { abi: auctionArtifact.abi, address: context.auction }
 				const [shortfall, lot] = await Promise.all([owner.readContract({ ...auction, functionName: 'shortfallRawCollateral' }), owner.readContract({ ...auction, functionName: 'lotRawCollateral' })])
 				await context.bid(other, (shortfall + lot - 1n) / lot, 11n * unit)
 			}
-			await context.closingQuote(price)
 			await context.finalize()
+			await context.report(price)
 
 			const ledger = await e2e.claimLedger()
 			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] }))[0]
@@ -257,9 +254,6 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 	test('#2073 nobody can raise the demand of an underfunded child by sending it collateral', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		const { owner, other } = context
-		await context.report()
-		await context.open()
-		await context.closingQuote()
 		await context.finalize()
 		const capital = capitalAt(context.capital)
 		const settlement = await settlementOf(owner, fixture.securityPool)

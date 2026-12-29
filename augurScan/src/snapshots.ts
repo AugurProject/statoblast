@@ -183,9 +183,9 @@ const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead):
 }
 
 const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
-	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
+	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'minimumBidAttoRepPerLot', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
 	const values = await Promise.all(quantities.map(name => read(target.address, auctionAbi, name)))
-	const [opened, finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'opened'), read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
+	const [finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
 	const clearing = tuple(rawClearing, 5, 'clearing')
 	// Bids, clearing proceeds and refunds are amounts of the auction's collateral token, not native ETH.
 	// Token metadata is optional: a failed read keeps the accounting snapshot and leaves explicit raw collateral units.
@@ -203,7 +203,6 @@ const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Pr
 	}
 	return {
 		...Object.fromEntries(quantities.map((name, index) => [name, exact(values[index], name)])),
-		opened: flag(opened, 'opened'),
 		finalized: flag(finalized, 'finalized'),
 		clearing: {
 			attoRepPerLot: exact(clearing[0], 'clearing.attoRepPerLot'),

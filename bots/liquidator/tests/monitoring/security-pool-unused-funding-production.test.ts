@@ -17,12 +17,9 @@ describe('security pool abandoned funding integration', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
 	test.each(['recovery', 'competing keeper'])('a restarted keeper returns only its journaled funding after %s', async reason => {
 		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
-		await context.report()
-		await context.open()
 		const terms = await repairAuctionTerms(context)
-		await context.bid(context.owner, 1n, terms.repPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.repPerLot)
-		await context.closingQuote()
+		await context.bid(context.owner, 1n, terms.minimumRepPerLot)
+		const second = await context.bid(context.other, terms.lotCount - 1n, terms.minimumRepPerLot)
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)
 		const { account, reader, scope, settings, wallet } = keeperOperator
@@ -52,14 +49,14 @@ describe('security pool abandoned funding integration', () => {
 				const receiver = competitor.account.address
 				await context.mock.impersonateAccount(receiver)
 				await context.mock.setBalance(receiver, 10n * unit)
-				const funding = 40n * unit
+				const funding = 60n * unit
 				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [receiver, funding] }))
 				await writeContractAndWait(competitor, () => competitor.writeContract({ address: context.token, abi: erc20Abi, functionName: 'approve', args: [context.capital, funding] }))
 				const ledger = { address: context.capital, abi: capitalAbi }
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'deposit', args: [funding] }))
 				const commitment = (terms.lotCount - 1n) * terms.collateralPerLot
 				const bounds = {
-					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.repPerLot,
+					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.minimumRepPerLot,
 					maximumOwnerCommitment: commitment,
 					expectedTargetHealthFactorBps: 10_000n,
 					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),

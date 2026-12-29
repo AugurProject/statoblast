@@ -124,8 +124,10 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 	if (instruction.action === 'auction-bid') {
 		const auction = auctionSnapshot.auction
 		if (auction !== undefined && (auction.finalized || auctionSnapshot.timestamp >= auction.closesAt)) return { disposition: 'skip', reason: 'The auction can no longer accept bids' }
-		if (auction === undefined || !auction.opened) return { disposition: 'retry', reason: 'The auction is not open yet' }
-		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.repGrid || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
+		if (auction === undefined) return { disposition: 'retry', reason: 'The auction is not open yet' }
+		// These limits are fixed for the whole auction, so the bid can never be accepted.
+		if (instruction.minimumAttoRepPerLot < auction.minimumBidAttoRepPerLot || instruction.minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) return { disposition: 'skip', reason: 'The REP per lot is outside the auction’s limits' }
+		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.minimumBidAttoRepPerLot || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
 		const quote = quoteSecurityPoolAuctionBid(auctionSnapshot, instruction)
 		// Reserve the full possible award once per auction, including additional bids.
 		const reserved = observation.pendingAuction?.address === auction.address ? observation.pendingAuction.principal : 0n

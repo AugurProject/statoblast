@@ -20,7 +20,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		securityPool,
 		zoltar: protocol,
 		getForkSchedule: [2n, 1000n, 2000n, 3000n],
-		forks: [50n, 40n, 30n, 30n, 16n, true, true],
+		forks: [50n, 40n, 30n, 30n, 16n, 20n, true, true],
 		lockedForkCash: 11n,
 		choices: [7n, true],
 		getChildUniverseId: 42n,
@@ -77,7 +77,7 @@ describe('bounded security pool fork SDK', () => {
 	})
 	test('malformed deadlines, inconsistent accounting and reorgs fail closed', async () => {
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [2n, 1000n, 1000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('deadlines')
-		for (const override of [{ forks: [50n, 40n, 30n, 30n, 41n, true, true] }, { lockedForkCash: 31n }]) await expect(loadSecurityPoolForkSnapshot({ client: fixture(override).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
+		for (const override of [{ forks: [50n, 40n, 30n, 30n, 41n, 20n, true, true] }, { lockedForkCash: 31n }]) await expect(loadSecurityPoolForkSnapshot({ client: fixture(override).client, securityPool, owner, universeId: 8n })).rejects.toThrow('accounting')
 		for (const phase of [3n, 4n, 5n]) await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getForkSchedule: [phase, 1000n, 2000n, 3000n] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('phase')
 		await expect(loadSecurityPoolForkSnapshot({ client: fixture({ getBranchStatus: [4n, 8n, 7n, 0n, 0n, 0n, zeroAddress, 0n, 0n, false] }).client, securityPool, owner, universeId: 8n })).rejects.toThrow('stage')
 		const reorg = fixture()

@@ -195,7 +195,6 @@ export interface AuctionRefundSnapshot {
 }
 
 export interface AuctionSnapshot {
-	openingExpectedSuccess: boolean
 	collateralToken: Address
 	walletCollateral: CanonicalUintString
 	collateralAllowance: CanonicalUintString
@@ -204,11 +203,10 @@ export interface AuctionSnapshot {
 	universeId: string
 	forkController: Address
 	endTime: string
-	opened: boolean
 	finalized: boolean
 	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
-	unroundedCollateralAttoRepPerLot: CanonicalUintString
+	minimumBidAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
 	maximumAdmissibleBidAttoRepPerLot: CanonicalUintString
 	bids: AuctionBidSnapshot[]

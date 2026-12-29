@@ -446,7 +446,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			zoltar().burnRep(child, inventoryAttoRep);
 			return;
 		}
-		uint256 saleAttoRep = _repForSale(branch);
+		uint256 saleAttoRep = _repForSale(branch, targetCash);
 		// Not even one REP price step is for sale, so no bid is possible and the shortfall stays.
 		if (saleAttoRep < SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps())) saleAttoRep = 0;
 		if (inventoryAttoRep != saleAttoRep) zoltar().burnRep(child, inventoryAttoRep - saleAttoRep);
@@ -459,16 +459,16 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	/// @dev Owners who chose another branch may have moved collateral there, so their REP is for sale, less the burned share.
-	/// For owners who chose no branch, only collateral that stays locked in the parent is missing here because of them.
-	/// The REP they pledged per unit of commitment is for sale for each such unit. Their other collateral was carried to a
-	/// branch without them, and selling REP for it would pay a false chooser.
-	function _repForSale(Branch storage branch) private view returns (uint256 rep) {
+	/// Owners who chose no branch are the reason for no more than the claims that no branch carries collateral for: what stays
+	/// locked in the parent and what the parent was already short of. The REP they pledged per unit of commitment is for
+	/// sale for each such unit. Selling REP for collateral that another branch carried would pay a false chooser.
+	function _repForSale(Branch storage branch, uint256 targetCash) private view returns (uint256 rep) {
 		Fork storage fork = forks[branch.parent];
 		rep = Math.mulDiv(fork.chosenPledgedAttoRep - branch.chosenPledgedAttoRep, SecurityPoolUtils.BPS_DENOMINATOR - FORFEIT_BURN_BPS, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 absentCommitment = fork.commitment - fork.chosenCommitment;
 		if (absentCommitment == 0) return rep;
-		uint256 lockedCash = fork.cash - _carriedCash(branch.parent, fork.chosenCommitment);
-		rep += Math.mulDiv(fork.pledgedAttoRep - fork.chosenPledgedAttoRep, Math.min(absentCommitment, lockedCash), absentCommitment);
+		uint256 uncarriedClaims = targetCash - _carriedCash(branch.parent, fork.chosenCommitment);
+		rep += Math.mulDiv(fork.pledgedAttoRep - fork.chosenPledgedAttoRep, Math.min(absentCommitment, uncarriedClaims), absentCommitment);
 	}
 
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital

@@ -9,7 +9,7 @@ export const finalizing = 'Activating branch…'
 export const state = 'Branch state'
 export const open = 'Open your position'
 export const openAfterActivation = 'Activate the branch before opening its position.'
-export const choiceReview = (outcome: string) => `Commit your pledged REP to ${outcome}. Free REP and earned fees stay in this universe. Pledged REP in other branches goes to their claimants. This choice is irreversible.`
+export const choiceReview = (outcome: string) => `Commit your pledged REP to ${outcome}. Free REP and earned fees stay in this universe. You lose your pledged REP in every other branch. This choice is irreversible.`
 export const loading = 'Loading fork state'
 export const noFork = 'This universe has not forked.'
 export const unchosen = 'No branch chosen'

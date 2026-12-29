@@ -62,6 +62,7 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 			collateralToken: snapshot.collateralToken,
 			minimumCommitmentRawCollateral,
 			securityMultiplierBps,
+			minimumRepPerCollateral: auction.minimumRepPerCollateral,
 		})
 		verifyBoundCloneCode(await client.getCode({ address: auction.address, blockNumber }), boundCloneRuntimeCode(infrastructure.securityPoolRepairAuctionImplementation, auctionBindings), 'security pool auction')
 	}
@@ -122,16 +123,17 @@ export function securityPoolAuctionCache(profile: NetworkProfile, pool: Address,
 				collateralAllowance: read.bigint('collateralAllowance'),
 				auction: {
 					address: auction.address('address'),
-					opened: auction.boolean('opened'),
 					finalized: auction.boolean('finalized'),
 					closesAt: auction.bigint('closesAt'),
 					inventoryAttoRep: auction.bigint('inventoryAttoRep'),
 					shortfallRawCollateral: auction.bigint('shortfallRawCollateral'),
 					lotRawCollateral: auction.bigint('lotRawCollateral'),
-					minimumCollateralAttoRepPerLot: auction.bigint('minimumCollateralAttoRepPerLot'),
+					targetLots: auction.bigint('targetLots'),
+					minimumBidAttoRepPerLot: auction.bigint('minimumBidAttoRepPerLot'),
+					maximumBidAttoRepPerLot: auction.bigint('maximumBidAttoRepPerLot'),
 					maximumAdmissibleBidAttoRepPerLot: auction.bigint('maximumAdmissibleBidAttoRepPerLot'),
 					repGrid: auction.bigint('repGrid'),
-					clearing: clearing && { attoRepPerLot: clearing.bigint('attoRepPerLot'), filledLots: clearing.optional('filledLots', clearing.bigint) },
+					clearing: clearing && { attoRepPerLot: clearing.bigint('attoRepPerLot'), filledLots: clearing.bigint('filledLots') },
 					bidStart: auction.bigint('bidStart'),
 					totalBidCount: auction.bigint('totalBidCount'),
 					unclaimedBidCount: auction.bigint('unclaimedBidCount'),

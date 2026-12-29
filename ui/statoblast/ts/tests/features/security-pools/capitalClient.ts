@@ -7,7 +7,7 @@ import { installActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/a
 import { getRuntimeNetworkProfile, type NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { getInfraContractAddresses, getSecurityPoolImplementationAddress } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
 import { statoblast_securityPool_admission_SecurityPoolHorizonAdmissionPolicy_SecurityPoolHorizonAdmissionPolicy as horizonArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
-import { capitalSnapshot, owner, securityPool, capital, token, index } from './capitalFixture.js'
+import { capitalSnapshot, owner, securityPool, capital, token, index, unit } from './capitalFixture.js'
 /** Per-pool module clones. Their shared implementations are the canonical infrastructure addresses. */
 export const modules = {
 	fees: getAddress('0x0000000000000000000000000000000000000061'),
@@ -18,12 +18,21 @@ export const modules = {
 }
 const infrastructures = new WeakMap<NetworkProfile, ReturnType<typeof getInfraContractAddresses>>()
 /** The runtime of a repair auction clone that the fixture's fork coordinator created for `terms`. */
-/** The pool's minimum commitment defaults to the fixture snapshot's. */
-export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint }) {
+/** The pool's minimum commitment defaults to the fixture snapshot's, the old backing per collateral to the auction fixtures'. */
+export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint; minimumRepPerCollateral?: bigint }) {
 	const defaults = capitalSnapshot()
 	return boundCloneRuntimeCode(
 		fixtureInfrastructure().securityPoolRepairAuctionImplementation,
-		repairAuctionCloneBindings({ forkAuthority: modules.fork, securityPool, underwriterLedger: capital, collateralToken: defaults.collateralToken, minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral, securityMultiplierBps: defaults.securityMultiplierBps, ...terms }),
+		repairAuctionCloneBindings({
+			forkAuthority: modules.fork,
+			securityPool,
+			underwriterLedger: capital,
+			collateralToken: defaults.collateralToken,
+			minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral,
+			securityMultiplierBps: defaults.securityMultiplierBps,
+			minimumRepPerCollateral: 2n * unit,
+			...terms,
+		}),
 	)
 }
 /** Deriving deployment addresses hashes large init codes, so the fixture derives them once per network profile. */

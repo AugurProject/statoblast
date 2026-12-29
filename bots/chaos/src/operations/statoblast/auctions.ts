@@ -8,17 +8,17 @@ import type { AuctionSnapshot, EcosystemSnapshot, OperationDefinition, PlanningO
 
 function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction: AuctionSnapshot) {
 	if (auction.collateralToken.toLowerCase() !== snapshot.deployments.weth.toLowerCase()) return undefined
-	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || !auction.opened || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
+	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
 	const lot = amount(auction.lotRawCollateral)
 	const grid = amount(auction.repGrid)
-	if (lot === 0n || grid === 0n) return undefined
+	const lowest = amount(auction.minimumBidAttoRepPerLot)
+	if (lot === 0n || grid === 0n || lowest === 0n) return undefined
 	const lots = inputInteger(options, 'lots', 1n, 1n)
-	// Winning lots arrive at the protocol floor; the owner sets its health target on the ledger afterwards.
-	const required = amount(auction.unroundedCollateralAttoRepPerLot)
-	const minimum = inputInteger(options, 'minimumAttoRepPerLot', ((required + grid - 1n) / grid) * grid, 1n)
+	// The auction checks no price. Its lowest ask is the REP that backed the same commitment before the fork.
+	const minimum = inputInteger(options, 'minimumAttoRepPerLot', lowest, 1n)
 	const value = lots * lot
 	if (
-		minimum < required ||
+		minimum < lowest ||
 		minimum % grid !== 0n ||
 		minimum > amount(auction.maximumBidAttoRepPerLot) ||
 		minimum > amount(auction.maximumAdmissibleBidAttoRepPerLot) ||
@@ -46,7 +46,7 @@ function auctionBidDefinition(): OperationDefinition {
 		classification: 'selectable',
 		ecosystem: 'statoblast',
 		risk: 'high',
-		description: 'Bids whole WETH lots for uniformly priced REP-backed lots that join the wallet’s own capital account at the protocol floor once the bid is claimed.',
+		description: 'Bids whole WETH lots for uniformly priced REP-backed lots that join the wallet’s own capital account once the bid is claimed. The auction checks no REP price.',
 		discoveryInputs: ['security pool auction', 'collateral lot and REP price grid', 'wallet WETH and ETH gas reserve'],
 		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No affordable open auction or high-risk operations disabled'),
 		buildPlan(snapshot, options) {
@@ -88,18 +88,17 @@ function auctionBidDefinition(): OperationDefinition {
 	return definition
 }
 
-type LifecycleKind = 'open' | 'finalize' | 'settle' | 'early-refund'
+type LifecycleKind = 'finalize' | 'settle' | 'early-refund'
 function auctionLifecycle(kind: LifecycleKind): OperationDefinition {
-	const id = { open: 'statoblast.auction.start', finalize: 'statoblast.auction.finalize-route', settle: 'statoblast.auction.settle-bids', 'early-refund': 'statoblast.auction.refund' }[kind]
-	const method = { open: 'open', finalize: 'activateBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
-	const label = { open: 'Open security pool collateral repair auction', finalize: 'Finalize security pool branch auction', settle: 'Refund unused auction bid collateral', 'early-refund': 'Refund provably losing bid' }[kind]
+	const id = { finalize: 'statoblast.auction.finalize-route', settle: 'statoblast.auction.settle-bids', 'early-refund': 'statoblast.auction.refund' }[kind]
+	const method = { finalize: 'activateBranch', settle: 'refundBid', 'early-refund': 'refundBid' }[kind]
+	const label = { finalize: 'Finalize security pool branch auction', settle: 'Refund unused auction bid collateral', 'early-refund': 'Refund provably losing bid' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options?: PlanningOptions) {
 		const now = amount(snapshot.anchor.timestamp)
 		return snapshot.auctions.flatMap<{ auction: AuctionSnapshot; bidId: string | undefined }>(auction => {
 			if (options !== undefined && !inputMatches(options, 'auction', auction.address)) return []
 			if (kind === 'settle' || kind === 'early-refund') return auction.finalized === (kind === 'settle') ? auction.refundableBidIds.map(bidId => ({ auction, bidId })) : []
-			const enabled = kind === 'open' ? auction.openingExpectedSuccess && !auction.opened && !auction.finalized && now + 86_400n <= amount(auction.endTime) : !auction.finalized && now >= amount(auction.endTime)
-			return enabled ? [{ auction, bidId: undefined }] : []
+			return !auction.finalized && now >= amount(auction.endTime) ? [{ auction, bidId: undefined }] : []
 		})
 	}
 	function metadata(candidate: { auction: AuctionSnapshot; bidId: string | undefined }) {
@@ -191,7 +190,6 @@ function claimAuctionBidsDefinition(): OperationDefinition {
 }
 
 export const claimAuctionBids = claimAuctionBidsDefinition()
-export const startCollateralRepairAuction = auctionLifecycle('open')
 export const finalizeCollateralRepairAuctionRoute = auctionLifecycle('finalize')
 export const settleAuctionBids = auctionLifecycle('settle')
 export const refundLosingAuctionBids = auctionLifecycle('early-refund')

@@ -121,7 +121,7 @@ test(
 			const snapshot = await loadSecurityPoolBranchAuction(client, securityPool, owner, fork.branch.universeId)
 			const auction = snapshot.auction
 			if (auction === undefined) throw new Error('Missing seeded auction')
-			expect(auction).toMatchObject({ opened: true, finalized: false })
+			expect(auction).toMatchObject({ finalized: false })
 			const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
 			const binding = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 			if (excluded === undefined || binding === undefined) throw new Error('Missing excluded or binding demand')

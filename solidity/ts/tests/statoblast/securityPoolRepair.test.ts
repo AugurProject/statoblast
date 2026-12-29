@@ -38,8 +38,6 @@ describe('Statoblast: underfunded settlement', () => {
 		// The auction sells a single lot of the minimum commitment, larger than the shortfall.
 		expect(await owner.readContract({ ...auction, functionName: 'targetLots' })).toBe(1n)
 		expect(await owner.readContract({ ...auction, functionName: 'lotRawCollateral' })).toBe(minimum)
-		await controls.report(unit)
-		await controls.open()
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' }) }
 		const totals = async () => {
@@ -54,9 +52,8 @@ describe('Statoblast: underfunded settlement', () => {
 
 	test('#1247 a shortfall below the minimum commitment sells one minimum lot, burns the excess and fully funds the child', async () => {
 		const context = await startShortChild()
-		const floor = await context.owner.readContract({ ...context.auctionContract, functionName: 'minimumCollateralAttoRepPerLot' })
-		await context.bid(context.owner, 1n, floor)
-		await context.closingQuote()
+		const lowest = await context.owner.readContract({ ...context.auctionContract, functionName: 'minimumBidAttoRepPerLot' })
+		await context.bid(context.owner, 1n, lowest)
 		const burnedBefore = await context.burned()
 		await context.finalize()
 		expect((await context.burned()) - burnedBefore).toBe(context.minimum - context.shortfall)
@@ -68,7 +65,6 @@ describe('Statoblast: underfunded settlement', () => {
 
 	test('#1247 a one-lot auction nobody fills burns the unchosen REP and leaves the child short by less than the minimum', async () => {
 		const context = await startShortChild()
-		await context.closingQuote()
 		await context.finalize()
 		expect(await context.balance(context.forks)).toBe(0n)
 		expect(await context.balance(context.auction)).toBe(0n)
@@ -90,16 +86,15 @@ describe('Statoblast: underfunded settlement', () => {
 		// The other provider follows No, so the auction cannot raise the whole deficit.
 		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })
-		await auction.report(unit)
-		await auction.open()
-		await auction.closingQuote(unit)
 		await auction.finalize()
+		// The first report reserves the fork question at the impaired rate and gives owners the price their exits need.
+		await auction.report()
 		await auction.mock.advanceTime(1n)
 		const { child } = auction
 		const settlement = await e2e.settlement()
 		const capital = { abi: capitalArtifact.abi, address: auction.capital }
 		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		// Activation reserved the fork question at the impaired rate, and finalizing it again changes nothing.
+		// Finalizing the reserved question again changes nothing.
 		const [, cash] = await e2e.collateralStateQuestionClaim(child, question)
 		expect(cash).toBeGreaterThan(0n)
 		expect(cash).toBeLessThan(100n * unit)

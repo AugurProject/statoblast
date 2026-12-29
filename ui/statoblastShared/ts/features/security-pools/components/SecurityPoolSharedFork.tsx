@@ -10,7 +10,7 @@ import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-
 import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { addToCalendar, deadlineChecking } from '../../../copy/questionPage.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '../../reporting/lib/escalationReminder.js'
-import { useOldActionDataNotice, useStatoblastRefreshError, type RegisterStatoblastPageRefresh } from '../../useStatoblastPageRefresh.js'
+import { useOldActionDataNotice, useStatoblastRefreshError } from '../../useStatoblastPageRefresh.js'
 import { tryAgain } from '../../../copy/securityPoolPage.js'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
@@ -24,8 +24,6 @@ import { useSecurityPoolSharedFork, type SecurityPoolSharedForkParameters } from
 import { useSecurityPoolDeadline } from '../hooks/useSecurityPoolDeadline.js'
 import { SecurityPoolForkShares } from './SecurityPoolForkShares.js'
 import { SecurityPoolForkDiagram } from './SecurityPoolForkDiagram.js'
-import { SecurityPoolPriceReport } from './SecurityPoolPriceReport.js'
-import { branchPriceTarget } from '../hooks/useSecurityPoolPrice.js'
 import { SecurityPoolRepairAuction } from './SecurityPoolRepairAuction.js'
 import * as copy from '../../../copy/securityPoolSharedFork.js'
 import { connect } from '../../../copy/securityPool.js'
@@ -38,16 +36,12 @@ export function SecurityPoolSharedFork({
 	forkQuestionRead,
 	onBranchCommitted,
 	childUniverses,
-	autoRefresh,
-	registerPageRefresh,
 	...parameters
 }: SecurityPoolSharedForkParameters & {
 	forkQuestion?: MarketDetails | undefined
 	forkQuestionRead?: ForkQuestionRead | undefined
 	onBranchCommitted?: ((committed: boolean) => void) | undefined
 	childUniverses?: readonly Pick<ZoltarChildUniverseSummary, 'outcomeIndex' | 'universeId' | 'exists'>[] | undefined
-	autoRefresh?: boolean | undefined
-	registerPageRefresh?: RegisterStatoblastPageRefresh | undefined
 }) {
 	const model = useSecurityPoolSharedFork(parameters)
 	const state = model.state
@@ -93,7 +87,6 @@ export function SecurityPoolSharedFork({
 		downloadStatoblastCalendarEvent(event, pageCopy.branchChoiceCalendarFile)
 	}
 	const disabled = parameters.actions.busy !== undefined
-	const [pricedBranch, setPricedBranch] = useState<bigint>()
 	const [finalizedAuctionBranch, setFinalizedAuctionBranch] = useState<bigint>()
 	const openedPositionKey = display === undefined || branch === undefined ? undefined : `statoblast:opened-branch-position:${display.chainId}:${display.securityPool}:${display.owner}:${branch.universeId}`
 	const rememberOpen = () => {
@@ -114,23 +107,18 @@ export function SecurityPoolSharedFork({
 			if (!(error instanceof DOMException)) throw error
 		}
 	}
-	const priceSection = useRef<HTMLDivElement>(null)
 	const auctionSection = useRef<HTMLDivElement>(null)
 	const openSection = (section: HTMLDivElement | null) => {
 		section?.scrollIntoView({ block: 'start' })
 		section?.focus({ preventScroll: true })
 	}
-	const priceTarget = branchPriceTarget(state)
-	const accepted = branch !== undefined && pricedBranch === branch.universeId
 	const finalized = branch !== undefined && finalizedAuctionBranch === branch.universeId
 	const migrationStarted = branch?.started === true || model.savedBranch?.started === true
 	const walletReason = parameters.bidder === undefined ? connect : undefined
-	const priceReason = walletReason ?? (migrationStarted ? undefined : pageCopy.branchPriceLockedReason)
 	let auctionReason = walletReason
-	if (auctionReason === undefined) {
-		if (!migrationStarted) auctionReason = pageCopy.auctionLockedReason
-		else if (!accepted && !finalized) auctionReason = branch?.ready ? pageCopy.auctionClosed : pageCopy.auctionNeedsPrice
-	}
+	if (auctionReason === undefined && !migrationStarted) auctionReason = pageCopy.auctionLockedReason
+	// An activated branch still pays refunds and claims from the auction it finalized.
+	if (auctionReason === undefined && branch?.ready && !finalized) auctionReason = pageCopy.auctionClosed
 	const [confirmedChoice, setConfirmedChoice] = useState(false)
 	useEffect(() => setConfirmedChoice(false), [model.outcomeInput, model.sourceInput])
 	useEffect(() => {
@@ -142,23 +130,6 @@ export function SecurityPoolSharedFork({
 	const startBranch = <SecurityPoolButton model={parameters.actions} action='startSecurityPoolFork' label={copy.start} pendingLabel={copy.starting} reason={model.startReason} onClick={model.start} />
 	const activateBranch = <SecurityPoolButton model={parameters.actions} action='finalizeSecurityPoolFork' label={copy.finalize} pendingLabel={copy.finalizing} reason={model.finalizeReason} onClick={model.finalize} />
 	const openBranch = <ActionLauncherButton tone='secondary' idleLabel={copy.open} pendingLabel={copy.loading} availability={{ disabled: disabled || model.openReason !== undefined, reason: disabled ? copy.busy : model.openReason }} onClick={rememberOpen} />
-	const pricePanel = migrationStarted ? (
-		<div ref={priceSection} tabIndex={-1} className='statoblast-fork-step-body'>
-			<SecurityPoolPriceReport
-				hideReportingDeadline
-				scope='branch'
-				target={priceTarget}
-				displayTarget={priceTarget ?? model.savedBranch}
-				actions={parameters.actions}
-				bidder={parameters.bidder}
-				returnFundsOnly={activationChecking || (activationAt !== undefined && choiceTime !== undefined && choiceTime >= activationAt)}
-				referencePrice={shownPool?.acceptedPrice}
-				onPriceAccepted={setPricedBranch}
-				autoRefresh={autoRefresh ?? false}
-				registerPageRefresh={registerPageRefresh}
-			/>
-		</div>
-	) : undefined
 	const auctionPanel = migrationStarted ? (
 		<div ref={auctionSection} tabIndex={-1} className='statoblast-fork-step-body' hidden={auctionReason !== undefined}>
 			<SecurityPoolRepairAuction fork={state} savedBranch={model.savedBranch} actions={parameters.actions} bidder={parameters.bidder} onAuctionFinalized={setFinalizedAuctionBranch} sharedDeadline sharedDeadlineChecking={activationChecking} />
@@ -223,16 +194,10 @@ export function SecurityPoolSharedFork({
 					</ForkStep>
 					<ForkStep title={copy.start} done={branch?.started === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={startBranch} />
 					<ForkStep
-						title={pageCopy.branchRepPrice}
-						body={pricePanel}
-						done={accepted}
-						detail={branch?.ready && !accepted ? pageCopy.branchPriceClosed : pageCopy.branchPriceConsequence}
-						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openPriceStep} pendingLabel={pageCopy.openPriceStep} availability={{ disabled: priceReason !== undefined, reason: priceReason }} onClick={() => openSection(priceSection.current)} />}
-					/>
-					<ForkStep
 						title={pageCopy.repairAuction}
 						body={auctionPanel}
 						done={finalized}
+						detail={pageCopy.auctionSummary}
 						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openAuctionStep} pendingLabel={pageCopy.openAuctionStep} availability={{ disabled: auctionReason !== undefined, reason: auctionReason }} onClick={() => openSection(auctionSection.current)} />}
 					/>
 					<ForkStep title={copy.finalize} done={branch?.ready === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={activateBranch} />

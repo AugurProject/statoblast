@@ -538,9 +538,9 @@ async function checkStatoblastForkAuction(driver: ProductionBrowserDriver) {
 	await driver.waitForExpression(`Boolean(${yesChoice})`)
 	await driver.evaluate(`${yesChoice}.click()`)
 	await driver.waitForBodyText('Lower asks already fill the auction')
-	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-fork-workflow > li').length`)).toBe(7)
+	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-fork-workflow > li').length`)).toBe(6)
 	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-branch-recapitalization').length`)).toBe(1)
-	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(5) .statoblast-auction-ask-scale'))`)).toBe(true)
+	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(4) .statoblast-auction-ask-scale'))`)).toBe(true)
 }
 
 async function openSavedStatoblastItem(driver: ProductionBrowserDriver, kind: 'pool' | 'question') {

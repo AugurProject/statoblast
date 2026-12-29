@@ -42,7 +42,7 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			if (ready) stage = 3n
 			const values: Record<string, unknown> = {
 				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
-				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 5n * unit, true, true],
+				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 5n * unit, 25n * unit, true, true],
 				lockedForkCash: 4n * unit,
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
@@ -162,7 +162,7 @@ test('the scalar fork diagram exposes every valid outcome in bounded pages', asy
 	expect(next?.getAttribute('aria-disabled') === 'true' || next?.disabled).toBe(true)
 })
 
-test('redesigned branch steps keep seven rows and show confirmed progress after reloading', async () => {
+test('redesigned branch steps keep six rows and show confirmed progress after reloading', async () => {
 	const fixture = await setup()
 	fixture.setChosen(true)
 	fixture.setStarted(true)
@@ -170,22 +170,22 @@ test('redesigned branch steps keep seven rows and show confirmed progress after 
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
 	const steps = () => [...view.container.querySelectorAll('.statoblast-fork-workflow > li')]
 	await waitFor(() => expect(steps().filter(step => step.getAttribute('data-done') === 'true')).toHaveLength(4))
-	expect(steps()).toHaveLength(7)
-	for (const index of [0, 1, 2, 5]) {
+	expect(steps()).toHaveLength(6)
+	for (const index of [0, 1, 2, 4]) {
 		expect(steps()[index]?.textContent).toContain('Done')
 		const button = steps()[index]?.querySelector('button')
 		expect(button?.disabled === true || button?.getAttribute('aria-disabled') === 'true').toBe(true)
 	}
 	expect(view.container.textContent?.match(/Recapitalization deadline/g)).toHaveLength(1)
-	expect(steps()[3]?.querySelector('.statoblast-price-summary')).not.toBeNull()
-	expect(steps()[4]?.querySelector('h4')?.textContent).toContain('auction')
+	expect(view.container.querySelector('.statoblast-price-summary')).toBeNull()
+	expect(steps()[3]?.querySelector('h4')?.textContent).toContain('auction')
 })
 
 test('the choice page states that missing the deadline ends the commitment', async () => {
 	const fixture = await setup()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
 	await waitFor(() => expect(view.container.textContent).toContain('your commitment ends'))
-	expect(view.container.textContent).toContain('claimants in every branch')
+	expect(view.container.textContent).toContain('you lose your pledged REP in every branch')
 })
 
 test('a fork choice becomes neutral at the deadline and closes after verifying the block', async () => {
@@ -479,7 +479,7 @@ test('question preparation opens saved questions or a submitted decimal or hexad
 })
 
 test('locked collateral is a projection until choices close and uses collateral precision', async () => {
-	const fixture = await setup({}, { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, true, true], lockedForkCash: 4_000_000n })
+	const fixture = await setup({}, { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, 25n * unit, true, true], lockedForkCash: 4_000_000n })
 	const snapshot = capitalSnapshot({ ...fixture.snapshot, collateral: { address: token, symbol: 'USDC', decimals: 6 } })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} snapshot={snapshot} />))
 	const section = () => [...view.container.querySelectorAll('section')].find(candidate => candidate.querySelector('h3')?.textContent === 'Shares and collateral')
@@ -492,7 +492,7 @@ test('locked collateral is a projection until choices close and uses collateral 
 })
 
 test('locked collateral stays hidden until the fork is frozen and its cash is known', async () => {
-	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, false, false], lockedForkCash: 0n })
+	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, 0n, false, false], lockedForkCash: 0n })
 	expect(hook.state().lockedCollateral).toBeUndefined()
 })
 

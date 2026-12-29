@@ -23,14 +23,11 @@ describe('security pool operator funded auction capital integration', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 1971n })
 	test('a keeper authenticates lazy winners and acquires a distressed winner with bounded gas', async () => {
 		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
-		await context.report()
-		await context.open()
 		const terms = await repairAuctionTerms(context)
 		// Divide the actual target between two winners; both must remain virtual
 		// and the second must retain enough commitment for a partial repair.
-		const first = await context.bid(context.owner, 1n, terms.repPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.repPerLot)
-		await context.closingQuote()
+		const first = await context.bid(context.owner, 1n, terms.minimumRepPerLot)
+		const second = await context.bid(context.other, terms.lotCount - 1n, terms.minimumRepPerLot)
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)
 		const { account, reader, scope, settings, wallet } = keeperOperator
