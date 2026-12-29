@@ -14,7 +14,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { createE2E } from '../auditE2EHarness'
-import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 
 describe('Statoblast: underfunded settlement', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -52,8 +52,7 @@ describe('Statoblast: underfunded settlement', () => {
 
 	test('#1247 a shortfall below the minimum commitment sells one minimum lot, burns the excess and fully funds the child', async () => {
 		const context = await startShortChild()
-		const lowest = await context.owner.readContract({ ...context.auctionContract, functionName: 'minimumBidAttoRepPerLot' })
-		await context.bid(context.owner, 1n, lowest)
+		await context.bid(context.owner, 1n, await backedAsk(context.owner, context.auction))
 		const burnedBefore = await context.burned()
 		await context.finalize()
 		expect((await context.burned()) - burnedBefore).toBe(context.minimum - context.shortfall)

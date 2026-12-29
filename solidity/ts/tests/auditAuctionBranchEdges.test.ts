@@ -56,8 +56,8 @@ const usePool = (minimumCommitmentRawCollateral: bigint) => {
 		return { owner, genesis, child, coordinator, supply, ledger, leftoverOf, auctionOf, isActive, deadline: forkTime + 63n * DAY }
 	}
 	const termsOf = async (address: `0x${string}`) => {
-		const read = (functionName: 'shortfallRawCollateral' | 'inventoryAttoRep' | 'targetLots' | 'lotRawCollateral' | 'minimumBidAttoRepPerLot' | 'maximumBidAttoRepPerLot' | 'closesAt') => fixture.owner().readContract({ abi: auctionArtifact.abi, address, functionName })
-		return { shortfall: await read('shortfallRawCollateral'), forSale: await read('inventoryAttoRep'), lots: await read('targetLots'), lot: await read('lotRawCollateral'), least: await read('minimumBidAttoRepPerLot'), most: await read('maximumBidAttoRepPerLot'), closesAt: await read('closesAt') }
+		const read = (functionName: 'shortfallRawCollateral' | 'inventoryAttoRep' | 'targetLots' | 'lotRawCollateral' | 'maximumBidAttoRepPerLot' | 'closesAt') => fixture.owner().readContract({ abi: auctionArtifact.abi, address, functionName })
+		return { shortfall: await read('shortfallRawCollateral'), forSale: await read('inventoryAttoRep'), lots: await read('targetLots'), lot: await read('lotRawCollateral'), most: await read('maximumBidAttoRepPerLot'), closesAt: await read('closesAt') }
 	}
 	return { fixture, e2e, forkWith, termsOf }
 }
@@ -118,7 +118,7 @@ describe('audit: repair auctions of tiny amounts', () => {
 		const terms = await termsOf(await context.auctionOf())
 		const step = 2n
 		const least = minimumOf(forSale, (((shortfall * pledged) / commitment + step - 1n) / step) * step)
-		expect(terms).toMatchObject({ shortfall, forSale, lots: 1n, lot: shortfall, least, most: forSale })
+		expect(terms).toMatchObject({ shortfall, forSale, lots: 1n, lot: shortfall, most: forSale })
 		const auction = await repairAuctionControls(fixture, { forks: context.coordinator.address, parent: context.genesis, outcome: YES, deadline: context.deadline })
 		const supply = await context.supply()
 		await auction.bid(e2e.account(0), 1n, least)
@@ -165,10 +165,7 @@ describe('audit: REP for sale with uneven and commitment-less pledges', () => {
 			// All REP that did not choose Yes is for sale, whether its owner chose No or was absent, and the coordinator holds it.
 			expect(await context.supply()).toBe(before)
 			expect(await e2e.rep(context.child, context.coordinator.address)).toBe(unchosen)
-			// The lowest ask is what each unchosen unit of commitment had pledged on average, up to one lot's share of the sale.
-			const pledgedPerLot = (terms.lot * ((unchosen * unit) / (total('any', 'commitment') - total(YES, 'commitment')))) / unit
 			expect(terms.most).toBe(unchosen / terms.lots - ((unchosen / terms.lots) % 2n))
-			expect(terms.least).toBe(minimumOf(terms.most, pledgedPerLot + (pledgedPerLot % 2n)))
 			await e2e.activateBranch(context.genesis, YES)
 			expect(await context.isActive()).toBe(true)
 			// Nobody bid, so the owner who chose Yes receives all of it.

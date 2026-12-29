@@ -24,7 +24,6 @@ describe('auction cumulative collateral headroom', () => {
 		const { result: auction } = await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args })
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args }))
 		const target = { abi: auctionArtifact.abi, address: auction }
-		expect(await client.readContract({ ...target, functionName: 'minimumBidAttoRepPerLot' })).toBe(1n)
 		expect(await client.readContract({ ...target, functionName: 'maximumAdmissibleBidAttoRepPerLot' })).toBe(highest)
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'mint', args: [client.account.address, maximum] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [auction, maximum] }))

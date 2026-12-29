@@ -60,24 +60,23 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 		test(`first price at ${pricePercent}% of the price before the fork`, async () => {
 			const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 			const read = { abi: auctionArtifact.abi, address: context.auction } as const
-			const [grid, lot, targetLots, inventory, minimum, maximum] = await Promise.all([
+			const [grid, lot, targetLots, inventory, maximum] = await Promise.all([
 				context.owner.readContract({ ...read, functionName: 'repGrid' }),
 				context.owner.readContract({ ...read, functionName: 'lotRawCollateral' }),
 				context.owner.readContract({ ...read, functionName: 'targetLots' }),
 				context.owner.readContract({ ...read, functionName: 'inventoryAttoRep' }),
-				context.owner.readContract({ ...read, functionName: 'minimumBidAttoRepPerLot' }),
 				context.owner.readContract({ ...read, functionName: 'maximumBidAttoRepPerLot' }),
 			])
 			expect(maximum * targetLots).toBeLessThanOrEqual(inventory)
-			await expect(context.bid(context.other, 1n, minimum - grid)).rejects.toThrow('Auction bid must use the REP price grid')
+			await expect(context.bid(context.other, 1n, 0n)).rejects.toThrow('Auction bid must use the REP price grid')
 			await expect(context.bid(context.other, 1n, maximum + grid)).rejects.toThrow('Auction bid exceeds the REP share of one lot')
-			// Random bids with ties around a few price levels, including both limits.
-			const levels = [minimum, minimum + grid, 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid), maximum]
+			// Random bids with ties around a few price levels, including one grid unit and the maximum.
+			const levels = [grid, 5n * unit - ((5n * unit) % grid), 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid), maximum]
 			const bids: ModelBid[] = []
 			const bidCount = 3 + below(4)
 			for (let index = 0; index < bidCount; index++) {
 				const bidder = index % 2 === 0 ? context.other : context.owner
-				const min = levels[below(levels.length)] ?? minimum
+				const min = levels[below(levels.length)] ?? grid
 				const lots = BigInt(1 + below(3))
 				// A new bid ranks after every existing bid at its limit.
 				const rankedBefore = bids.filter(bid => bid.min <= min).reduce((sum, bid) => sum + bid.lots, 0n)
@@ -89,16 +88,16 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 				bids.push({ id: submitted.id, lots, min, bidder })
 			}
 			const expected = modelClearing(bids, targetLots)
-			const label = `price=${pricePercent}% minimum=${minimum} maximum=${maximum} grid=${grid} lot=${lot} target=${targetLots} inventory=${inventory} bids=[${bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] model filled=${expected.filled} repPerLot=${expected.attoRepPerLot}`
+			const label = `price=${pricePercent}% maximum=${maximum} grid=${grid} lot=${lot} target=${targetLots} inventory=${inventory} bids=[${bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] model filled=${expected.filled} repPerLot=${expected.attoRepPerLot}`
 			const capitalRepBefore = await context.balance(context.capital)
 			const supply = () => context.owner.readContract({ abi: repArtifact.abi, address: context.token, functionName: 'totalSupply' })
 			const supplyBefore = await supply()
 			await context.finalize()
 			const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 			expect({ label, filled: clearing.filledLots, attoRepPerLot: clearing.attoRepPerLot, sold: clearing.soldAttoRep }).toEqual({ label, filled: expected.filled, attoRepPerLot: expected.attoRepPerLot, sold: expected.sold })
-			// Every winning lot receives at least the REP that backed it before the fork and at most its share of the sale.
+			// Every winning lot receives at least one grid unit and at most its share of the sale.
 			if (clearing.filledLots !== 0n) {
-				expect(clearing.attoRepPerLot).toBeGreaterThanOrEqual(minimum)
+				expect(clearing.attoRepPerLot).toBeGreaterThanOrEqual(grid)
 				expect(clearing.attoRepPerLot).toBeLessThanOrEqual(maximum)
 			}
 			// Custody: the fork coordinator moves the whole inventory to the ledger, sold or not; the auction never holds REP.
@@ -154,12 +153,14 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 				order[other] = first
 			}
 			const waitingBids = new Set<bigint>()
+			// Asks have no lower limit, so the lots may lack backing at this price although their bidder's position has enough.
+			const lotsShort = expected.attoRepPerLot < (await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'requiredRep', args: [lot, 10_000n] }))
 			for (const bid of order) {
 				const id = (await accountOf(bid.bidder)).positionId
 				const lots = expected.fills.get(bid.id) ?? 0n
 				const claim = () => writeContractAndWait(bid.bidder, () => bid.bidder.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
-				if (lots !== 0n && id !== 0n && BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [id] })) !== 0n) {
-					// Lots cannot join a liquidating position, so they wait in their own position (#2087).
+				if (lots !== 0n && id !== 0n && (lotsShort || BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [id] })) !== 0n)) {
+					// Neither side may be short when lots join a position, so they wait in their own position (#2087).
 					await claim()
 					waitingBids.add(bid.id)
 					const separate = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isolatedBidPosition', args: [bid.id] })

@@ -12,7 +12,7 @@ import { writeContractAndWait, type WriteClient } from '../testSupport/simulator
 import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, YES } from './auditE2EHarness'
-import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const HOLDER_PURCHASE = 10n * unit
@@ -63,7 +63,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		} else {
 			target = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'shortfallRawCollateral' })
 			const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline })
-			if (fundedLots !== 0n) await auction.bid(owner, fundedLots, await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'minimumBidAttoRepPerLot' }))
+			if (fundedLots !== 0n) await auction.bid(owner, fundedLots, await backedAsk(owner, auctionAddress))
 			await auction.finalize()
 		}
 		const activeExposure = await exposure()
@@ -190,10 +190,10 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 
 		const { forks, forkTime, child: yes } = await (noCommitment === 0n ? fixture.forkAndStartYesBranch() : fixture.forkAndStartContestedYesBranch())
 		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
-		const read = <const Name extends 'targetLots' | 'lotRawCollateral' | 'minimumBidAttoRepPerLot'>(functionName: Name) => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
-		const [target, lot, minimumBid] = [await read('targetLots'), await read('lotRawCollateral'), await read('minimumBidAttoRepPerLot')]
+		const read = <const Name extends 'targetLots' | 'lotRawCollateral'>(functionName: Name) => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
+		const [target, lot] = [await read('targetLots'), await read('lotRawCollateral')]
 		const lots = bids / lot < target ? bids / lot : target
-		if (lots !== 0n) await auction.bid(bidder, lots, minimumBid)
+		if (lots !== 0n) await auction.bid(bidder, lots, await backedAsk(owner, auction.auction))
 		await auction.finalize()
 
 		let returned = 0n

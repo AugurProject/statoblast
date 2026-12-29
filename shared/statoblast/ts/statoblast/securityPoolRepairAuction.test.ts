@@ -53,8 +53,6 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		minimumCommitmentRawCollateral: unit,
 		targetLots: 10n,
 		repGrid: 2n,
-		minimumRepPerCollateral: 4n * unit,
-		minimumBidAttoRepPerLot: 4n * unit,
 		finalized,
 		maximumBidAttoRepPerLot: 18n * unit,
 		maximumAdmissibleBidAttoRepPerLot: 18n * unit,
@@ -176,17 +174,14 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, bidTerms)).toThrow('no admissible new limit')
 	})
 
-	test('asks stay between the REP pledged before the fork and one lot’s share of the sale', async () => {
-		const snapshot = await load(fixture({ repGrid: 2n, minimumBidAttoRepPerLot: 4n, maximumBidAttoRepPerLot: 10n, maximumAdmissibleBidAttoRepPerLot: 10n }))
-		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 4n }).minimumPrincipalAttoRep).toBe(8n)
+	test('asks range from one step of the REP grid to one lot’s share of the sale', async () => {
+		const snapshot = await load(fixture({ repGrid: 2n, maximumBidAttoRepPerLot: 10n, maximumAdmissibleBidAttoRepPerLot: 10n }))
+		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n }).minimumPrincipalAttoRep).toBe(4n)
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 10n })).not.toHaveProperty('targetHealthFactorBps')
-		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 2n })).toThrow('at least')
+		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 0n })).toThrow('price-grid')
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 12n })).toThrow('at most')
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 5n })).toThrow('price-grid')
-		// A book whose best new ask is below the minimum has no room, although it is not zero.
-		const full = await load(fixture({ repGrid: 2n, minimumBidAttoRepPerLot: 4n, maximumBidAttoRepPerLot: 10n, maximumAdmissibleBidAttoRepPerLot: 2n }))
-		expect(() => quoteSecurityPoolAuctionBid(full, { ...bidTerms, minimumAttoRepPerLot: 4n })).toThrow('no admissible new limit')
-		await expect(load(fixture({ minimumBidAttoRepPerLot: 20n * unit }))).rejects.toThrow('lot configuration')
+		await expect(load(fixture({ repGrid: 20n * unit }))).rejects.toThrow('lot configuration')
 	})
 	test('no price is read before the auction closes', async () => {
 		const source = fixture()

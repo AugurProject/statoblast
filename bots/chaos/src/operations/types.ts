@@ -206,7 +206,6 @@ export interface AuctionSnapshot {
 	finalized: boolean
 	lotRawCollateral: CanonicalUintString
 	repGrid: CanonicalUintString
-	minimumBidAttoRepPerLot: CanonicalUintString
 	maximumBidAttoRepPerLot: CanonicalUintString
 	maximumAdmissibleBidAttoRepPerLot: CanonicalUintString
 	bids: AuctionBidSnapshot[]

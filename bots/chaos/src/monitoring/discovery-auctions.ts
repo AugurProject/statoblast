@@ -14,7 +14,7 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 		const controller = getAddress(await client.readContract({ abi: abis.securityPoolAbi, address: pool.securityPool, functionName: 'forkController', blockNumber }))
 		const address = getAddress(await client.readContract({ abi: abis.securityPoolForkCoordinatorAbi, address: controller, functionName: 'repairAuctions', args: [BigInt(pool.universeId)], blockNumber }))
 		if (address === zeroAddress) continue
-		const [securityPool, authority, universeId, finalized, closesAt, lotRawCollateral, repGrid, minimumBid, maximumBid, admissibleBid] = await Promise.all([
+		const [securityPool, authority, universeId, finalized, closesAt, lotRawCollateral, repGrid, maximumBid, admissibleBid] = await Promise.all([
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'securityPool', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'forkAuthority', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'universeId', blockNumber }),
@@ -22,7 +22,6 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'closesAt', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'lotRawCollateral', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'repGrid', blockNumber }),
-			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'minimumBidAttoRepPerLot', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'maximumBidAttoRepPerLot', blockNumber }),
 			client.readContract({ abi: abis.securityPoolRepairAuctionAbi, address, functionName: 'maximumAdmissibleBidAttoRepPerLot', blockNumber }),
 		])
@@ -79,7 +78,6 @@ export async function discoverAuctions(context: EcosystemDiscoveryContext, pools
 			collateralAllowance: collateralAllowance.toString(),
 			lotRawCollateral: lotRawCollateral.toString(),
 			repGrid: repGrid.toString(),
-			minimumBidAttoRepPerLot: minimumBid.toString(),
 			maximumBidAttoRepPerLot: maximumBid.toString(),
 			maximumAdmissibleBidAttoRepPerLot: admissibleBid.toString(),
 			bids,

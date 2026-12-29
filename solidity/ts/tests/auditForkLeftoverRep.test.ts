@@ -13,7 +13,7 @@ import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { BRANCH_GAS, createE2E, NO, YES } from './auditE2EHarness'
-import { branchPriceReports } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, branchPriceReports } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 type Provider = { pledged: bigint; commitment: bigint; choice?: typeof YES | typeof NO }
@@ -25,7 +25,7 @@ describe('audit: leftover REP of a fork goes to the owners who chose the branch'
 	const ledgerOf = async (universe: bigint) => ({ abi: ledgerArtifact.abi, address: await e2e.capital(universe) })
 	const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n)
 
-	/** Pledges and choices of accounts 0 and up. `sold` is the share of the lots that an outside bidder buys at the lowest ask. */
+	/** Pledges and choices of accounts 0 and up. `sold` is the share of the lots that an outside bidder buys at a fully backed ask. */
 	const forkInto = async (providers: readonly Provider[], minted: bigint, sold: 'none' | 'half' | 'all' = 'none') => {
 		const genesis = fixture.base.genesisUniverse
 		const owner = fixture.owner()
@@ -46,12 +46,11 @@ describe('audit: leftover REP of a fork goes to the owners who chose the branch'
 		const auction = await owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [child] })
 		const buyer = e2e.account(5)
 		if (sold !== 'none') {
-			const read = (functionName: 'targetLots' | 'minimumBidAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName })
-			const lots = await read('targetLots')
+			const lots = await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'targetLots' })
 			await wrapWeth(buyer, 1_000n * unit)
 			await approveToken(buyer, await e2e.collateral(), auction)
-			const least = await read('minimumBidAttoRepPerLot')
-			await writeContractAndWait(buyer, () => buyer.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [sold === 'all' ? lots : lots / 2n, least, MAX_UINT256, MAX_UINT256] }))
+			const ask = await backedAsk(owner, auction, (22n * unit) / 10n)
+			await writeContractAndWait(buyer, () => buyer.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [sold === 'all' ? lots : lots / 2n, ask, MAX_UINT256, MAX_UINT256] }))
 		}
 		await e2e.activateBranch(genesis, YES)
 		const ledger = await ledgerOf(child)

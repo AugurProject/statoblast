@@ -65,7 +65,6 @@ test('samples a complete auction state through tagged reads', async () => {
 		lotRawCollateral: 2n,
 		targetLots: 250n,
 		inventoryAttoRep: 1_000n,
-		minimumBidAttoRepPerLot: 2n,
 		maximumBidAttoRepPerLot: 100n,
 		repGrid: 1n,
 		depositedRawCollateral: 400n,

@@ -4,7 +4,7 @@
  * auditFalseBranchMargin.test.ts checks the model against the contracts.
  */
 export type ModelStake = { size: number; choice: 'yes' | 'no' | undefined; ours: boolean /** Pledged REP, as a multiple of the least the commitment needed. */; pledge?: number }
-/** `ask` is REP per unit of collateral. The auction raises a lower ask to its least and refuses one above its most. */
+/** `ask` is REP per unit of collateral. The auction refuses one above its most. */
 export type ModelBid = { by: 'attacker' | 'rival'; ask: number /** Share of all lots. */; share: number }
 export type ModelPool = { multiplier: number /** Complete sets sold. */; sold: number /** What one REP is worth after the fall. */; repValue: number }
 
@@ -23,19 +23,17 @@ export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stak
 	const falseCollateral = carried('no')
 	const shortfall = Math.max(0, sold - carried('yes'))
 	const yesRep = sum(stake => (stake.choice === 'yes' ? pledged(stake) : 0))
-	const yesCommitment = sum(stake => (stake.choice === 'yes' ? stake.size : 0))
 	const forSale = sum(pledged) - yesRep
 
 	const lots = Math.max(1, Math.floor(shortfall + 1e-9))
 	const lot = shortfall / lots
 	const most = forSale / lots
-	const least = Math.min(most, commitment === yesCommitment ? 0 : (forSale / (commitment - yesCommitment)) * lot)
 	const bought = { attacker: 0, rival: 0 }
 	let price = 0
 	if (shortfall > 0.01) {
 		const book: { by: ModelBid['by']; ask: number; lots: number }[] = []
 		for (const bid of bids) {
-			const ask = Math.max(bid.ask * lot, least)
+			const ask = bid.ask * lot
 			const ahead = book.reduce((total, other) => total + (other.ask <= ask + 1e-9 ? other.lots : 0), 0)
 			if (ask <= most + 1e-9 && ahead < lots) book.push({ by: bid.by, ask, lots: Math.ceil(bid.share * lots - 1e-9) })
 		}

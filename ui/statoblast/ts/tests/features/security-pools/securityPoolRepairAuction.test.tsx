@@ -36,12 +36,10 @@ test('the auction shows its recapitalization deadline, lot layout, and the curre
 	expect(view.container.querySelector('time')?.dateTime).toBe('1970-01-01T01:00:00.000Z')
 	expect(view.container.querySelector('[role="img"][aria-label*="10 lots"]')).not.toBeNull()
 	const scale = view.container.querySelector('.statoblast-auction-ask-scale')
-	expect(scale?.textContent).toContain('Minimum ask')
-	expect(scale?.textContent).toContain('2.00')
+	expect(scale?.textContent).not.toContain('Minimum ask')
 	expect(scale?.textContent).not.toContain('Your lowest')
 	expect(scale?.textContent).toContain('Highest now')
 	expect(metric(view.container, 'WETH per lot')).toContain('1.00')
-	expect(metric(view.container, 'Minimum ask per lot')).toContain('2.00')
 	expect(metric(view.container, 'Maximum ask per lot')).toContain('100.00')
 	expect(view.container.textContent).toContain('Every winning lot gets the highest winning ask.')
 	expect(view.container.textContent).toContain('No REP price is checked.')
@@ -125,7 +123,7 @@ test('#1371 a full book with no admissible grid point reports no available limit
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
 	expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
-	expect(view.container.textContent).toContain('No new bid can enter. Earlier bids at the lowest ask already fill every lot.')
+	expect(view.container.textContent).toContain('No new bid can enter. Earlier bids at the lowest possible ask already fill every lot.')
 	expect(view.container.textContent).not.toContain('Enter at least one')
 })
 
@@ -289,7 +287,7 @@ test('an early refund becomes available once better bids exclude the bid and clo
 
 test.each([
 	{ maximumAcceptableBid: (49n * unit) / 10n, reason: 'Better funded bids exclude this limit' },
-	{ maximumAcceptableBid: 0n, reason: 'No new bid can enter. Earlier bids at the lowest ask already fill every lot.' },
+	{ maximumAcceptableBid: 0n, reason: 'No new bid can enter. Earlier bids at the lowest possible ask already fill every lot.' },
 ])('#1371 excluded bids show $reason without an allowance-read failure', async ({ maximumAcceptableBid, reason }) => {
 	const fixture = await auctionFixture()
 	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = maximumAcceptableBid

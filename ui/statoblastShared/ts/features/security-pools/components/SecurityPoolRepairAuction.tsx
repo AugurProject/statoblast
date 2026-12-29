@@ -70,9 +70,9 @@ export function SecurityPoolRepairAuction({
 	let saleWarning: string | undefined
 	if (auction?.finalized && filledLots === 0n) saleWarning = copy.closedWithShortfall
 	else if (auction?.finalized && filledLots !== undefined && filledLots < auction.targetLots) saleWarning = copy.partlySold(filledLots, auction.targetLots)
-	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.minimumBidAttoRepPerLot ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
+	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot > 0n ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
 	let askHint = copy.priceHint(auction?.repGrid)
-	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.minimumBidAttoRepPerLot), formatCurrencyBalance(highest))
+	if (highest !== undefined) askHint = copy.askLimit(formatCurrencyBalance(highest))
 	const collateral = snapshot?.collateral ?? { symbol: collateralCopy.fallback, decimals: 18 }
 	const collateralAmount = (amount: bigint | undefined) => <CurrencyValue value={amount} suffix={collateral.symbol} units={collateral.decimals} />
 	let status = copy.states.bidding
@@ -128,9 +128,6 @@ export function SecurityPoolRepairAuction({
 						<MetricField label={copy.collateralPerLot(collateral.symbol)} loading={loadingDetails}>
 							{collateralAmount(auction?.lotRawCollateral)}
 						</MetricField>
-						<MetricField label={copy.minimumAsk} loading={loadingDetails}>
-							<CurrencyValue value={auction?.minimumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
-						</MetricField>
 						<MetricField label={copy.maximumAsk} loading={loadingDetails}>
 							<CurrencyValue value={auction?.maximumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
@@ -139,7 +136,7 @@ export function SecurityPoolRepairAuction({
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
 						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale floor={auction.minimumBidAttoRepPerLot} ask={model.ask} highest={highest} />}
+					{isOpen && <AuctionAskScale ask={model.ask} highest={highest} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
@@ -237,16 +234,14 @@ function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bi
 	)
 }
 
-function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint | undefined; highest: bigint | undefined }) {
+function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: bigint | undefined }) {
 	const marks = [
-		{ label: copy.baseAsk, value: floor, color: 'base' },
 		{ label: copy.yourAsk, value: ask, color: 'draft' },
 		{ label: copy.highestAsk, value: highest, color: 'max' },
 	].flatMap(mark => (mark.value === undefined ? [] : [{ ...mark, value: mark.value }]))
-	const min = marks.reduce((minimum, mark) => (mark.value < minimum ? mark.value : minimum), floor)
-	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), floor)
-	const position = (value: bigint) => (min === max ? 50 : 4 + Number(((value - min) * 9_200n) / (max - min)) / 100)
-	const range = highest !== undefined && highest >= floor ? { left: position(floor), width: position(highest) - position(floor) } : undefined
+	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), 1n)
+	const position = (value: bigint) => 4 + Number((value * 9_200n) / max) / 100
+	const range = highest === undefined ? undefined : { left: position(0n), width: position(highest) - position(0n) }
 	return (
 		<div className='statoblast-auction-ask-scale'>
 			<strong>{copy.askScale}</strong>

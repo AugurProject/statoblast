@@ -29,10 +29,6 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(lots * lot - shortfall).toBeLessThan(lots)
 
 		const grid = await read({ ...auction, functionName: 'repGrid' })
-		// The fee shrank the collateral but not the pledges, so each lot still asks for the REP pledged before the fork.
-		const minimum = await read({ ...auction, functionName: 'minimumBidAttoRepPerLot' })
-		expect(minimum).toBeGreaterThanOrEqual(5n * lot)
-		expect(minimum - 5n * lot).toBeLessThan(grid)
 		const price = 6n * unit - ((6n * unit) % grid)
 		const ownerLots = lots / 3n
 		const firstOtherLots = lots / 4n

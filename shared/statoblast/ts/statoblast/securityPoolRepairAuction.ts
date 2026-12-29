@@ -33,11 +33,10 @@ export function quoteSecurityPoolAuctionBid(snapshot: SecurityPoolAuctionSnapsho
 	const lots = uint(terms.lots, 'Bid lots')
 	const minimumAttoRepPerLot = uint(terms.minimumAttoRepPerLot, 'Minimum REP per lot')
 	if (lots === 0n || minimumAttoRepPerLot === 0n || minimumAttoRepPerLot % auction.repGrid !== 0n) throw new Error('Use positive whole lots and an exact REP price-grid multiple.')
-	if (minimumAttoRepPerLot < auction.minimumBidAttoRepPerLot) throw new Error(`Ask for at least ${formatEther(auction.minimumBidAttoRepPerLot)} REP per lot.`)
 	if (minimumAttoRepPerLot > auction.maximumBidAttoRepPerLot) throw new Error(`Ask for at most ${formatEther(auction.maximumBidAttoRepPerLot)} REP per lot. That is one lot’s share of the REP for sale.`)
 	const bidRawCollateral = uint(lots * auction.lotRawCollateral, 'Bid collateral', 128)
 	uint(auction.depositedRawCollateral + bidRawCollateral, 'Total bid collateral', 128)
-	if (auction.maximumAdmissibleBidAttoRepPerLot < auction.minimumBidAttoRepPerLot) throw new Error('Better funded bids leave no admissible new limit.')
+	if (auction.maximumAdmissibleBidAttoRepPerLot === 0n) throw new Error('Better funded bids leave no admissible new limit.')
 	if (minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) throw new Error(`Better funded bids exclude this limit. Use at most ${formatEther(auction.maximumAdmissibleBidAttoRepPerLot)} REP per lot.`)
 	return {
 		...terms,

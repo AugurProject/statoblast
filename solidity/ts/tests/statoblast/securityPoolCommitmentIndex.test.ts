@@ -654,7 +654,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 				await replace(entry.id, rep, commitment, price)
 				applyRecovery(entry)
 				if (price >= latestPrice()) Object.assign(entry, { resolvedAfter: observations.length, startThreshold: 0n })
-				else if (entry.startThreshold === 0n && price > entry.price && latestPrice() > entry.price) entry.startThreshold = entry.price
+				else if (entry.startThreshold === 0n && price > entry.price && latestPrice() > entry.price) entry.startThreshold = entry.price === 0n ? 1n : entry.price
 				Object.assign(entry, { rep, commitment, price, changedAfter: observations.length })
 			}
 			const cutoff = step % 2 === 0 ? price : 0n

@@ -278,7 +278,7 @@ Set `securityPoolInstructions` in the operator configuration while paused, then 
 }
 ```
 
-The example address and terms are placeholders. A bid must satisfy the auction’s lot size, REP grid, REP limits per lot, wallet reserve and configured principal/commitment caps. The bot skips a bid outside the auction’s REP limits. Neither the auction nor the bot checks the REP price for a bid, so compare `minimumRepPerLot` with the market yourself. Exposure budgeting reserves the entire possible inventory award, not merely the minimum bid REP. REP that the auction does not sell goes to the owners who chose the branch. A winning bid gets no share of it for its lots. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
+The example address and terms are placeholders. A bid must satisfy the auction’s lot size, REP grid, highest allowed REP per lot, wallet reserve and configured principal/commitment caps. The bot skips a bid above that limit. Neither the auction nor the bot checks the REP price for a bid, so compare `minimumRepPerLot` with the market yourself. A low bid can win lots with [little REP behind them](../../docs/explanation/collateral-repair-auctions.html#thin-winners), so plan the REP you may have to add. Exposure budgeting reserves the entire possible inventory award, not merely the minimum bid REP. REP that the auction does not sell goes to the owners who chose the branch. A winning bid gets no share of it for its lots. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
 
 | Action | Additional fields | Effect |
 | --- | --- | --- |

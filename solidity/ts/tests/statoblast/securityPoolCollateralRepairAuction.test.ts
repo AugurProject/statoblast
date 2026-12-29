@@ -48,13 +48,12 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 			underwriterLedger: capital,
 			collateralToken,
 			minimumCommitmentRawCollateral,
-			minimumRepPerCollateral: 5n * unit,
 			securityMultiplierBps,
 		})
 		expect((await owner.getCode({ address: auction }))?.toLowerCase()).toBe(boundCloneRuntimeCode(getInfraContractAddresses().securityPoolRepairAuctionImplementation, bindings).toLowerCase())
-		const getters = ['forkAuthority', 'securityPool', 'universeId', 'closesAt', 'inventoryAttoRep', 'shortfallRawCollateral', 'capital', 'collateralToken', 'minimumLotRawCollateral', 'minimumRepPerCollateral', 'repGrid'] as const
+		const getters = ['forkAuthority', 'securityPool', 'universeId', 'closesAt', 'inventoryAttoRep', 'shortfallRawCollateral', 'capital', 'collateralToken', 'minimumLotRawCollateral', 'repGrid'] as const
 		const actual = await Promise.all(getters.map(functionName => owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName })))
-		expect(actual.map(value => BigInt(value))).toEqual(Array.from({ length: 11 }, (_, i) => BigInt(`0x${bindings.slice(2 + 64 * i, 66 + 64 * i)}`)))
+		expect(actual.map(value => BigInt(value))).toEqual(Array.from({ length: 10 }, (_, i) => BigInt(`0x${bindings.slice(2 + 64 * i, 66 + 64 * i)}`)))
 	})
 
 	test('a bounded bid caps the entire deposit and expires independently of the auction', async () => {
@@ -121,8 +120,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 				underwriterLedger,
 				collateralToken,
 				minimumCommitmentRawCollateral,
-				minimumRepPerCollateral: 5n * unit,
-				securityMultiplierBps,
+					securityMultiplierBps,
 			}),
 		)
 		const length = ((runtime.length - 2) / 2).toString(16).padStart(4, '0')
@@ -162,19 +160,20 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await expect(context.bid(context.other, 1n, 6n * unit)).rejects.toThrow('Better bids already exclude this bid')
 		expect(quoteSecurityPoolAuctionBid(full.snapshot, { ...excluded, minimumAttoRepPerLot: maximum }).bidRawCollateral).toBe(full.auction.lotRawCollateral)
 		await context.bid(context.other, 1n, maximum)
-		// Nobody can outbid full demand at the lowest ask, and no ask below it is accepted.
-		await context.bid(context.owner, 5n, 5n * unit)
+		// Nobody can outbid full demand at one grid unit per lot, and an ask of nothing is refused.
+		const { repGrid } = open.auction
+		await context.bid(context.owner, 5n, repGrid)
 		const closed = await load()
 		expect(closed.auction.maximumAdmissibleBidAttoRepPerLot).toBe(0n)
-		expect(() => quoteSecurityPoolAuctionBid(closed.snapshot, { lots: 1n, minimumAttoRepPerLot: 5n * unit })).toThrow('no admissible new limit')
-		await expect(context.bid(context.other, 1n, 5n * unit)).rejects.toThrow('Better bids already exclude this bid')
-		await expect(context.bid(context.other, 1n, 5n * unit - closed.auction.repGrid)).rejects.toThrow('Auction bid must use the REP price grid')
+		expect(() => quoteSecurityPoolAuctionBid(closed.snapshot, { lots: 1n, minimumAttoRepPerLot: repGrid })).toThrow('no admissible new limit')
+		await expect(context.bid(context.other, 1n, repGrid)).rejects.toThrow('Better bids already exclude this bid')
+		await expect(context.bid(context.other, 1n, 0n)).rejects.toThrow('Auction bid must use the REP price grid')
 	})
 
 	test('#2002 a competing marginal lot sets the uniform payout for earlier bids at the lowest ask', async () => {
 		const context = await prepare()
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
-		const lowest = await context.owner.readContract({ ...auction, functionName: 'minimumBidAttoRepPerLot' })
+		const lowest = await context.owner.readContract({ ...auction, functionName: 'repGrid' })
 		const lots = await context.owner.readContract({ ...auction, functionName: 'targetLots' })
 		const early = await context.bid(context.owner, lots - 1n, lowest)
 		const displaced = await context.bid(context.owner, 1n, 12n * unit)

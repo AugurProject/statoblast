@@ -620,6 +620,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// - Full backing at the latest repair price ends the liquidation.
 	/// - Otherwise a change that raises the health price after a report started the liquidation keeps the old
 	///   price for checking the start, so a partial repair cannot move the reward clock.
+	///   A health price of zero, from an auction lot with dust of REP, is kept as one because zero means no kept price.
 	function _reinsert(Position storage position, uint256 previousPrice) private {
 		Node storage leaf = nodes[position.node];
 		if (position.queued && leaf.commitment <= leaf.targetCommitment) {
@@ -630,7 +631,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_resolve(position);
 		} else {
 			position.lastChangeEpoch = latestObservationEpoch;
-			if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && _firstBreach(position.lastResolvedEpoch, previousPrice) != 0) position.startThreshold = previousPrice;
+			if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && _firstBreach(position.lastResolvedEpoch, previousPrice) != 0) position.startThreshold = Math.max(previousPrice, 1);
 		}
 		if (leaf.commitment != 0) {
 			_refreshBacking(leaf);

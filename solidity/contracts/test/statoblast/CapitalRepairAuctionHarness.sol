@@ -66,9 +66,8 @@ contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
 		minimumCommitmentRawCollateral = minimum;
 	}
 	/// @notice Clones `implementation` for universe one as the fork coordinator would, with this harness as pool and authority.
-	/// `minimumRepPerCollateral` is the REP that backed each 1e18 raw collateral of commitment before the fork.
-	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall, uint256 minimumRepPerCollateral) external returns (SecurityPoolRepairAuction auction) {
-		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint256(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, minimumRepPerCollateral, SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
+	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall) external returns (SecurityPoolRepairAuction auction) {
+		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint256(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
 		auction.initialize();
 	}
 }

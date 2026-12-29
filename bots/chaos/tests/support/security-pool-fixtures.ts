@@ -14,7 +14,6 @@ export function auctionFixture(): AuctionSnapshot {
 		finalized: false,
 		lotRawCollateral: 1000n.toString(),
 		repGrid: '3',
-		minimumBidAttoRepPerLot: 12n.toString(),
 		maximumBidAttoRepPerLot: 900n.toString(),
 		maximumAdmissibleBidAttoRepPerLot: 900n.toString(),
 		bids: [{ bidId: '1', lots: '2', minimumAttoRepPerLot: 15n.toString(), settled: false }],

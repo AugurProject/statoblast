@@ -570,7 +570,6 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 2000n
 				case 'repGrid':
 				case 'lotRawCollateral':
-				case 'minimumBidAttoRepPerLot':
 					return 1n
 				case 'acceptedExposureLimitRawCollateral':
 				case 'maximumBidAttoRepPerLot':

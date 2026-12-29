@@ -51,16 +51,16 @@ test('branch activation targets the fork controller', () => {
 	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'activateBranch', args: [2n] })
 })
 
-test('auction bids default to the lowest ask and stay within one lot’s REP limits', () => {
+test('auction bids default to the highest ask that can win and stay below one lot’s share', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
 	auction.maximumBidAttoRepPerLot = '21'
 	snapshot.auctions = [auction]
 	const bid = bidInCollateralRepairAuction
 	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 12n.toString() } })).eligible).toBe(true)
-	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 9n.toString() } })).eligible).toBe(false)
+	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 3n.toString() } })).eligible).toBe(true)
 	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 24n.toString() } })).eligible).toBe(false)
-	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('12')
+	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('21')
 })
 
 test('auction bids have no per-bidder bid limit', () => {

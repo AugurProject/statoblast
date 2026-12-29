@@ -186,7 +186,7 @@ test('integer lots and price grid are checked before sending, with no bid health
 	})
 	expect(state.hook.state().bidReason).toContain('price-grid')
 	await act(() => state.hook.state().setRep('1'))
-	expect(state.hook.state().bidReason).toBe('Ask for at least 2 REP per lot.')
+	expect(state.hook.state().bidReason).toBeUndefined()
 	await act(() => state.hook.state().setRep('101'))
 	expect(state.hook.state().bidReason).toContain('Ask for at most 100 REP per lot.')
 	await act(() => {

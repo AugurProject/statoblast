@@ -65,6 +65,14 @@ export async function branchPriceReports(fixture: ReturnType<typeof useSecurityP
 	return { feed, token, weth, report }
 }
 
+/** The lowest ask that gives a lot at least `attoRepPerCollateral` REP per unit of collateral, or the highest ask if the REP for sale does not cover that. The default is what this fixture's owners pledged. */
+export async function backedAsk(client: WriteClient, auction: Address, attoRepPerCollateral = 5n * unit) {
+	const read = (functionName: 'lotRawCollateral' | 'repGrid' | 'maximumBidAttoRepPerLot') => client.readContract({ abi: auctionArtifact.abi, address: auction, functionName })
+	const [lot, grid, maximum] = await Promise.all([read('lotRawCollateral'), read('repGrid'), read('maximumBidAttoRepPerLot')])
+	const ask = ((lot * attoRepPerCollateral + unit * grid - 1n) / (unit * grid)) * grid
+	return ask < maximum ? ask : maximum
+}
+
 /** Drives the repair auction of the started branch `outcome` of `parent`, which closes at `deadline`. Bidding is open from the start. The branch accepts price reports once `finalize` activated it. */
 export async function repairAuctionControls(fixture: ReturnType<typeof useSecurityPoolFixture>, { forks, parent, outcome, deadline }: { forks: Address; parent: bigint; outcome: number; deadline: bigint }) {
 	const owner = fixture.owner()

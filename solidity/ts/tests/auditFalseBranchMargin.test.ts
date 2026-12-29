@@ -21,7 +21,7 @@ type Stake = {
 	/** REP pledged, as a share of the least the commitment needs at the price before the fall. */
 	pledgeBps?: bigint
 }
-/** `ask` is the REP a bid accepts per ETH of lot, as its ETH value after the fall, or an end of the range the auction allows. */
+/** `ask` is the REP a bid accepts per ETH of lot, as its ETH value after the fall, or an end of the range the auction allows: one REP grid unit, or one lot’s share. */
 type Bid = { by: 'attacker' | 'rival'; ask: 'most' | 'least' | number; share?: number }
 type Scenario = {
 	/** Yes is the true answer. The attacker also holds every No share. */
@@ -88,19 +88,19 @@ const measure = (multiplierBps: bigint) => {
 		const ledger = { abi: ledgerArtifact.abi, address: await e2e.capital(yes) }
 		const price = priceAfterFall(fallBps)
 		const bought = { attacker: 0n, rival: 0n }
-		let sale: { lots: bigint; lot: bigint; least: bigint; most: bigint; forSale: bigint; filled: bigint; repPerLot: bigint } | undefined
+		let sale: { lots: bigint; lot: bigint; most: bigint; forSale: bigint; filled: bigint; repPerLot: bigint } | undefined
 		if (address !== zeroAddress) {
 			const auction = { abi: auctionArtifact.abi, address }
-			const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'minimumBidAttoRepPerLot' | 'maximumBidAttoRepPerLot' | 'repGrid' | 'inventoryAttoRep' | 'bidCount' | 'maximumAdmissibleBidAttoRepPerLot') => owner.readContract({ ...auction, functionName })
-			const [lots, lot, least, most, grid, forSale] = await Promise.all([read('targetLots'), read('lotRawCollateral'), read('minimumBidAttoRepPerLot'), read('maximumBidAttoRepPerLot'), read('repGrid'), read('inventoryAttoRep')])
+			const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'maximumBidAttoRepPerLot' | 'repGrid' | 'inventoryAttoRep' | 'bidCount' | 'maximumAdmissibleBidAttoRepPerLot') => owner.readContract({ ...auction, functionName })
+			const [lots, lot, most, grid, forSale] = await Promise.all([read('targetLots'), read('lotRawCollateral'), read('maximumBidAttoRepPerLot'), read('repGrid'), read('inventoryAttoRep')])
 			const collateral = await owner.readContract({ ...auction, functionName: 'collateralToken' })
 			const placed: { id: bigint; client: WriteClient; by: Bid['by'] }[] = []
 			for (const { by, ask, share = 1 } of bids) {
 				const client = by === 'attacker' ? bidder : rival
-				let limit = ask === 'most' ? most : least
+				let limit = ask === 'most' ? most : grid
 				if (typeof ask === 'number') limit = (((lot * price) / unit) * BigInt(Math.round(ask * 1e6))) / 1_000_000n
 				limit -= limit % grid
-				if (limit < least) limit = least
+				if (limit < grid) limit = grid
 				// A bidder that needs more REP than one lot may carry stays away, as does one that better bids already exclude.
 				if (limit > (await read('maximumAdmissibleBidAttoRepPerLot'))) continue
 				await approveToken(client, collateral, address)
@@ -118,7 +118,7 @@ const measure = (multiplierBps: bigint) => {
 			// Payments went to the branch, to refunds or to the burn address. Nothing stays behind.
 			expect(await e2e.cash(address)).toBe(0n)
 			const [repPerLot, filled] = await owner.readContract({ ...auction, functionName: 'clearing' })
-			sale = { lots, lot, least, most, forSale, filled, repPerLot }
+			sale = { lots, lot, most, forSale, filled, repPerLot }
 		} else {
 			await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
 			await e2e.activateBranch(genesis, YES)
@@ -215,22 +215,22 @@ suite('false branch choice at a 2x multiplier (#2125)', 20_000n, [
 	['control: choosing the true branch neither gains nor leaves holders short', choosesTrue, { net: 0, short: 0 }],
 	['one lot buys one lot of REP, not the whole inventory', { bids: [{ by: 'attacker', ask: 'most', share: 0.001 }] }, { net: -390.2, short: 238.7 }],
 	['half of the lots cost more than all of them', { bids: [{ by: 'attacker', ask: 'most', share: 0.5 }] }, { net: -195.1, short: 119.3 }],
-	['loses all of the forfeited REP when somebody else buys it', rivalOnly, { net: -391.9, short: 0, rival: 264.9 }],
-	['almost all lots at the least REP and one at the most does not shut a rival out of the price (#2002)', contested, { net: -128.1, short: 0, rival: 1.1 }],
+	['loses all of the forfeited REP when somebody else buys it', rivalOnly, { net: -391.9, short: 0, rival: 26.6 }],
+	['almost all lots at one grid unit and one at the most does not shut a rival out of the price (#2002)', contested, { net: -365.4, short: 0, rival: 0.1 }],
 	['a bidder that keeps 10% still repairs the branch at a 55% fall', { fallBps: 5_500n, ...rivalOnly }, { net: -44.5, short: 0, rival: 26.6 }],
 	['nobody bids at a 60% fall, so holders stay short, and the false choice still loses', { fallBps: 6_000n, ...rivalOnly }, { net: -12.9, short: 239.7 }],
 	['pays at a 65% fall, when the forfeited REP is worth less than the collateral', { fallBps: 6_500n, ...rivalOnly }, { net: 18.6, short: 239.7 }],
 	['with 30% absent, a lone bidder gains on the absent owners REP', absent(300n), { net: 631.6, short: 0 }],
 	['control: with 30% absent, the same bidder gains less in the true branch', { ...absent(300n), ...choosesTrue }, { net: 270.7, short: 0 }],
-	['with 30% absent, one more bidder takes most of that gain, which leaves less than a true choice earns', { ...absent(300n), ...contested }, { net: 88.2, short: 0, rival: 1.1 }],
+	['with 30% absent, one more bidder turns that gain into a loss', { ...absent(300n), ...contested }, { net: -251.2, short: 0, rival: 0.1 }],
 	['with 60% absent, a lone bidder gains on the absent owners REP', absent(600n), { net: 944.2, short: 0 }],
 	['control: with 60% absent, the same bidder gains as much in the true branch', { ...absent(600n), ...choosesTrue }, { net: 944.2, short: 0 }],
 	['an owner of everything gets its REP back without paying when nobody bids, and holders stay short', { ...bothBranches(700n), ...nobody }, { net: 239.7, short: 239.7 }],
-	['the same owner loses when somebody else buys the REP', { ...bothBranches(700n), ...rivalOnly }, { net: -264.9, short: 0, rival: 264.9 }],
+	['the same owner loses when somebody else buys the REP', { ...bothBranches(700n), ...rivalOnly }, { net: -26.6, short: 0, rival: 26.6 }],
 	['with a vault of 40% in the true branch, keeping out of the auction loses without a fall', { ...bothBranches(400n), ...nobody }, { net: -31, short: 239.7 }],
 	['a pool that used up its buffer before the fork gives the same result', { sold: 999n, ...pledgedMore, reportedFallBps: 2_000n, fallBps: 2_000n }, { net: 0, short: 0 }],
 	['an owner that pledged three times the REP buys all of it back as well', { attacker: [{ commitment: 300n, choice: NO, pledgeBps: 30_000n }] }, { net: 0, short: 0 }],
-	['owners that were underbacked at the fork leave less for sale, but enough for a 30% fall', { reportedFallBps: 3_000n, fallBps: 3_000n, ...rivalOnly }, { net: -202.4, short: 0, rival: 113.5 }],
+	['owners that were underbacked at the fork leave less for sale, but enough for a 30% fall', { reportedFallBps: 3_000n, fallBps: 3_000n, ...rivalOnly }, { net: -202.4, short: 0, rival: 26.6 }],
 ])
 
 suite('false branch choice at the lowest multiplier, 1.3x (#2166)', 13_000n, [
@@ -243,7 +243,7 @@ suite('false branch choice at the lowest multiplier, 1.3x (#2166)', 13_000n, [
 suite('owners that stay absent on purpose at a 3x multiplier (#2125)', 30_000n, [
 	['with 60% absent, choosing the true branch and bidding alone gains', { ...absent(600n), ...choosesTrue }, { net: 1815.7, short: 0 }],
 	['with 60% absent, staying absent and bidding alone gains no more', { ...absent(600n), attacker: [{ commitment: 300n }] }, { net: 1275.7, short: 0 }],
-	['staying absent loses when somebody else bids', { ...absent(600n), attacker: [{ commitment: 300n }], bids: [{ by: 'rival', ask: 'least' }] }, { net: -947.4, short: 0, rival: 1335.7 }],
+	['staying absent loses when somebody else bids', { ...absent(600n), attacker: [{ commitment: 300n }], ...rivalOnly }, { net: -947.4, short: 0, rival: 68.8 }],
 	['staying absent loses when everyone else chose', { attacker: [{ commitment: 300n }] }, { net: -947.4, short: 0 }],
 ])
 
@@ -294,7 +294,6 @@ describe('the contracts pay what the model says for any set of bids (#2125)', ()
 						] as const)
 							expect(Math.abs(real - expected)).toBeLessThan(0.5)
 						if (sale !== undefined && sale.filled !== 0n) {
-							expect(sale.repPerLot).toBeGreaterThanOrEqual(sale.least)
 							expect(sale.repPerLot * sale.filled).toBeLessThanOrEqual((sale.forSale * sale.filled) / sale.lots)
 						}
 					})

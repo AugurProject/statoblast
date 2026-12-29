@@ -15,7 +15,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// The shortfall is split into equal lots. A lot pays exactly its commitment in collateral. Bidders state the least REP per
 /// lot they accept, the lowest limits win, and every winning lot receives the same REP, the highest winning limit.
 /// No limit may exceed a lot's equal share of the REP for sale, so a buyer of few lots never gets more than their share.
-/// No limit may be below the REP that backed the same commitment before the fork, while the REP for sale covers that.
+/// There is no other minimum than one REP grid unit, so competition sets the result and a winner may start with thin backing.
 /// If REP lost so much value that a lot's share is worth less than the lot costs, honest bidders stay away and the
 /// shortfall remains. The coordinator holds the REP. What the auction does not sell goes to the owners who chose the branch.
 /// @dev The bid AVL tree freezes at closing and tracks claimed winning lots.
@@ -70,7 +70,6 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	bool private entered;
 	uint256 public lotRawCollateral;
 	uint256 public targetLots;
-	uint256 public minimumBidAttoRepPerLot;
 	uint256 public maximumBidAttoRepPerLot;
 	uint256 public depositedRawCollateral;
 	uint256 public bidCount;
@@ -80,7 +79,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	mapping(uint256 => Node) private nodes;
 	uint96 private root;
 
-	event RepairAuctionOpened(uint256 closesAt, uint256 lotRawCollateral, uint256 targetLots, uint256 inventoryAttoRep, uint256 minimumBidAttoRepPerLot, uint256 maximumBidAttoRepPerLot);
+	event RepairAuctionOpened(uint256 closesAt, uint256 lotRawCollateral, uint256 targetLots, uint256 inventoryAttoRep, uint256 maximumBidAttoRepPerLot);
 	event BidSubmitted(uint256 indexed bidId, address indexed bidder, uint256 lots, uint256 minimumAttoRepPerLot);
 	event RepairAuctionFinalized(uint256 attoRepPerLot, uint256 filledLots, uint256 raisedRawCollateral, uint256 soldAttoRep);
 	event BidSettled(uint256 indexed bidId, address indexed bidder, uint256 filledLots, uint256 refundRawCollateral);
@@ -115,11 +114,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function minimumLotRawCollateral() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_ATTO_ETH, RepairAuctionBindings.WORDS);
 	}
-	/// @notice REP that backed each 1e18 raw collateral of commitment before the fork. Zero sets no minimum.
-	function minimumRepPerCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_REP_PER_COLLATERAL, RepairAuctionBindings.WORDS);
-	}
-	/// @notice Bids are multiples of this REP amount per lot.
+	/// @notice Bids are positive multiples of this REP amount per lot, so it is also the lowest bid.
 	function repGrid() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.REP_GRID, RepairAuctionBindings.WORDS);
 	}
@@ -151,12 +146,10 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		// The coordinator sells at least one grid step.
 		require(maximum != 0, 'Auction inventory cannot fund one REP grid unit per lot');
 		(targetLots, lotRawCollateral, maximumBidAttoRepPerLot) = (lots, lot, maximum);
-		uint256 pledged = Math.ceilDiv(Math.mulDiv(lot, minimumRepPerCollateral(), SecurityPoolUtils.PRICE_PRECISION), grid) * grid;
-		minimumBidAttoRepPerLot = Math.max(grid, Math.min(maximum, pledged));
-		emit RepairAuctionOpened(closesAt(), lot, lots, inventory, minimumBidAttoRepPerLot, maximum);
+		emit RepairAuctionOpened(closesAt(), lot, lots, inventory, maximum);
 	}
 
-	/// @notice Pay collateral upfront and bid the least REP per lot to accept, a grid multiple between the auction's limits.
+	/// @notice Pay collateral upfront and bid the least REP per lot to accept, a positive grid multiple up to the auction's maximum.
 	/// Winning lots join the bidder's account, whose owner may choose a higher health target afterward.
 	/// Bids require at least one lot and an open auction, strictly before `closesAt`.
 	function submitBid(uint256 lots, uint256 minimumAttoRepPerLot, uint256 maximumCash, uint256 deadline) external nonReentrant returns (uint256 bidId) {
@@ -167,7 +160,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 bidCash = lots * lot;
 		require(bidCash <= maximumCash, 'Bid exceeds maximum collateral');
 		require(bidCash <= type(uint128).max - depositedRawCollateral, 'Auction deposits exceed the supported range');
-		require(minimumAttoRepPerLot >= minimumBidAttoRepPerLot && minimumAttoRepPerLot % repGrid() == 0, 'Auction bid must use the REP price grid');
+		require(minimumAttoRepPerLot != 0 && minimumAttoRepPerLot % repGrid() == 0, 'Auction bid must use the REP price grid');
 		require(minimumAttoRepPerLot <= maximumBidAttoRepPerLot, 'Auction bid exceeds the REP share of one lot');
 		// Equal limits fill in submission order, so a new bid ranks after every equal one.
 		require(!_isBidExcluded(minimumAttoRepPerLot), 'Better bids already exclude this bid');
@@ -283,8 +276,8 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function maximumAdmissibleBidAttoRepPerLot() external view returns (uint256) {
 		if (block.timestamp >= closesAt() || lotRawCollateral > type(uint128).max - depositedRawCollateral) return 0;
 		uint256 grid = repGrid();
-		uint256 low = minimumBidAttoRepPerLot / grid;
-		if (_isBidExcluded(low * grid)) return 0;
+		uint256 low = 1;
+		if (_isBidExcluded(grid)) return 0;
 		uint256 high = maximumBidAttoRepPerLot / grid;
 		while (low < high) {
 			uint256 middle = low + (high - low + 1) / 2;

@@ -436,16 +436,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
 		uint256 collateralShortfall = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent)) - _parentCash(branch);
 		if (collateralShortfall == 0) return;
-		uint256 unchosenCommitment = forks[branch.parent].commitment - branch.chosenCommitment;
-		uint256 pledgedRepPerCollateral = unchosenCommitment == 0 ? 0 : Math.mulDiv(inventoryAttoRep, SecurityPoolUtils.PRICE_PRECISION, unchosenCommitment);
-		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, pledgedRepPerCollateral, collateralShortfall);
+		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
 		auction.initialize();
 		branch.repairAuction = auction;
 	}
 
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital
 	/// ledger records winning positions.
-	function _createRepairAuction(uint256 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 minimumRepPerCollateral, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
+	function _createRepairAuction(uint256 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
 		SecurityPoolUnderwriterLedger capital = poolRoot.underwriterLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
@@ -459,7 +457,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		config.capital = address(capital);
 		config.collateralToken = address(poolRoot.collateralToken());
 		config.minimumLotRawCollateral = poolRoot.minimumCommitmentRawCollateral();
-		config.minimumRepPerCollateral = minimumRepPerCollateral;
 		config.repGrid = SecurityPoolUtils.repairRepGrid(multiplier);
 		bytes memory bindings = abi.encode(config);
 		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));

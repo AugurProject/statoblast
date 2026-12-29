@@ -36,7 +36,7 @@ describe('audit: no price report can change a collateral repair auction', () => 
 		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		const context = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
-		const terms = await Promise.all((['shortfallRawCollateral', 'inventoryAttoRep', 'targetLots', 'lotRawCollateral', 'minimumRepPerCollateral', 'minimumBidAttoRepPerLot', 'maximumBidAttoRepPerLot'] as const).map(functionName => owner.readContract({ ...auction, functionName })))
+		const terms = await Promise.all((['shortfallRawCollateral', 'inventoryAttoRep', 'targetLots', 'lotRawCollateral', 'maximumBidAttoRepPerLot'] as const).map(functionName => owner.readContract({ ...auction, functionName })))
 		const bids = [await context.bid(owner, 2n, 6n * unit), await context.bid(other, 2n, 7n * unit), await context.bid(owner, 2n, 200n * unit)]
 		await context.finalize()
 		const clearing = await owner.readContract({ ...auction, functionName: 'clearing' })
@@ -53,7 +53,7 @@ describe('audit: no price report can change a collateral repair auction', () => 
 		}
 		const [first, ...rest] = sales
 		if (first === undefined) throw new Error('Missing sale')
-		expect(first.terms).toEqual([5n * unit, 1_000n * unit, 5n, unit, 5n * unit, 5n * unit, 200n * unit])
+		expect(first.terms).toEqual([5n * unit, 1_000n * unit, 5n, unit, 200n * unit])
 		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n, raisedRawCollateral: 5n * unit })
 		expect(first.fills.map(fill => fill.filledLots)).toEqual([2n, 2n, 1n])
 		for (const sale of rest) expect(sale).toEqual(first)

@@ -12,7 +12,7 @@ import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getUniverseData, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, WEEK, YES } from '../auditE2EHarness'
-import { prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 // Zoltar lets the child of a fork fork again at any time. These tests drive the child's
@@ -177,11 +177,11 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const grandchild = await e2e.startBranch(child, YES)
 		const deadline = await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [child] })
 		const second = await repairAuctionControls(fixture, { forks: context.forks, parent: child, outcome: YES, deadline })
-		const read = (functionName: 'inventoryAttoRep' | 'shortfallRawCollateral' | 'targetLots' | 'minimumBidAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName })
+		const read = (functionName: 'inventoryAttoRep' | 'shortfallRawCollateral' | 'targetLots') => owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName })
 		expect(await read('shortfallRawCollateral')).toBe(claims - childCash)
 		// All REP of the absent winner is for sale.
 		expect(await read('inventoryAttoRep')).toBe((await fill(context, first.id)).principalAttoRep)
-		await second.bid(other, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
+		await second.bid(other, await read('targetLots'), await backedAsk(owner, second.auction))
 		await second.finalize()
 		expect((await e2e.collateralStateTotals(grandchild))[0]).toBe(claims)
 	})
@@ -235,7 +235,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const lots = await owner.readContract({ ...secondAuction, functionName: 'targetLots' })
 		const lot = await owner.readContract({ ...secondAuction, functionName: 'lotRawCollateral' })
 		expect(lots).toBeGreaterThan(1n)
-		const bid = await second.bid(other, lots, await owner.readContract({ ...secondAuction, functionName: 'minimumBidAttoRepPerLot' }))
+		const bid = await second.bid(other, lots, await backedAsk(owner, second.auction))
 		await second.finalize()
 		const secondFill = await owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName: 'previewBid', args: [bid.id] })
 		expect(secondFill.filledLots).toBe(lots)

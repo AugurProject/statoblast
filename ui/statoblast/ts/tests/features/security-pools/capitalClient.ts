@@ -19,7 +19,7 @@ export const modules = {
 const infrastructures = new WeakMap<NetworkProfile, ReturnType<typeof getInfraContractAddresses>>()
 /** The runtime of a repair auction clone that the fixture's fork coordinator created for `terms`. */
 /** The pool's minimum commitment defaults to the fixture snapshot's, the old backing per collateral to the auction fixtures'. */
-export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint; minimumRepPerCollateral?: bigint }) {
+export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint }) {
 	const defaults = capitalSnapshot()
 	return boundCloneRuntimeCode(
 		fixtureInfrastructure().securityPoolRepairAuctionImplementation,
@@ -30,7 +30,6 @@ export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; 
 			collateralToken: defaults.collateralToken,
 			minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral,
 			securityMultiplierBps: defaults.securityMultiplierBps,
-			minimumRepPerCollateral: 2n * unit,
 			...terms,
 		}),
 	)

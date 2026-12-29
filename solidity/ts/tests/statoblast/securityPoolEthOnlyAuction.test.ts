@@ -78,7 +78,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 	test('branch settlement moves the sold REP and the unsold rest of the inventory to capital', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const inventory = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
-		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
+		const minimum = 5n * unit
 		await context.bid(context.other, 2n, minimum)
 		const supply = () => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
 		const [supplyBefore, capitalBefore] = await Promise.all([supply(), context.balance(context.capital)])
@@ -155,9 +155,8 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 
 	test('winners keep the REP of each lot through a second fork and get none of the unsold inventory', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		// The lowest ask is the REP that backed a lot's commitment before the fork.
-		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
-		expect(minimum).toBe(5n * unit)
+		// As much REP as backed a lot's commitment before the fork.
+		const minimum = 5n * unit
 		const bid = await context.bid(context.other, 3n, minimum)
 		await context.finalize()
 		const result = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })

@@ -339,7 +339,7 @@ const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
 	if (p.price >= m.repair) resolve(m, p)
 	else {
 		p.changed = m.observations.length
-		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= Math.max(p.resolved, droppedReports(m)) && liq > previous)) p.startThreshold = previous
+		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= Math.max(p.resolved, droppedReports(m)) && liq > previous)) p.startThreshold = previous === 0n ? 1n : previous
 	}
 }
 const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxHealthyPrice(rep, k)) => {

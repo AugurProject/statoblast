@@ -94,7 +94,7 @@ export const auctionSetup = {
 	yesBranchUnavailable: 'Expected the started Yes branch',
 	yesStarted: 'Started the Yes branch',
 	auctionMissing: 'Expected the open repair auction',
-	askRangeMissing: 'Expected room between the lowest and highest ask',
+	askRangeMissing: 'Expected room below the highest ask',
 	insufficientBidCapacity: 'Expected room for both the owner and rival auction bids',
 	approveCollateral: 'Approve simulated auction collateral',
 	submitWinningBid: 'Submit the winning bid',

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../types/contractArtifact'
 import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
-import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
@@ -50,8 +50,8 @@ describe('holding fee budget', () => {
 		await e2e.choose(idle, child, 2)
 		await e2e.startBranch(child, 1)
 		const context = await repairAuctionControls(fixture, { forks: await owner.readContract({ ...e2e.securityPool(), functionName: 'forkController' }), parent: child, outcome: 1, deadline: forkTime + 63n * DAY })
-		const read = (functionName: 'targetLots' | 'minimumBidAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
-		await context.bid(passive, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
+		const lots = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'targetLots' })
+		await context.bid(passive, lots, await backedAsk(owner, context.auction))
 		await context.finalize()
 		expect(await isCashFunded(context.child)).toBe(true)
 		await context.report(unit)
@@ -95,8 +95,8 @@ describe('repair claim ordering', () => {
 		// The bidder chooses Yes with a live position. The passive provider's share is auctioned.
 		const { forks, forkTime } = await fixture.forkAndStartYesBranch()
 		const context = await repairAuctionControls(fixture, { forks, parent: U0, outcome: 1, deadline: forkTime + 63n * DAY })
-		const read = (functionName: 'targetLots' | 'minimumBidAttoRepPerLot') => bidder.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName })
-		const bid = await context.bid(bidder, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
+		const lots = await bidder.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'targetLots' })
+		const bid = await context.bid(bidder, lots, await backedAsk(bidder, context.auction))
 		await context.finalize()
 		await context.report(unit)
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }

@@ -30,25 +30,23 @@ describe('Statoblast: repair auction lot sizing', () => {
 	const grid = 21n
 	const maximumInventory = 11_000_000n * unit
 	const ceilDiv = (amount: bigint, divisor: bigint) => (amount + divisor - 1n) / divisor
-	const open = async (shortfall: bigint, minimum = 1n, inventory = maximumInventory, repPerCollateral = 0n) => {
+	const open = async (shortfall: bigint, minimum = 1n, inventory = maximumInventory) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: root, functionName: 'setMinimum', args: [minimum] }))
 		const deadline = (await client.getBlock()).timestamp + 3n * 86_400n
 		// The harness clones the shared implementation and initializes it, as the fork coordinator does.
-		const create = { abi: harnessArtifact.abi, address: root, functionName: 'createAuction', args: [implementation, deadline, inventory, shortfall, repPerCollateral] } as const
+		const create = { abi: harnessArtifact.abi, address: root, functionName: 'createAuction', args: [implementation, deadline, inventory, shortfall] } as const
 		const { result: auction } = await client.simulateContract(create)
 		const transaction = await writeContractAndWait(client, () => client.writeContract(create))
-		const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'minimumBidAttoRepPerLot' | 'maximumBidAttoRepPerLot' | 'repGrid') => client.readContract({ abi: auctionArtifact.abi, address: auction, functionName })
+		const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'maximumBidAttoRepPerLot' | 'repGrid') => client.readContract({ abi: auctionArtifact.abi, address: auction, functionName })
 		expect(await read('repGrid')).toBe(grid)
-		return { lots: await read('targetLots'), lot: await read('lotRawCollateral'), least: await read('minimumBidAttoRepPerLot'), most: await read('maximumBidAttoRepPerLot'), gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }
+		return { lots: await read('targetLots'), lot: await read('lotRawCollateral'), most: await read('maximumBidAttoRepPerLot'), gas: (await client.waitForTransactionReceipt({ hash: transaction })).gasUsed }
 	}
 	/** What must hold for every auction, whatever its terms. */
-	const expectSoundTerms = ({ lots, lot, least, most }: Awaited<ReturnType<typeof open>>, shortfall: bigint, minimum: bigint, inventory: bigint) => {
+	const expectSoundTerms = ({ lots, lot, most }: Awaited<ReturnType<typeof open>>, shortfall: bigint, minimum: bigint, inventory: bigint) => {
 		expect(lot).toBeGreaterThanOrEqual(minimum)
 		expect(lots * lot).toBeGreaterThanOrEqual(shortfall)
 		expect((lots - 1n) * lot).toBeLessThan(shortfall)
-		expect(least).toBeGreaterThanOrEqual(grid)
-		expect(least).toBeLessThanOrEqual(most)
-		expect(least % grid).toBe(0n)
+		expect(most).toBeGreaterThanOrEqual(grid)
 		expect(most % grid).toBe(0n)
 		expect(lots * most).toBeLessThanOrEqual(inventory)
 		// Rounding a lot's share down to the grid withholds less than 1% of the REP unless a single lot sells everything.
@@ -80,19 +78,6 @@ describe('Statoblast: repair auction lot sizing', () => {
 	})
 	test('an auction cannot open with less REP than one grid step', async () => {
 		await expect(open(unit, unit, grid - 1n)).rejects.toThrow('Auction inventory cannot fund one REP grid unit per lot')
-	})
-	test('the lowest ask is the REP pledged for a lot before the fork, rounded up to the grid', async () => {
-		// 100 raw units at 1.5 REP each need 150 REP units, which the grid rounds up to 168.
-		expect((await open(1_000n, 100n, maximumInventory, (3n * unit) / 2n)).least).toBe(8n * grid)
-		// 147 is on the grid already.
-		expect((await open(980n, 98n, maximumInventory, (3n * unit) / 2n)).least).toBe(7n * grid)
-		// A fraction of a REP unit rounds down first: 100 units at 1.4799 REP need 147.99.
-		expect((await open(1_000n, 100n, maximumInventory, (14_799n * unit) / 10_000n)).least).toBe(7n * grid)
-	})
-	test('the lowest ask is at least one grid step and at most the highest ask', async () => {
-		expect((await open(1_000n, 100n)).least).toBe(grid)
-		const scarce = await open(1_000n, 100n, 1_000n * grid, 1_000n * unit)
-		expect([scarce.lots, scarce.least, scarce.most]).toEqual([10n, 100n * grid, 100n * grid])
 	})
 	test('#1339 six-decimal collateral covers 35 USDC in three equal lots of at least 10 USDC', async () => {
 		const result = await open(35_000_000n, 10_000_000n)

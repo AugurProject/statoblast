@@ -62,7 +62,6 @@ export async function loadSecurityPoolBranchAuction(client: ReadClient, security
 			collateralToken: snapshot.collateralToken,
 			minimumCommitmentRawCollateral,
 			securityMultiplierBps,
-			minimumRepPerCollateral: auction.minimumRepPerCollateral,
 		})
 		verifyBoundCloneCode(await client.getCode({ address: auction.address, blockNumber }), boundCloneRuntimeCode(infrastructure.securityPoolRepairAuctionImplementation, auctionBindings), 'security pool auction')
 	}
@@ -129,7 +128,6 @@ export function securityPoolAuctionCache(profile: NetworkProfile, pool: Address,
 					shortfallRawCollateral: auction.bigint('shortfallRawCollateral'),
 					lotRawCollateral: auction.bigint('lotRawCollateral'),
 					targetLots: auction.bigint('targetLots'),
-					minimumBidAttoRepPerLot: auction.bigint('minimumBidAttoRepPerLot'),
 					maximumBidAttoRepPerLot: auction.bigint('maximumBidAttoRepPerLot'),
 					maximumAdmissibleBidAttoRepPerLot: auction.bigint('maximumAdmissibleBidAttoRepPerLot'),
 					repGrid: auction.bigint('repGrid'),

@@ -19,8 +19,6 @@ export async function auctionFixture() {
 		lotRawCollateral: unit,
 		targetLots: 10n,
 		repGrid: 2n,
-		minimumRepPerCollateral: 2n * unit,
-		minimumBidAttoRepPerLot: 2n * unit,
 		finalized: false,
 		unclaimedRepairAuctionBids: 1n,
 		maximumBidAttoRepPerLot: 100n * unit,

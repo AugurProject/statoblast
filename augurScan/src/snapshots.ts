@@ -180,7 +180,7 @@ const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead):
 }
 
 const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
-	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'minimumBidAttoRepPerLot', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
+	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
 	const values = await Promise.all(quantities.map(name => read(target.address, auctionAbi, name)))
 	const [finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
 	const clearing = tuple(rawClearing, 5, 'clearing')

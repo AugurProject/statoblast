@@ -51,19 +51,18 @@ const wordAt = (words: readonly bigint[], index: number) => {
 }
 
 /** What the fork coordinator gives an auction. */
-type Terms = { grid: bigint; minimumLot: bigint; shortfall: bigint; inventory: bigint; repPerCollateral?: bigint }
-type Config = { grid: bigint; lot: bigint; target: bigint; inventory: bigint; shortfall: bigint; least: bigint; most: bigint }
+type Terms = { grid: bigint; minimumLot: bigint; shortfall: bigint; inventory: bigint }
+type Config = { grid: bigint; lot: bigint; target: bigint; inventory: bigint; shortfall: bigint; most: bigint }
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
 /** The lots and limits those terms give. Written from the rules, not from the contract's arithmetic. */
-function modelConfig({ grid, minimumLot, shortfall, inventory, repPerCollateral = 0n }: Terms): Config {
+function modelConfig({ grid, minimumLot, shortfall, inventory }: Terms): Config {
 	// The largest lot count that respects the minimum lot and leaves 100 grid steps of REP per lot, or a single lot.
 	let count = 1n
 	if (shortfall >= minimumLot && inventory >= 100n * grid) count = maxOf(1n, minOf(shortfall / minimumLot, inventory / (100n * grid)))
 	const lot = maxOf(minimumLot, ceilDiv(shortfall, count))
 	const target = ceilDiv(shortfall, lot)
 	const most = (inventory / target / grid) * grid
-	const least = maxOf(grid, minOf(most, ceilDiv((lot * repPerCollateral) / 10n ** 18n, grid) * grid))
-	return { grid, lot, target, inventory, shortfall, least, most }
+	return { grid, lot, target, inventory, shortfall, most }
 }
 const surplusOf = (config: Config, raised: bigint) => maxOf(raised - config.shortfall, 0n)
 type ModelBid = { id: bigint; lots: bigint; min: bigint; bidder: Address }
@@ -125,7 +124,7 @@ function specViolations(config: Config, bids: readonly ModelBid[], result: Omit<
 	if (result.raisedRawCollateral !== result.filledLots * config.lot) problems.push('raised != filled * lot')
 	if (result.filledLots !== 0n) {
 		if (result.attoRepPerLot !== marginal) problems.push('winners do not get the highest winning limit')
-		if (result.attoRepPerLot < config.least || result.attoRepPerLot > config.most) problems.push('clearing REP per lot is outside the limits')
+		if (result.attoRepPerLot < config.grid || result.attoRepPerLot > config.most) problems.push('clearing REP per lot is outside the limits')
 		if (result.raiseLimitReached !== (result.filledLots === config.target)) problems.push('raise limit flag wrong')
 		if (result.filledLots === config.target && result.raisedRawCollateral < config.shortfall) problems.push('a full sale leaves a shortfall')
 	} else if (result.soldAttoRep !== 0n || result.attoRepPerLot !== 0n) problems.push('empty clearing sells REP')
@@ -259,15 +258,15 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 
 	type Engine = { address: Address; config: Config; bids: ModelBid[]; everRefundable: Set<bigint>; settledEarly: Set<bigint>; refunded: Map<Address, bigint> }
 	const describeEngine = (engine: Engine) =>
-		`grid=${engine.config.grid} lot=${engine.config.lot} target=${engine.config.target} shortfall=${engine.config.shortfall} limits=${engine.config.least}..${engine.config.most} inventory=${engine.config.inventory} bids=[${engine.bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] earlySettled=[${[...engine.settledEarly].join(',')}]`
+		`grid=${engine.config.grid} lot=${engine.config.lot} target=${engine.config.target} shortfall=${engine.config.shortfall} most=${engine.config.most} inventory=${engine.config.inventory} bids=[${engine.bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] earlySettled=[${[...engine.settledEarly].join(',')}]`
 
 	const createEngine = async (terms: Terms): Promise<Engine> => {
 		const config = modelConfig(terms)
-		const args = [CLOSE, terms.inventory, terms.shortfall, terms.minimumLot, terms.repPerCollateral ?? 0n, terms.grid] as const
+		const args = [CLOSE, terms.inventory, terms.shortfall, terms.minimumLot, terms.grid] as const
 		const { result: address } = await client.simulateContract({ account: controller, abi: harnessArtifact.abi, address: harness, functionName: 'createWithTerms', args })
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'createWithTerms', args }))
-		const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'minimumBidAttoRepPerLot' | 'maximumBidAttoRepPerLot') => client.readContract({ abi: engineArtifact.abi, address, functionName })
-		expect({ terms, target: await read('targetLots'), lot: await read('lotRawCollateral'), least: await read('minimumBidAttoRepPerLot'), most: await read('maximumBidAttoRepPerLot') }).toEqual({ terms, target: config.target, lot: config.lot, least: config.least, most: config.most })
+		const read = (functionName: 'targetLots' | 'lotRawCollateral' | 'maximumBidAttoRepPerLot') => client.readContract({ abi: engineArtifact.abi, address, functionName })
+		expect({ terms, target: await read('targetLots'), lot: await read('lotRawCollateral'), most: await read('maximumBidAttoRepPerLot') }).toEqual({ terms, target: config.target, lot: config.lot, most: config.most })
 		// Every bidder approves the auction once, before any snapshot of its book.
 		for (const bidder of [controller, ...bidderPool]) await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [address, 2n ** 256n - 1n] }), bidder)
 		return { address, config, bids: [], everRefundable: new Set(), settledEarly: new Set(), refunded: new Map() }
@@ -291,7 +290,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		for (const id of engine.everRefundable) if (fills.get(id) !== 0n) throw new Error(`EARLY-REFUNDABLE BID FILLS LATER: bid ${id} fills ${fills.get(id)}: ${context}`)
 		// The highest limit a new one-lot bid could enter with, found by trying every level that matters.
 		const enters = (min: bigint) => !cannotWin(config, [...bids, { id: BigInt(bids.length) + 1n, lots: 1n, min, bidder: controller }], { id: BigInt(bids.length) + 1n, lots: 1n, min, bidder: controller })
-		const candidates = [config.most, ...bids.map(bid => bid.min - config.grid)].filter(min => min >= config.least && enters(min))
+		const candidates = [config.most, ...bids.map(bid => bid.min - config.grid)].filter(min => min >= config.grid && enters(min))
 		const highest = clock < CLOSE ? candidates.reduce(maxOf, 0n) : 0n
 		expect({ context, highest: await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'maximumAdmissibleBidAttoRepPerLot' }) }).toEqual({ context, highest })
 		bids.forEach((bid, index) => {
@@ -506,7 +505,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 
 	test('access control and argument validation', async () => {
 		await resetClock()
-		const engine = await createEngine({ grid: 7n, minimumLot: 1000n, shortfall: 3000n, inventory: 2103n, repPerCollateral: 14n * 10n ** 15n })
+		const engine = await createEngine({ grid: 7n, minimumLot: 1000n, shortfall: 3000n, inventory: 2103n })
 		// Bidding opens at creation and must close later, so every auction opens before the shared deadline.
 		const empty = await createEngine({ grid: 21n, minimumLot: 10n ** 18n, shortfall: 8n * 10n ** 18n, inventory: 21n * 1000n })
 		const reasonOf = async (data: Hex, from = controller, to = engine.address) => {
@@ -523,7 +522,6 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const claimOf = (id: bigint) => encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'claimBid', args: [engine.address, id] })
 		const refundOf = (id: bigint, recipient: Address = bidder) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'refundBid', args: [id, recipient] })
 		expect(await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'maximumBidAttoRepPerLot' })).toBe(700n)
-		expect(await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'minimumBidAttoRepPerLot' })).toBe(14n)
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'initialize' }), harness)).toContain('initialization unavailable')
 		// The bid pulls exactly its collateral from the bidder.
 		expect(await reasonOf(bid(1n, 14n), bidder)).not.toBe('no revert')
@@ -533,7 +531,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		expect(await reasonOf(bid(1n, 14n), bidder)).toBe('no revert')
 		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole lots')
 		expect(await reasonOf(bid(1n, 0n), bidder)).toContain('REP price grid')
-		expect(await reasonOf(bid(1n, 7n), bidder)).toContain('REP price grid')
+		expect(await reasonOf(bid(1n, 7n), bidder)).toBe('no revert')
 		expect(await reasonOf(bid(1n, 15n), bidder)).toContain('REP price grid')
 		expect(await reasonOf(bid(1n, 707n), bidder)).toContain('exceeds the REP share of one lot')
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'burnSurplus', args: [1n] }))).toContain('Only the auction can burn its surplus')
@@ -568,7 +566,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const configurations: { config: Terms; levels: bigint[]; lots: bigint[]; depth: number }[] = [
 			{ config: { grid: 1n, minimumLot: 1n, shortfall: 4n, inventory: 400n }, levels: [3n, 4n, 100n], lots: [1n, 2n, 3n], depth: DEPTH },
 			// The last lot covers only a part of the shortfall, so a full sale burns collateral.
-			{ config: { grid: 7n, minimumLot: 1000n, shortfall: 5400n, inventory: 7n * 500n + 3n, repPerCollateral: 13n * 10n ** 15n }, levels: [21n, 28n, 700n], lots: [1n, 2n, 4n], depth: DEPTH },
+			{ config: { grid: 7n, minimumLot: 1000n, shortfall: 5400n, inventory: 7n * 500n + 3n }, levels: [21n, 28n, 700n], lots: [1n, 2n, 4n], depth: DEPTH },
 			{ config: { grid: 21n, minimumLot: 10n ** 15n, shortfall: 3n * 10n ** 15n, inventory: 21n * 300n }, levels: [21n, 42n], lots: [1n, 2n], depth: DEPTH + 2 },
 			// Too little REP for eight lots of 100 steps, so there are three larger ones.
 			{ config: { grid: 1n, minimumLot: 3n, shortfall: 24n, inventory: 330n }, levels: [2n, 5n, 110n], lots: [1n, 5n], depth: DEPTH },
@@ -618,14 +616,11 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			// A shortfall that is no multiple of the minimum lot, or below it, sells slightly more than it needs.
 			const part = pick([0n, 0n, minimumLot / 3n, minimumLot - 1n])
 			const terms: Terms = { grid, minimumLot, shortfall: maxOf(1n, below(6) === 0 ? part : minimumLot * target + part), inventory: grid * steps() + (below(3) === 0 ? BigInt(below(Number(grid))) : 0n) }
-			const { lot, most } = modelConfig(terms)
-			// No minimum, one inside the range, or one above the maximum.
-			if (below(2) === 0) terms.repPerCollateral = (most * BigInt(1 + below(14)) * 10n ** 17n) / lot
 			const engine = await createEngine(terms)
 			const { config } = engine
 			const levelCount = large ? 2 + below(12) : 3 + below(3)
-			const range = (config.most - config.least) / grid + 1n
-			const levels = Array.from({ length: levelCount }, () => pick([config.least, config.most, config.least + (BigInt(Math.floor(random() * 2 ** 50)) % (below(2) === 0 ? range : minOf(range, 12n))) * grid]))
+			const range = config.most / grid
+			const levels = Array.from({ length: levelCount }, () => pick([grid, config.most, grid + (BigInt(Math.floor(random() * 2 ** 50)) % (below(2) === 0 ? range : minOf(range, 12n))) * grid]))
 			const bidCount = large ? 8 + below(40) : 1 + below(7)
 			for (let index = 0; index < bidCount; index++) {
 				const accepted = await submit(engine, BigInt(1 + below(5)), pick(levels), pick(bidderPool))

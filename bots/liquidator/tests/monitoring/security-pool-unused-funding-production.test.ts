@@ -18,8 +18,8 @@ describe('security pool abandoned funding integration', () => {
 	test.each(['recovery', 'competing keeper'])('a restarted keeper returns only its journaled funding after %s', async reason => {
 		const context = await prepareKeeperCollateralRepairAuction(fixture, { liveClaimsOnly: true })
 		const terms = await repairAuctionTerms(context)
-		await context.bid(context.owner, 1n, terms.minimumRepPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.minimumRepPerLot)
+		await context.bid(context.owner, 1n, terms.backedRepPerLot)
+		const second = await context.bid(context.other, terms.lotCount - 1n, terms.backedRepPerLot)
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)
 		const { account, reader, scope, settings, wallet } = keeperOperator
@@ -56,7 +56,7 @@ describe('security pool abandoned funding integration', () => {
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'deposit', args: [funding] }))
 				const commitment = (terms.lotCount - 1n) * terms.collateralPerLot
 				const bounds = {
-					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.minimumRepPerLot,
+					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.backedRepPerLot,
 					maximumOwnerCommitment: commitment,
 					expectedTargetHealthFactorBps: 10_000n,
 					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),

@@ -47,7 +47,7 @@ export async function securityPoolAuctionPage(client: ReadClient, auction: Addre
 
 export async function authenticateSecurityPoolAuction(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, auction: Address) {
 	const blockNumber = snapshot.blockNumber
-	const [fork, collateralToken, minimumCommitmentRawCollateral, securityMultiplierBps, securityPool, capital, universe, authority, closesAt, inventoryAttoRep, shortfallRawCollateral, minimumRepPerCollateral, count, finalized] = await Promise.all([
+	const [fork, collateralToken, minimumCommitmentRawCollateral, securityMultiplierBps, securityPool, capital, universe, authority, closesAt, inventoryAttoRep, shortfallRawCollateral, count, finalized] = await Promise.all([
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'forkController', blockNumber }),
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'collateralToken', blockNumber }),
 		client.readContract({ address: snapshot.securityPool, abi: links, functionName: 'minimumCommitmentRawCollateral', blockNumber }),
@@ -59,7 +59,6 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'closesAt', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'inventoryAttoRep', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'shortfallRawCollateral', blockNumber }),
-		client.readContract({ address: auction, abi: auctionAbi, functionName: 'minimumRepPerCollateral', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'bidCount', blockNumber }),
 		client.readContract({ address: auction, abi: auctionAbi, functionName: 'finalized', blockNumber }),
 	])
@@ -76,7 +75,6 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
 		underwriterLedger: snapshot.underwriterLedger,
 		collateralToken: getAddress(collateralToken),
 		minimumCommitmentRawCollateral,
-		minimumRepPerCollateral,
 		securityMultiplierBps,
 	})
 	const implementation = boundCloneImplementation(await client.getCode({ address: auction, blockNumber }), bindings, 'security pool auction')

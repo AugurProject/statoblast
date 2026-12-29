@@ -41,7 +41,7 @@ describe('audit: repair auction with a collateral token that refuses transfers o
 	beforeEach(() => open(SHORTFALL))
 
 	const open = async (shortfall: bigint) => {
-		const create = { ...harness, functionName: 'createWithTerms', args: [(await client.getBlock()).timestamp + 2n * DAY, INVENTORY, shortfall, LOT, 0n, GRID] } as const
+		const create = { ...harness, functionName: 'createWithTerms', args: [(await client.getBlock()).timestamp + 2n * DAY, INVENTORY, shortfall, LOT, GRID] } as const
 		auction = { abi: auctionArtifact.abi, address: (await client.simulateContract(create)).result }
 		await writeContractAndWait(client, () => client.writeContract(create))
 		for (const bidder of [winner, loser]) await writeContractAndWait(bidder, () => bidder.writeContract({ ...token, functionName: 'approve', args: [auction.address, MAX_UINT256] }))

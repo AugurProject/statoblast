@@ -102,8 +102,8 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const controller = await readClient.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController' })
 	// Nobody chooses the Yes branch, so its deficit is the exact claim total. Fractional inherited cash can
 	// otherwise leave a one-lot auction, where the first winning bid correctly excludes every later bid.
-	// The Yes auction sells the REP of both the rival, who chooses No, and the owner, who chooses nothing. Claims use only part
-	// of the commitment, so each lot can get more REP than backed it. That leaves room between the lowest and highest ask.
+	// The Yes auction sells the REP of both the rival, who chooses No, and the owner, who chooses nothing. A competitive
+	// ask is half of the most a lot can receive.
 	const rivalCapital = await loadSecurityPoolCapitalSnapshot({ client: reader, securityPool, owner: rival, universeId: 0n })
 	const [rivalPosition] = rivalCapital.positions
 	if (rivalPosition === undefined) throw new Error(auctionSetup.rivalPositionMissing)
@@ -122,9 +122,9 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const auction = snapshot.auction
 	if (auction === undefined) throw new Error(auctionSetup.auctionMissing)
 	if (auction.targetLots <= 2n) throw new Error(auctionSetup.insufficientBidCapacity)
-	const lowestAsk = auction.minimumBidAttoRepPerLot
+	const lowAsk = (auction.maximumBidAttoRepPerLot / 2n / auction.repGrid) * auction.repGrid
 	const highestAsk = auction.maximumBidAttoRepPerLot
-	if (highestAsk <= lowestAsk) throw new Error(auctionSetup.askRangeMissing)
+	if (lowAsk === 0n) throw new Error(auctionSetup.askRangeMissing)
 	for (const [account, client] of [
 		[owner, ownerClient],
 		[rival, rivalClient],
@@ -132,12 +132,12 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 		await sendSecurityPoolTransaction(client, { account, to: profile.wethAddress, value: 0n, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [auction.address, (1n << 256n) - 1n] }) }, auctionSetup.approveCollateral)
 	snapshot = await auctionFor(owner)
 
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, minimumAttoRepPerLot: lowestAsk }), auctionSetup.submitWinningBid)
+	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, minimumAttoRepPerLot: lowAsk }), auctionSetup.submitWinningBid)
 	await reportStep(auctionSetup.winningBidPlaced)
 	snapshot = await auctionFor(owner)
 	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 1n, minimumAttoRepPerLot: highestAsk }), auctionSetup.submitExpensiveBid)
 	await reportStep(auctionSetup.expensiveBidPlaced)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: lowestAsk }), auctionSetup.submitRivalBids)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: lowAsk }), auctionSetup.submitRivalBids)
 	const final = await auctionFor(owner)
 	const excluded = final.auction?.bids.find(bid => bid.minimumAttoRepPerLot === highestAsk)
 	if (excluded === undefined || excluded.earlyRefundRawCollateral === 0n) throw new Error(auctionSetup.bidNotRefundable)

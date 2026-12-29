@@ -3,7 +3,7 @@ export const title = 'Repair auction'
 export const description = 'Lowest REP asks win. Every winning lot gets the highest winning ask. Unsold lots leave the branch short of collateral.'
 export const unsoldRep = 'Unsold REP goes to the owners who chose this branch, in proportion to their pledge. A bidder gets no share for its lots. If nobody chose this branch, unsold REP is burned.'
 export const ownership = 'Winning lots normally join this wallet’s position and share its health target, losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
-export const priceNotChecked = 'No REP price is checked. Compare your ask with the market. The first price report after activation can start liquidation if the REP is worth too little. You can claim your lots and add REP before then.'
+export const priceNotChecked = 'No REP price is checked. Compare your ask with the market. The less REP your lots win, the more REP you may have to add after the auction. The first price report after activation can start liquidation if the REP is worth too little. You can claim your lots and add REP before then.'
 export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
 export const connect = 'Connect a wallet to view and fund your auction bids.'
 export const selectBranch = 'Select a fork branch first.'
@@ -21,7 +21,6 @@ export const shortfall = 'Branch collateral shortfall'
 export const lotCount = 'Number of lots'
 export const lotHint = 'Positive whole lots only. Each winning lot becomes a collateral commitment of one lot.'
 export const collateralPerLot = (symbol: string) => `${symbol} per lot`
-export const minimumAsk = 'Minimum ask per lot'
 export const maximumAsk = 'Maximum ask per lot'
 export const lotsInvalid = 'Enter a positive whole number of lots.'
 export const minimumRep = 'REP you want per lot, at least'
@@ -76,7 +75,7 @@ export const pages = (start: bigint, count: number, total: bigint) => `${start +
 export const bidReview = (lots: bigint, bidRawCollateral: bigint, minimumAttoRepPerLot: bigint, decimals = 18, symbol = 'collateral') =>
 	`Bid ${formatUnits(bidRawCollateral, decimals)} ${symbol} for ${lots} lots with at least ${formatEther(minimumAttoRepPerLot)} REP per winning lot. That REP backs the commitment of your winning lots. No REP price is checked. Claim the bid after closing to add the lots to your position. If your bid is outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
 
-export const noAdmissibleLimit = 'No new bid can enter. Earlier bids at the lowest ask already fill every lot.'
+export const noAdmissibleLimit = 'No new bid can enter. Earlier bids at the lowest possible ask already fill every lot.'
 
 export const inContention = 'In contention'
 export const outbid = 'Outbid'
@@ -89,7 +88,6 @@ export const lotsWonAndBid = 'Lots won / bid'
 export const details = 'Bid details'
 export const yourAsk = 'Your ask'
 export const highestAsk = 'Highest now'
-export const baseAsk = 'Minimum ask'
 export const askScale = 'Your ask, REP per lot'
 export const askAmount = (amount: string) => `${amount} REP per lot`
 export const lotsForShortfall = (lots: bigint, value: string) => `${lots} ${lots === 1n ? 'lot' : 'lots'} of ${value} cover the shortfall`
@@ -100,7 +98,7 @@ export const earlierBidsFill = 'Better asks or earlier bids at the same ask take
 export const lockedCollateral = (amount: string) => `${amount} locked until closing.`
 export const collateralLocked = 'You lock until the auction closes'
 export const repIfFilled = 'REP you get if fully filled, at least'
-export const askRange = (minimum: string, maximum: string) => `Allowed now · ${minimum} to ${maximum} REP`
+export const askLimit = (maximum: string) => `Allowed now · up to ${maximum} REP`
 export const approveCollateral = 'Adjust approval amount'
 export const collateralUsed = (symbol: string) => `${symbol} used`
 export const collateralRefundable = (symbol: string) => `${symbol} refundable`

@@ -18,7 +18,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { createE2E, YES } from '../auditE2EHarness'
-import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
@@ -140,9 +140,9 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			test(`#2078 a ${path} takeover in ${funded ? 'a funded' : 'an underfunded'} child is rejected because acceptance reserved the fork question`, async () => {
 				const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 				const { owner, other } = context
-				const lowest = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
-				const winner = await context.bid(other, 3n, lowest)
-				if (funded) await context.bid(owner, 2n, lowest)
+				const ask = await backedAsk(owner, context.auction)
+				const winner = await context.bid(other, 3n, ask)
+				if (funded) await context.bid(owner, 2n, ask)
 				await context.finalize()
 				await withdrawSettledReportFunding(owner, await context.report())
 				const capital = capitalAt(context.capital)

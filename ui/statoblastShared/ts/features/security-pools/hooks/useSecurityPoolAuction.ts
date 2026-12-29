@@ -84,7 +84,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const auction = snapshot?.auction
 	const auctionReason = baseReason ?? (auction === undefined ? copy.noAuction : undefined)
 	const closed = auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt)
-	const noBidCanEnter = auction !== undefined && auction.maximumAdmissibleBidAttoRepPerLot < auction.minimumBidAttoRepPerLot
+	const noBidCanEnter = auction?.maximumAdmissibleBidAttoRepPerLot === 0n
 	const biddingReason = auctionReason ?? (closed ? copy.closed : undefined) ?? (noBidCanEnter ? copy.noAdmissibleLimit : undefined)
 	const lots = securityPoolUnsignedId(lotsInput.value)
 	const minimumAttoRepPerLot = securityPoolAmountOrUndefined(repInput.value)

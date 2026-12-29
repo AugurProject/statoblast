@@ -36,7 +36,7 @@ void describe('security pool branch auction simulation scenario', () => {
 		const auction = snapshot.auction
 		if (auction === undefined) throw new Error('Expected the branch auction')
 		expect(auction).toMatchObject({ finalized: false })
-		expect(auction.maximumBidAttoRepPerLot).toBeGreaterThan(auction.minimumBidAttoRepPerLot)
+		expect(auction.maximumBidAttoRepPerLot).toBeGreaterThan(auction.repGrid)
 		expect(auction.bids).toHaveLength(2)
 		const rival = backend.accounts[1]
 		if (rival === undefined) throw new Error('Expected the simulation rival bidder')

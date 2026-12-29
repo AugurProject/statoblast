@@ -11,17 +11,15 @@ function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction
 	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
 	const lot = amount(auction.lotRawCollateral)
 	const grid = amount(auction.repGrid)
-	const lowest = amount(auction.minimumBidAttoRepPerLot)
-	if (lot === 0n || grid === 0n || lowest === 0n) return undefined
+	const highest = amount(auction.maximumAdmissibleBidAttoRepPerLot)
+	if (lot === 0n || grid === 0n || highest === 0n) return undefined
 	const lots = inputInteger(options, 'lots', 1n, 1n)
-	// The auction checks no price. Its lowest ask is the REP that backed the same commitment before the fork.
-	const minimum = inputInteger(options, 'minimumAttoRepPerLot', lowest, 1n)
+	// The auction checks no price. Ask for the most REP that can still win, so a default bid never gives collateral away.
+	const minimum = inputInteger(options, 'minimumAttoRepPerLot', highest, 1n)
 	const value = lots * lot
 	if (
-		minimum < lowest ||
 		minimum % grid !== 0n ||
-		minimum > amount(auction.maximumBidAttoRepPerLot) ||
-		minimum > amount(auction.maximumAdmissibleBidAttoRepPerLot) ||
+		minimum > highest ||
 		value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) ||
 		amount(auction.walletCollateral) < value ||
 		amount(snapshot.wallet.ethBalanceAttoEth) < optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n)

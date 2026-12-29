@@ -33,9 +33,7 @@ const abi = parseAbi([
 	'function lotRawCollateral() view returns (uint256)',
 	'function targetLots() view returns (uint256)',
 	'function repGrid() view returns (uint256)',
-	'function minimumRepPerCollateral() view returns (uint256)',
 	'function finalized() view returns (bool)',
-	'function minimumBidAttoRepPerLot() view returns (uint256)',
 	'function maximumBidAttoRepPerLot() view returns (uint256)',
 	'function maximumAdmissibleBidAttoRepPerLot() view returns (uint256)',
 	'function depositedRawCollateral() view returns (uint256)',
@@ -136,7 +134,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	}
 
 	async function readAuction(auctionAddress: Address) {
-		const [fork, root, capital, child, closes, inventory, shortfall, lot, target, grid, pledged, finalizedValue, multiplier, capitalRoot, capitalProtocol, capitalChild, capitalToken, capitalFork, minimumLot] = await Promise.all([
+		const [fork, root, capital, child, closes, inventory, shortfall, lot, target, grid, finalizedValue, multiplier, capitalRoot, capitalProtocol, capitalChild, capitalToken, capitalFork, minimumLot] = await Promise.all([
 			read(auctionAddress, 'forkAuthority'),
 			read(auctionAddress, 'securityPool'),
 			read(auctionAddress, 'capital'),
@@ -147,7 +145,6 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			read(auctionAddress, 'lotRawCollateral'),
 			read(auctionAddress, 'targetLots'),
 			read(auctionAddress, 'repGrid'),
-			read(auctionAddress, 'minimumRepPerCollateral'),
 			read(auctionAddress, 'finalized'),
 			read(underwriterLedger, 'securityMultiplierBps'),
 			read(underwriterLedger, 'securityPool'),
@@ -170,8 +167,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 		)
 			throw new Error('Auction identities do not match the selected branch.')
 		const finalized = decodeBool(finalizedValue, 'Invalid auction state.')
-		const [minimum, maximum, admissible, deposited, count, unclaimed, capitalImporting] = await Promise.all([
-			read(auctionAddress, 'minimumBidAttoRepPerLot'),
+		const [maximum, admissible, deposited, count, unclaimed, capitalImporting] = await Promise.all([
 			read(auctionAddress, 'maximumBidAttoRepPerLot'),
 			read(auctionAddress, 'maximumAdmissibleBidAttoRepPerLot'),
 			read(auctionAddress, 'depositedRawCollateral'),
@@ -188,13 +184,12 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			lotRawCollateral: decodeUint(lot, 'Collateral lot'),
 			minimumCommitmentRawCollateral: decodeUint(minimumLot, 'Minimum commitment'),
 			targetLots: decodeUint(target, 'Target lots'),
+			/** Asks are positive multiples of this REP amount per lot, so it is also the lowest ask. */
 			repGrid: decodeUint(grid, 'REP grid'),
-			/** REP pledged for each 1e18 raw collateral of commitment before the fork; it sets the lowest ask. */
-			minimumRepPerCollateral: decodeUint(pledged, 'REP pledged before the fork'),
 			securityMultiplierBps: decodeUint(multiplier, 'Security multiplier'),
-			minimumBidAttoRepPerLot: decodeUint(minimum, 'Minimum bid REP per lot'),
 			/** One lot's share of the REP for sale: no bidder can ask for more. */
 			maximumBidAttoRepPerLot: decodeUint(maximum, 'Maximum bid REP per lot'),
+			/** Zero while no new bid can enter. */
 			maximumAdmissibleBidAttoRepPerLot: decodeUint(admissible, 'Highest admissible bid REP per lot'),
 			depositedRawCollateral: decodeUint(deposited, 'Bid collateral'),
 			/** All of the bidder's bids in this universe still to be claimed, on any page. */
@@ -205,8 +200,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			terms.minimumCommitmentRawCollateral === 0n ||
 			terms.lotRawCollateral === 0n ||
 			terms.repGrid === 0n ||
-			terms.minimumBidAttoRepPerLot === 0n ||
-			terms.minimumBidAttoRepPerLot > terms.maximumBidAttoRepPerLot ||
+			terms.repGrid > terms.maximumBidAttoRepPerLot ||
 			terms.targetLots !== (terms.shortfallRawCollateral + terms.lotRawCollateral - 1n) / terms.lotRawCollateral
 		)
 			throw new Error('Invalid auction lot configuration.')
