@@ -33,9 +33,15 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	uint256 private constant FORK_RECAPITALIZATION_TIME = 1 weeks;
 	/// @notice Commitment that chose a branch carries unchosen commitment's collateral only while all the collateral it
 	/// carries stays within this share of the REP the security multiplier requires behind it.
-	/// @dev Choosing a false branch forfeits that REP to move the collateral, so this share leaves a 40% fall in the
-	/// REP price before it pays. It never reduces the commitment's own share of the collateral.
+	/// @dev A false choice forfeits that REP to move the collateral. The remaining 40% is not the price fall at which a
+	/// false choice starts to pay: the limit never reduces the commitment's own share of the collateral.
 	uint256 public constant CARRIED_COLLATERAL_LIMIT_BPS = 6_000;
+	/// @notice Share of the REP of owners who chose another branch that is burned instead of sold.
+	/// @dev A false branch carries at most the collateral the true branch is short of, so buying the REP back costs its owner
+	/// at least what the false choice moved. Selling less REP than it forfeited then makes the false choice worse than the
+	/// true one. The rest still offers more REP per lot than the lot's commitment had before the fork, as long as claims
+	/// use at most 90% of the commitment.
+	uint256 public constant FORFEIT_BURN_BPS = 1_000;
 
 	/// @dev Each coordinator clone binds its security pool, Zoltar and the origin universe as ABI words.
 	uint256 private constant BINDING_WORDS = 3;
@@ -62,6 +68,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 cash;
 		uint256 units;
 		uint256 chosenCommitment;
+		uint256 chosenPledgedAttoRep;
 		bool frozen;
 		bool migrationPrepared;
 	}
@@ -193,25 +200,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(_scheduledFork(universeId).phase != ForkPhase.Choosing, 'Fork choices still open');
 	}
 
-	/// @dev A child's own native fork cannot close its parent's preparation window.
+	/// @notice Only an active, unforked branch accepts price reports. No step before activation reads a price.
+	/// @dev Auction winners can therefore claim and add REP before a first report can start any liquidation.
 	function isPriceReportingOpen(uint256 universeId) public view returns (bool) {
-		if (universeClocks[universeId].stage == BranchStage.Active) return zoltar().getForkTime(universeId) == 0;
-		Branch storage branch = branchData[universeId];
-		return universeClocks[universeId].stage == BranchStage.Started && _scheduledFork(branch.parent).phase == ForkPhase.Recapitalizing;
-	}
-
-	/// @notice Reports reserve the maximum commitment and demand the branch can open with before bids begin.
-	/// These budgets remain fixed until activation, including a delayed closing.
-	/// @dev Opening demand is the carried collateral plus auction proceeds. Carried collateral is final once the
-	/// branch starts and can exceed the commitment that chose it.
-	function repairAuctionExposure(uint256 universeId) external view returns (uint256 commitment, uint256 rep) {
-		Branch storage branch = branchData[universeId];
-		if (universeClocks[universeId].stage != BranchStage.Started) return (0, 0);
-		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
-		uint256 carriedCash = _parentCash(branch);
-		if (address(repairAuction) == address(0)) return (Math.max(branch.chosenCommitment, carriedCash), 0);
-		commitment = Math.max(branch.chosenCommitment + repairAuction.targetLots() * repairAuction.lotRawCollateral(), carriedCash + repairAuction.shortfallRawCollateral());
-		rep = repairAuction.inventoryAttoRep();
+		return universeClocks[universeId].stage == BranchStage.Active && zoltar().getForkTime(universeId) == 0;
 	}
 
 	// Before activation a native deadline maps to inherited time. A fork that
@@ -328,6 +320,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		branch.chosenPledgedAttoRep += rep;
 		branch.chosenCommitment += commitment;
 		forks[source].chosenCommitment += commitment;
+		forks[source].chosenPledgedAttoRep += rep;
 		choices[source][msg.sender] = Choice(outcome, true);
 		securityPool().underwriterLedger(child).importChoice(msg.sender, position, target);
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
@@ -453,14 +446,34 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			zoltar().burnRep(child, inventoryAttoRep);
 			return;
 		}
-		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
+		uint256 saleAttoRep = _repForSale(branch);
+		// Not even one REP price step is for sale, so no bid is possible and the shortfall stays.
+		if (saleAttoRep < SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps())) saleAttoRep = 0;
+		if (inventoryAttoRep != saleAttoRep) zoltar().burnRep(child, inventoryAttoRep - saleAttoRep);
+		if (saleAttoRep == 0) return;
+		uint256 unchosenCommitment = forks[branch.parent].commitment - branch.chosenCommitment;
+		uint256 pledgedRepPerCollateral = unchosenCommitment == 0 ? 0 : Math.mulDiv(inventoryAttoRep, SecurityPoolUtils.PRICE_PRECISION, unchosenCommitment);
+		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, saleAttoRep, pledgedRepPerCollateral, collateralShortfall);
 		auction.initialize();
 		branch.repairAuction = auction;
 	}
 
+	/// @dev Owners who chose another branch may have moved collateral there, so their REP is for sale, less the burned share.
+	/// For owners who chose no branch, only collateral that stays locked in the parent is missing here because of them.
+	/// The REP they pledged per unit of commitment is for sale for each such unit. Their other collateral was carried to a
+	/// branch without them, and selling REP for it would pay a false chooser.
+	function _repForSale(Branch storage branch) private view returns (uint256 rep) {
+		Fork storage fork = forks[branch.parent];
+		rep = Math.mulDiv(fork.chosenPledgedAttoRep - branch.chosenPledgedAttoRep, SecurityPoolUtils.BPS_DENOMINATOR - FORFEIT_BURN_BPS, SecurityPoolUtils.BPS_DENOMINATOR);
+		uint256 absentCommitment = fork.commitment - fork.chosenCommitment;
+		if (absentCommitment == 0) return rep;
+		uint256 lockedCash = fork.cash - _carriedCash(branch.parent, fork.chosenCommitment);
+		rep += Math.mulDiv(fork.pledgedAttoRep - fork.chosenPledgedAttoRep, Math.min(absentCommitment, lockedCash), absentCommitment);
+	}
+
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital
 	/// ledger records winning positions.
-	function _createRepairAuction(uint256 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
+	function _createRepairAuction(uint256 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 minimumRepPerCollateral, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
 		SecurityPoolUnderwriterLedger capital = poolRoot.underwriterLedger(child);
 		uint256 multiplier = capital.securityMultiplierBps();
@@ -474,7 +487,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		config.capital = address(capital);
 		config.collateralToken = address(poolRoot.collateralToken());
 		config.minimumLotRawCollateral = poolRoot.minimumCommitmentRawCollateral();
-		config.securityMultiplierBps = multiplier;
+		config.minimumRepPerCollateral = minimumRepPerCollateral;
 		config.repGrid = SecurityPoolUtils.repairRepGrid(multiplier);
 		bytes memory bindings = abi.encode(config);
 		return SecurityPoolRepairAuction(SecurityPoolBoundClones.create(poolRoot.repairAuctionImplementation(), bindings));
@@ -491,7 +504,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[child].stage != BranchStage.Unprepared && child != originUniverseId(), 'Fork branch unknown');
 		if (universeClocks[child].stage == BranchStage.Active) return;
 		_startBranch(child);
-		// The earliest activation date remains fixed even when bids or quotes are missing.
+		// The earliest activation date remains fixed even when bids are missing.
 		require(_scheduledFork(branch.parent).phase == ForkPhase.Finalizable, 'Fork activation window still open');
 		uint256 parentCash = _parentCash(branch);
 		uint256 raisedCollateral = _settleBranchRepairAuction(child, branch);
@@ -501,7 +514,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral);
 		universeClocks[child].stage = BranchStage.Active;
 		securityPool().activateForkChild(child);
-		securityPool().underwriterLedger(child).recordActivationPrice();
 		emit BranchActivated(child, parentCash + raisedCollateral);
 	}
 

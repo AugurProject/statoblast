@@ -38,7 +38,7 @@ export async function prepareSecurityPoolCollateralRepairAuction(fixture: Return
 	return { source, ...(await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })) }
 }
 
-/** Drives the repair auction of the started branch `outcome` of `parent`, which closes at `deadline`. The owner funds its price reports with 200 branch REP migrated from `parent`. */
+/** Drives the repair auction of the started branch `outcome` of `parent`, which closes at `deadline`. Bidding is open from the start. The branch accepts price reports once `finalize` activated it; the owner funds them with 200 branch REP migrated from `parent`. */
 export async function repairAuctionControls(fixture: ReturnType<typeof useSecurityPoolFixture>, { forks, parent, outcome, deadline }: { forks: Address; parent: bigint; outcome: number; deadline: bigint }) {
 	const owner = fixture.owner()
 	const other = fixture.other()
@@ -68,21 +68,16 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 		if ((await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [id] })) !== 1n) throw new Error('Collateral repair auction price report was not accepted')
 		return id
 	}
-	const open = () => writeContractAndWait(owner, () => owner.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'open' }))
 	const bid = async (bidder: WriteClient, lots: bigint, price = 6n * unit) => {
 		const id = (await bidder.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })) + 1n
 		await approveToken(bidder, weth, auction)
 		const hash = await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, price, MAX_UINT256, MAX_UINT256] }))
 		return { id, bidder: bidder.account.address, hash }
 	}
-	const closingQuote = async (price = unit) => {
-		await mock.setTime(deadline - 1_000n)
-		await report(price)
-	}
 	const finalize = async (at = deadline) => {
 		await mock.setTime(at)
 		return writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 	}
 	const balance = (recipient: Address, asset = token) => owner.readContract({ abi: tokenArtifact.abi, address: asset, functionName: 'balanceOf', args: [recipient] })
-	return { owner, other, mock, child, forks, auction, capital, index, feed, token, deadline, report, open, bid, closingQuote, finalize, balance }
+	return { owner, other, mock, child, forks, auction, capital, index, feed, token, deadline, report, bid, finalize, balance }
 }

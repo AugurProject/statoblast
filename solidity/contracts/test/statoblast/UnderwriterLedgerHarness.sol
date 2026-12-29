@@ -208,7 +208,6 @@ contract UnderwriterLedgerHarness {
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
-		ledger.recordActivationPrice();
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

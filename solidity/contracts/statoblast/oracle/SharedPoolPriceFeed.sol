@@ -465,8 +465,7 @@ contract SharedPoolPriceFeed {
 	}
 
 	function _validateSettledReport(uint256 reportId, uint256 amount1, uint256 amount2) private view returns (PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) {
-		// Before activation, closing is anchored to the native recap deadline.
-		// A later callback must reject the candidate without replacing its frozen quote.
+		// A report still pending when the universe forks must not replace its last quote.
 		if (!securityPool().forkController().isPriceReportingOpen(universeId())) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
 		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);

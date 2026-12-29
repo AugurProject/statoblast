@@ -13,7 +13,7 @@ library RepairAuctionBindings {
 		address capital;
 		address collateralToken;
 		uint256 minimumLotRawCollateral;
-		uint256 securityMultiplierBps;
+		uint256 minimumRepPerCollateral;
 		uint256 repGrid;
 	}
 
@@ -28,6 +28,6 @@ library RepairAuctionBindings {
 	uint256 internal constant CAPITAL = 6;
 	uint256 internal constant COLLATERAL_TOKEN = 7;
 	uint256 internal constant MINIMUM_LOT_ATTO_ETH = 8;
-	uint256 internal constant SECURITY_MULTIPLIER_BPS = 9;
+	uint256 internal constant MINIMUM_REP_PER_COLLATERAL = 9;
 	uint256 internal constant REP_GRID = 10;
 }

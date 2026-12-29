@@ -58,27 +58,17 @@ contract CapitalRepairAuctionHarness is UnderwriterLedgerHarness {
 /// @dev Controlled fresh quote isolates lot selection from report funding economics.
 contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
 	uint256 public minimumCommitmentRawCollateral = 1;
-	uint256 public conservativePrice = 1e18;
-	uint256 public lastSettlementTimestamp;
-	uint256 public priceValidUntil;
-	uint256 public constant acceptedExposureLimitRawCollateral = type(uint256).max;
-	uint256 public constant acceptedRepExposureLimitAttoRep = type(uint256).max;
-	constructor(UnderwriterLedgerTestComponents components) UnderwriterLedgerHarness(components) {
-		lastSettlementTimestamp = block.timestamp;
-		priceValidUntil = block.timestamp + 7 days;
-	}
+	constructor(UnderwriterLedgerTestComponents components) UnderwriterLedgerHarness(components) {}
 	function underwriterLedger(uint256) external view returns (SecurityPoolUnderwriterLedger) {
 		return ledger;
-	}
-	function oracleExposure(uint256) external pure returns (uint256) {
-		return 0;
 	}
 	function setMinimum(uint256 minimum) external {
 		minimumCommitmentRawCollateral = minimum;
 	}
 	/// @notice Clones `implementation` for universe one as the fork coordinator would, with this harness as pool and authority.
-	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall) external returns (SecurityPoolRepairAuction auction) {
-		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint256(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, ledger.securityMultiplierBps(), SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
+	/// `minimumRepPerCollateral` is the REP that backed each 1e18 raw collateral of commitment before the fork.
+	function createAuction(address implementation, uint256 closesAt, uint256 inventory, uint256 shortfall, uint256 minimumRepPerCollateral) external returns (SecurityPoolRepairAuction auction) {
+		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), uint256(1), closesAt, inventory, shortfall, ledger, collateralToken, minimumCommitmentRawCollateral, minimumRepPerCollateral, SecurityPoolUtils.repairRepGrid(ledger.securityMultiplierBps()))));
 		auction.initialize();
 	}
 }
