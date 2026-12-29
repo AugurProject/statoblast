@@ -82,10 +82,11 @@ function createMockInjectedEthereum(requestHandler: (parameters: MockRequestPara
  * Installs an injected wallet that exposes `accounts` on `chainId`, answers every gas and send request, and records each
  * method it receives; returns those methods and a write client for the zero address.
  */
-function installSendingWallet(accounts: readonly string[], chainId?: string) {
+function installSendingWallet(accounts: readonly string[], chainId?: string, loseResponse = false) {
 	const requestCalls: string[] = []
 	ensureWindowObject().ethereum = createMockInjectedEthereum(async ({ method }) => {
 		requestCalls.push(method)
+		if (method === 'eth_sendTransaction' && loseResponse) throw new Error('Response lost')
 		if (method === 'eth_accounts') return accounts
 		if (method === 'eth_chainId' && chainId !== undefined) return chainId
 		if (method === 'eth_getTransactionCount') return '0x1'
@@ -604,4 +605,31 @@ test('a wallet network change during preflight prevents the send request', async
 	const client = createInjectedBackend({ provider }).createWriteClient(zeroAddress)
 	await expect(client.sendTransaction({ to: zeroAddress, gas: 21_000n })).rejects.toThrow('Ethereum mainnet is disabled.')
 	expect(sends).not.toHaveBeenCalled()
+})
+
+test('one reviewed wallet send survives concurrent dispatch and replay', async () => {
+	const { writeClient, requestCalls } = installSendingWallet([zeroAddress], '0xaa36a7')
+	const send = () => writeClient.sendTransaction({ to: zeroAddress, gas: 21000n })
+	const hashes = await Promise.all([send(), send()])
+	expect(await send()).toEqual(hashes[0])
+	expect(requestCalls.filter(method => method === 'eth_sendTransaction')).toHaveLength(1)
+	await createInjectedBackend().createWriteClient(zeroAddress).sendTransaction({ to: zeroAddress, gas: 21000n })
+	expect(requestCalls.filter(method => method === 'eth_sendTransaction')).toHaveLength(2)
+})
+
+test('a lost submission response never sends a second wallet request for the same action', async () => {
+	const { writeClient, requestCalls } = installSendingWallet([zeroAddress], '0xaa36a7', true)
+	const send = () => writeClient.sendTransaction({ to: zeroAddress, gas: 21000n })
+	await expect(send()).rejects.toThrow('Response lost')
+	await expect(send()).rejects.toThrow('Response lost')
+	expect(requestCalls.filter(method => method === 'eth_sendTransaction')).toHaveLength(1)
+})
+
+test('two clients dispatching the same review share the wallet prompt', async () => {
+	const { requestCalls } = installSendingWallet([zeroAddress], '0xaa36a7')
+	const backend = createInjectedBackend()
+	const reviewSignal = new AbortController().signal
+	const send = () => backend.createWriteClient(zeroAddress, { reviewSignal }).writeContract({ address: zeroAddress, abi: TEST_WRITE_ABI, functionName: 'foo' })
+	await Promise.all([send(), send()])
+	expect(requestCalls.filter(method => method === 'eth_sendTransaction')).toHaveLength(1)
 })

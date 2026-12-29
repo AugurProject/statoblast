@@ -91,16 +91,24 @@ function warnActivity() {
 }
 
 function persist(state: TransactionActivityState) {
-	if (state.storageKey === undefined) return
-	try {
-		const storage = getBrowserStorage('localStorage')
-		if (!storage) return warnActivity()
-		storage.setItem(state.storageKey, serializeTransactionActivity(state.entries))
-	} catch (error) {
-		// A full or blocked storage keeps the in-memory list; the next successful write stores it.
-		if (!(error instanceof DOMException)) throw error
-		warnActivity()
+	const key = state.storageKey
+	if (key === undefined) return
+	const commit = () => {
+		try {
+			const storage = getBrowserStorage('localStorage')
+			if (!storage) return warnActivity()
+			const entries = mergeStoredTransactionActivity(state.entries, readStored(key))
+			storage.setItem(key, serializeTransactionActivity(entries))
+		} catch (error) {
+			// A full or blocked storage keeps the in-memory list; the next successful write stores it.
+			if (!(error instanceof DOMException)) throw error
+			warnActivity()
+		}
 	}
+	// Keep the synchronous in-memory state. Re-read under the origin-wide writer
+	// lock so a concurrent receipt, replacement or submission survives reload.
+	if (typeof navigator === 'undefined' || navigator.locks == null) commit()
+	else void navigator.locks.request(key, commit).catch(warnActivity)
 }
 
 function readStored(storageKey: string | undefined) {
