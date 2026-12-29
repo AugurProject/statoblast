@@ -475,11 +475,10 @@ describe('Statoblast: central capital shared price feed', () => {
 		const coverage = await owner.readContract({ ...target, functionName: 'acceptedExposureLimitRawCollateral' })
 		expect(await owner.readContract({ ...target, functionName: 'aggregateExposureRawCollateral' })).toBeLessThan(coverage)
 		// The sponsor asks for nothing above the quoted minimum.
-		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit)
+		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), 6n * unit)
 		const reportId = await getPendingReportId(owner, coordinator)
-		// Additional pledged REP exceeds the pending report’s REP budget, while the accepted report still secures growth.
-		await fixture.deposit(unit)
-		await fixture.authorize(100n * unit + 100n)
+		// At this price 1,000 pledged REP need 1.67 WETH, which covers less than 166 commitment. The accepted report still secures growth to 200.
+		await fixture.authorize(200n * unit)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, reportId)
 		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [reportId] })).toBe(2n)
@@ -487,8 +486,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		// Expiry does not change sizing: only the live exposure matters.
 		await fixture.base.mockWindow.advanceTime(BigInt(await owner.readContract({ ...target, functionName: 'priceValidityWindowSeconds' })))
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
-		expect(await owner.readContract({ ...target, functionName: 'minimumToken1ReportRawCollateral' })).toBe(unit + unit / 100n + 1n)
-		expect(await owner.readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })).toBe(10_010_000_000_000_000_000n)
+		expect(await owner.readContract({ ...target, functionName: 'minimumToken1ReportRawCollateral' })).toBe(2n * unit + unit / 100n)
+		expect(await owner.readContract({ ...target, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })).toBe(10n * unit)
 	})
 
 	test('a pending smaller candidate cannot prevent currently secured growth or reduction', async () => {
