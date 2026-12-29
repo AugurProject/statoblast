@@ -4,12 +4,20 @@ pragma solidity 0.8.39;
 import { SecurityPoolCapitalFeeStreams } from '../../statoblast/securityPool/capital/SecurityPoolCapitalFeeStreams.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 
+/// @dev Releases through a past second, which production checkpoints never do.
+contract SteppedCapitalFeeStreams is SecurityPoolCapitalFeeStreams {
+	function release(uint48 until) external onlyUnderwriterLedger returns (uint256) {
+		require(until <= block.timestamp, 'Future fee checkpoint');
+		return _releaseThrough(until);
+	}
+}
+
 contract CapitalFeeStreamsHarness {
-	SecurityPoolCapitalFeeStreams public immutable streams;
+	SteppedCapitalFeeStreams public immutable streams;
 	uint256 public releasedRawCollateral;
 	constructor(uint48 purchaseDuration, uint48 resolutionDuration) {
-		SecurityPoolCapitalFeeStreams implementation = new SecurityPoolCapitalFeeStreams();
-		streams = SecurityPoolCapitalFeeStreams(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this), purchaseDuration, resolutionDuration)));
+		SteppedCapitalFeeStreams implementation = new SteppedCapitalFeeStreams();
+		streams = SteppedCapitalFeeStreams(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this), purchaseDuration, resolutionDuration)));
 		streams.initialize();
 	}
 	function add(uint256 amountRawCollateral) external {

@@ -16,6 +16,7 @@ import { writeContractAndWait, type WriteClient } from '../../testSupport/simula
 import { DAY, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { createE2E } from '../auditE2EHarness'
@@ -239,7 +240,7 @@ describe('Statoblast: topping up a fork child in runoff', () => {
 		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'deposit', args: [50n * unit] }))
 		const { positionId } = await owner.readContract({ ...ledger, functionName: 'ownerAccount', args: [owner.account.address] })
 		const epoch = await owner.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' })
-		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n }
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: await liquidationEpochOf(keeper, capital, positionId) }
 		await expect(writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'takeOverWithBounds', args: [positionId, unit, 0n, MAX_UINT256, bounds] }))).rejects.toThrow('Backing already covers demand')
 	})
 

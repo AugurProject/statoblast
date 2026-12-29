@@ -50,7 +50,7 @@ export function securityPoolPreventiveOpportunity(snapshot: SecurityPoolCapitalS
 	if (snapshot.owner === zeroAddress || snapshot.forkChoiceExported || snapshot.frozen || snapshot.importing || snapshot.forkTime !== 0n || !snapshot.priceValid || conservativePrice <= 0n || multiplier <= 0n) return undefined
 	if (shortage <= 0n || snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral || price !== priceAfterDrop(conservativePrice, scenario.dropPercent)) return undefined
 	const position = snapshot.positions.find(item => item.id === ownerAccount.positionId)
-	if (ownerAccount.positionId !== 0n && (!position || position.batch !== 0n || position.liquidationStarted !== 0n || position.maxHealthyPrice < conservativePrice)) return undefined
+	if (ownerAccount.positionId !== 0n && (!position || position.queued || position.liquidationStarted !== 0n || position.maxHealthyPrice < conservativePrice)) return undefined
 	if ((position?.commitment ?? 0n) !== current) return undefined
 	const pledged = position?.rep ?? 0n
 	const support = (((pledged * 10_000n) / multiplier) * unit) / price

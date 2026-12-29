@@ -306,7 +306,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const liquidationTerms = await owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'liquidationTerms', args: [await positionIdOf(other.account.address)] })
 		await setOwnCommitment('liquidation: winner exit queues during a shortage', other, 0n)
 		await restore(liquidation)
-		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, expectedSourceBatch: 0n }
+		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, liquidationEpoch: liquidationTerms[7] }
 		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment
 		await revertedGasOf('liquidation failure: takeover rejected by bounds', keeper, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, { ...takeoverBounds, maximumOwnerPrincipal: 1n }] }))
 		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)
@@ -316,7 +316,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		expect(liquidationElapsed).toBeGreaterThanOrEqual(7200n)
 		const repair = securityPoolTakeoverSource(
 			{ conservativePrice, securityMultiplierBps, totalCommitmentRawCollateral: totalCommitment, demandRawCollateral: demand, economics: { minimumCommitmentRawCollateral: unit } },
-			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, batch: 0n, targetCommitment: 0n, liquidationElapsed, takeoverRewardPaidAttoRep, liquidationTerms: [trigger, repairPrice, spare] },
+			{ rep: winnerPosition.principal, commitment: winnerPosition.commitment, liquidationElapsed, takeoverRewardPaidAttoRep, liquidationTerms: [trigger, repairPrice, spare] },
 		)
 		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [winnerCommitment - spare, 10_000n] })
 		const capped = 2n * (required - winnerPosition.principal)
