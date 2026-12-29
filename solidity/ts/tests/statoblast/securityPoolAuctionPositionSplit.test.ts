@@ -95,7 +95,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		expect(await started(receiver)).toBe(distress)
 	})
 
-	test('splits inherit the start of a short source and end the history of a recovered one', async () => {
+	test('splits inherit the start of a short source, and a recovery ends every earlier start', async () => {
 		const low = await create(1_000n, 100n, 10n)
 		const source = await create(1_000n, 100n, 20n)
 		const high = await create(1_000n, 100n, 30n)
@@ -112,10 +112,9 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const later = await split(receiver, 100n, 10n)
 		await getAnvilWindowEthereum().advanceTime(100n)
 		await observe(31n)
-		// The recoveries alone resolved nothing, so untouched positions keep their first start.
-		// Splitting the fully backed receiver resolved it, and the new part starts with it.
+		// The recovery ended the earlier liquidations, whether or not a position was split since.
 		const first = (await client.getBlock()).timestamp
-		expect(await startedAll([low, source, receiver, high, later])).toEqual([distress, distress, first, first, first])
+		expect(await startedAll([low, source, receiver, high, later])).toEqual([first, first, first, first, first])
 		expect(await totals()).toEqual([3_000n, 300n])
 		await validate()
 	})

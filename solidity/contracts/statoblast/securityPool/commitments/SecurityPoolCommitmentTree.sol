@@ -38,6 +38,8 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 node;
 		uint64 lastResolvedEpoch;
 		uint64 pinnedEpoch;
+		/// @dev Latest report when a change last left the position short. The current health price applies only to later reports.
+		uint64 lastChangeEpoch;
 		/// @dev Health price before partial repairs raised it, while the liquidation they left open lasts. Zero otherwise.
 		uint256 startThreshold;
 	}

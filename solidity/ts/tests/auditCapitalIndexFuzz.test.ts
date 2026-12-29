@@ -47,7 +47,7 @@ const requireModel = (condition: boolean, reason: string) => {
 	if (!condition) throw new ModelRevert(reason)
 }
 
-type Position = { id: bigint; order: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; boundary: number; pinned: number; startThreshold: bigint; feesRawCollateral: bigint; dust: bigint }
+type Position = { id: bigint; order: bigint; queued: boolean; rep: bigint; k: bigint; price: bigint; remaining: bigint; boundary: number; pinned: number; startThreshold: bigint; changed: number; feesRawCollateral: bigint; dust: bigint }
 type Model = {
 	now: bigint
 	lastOrder: bigint
@@ -90,12 +90,19 @@ const trigger = (m: Model, p: Position) => {
 	// Equal trigger and conservative prices in this harness. The latest price decides whether
 	// liquidation is open; scan from the last resolution instead of querying indexed history.
 	if (!isShort(m, p)) return -1
-	if (p.pinned >= 0) return p.pinned
-	const threshold = p.startThreshold === 0n ? p.price : p.startThreshold
-	return m.history.findIndex((report, index) => index >= p.boundary && report.price > threshold)
+	const recovered = recoveredThrough(m, p)
+	if (recovered === 0 && p.pinned >= 0) return p.pinned
+	const threshold = recovered !== 0 || p.startThreshold === 0n ? p.price : p.startThreshold
+	return m.history.findIndex((report, index) => index >= Math.max(p.boundary, recovered) && report.price > threshold)
 }
-const resolve = (m: Model, p: Position) => {
-	p.boundary = m.history.length
+/** Number of reports up to the last one since the position's last change that fully backed it, or zero. */
+const recoveredThrough = (m: Model, p: Position) => m.history.findLastIndex((report, index) => index >= Math.max(p.boundary, p.changed) && report.price <= p.price) + 1
+const applyRecovery = (m: Model, p: Position) => {
+	const recovered = recoveredThrough(m, p)
+	if (recovered !== 0) resolve(m, p, recovered)
+}
+const resolve = (m: Model, p: Position, boundary = m.history.length) => {
+	p.boundary = boundary
 	p.pinned = -1
 	p.startThreshold = 0n
 }
@@ -112,14 +119,17 @@ const reinsert = (m: Model, p: Position, previousPrice: bigint) => {
 		p.queued = false
 	}
 	if (p.price >= latestPrice(m)) resolve(m, p)
-	else if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && latestPrice(m) > previousPrice) p.startThreshold = previousPrice
+	else {
+		p.changed = m.history.length
+		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= p.boundary && report.price > previousPrice)) p.startThreshold = previousPrice
+	}
 }
 const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
 	const order = queued ? importedOrder || m.lastOrder + 1n : 0n
 	if (order > m.lastOrder) m.lastOrder = order
-	m.positions.push({ id, order, queued, rep, k, price, remaining, boundary: m.history.length, pinned: -1, startThreshold: 0n, feesRawCollateral: 0n, dust: 0n })
+	m.positions.push({ id, order, queued, rep, k, price, remaining, boundary: m.history.length, pinned: -1, startThreshold: 0n, changed: 0, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) => {
@@ -128,6 +138,7 @@ const replace = (m: Model, id: bigint, rep: bigint, k: bigint, price: bigint) =>
 	requireModel(inTree(p), 'Position is not live')
 	if (p.queued) requireModel(k <= p.k, 'Queued commitment cannot increase')
 	if (k === 0n) requireModel(rep === 0n, 'Uncommitted REP must leave index')
+	applyRecovery(m, p)
 	const previousPrice = p.price
 	p.rep = rep
 	p.k = k
@@ -142,7 +153,9 @@ const takeOver = (m: Model, op: { from: bigint; to: bigint; rep: bigint; k: bigi
 	requireModel(op.k !== 0n && op.k <= source.k && op.rep <= source.rep, 'Invalid commitment transfer')
 	requireModel(op.k !== source.k || op.rep === source.rep, 'Residual REP has no commitment')
 	const previousPrice = source.price
-	source.pinned = trigger(m, source)
+	const start = trigger(m, source)
+	applyRecovery(m, source)
+	source.pinned = start
 	source.rep -= op.rep
 	source.k -= op.k
 	source.price = op.oldPrice
@@ -187,6 +200,7 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 	if (result.status !== 'Ready') return
 	const p = known(m, id)
 	m.reducedCommitment += result.reduction
+	applyRecovery(m, p)
 	if (p.remaining === 0n) {
 		m.released += p.rep
 		p.rep = 0n

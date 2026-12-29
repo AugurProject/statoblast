@@ -128,6 +128,33 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(receiver[0]).toBe(3_000n * unit + budget)
 		expect(receiver[1]).toBeGreaterThan(0n)
 	})
+	test('a takeover attached to a new decline succeeds after a partial repair and a price recovery', async () => {
+		const { sponsor, feed, intent } = await prepare(false)
+		const { positionId } = intent
+		const commitments = await sponsor.readContract({ ...capital(), functionName: 'commitmentIndex' })
+		const isShort = () => sponsor.readContract({ abi: commitmentArtifact.abi, address: commitments, functionName: 'isShort', args: [positionId] })
+		const healthPrice = async () => (await sponsor.readContract({ abi: commitmentArtifact.abi, address: commitments, functionName: 'accountOf', args: [positionId] })).maxHealthyPrice
+		const firstHealthPrice = await healthPrice()
+		await fixture.refreshPrice(fixture.base.questionId, 4n * unit)
+		await fixture.deposit(200n * unit)
+		expect(await isShort()).toBe(true)
+		await fixture.refreshPrice(fixture.base.questionId, (firstHealthPrice + (await healthPrice())) / 2n)
+		// The price alone restores the repaired vault, yet it stays above what the vault could bear before the repair.
+		expect(await isShort()).toBe(false)
+		expect(await sponsor.readContract({ ...capital(), functionName: 'liquidationPrice' })).toBeGreaterThan(firstHealthPrice)
+		expect(await liquidationEpochOf(sponsor, fixture.underwriterLedger, positionId)).toBe(0n)
+		await fixture.base.mockWindow.advanceTime(7201n)
+		const deadline = (await sponsor.getBlock()).timestamp + 1000n
+		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+		const batch = operationBatch({ ...intent, liquidationEpoch: 0n, deadline })
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ abi: requestAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [4n * unit, 10n * unit, bounty, MAX_UINT256, batch], value: bounty }))
+		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
+		await fixture.base.mockWindow.advanceTime(481n)
+		await openOracleSettle(fixture.owner(), report)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
+		expect((await readOwnerCollateral(sponsor, capital().address, sponsor.account.address))[1]).toBeGreaterThan(0n)
+		expect(await isShort()).toBe(false)
+	})
 	test('a dispute that corrects the price leaves the reporter fee and bounty refund with the original sponsor', async () => {
 		const { sponsor, feed } = await prepare(false)
 		const disputer = fixture.owner()
