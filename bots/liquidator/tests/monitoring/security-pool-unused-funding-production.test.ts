@@ -49,7 +49,7 @@ describe('security pool abandoned funding integration', () => {
 				const receiver = competitor.account.address
 				await context.mock.impersonateAccount(receiver)
 				await context.mock.setBalance(receiver, 10n * unit)
-				const funding = 60n * unit
+				const funding = 55n * unit
 				await writeContractAndWait(context.owner, () => context.owner.writeContract({ address: context.token, abi: erc20Abi, functionName: 'transfer', args: [receiver, funding] }))
 				await writeContractAndWait(competitor, () => competitor.writeContract({ address: context.token, abi: erc20Abi, functionName: 'approve', args: [context.capital, funding] }))
 				const ledger = { address: context.capital, abi: capitalAbi }

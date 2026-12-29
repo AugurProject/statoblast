@@ -20,7 +20,9 @@ export interface SecurityPoolCapitalSnapshot extends Partial<CollateralMetadata>
 	owner: Address
 	positionId: CanonicalUintString
 	principalAttoRep: CanonicalUintString
+	/** Includes the owner's uncollected share of the branch's leftover REP. */
 	pledgedAttoRep: CanonicalUintString
+	uncollectedAttoRep: CanonicalUintString
 	commitmentRawCollateral: CanonicalUintString
 	withdrawableAttoRep: CanonicalUintString
 	feesRawCollateral: CanonicalUintString

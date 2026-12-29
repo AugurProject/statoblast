@@ -77,6 +77,18 @@ for (const [kind, method, args] of [
 	})
 }
 
+test('leftover REP of a fork branch is collected for the wallet only while some is uncollected', () => {
+	const { snapshot, capital, options } = fixture()
+	const operation = capitalAction('collect-leftover-rep')
+	const step = operation.buildPlan(snapshot, options)?.steps[0]
+	if (step === undefined) throw new Error('Missing collection')
+	expect(step.to).toBe(capital.underwriterLedger)
+	expect(decodeFunctionData({ abi: securityPoolUnderwriterLedgerAbi, data: step.data })).toEqual({ functionName: 'collectLeftoverRep', args: [snapshot.wallet.address] })
+	expect(step.evidence).toContainEqual(expect.objectContaining({ kind: 'event', signature: 'LeftoverRepCollected(address,uint96,uint256)' }))
+	capital.uncollectedAttoRep = '0'
+	expect(operation.evaluate(snapshot, options).eligible).toBe(false)
+})
+
 test('commitment changes respect owner health, protocol minimum, fresh prices and pending retirement', () => {
 	const { snapshot, capital, options } = fixture()
 	const operation = capitalPolicy('commitment')

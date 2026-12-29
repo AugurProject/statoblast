@@ -123,13 +123,16 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'totals' },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
 	const terms = merged[3]
+	const totals = merged[4]
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(totals) || totals.length !== 3) throw new Error('Invalid pool totals')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const queued = account['queued']
@@ -151,5 +154,6 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		liquidationEpoch: uint(terms[7]),
 		reductionStatus: queued ? 'Bidder position has a pending reduction' : 'No pending reduction',
 		stalledReduction: false,
+		poolHealthyRawCollateral: uint(totals[2]),
 	}
 }

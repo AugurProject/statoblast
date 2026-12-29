@@ -712,3 +712,17 @@ test('checkpointed demand that no longer needs paid backing cannot justify fundi
 	observation.holdingFees = { accruedRawCollateral: 6n * unit, elapsedSeconds: 100_000n }
 	expect(evaluate(observation).plan).toBeUndefined()
 })
+
+test('projected fee income shares the pool with backing that the takeover itself collects', () => {
+	const observation = securityPoolObservation()
+	observation.holdingFees.projection = { horizonSeconds: 31_536_000, scheduledRawCollateral: unit }
+	const target = observation.positions[0]
+	if (target === undefined) throw new Error('Missing takeover target')
+	target.poolHealthyRawCollateral = observation.snapshot.healthyCommitmentRawCollateral
+	const alone = evaluate(observation).plan
+	target.poolHealthyRawCollateral += 50n * unit
+	const shared = evaluate(observation).plan
+	if (alone === undefined || shared === undefined) throw new Error('Missing takeover plan')
+	expect(shared.commitment).toBe(alone.commitment)
+	expect(shared.netRewardAttoEth).toBeLessThan(alone.netRewardAttoEth)
+})

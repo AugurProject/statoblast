@@ -54,6 +54,8 @@ const PROHIBITED_OPERATIONS = [
 	'statoblast.fork.own-question',
 	'statoblast.oracle.request-price',
 	'statoblast.security-pool.add-question',
+	// Reducing or withdrawing capital collects this share as well.
+	'statoblast.capital.collect-leftover-rep',
 	'statoblast.capital.deposit',
 	'statoblast.capital.set-commitment',
 	'statoblast.capital.set-health',

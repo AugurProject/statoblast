@@ -134,6 +134,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		...auctionTerms,
 		bidderBidCount: 0n,
 		unclaimedRepairAuctionBids: 0n,
+		leftoverRep: [0n, 0n, 0n],
 		unclaimedAuctionPosition: ['0x0000000000000000000000000000000000000000', 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 		priceFeed: snapshot.priceFeed,
 		pendingReportId: 0n,
