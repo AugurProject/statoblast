@@ -16,7 +16,7 @@ test('keeps keyboard focus on Show more while the next page is discovered', asyn
 		<LocalBrowseBar
 			directory={{
 				collection: 'downloaded',
-				discovery: { discoverNext: () => (discoverCalls += 1), hasMore: true, hasScanned: true, loading, scannedItemCount: 10n, totalCount: 12n },
+				discovery: { discoverNext: () => (discoverCalls += 1), failedPageIndexes: [], hasMore: true, hasScanned: true, loading, scannedItemCount: 10n, totalCount: 12n },
 				downloaded: { entries: [1, 2] },
 				favoriteEntries: [],
 				setCollection: () => undefined,

@@ -4,6 +4,8 @@ import * as zoltarCopy from '../../../copy/zoltar.js'
 import { useId, useMemo } from 'preact/hooks'
 import { RouteHeader } from '@zoltar/ui-core-shared/components/RouteHeader.js'
 import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
+import { IdentifierValue } from '@zoltar/ui-core-shared/components/IdentifierValue.js'
+import { matchesLocalSearch } from '@zoltar/ui-core-shared/lib/localEntityBrowse.js'
 import { EmptyState } from '@zoltar/ui-core-shared/components/EmptyState.js'
 import { FavoriteToggle } from '@zoltar/ui-core-shared/components/FavoriteToggle.js'
 import { LocalBrowseBar, LocalBrowseSearchField, LocalCollectionEmptyState } from '@zoltar/ui-core-shared/components/LocalBrowseControls.js'
@@ -16,13 +18,14 @@ import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { Question, getQuestionTitle } from '@zoltar/ui-core-shared/components/Question.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { useLocalBrowseDirectory } from '@zoltar/ui-core-shared/hooks/useLocalBrowseDirectory.js'
-import type { DiscoveredPage } from '@zoltar/ui-core-shared/hooks/usePagedDiscovery.js'
-import type { MarketDetails, MarketDetailsPage } from '@zoltar/ui-core-shared/types/contracts.js'
+import type { DiscoveredPage, FailedPage } from '@zoltar/ui-core-shared/hooks/usePagedDiscovery.js'
+import type { MarketDetailsPage, RegistryQuestion } from '@zoltar/ui-core-shared/types/contracts.js'
 import type { ZoltarView } from '../../types.js'
 import { QUESTION_PAGE_SIZE } from '@zoltar/ui-core-shared/lib/pagination.js'
 import { getMarketTypeLabel } from '@zoltar/ui-core-shared/lib/marketType.js'
 import { questionDownloadStore, questionMatchesSearch } from '../../../lib/questionBrowse.js'
 import { UseForForkAction } from '../../questions/components/UseForForkAction.js'
+import { isReadableQuestion } from '../../universes/lib/questionRegistry.js'
 import { getForkQuestionTimingReason } from '../../questions/lib/questionForkHandoff.js'
 import type { ForkHandoff } from '../lib/zoltarViewModels.js'
 
@@ -35,13 +38,27 @@ type QuestionsViewProps = {
 	onLoadZoltarQuestionPage: (pageIndex: number, pageSize: number) => Promise<void>
 	onZoltarForkQuestionIdChange: (questionId: string) => void
 	zoltarQuestionPage: MarketDetailsPage | undefined
+	/** The page whose latest read failed, whichever part of the app asked for it. */
+	zoltarQuestionPageFailure: FailedPage | undefined
 	zoltarQuestionsError: string | undefined
 	requestContextKey: number
 }
 
+/** Names the failed pages by question position; without a registry length there are no positions to name yet. */
+function getFailedPagesMessage(failedPageIndexes: readonly number[], questionCount: bigint | undefined) {
+	if (failedPageIndexes.length === 0) return undefined
+	if (questionCount === undefined) return marketCopy.questionPageLoadError
+	const ranges = failedPageIndexes.map(pageIndex => {
+		const start = BigInt(pageIndex) * BigInt(QUESTION_PAGE_SIZE)
+		const end = start + BigInt(QUESTION_PAGE_SIZE)
+		return marketCopy.formatQuestionRange((start + 1n).toString(), (end < questionCount ? end : questionCount).toString())
+	})
+	return marketCopy.formatQuestionRangesLoadError(ranges.join(', '))
+}
+
 /** The first registry page loads on entry; favorites and downloaded summaries remain searchable while it refreshes. */
-export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQuestions, onActiveViewChange, onLoadZoltarQuestionPage, onZoltarForkQuestionIdChange, requestContextKey, zoltarQuestionPage, zoltarQuestionsError, zoltarQuestionsFreshness }: QuestionsViewProps) {
-	const receivedPage = useMemo((): DiscoveredPage<MarketDetails> | undefined => {
+export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQuestions, onActiveViewChange, onLoadZoltarQuestionPage, onZoltarForkQuestionIdChange, requestContextKey, zoltarQuestionPage, zoltarQuestionPageFailure, zoltarQuestionsError, zoltarQuestionsFreshness }: QuestionsViewProps) {
+	const receivedPage = useMemo((): DiscoveredPage<RegistryQuestion> | undefined => {
 		if (zoltarQuestionPage === undefined) return undefined
 		return { items: zoltarQuestionPage.questions, pageIndex: zoltarQuestionPage.pageIndex, pageSize: zoltarQuestionPage.pageSize, totalCount: zoltarQuestionPage.questionCount }
 	}, [zoltarQuestionPage])
@@ -49,6 +66,7 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 		app: 'zoltar',
 		contextKey: requestContextKey.toString(),
 		externalLoading: loadingZoltarQuestions,
+		failedPage: zoltarQuestionPageFailure,
 		kind: 'question',
 		loadPage: pageIndex => onLoadZoltarQuestionPage(pageIndex, QUESTION_PAGE_SIZE),
 		pageSize: QUESTION_PAGE_SIZE,
@@ -56,19 +74,25 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 		// After a scan, block refreshes of the last scanned page keep its cached questions current, including removals.
 		refreshedPage: receivedPage,
 		store: questionDownloadStore,
-		toDownloadedItem: question => ({ data: question, id: question.questionId }),
+		toDownloadedItem: question => ({ data: isReadableQuestion(question) ? question : undefined, id: question.questionId }),
 	})
 	const { discovery, entries, favorites } = directory
 	const questions = entries.map(entry => entry.data).filter(question => questionMatchesSearch(question, directory.normalizedSearchText))
-	const loadError = zoltarQuestionsError ?? (discovery.loadFailed ? marketCopy.questionPageLoadError : undefined)
+	// Unreadable questions have no summary to favorite or search, so they are listed by ID with the downloaded questions.
+	const listedUnreadableIds = directory.collection === 'downloaded' ? directory.unreadableIds : []
+	const unreadableIds = listedUnreadableIds.filter(id => matchesLocalSearch(directory.normalizedSearchText, [id]))
+	const listIsEmpty = entries.length === 0 && listedUnreadableIds.length === 0
+	const failedPagesMessage = getFailedPagesMessage(discovery.failedPageIndexes, discovery.totalCount)
+	// The latest error only says that questions could not be loaded; name the failed ones and keep its reason.
+	const loadError = failedPagesMessage === undefined ? zoltarQuestionsError : (zoltarQuestionsError?.replace(marketCopy.questionPageLoadError, failedPagesMessage) ?? failedPagesMessage)
 	// A reason that blocks every question (universe details or chain time unavailable) is stated once above the list.
 	const sharedForkReasonId = useId()
 	let sharedForkReason: string | undefined
 	if (forkHandoff.kind === 'offered') sharedForkReason = forkHandoff.universeReason ?? (currentTimestamp === undefined ? zoltarCopy.forkQuestionTimeLoadingReason : undefined)
 	const content = (() => {
-		if (entries.length === 0 && discovery.loading) return undefined
-		if (entries.length === 0 && loadError !== undefined) return undefined
-		if (entries.length === 0)
+		if (listIsEmpty && discovery.loading) return undefined
+		if (listIsEmpty && loadError !== undefined) return undefined
+		if (listIsEmpty)
 			return (
 				<LocalCollectionEmptyState
 					copy={{
@@ -92,10 +116,10 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 					}
 				/>
 			)
-		if (questions.length === 0) return <EmptyState title={commonCopy.noMatches} detail={marketCopy.questionSearchNoMatches} />
+		if (questions.length === 0 && unreadableIds.length === 0) return <EmptyState title={commonCopy.noMatches} detail={marketCopy.questionSearchNoMatches} />
 		return (
 			<>
-				{sharedForkReason === undefined ? undefined : <UserMessage detail={sharedForkReason} id={sharedForkReasonId} placement='field' />}
+				{sharedForkReason === undefined || questions.length === 0 ? undefined : <UserMessage detail={sharedForkReason} id={sharedForkReasonId} placement='field' />}
 				<div className='entity-card-list'>
 					{questions.map(question => (
 						<EntityCard
@@ -141,6 +165,15 @@ export function QuestionsView({ currentTimestamp, forkHandoff, loadingZoltarQues
 						</EntityCard>
 					))}
 				</div>
+				{unreadableIds.length === 0 ? undefined : (
+					<SectionBlock className='workflow-subsection' description={marketCopy.unreadableQuestionsDetail} title={marketCopy.unreadableQuestions} variant='embedded'>
+						<div className='entity-card-list'>
+							{unreadableIds.map(id => (
+								<EntityCard surface='flat' className='directory-record' key={id} title={<IdentifierValue value={id} />} variant='compact' />
+							))}
+						</div>
+					</SectionBlock>
+				)}
 			</>
 		)
 	})()

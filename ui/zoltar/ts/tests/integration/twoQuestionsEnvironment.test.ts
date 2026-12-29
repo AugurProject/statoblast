@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createBootstrappedSimulationBackendWithRetry, resetSelectedAccountAndTransactionDelay, simulationSetupTimeoutMs, type SimulationBackend } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
+import { isReadableQuestion } from '@zoltar/ui-zoltar-shared/features/universes/lib/questionRegistry.js'
 import { loadAllZoltarQuestions, loadZoltarUniverseSummary } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 
 void describe('two-question simulation backend', () => {
@@ -25,7 +26,7 @@ void describe('two-question simulation backend', () => {
 	void test('bootstraps two binary questions and an unforked universe', async () => {
 		const client = backend.createReadClient()
 		const universe = await loadZoltarUniverseSummary(client, 0n)
-		const questions = await loadAllZoltarQuestions(client)
+		const questions = (await loadAllZoltarQuestions(client)).filter(isReadableQuestion)
 		expect(universe?.hasForked).toBe(false)
 		expect(questions).toHaveLength(2)
 		expect(questions.every(question => question.marketType === 'binary')).toBe(true)
