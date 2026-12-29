@@ -39,7 +39,7 @@ test('the auction shows its recapitalization deadline, lot layout, and the curre
 	expect(scale?.textContent).not.toContain('Minimum ask')
 	expect(scale?.textContent).not.toContain('Your lowest')
 	expect(scale?.textContent).toContain('Highest now')
-	expect(metric(view.container, 'WETH per lot')).toContain('1.00')
+	expect(view.container.textContent).toContain('10 lots of 1')
 	expect(metric(view.container, 'Maximum ask per lot')).toContain('100.00')
 	expect(view.container.textContent).toContain('Every winning lot gets the highest winning ask.')
 	expect(view.container.textContent).toContain('No REP price is checked.')
@@ -116,6 +116,23 @@ test('a fully filled bid in a finalized auction offers no refund, because the en
 	expect([...view.container.querySelectorAll('button')].some(candidate => candidate.textContent === 'Withdraw this bid’s refund')).toBe(false)
 })
 
+test('the ask legend follows the order of the scale when an ask is too high to win', async () => {
+	const fixture = await auctionFixture()
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
+	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
+	const labels = () => [...view.container.querySelectorAll('.statoblast-auction-ask-legend dt')].map(label => label.textContent)
+	const enter = (value: string) =>
+		act(() => {
+			const input = field(view.container, 'REP you want per lot, at least')
+			input.value = value
+			input.dispatchEvent(new Event('input', { bubbles: true }))
+		})
+	await enter('5')
+	expect(labels()).toEqual(['Your ask', 'Highest now'])
+	await enter('101')
+	expect(labels()).toEqual(['Highest now', 'Your ask'])
+})
+
 test('#1371 a full book with no admissible grid point reports no available limit', async () => {
 	const fixture = await auctionFixture()
 	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 0n
@@ -125,6 +142,7 @@ test('#1371 a full book with no admissible grid point reports no available limit
 	expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
 	expect(view.container.textContent).toContain('No new bid can enter. Earlier bids at the lowest possible ask already fill every lot.')
 	expect(view.container.textContent).not.toContain('Enter at least one')
+	expect(view.container.querySelector('.statoblast-auction-ask-scale')).toBeNull()
 })
 
 test('auction funding controls and bid rows stay in place through reload and failure', async () => {

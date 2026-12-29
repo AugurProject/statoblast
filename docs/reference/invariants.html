@@ -513,9 +513,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-funded-prefix"><code>I-FUNDED-PREFIX</code></a>
+								<a href="#i-winning-lots"><code>I-WINNING-LOTS</code></a>
 							</td>
-							<td>Longest fundable prefix</td>
+							<td>Winning lots</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1886,10 +1886,10 @@
 			<section id="auction-clearing-and-ownership">
 				<h2>Auction clearing and ownership</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="i-funded-prefix">
-						<summary><code>I-FUNDED-PREFIX</code><span class="invariant-title">Longest fundable prefix</span></summary>
+					<details class="invariant-entry" id="i-winning-lots">
+						<summary><code>I-WINNING-LOTS</code><span class="invariant-title">Winning lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Sort eligible lots by bid minimum, then submission ID. For inventory <code>I</code>, grid-aligned closing floor <code>F</code> and the minimum <code>pⱼ</code> on the jth lot, a prefix of length <code>j</code> is fundable exactly when <code>j × max(F,pⱼ) ≤ I</code> and it fits the raise limit. The result is the longest such prefix. Raising the floor alone cannot increase the fill.</div>
+							<div class="invariant-property">Sort the lots bid by ask, then submission ID. With <code>T</code> lots for sale and <code>D</code> lots bid, the first <code>min(T, D)</code> win. Each receives the highest winning ask. An ask is at most <code>I / T</code> of the inventory <code>I</code>, so the inventory always covers the winning lots.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

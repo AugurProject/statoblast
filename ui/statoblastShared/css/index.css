@@ -3164,7 +3164,7 @@
 	margin: 0;
 }
 
-.statoblast-auction-ask-legend > [data-tone="max"] {
+.statoblast-auction-ask-legend > :last-child {
 	margin-inline-start: auto;
 	text-align: end;
 }

@@ -19,10 +19,10 @@ test('branch events discover the repair auction, index its opening event and sam
 			...position,
 			address: auction,
 			logIndex: 1n,
-			topics: [keccak256(stringToHex('RepairAuctionOpened(uint256,uint256,uint256,uint256,uint256,uint256)'))],
+			topics: [keccak256(stringToHex('RepairAuctionOpened(uint256,uint256,uint256,uint256,uint256)'))],
 			data: encodeAbiParameters(
-				Array.from({ length: 6 }, () => ({ type: 'uint256' })),
-				[200n, 1n, 100n, 200n, 1n, 2n],
+				Array.from({ length: 5 }, () => ({ type: 'uint256' })),
+				[200n, 1n, 100n, 200n, 2n],
 			),
 		},
 	]

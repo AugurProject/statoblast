@@ -125,9 +125,6 @@ export function SecurityPoolRepairAuction({
 			{!closed && auction?.finalized !== true && (
 				<>
 					<MetricGrid>
-						<MetricField label={copy.collateralPerLot(collateral.symbol)} loading={loadingDetails}>
-							{collateralAmount(auction?.lotRawCollateral)}
-						</MetricField>
 						<MetricField label={copy.maximumAsk} loading={loadingDetails}>
 							<CurrencyValue value={auction?.maximumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
@@ -136,7 +133,7 @@ export function SecurityPoolRepairAuction({
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
 						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale ask={model.ask} highest={highest} />}
+					{isOpen && highest !== undefined && <AuctionAskScale ask={model.ask} highest={highest} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
@@ -234,11 +231,11 @@ function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bi
 	)
 }
 
-function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: bigint | undefined }) {
-	const marks = [
-		{ label: copy.yourAsk, value: ask, color: 'draft' },
-		{ label: copy.highestAsk, value: highest, color: 'max' },
-	].flatMap(mark => (mark.value === undefined ? [] : [{ ...mark, value: mark.value }]))
+function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: bigint }) {
+	const limit = { label: copy.highestAsk, value: highest, color: 'max' }
+	const draft = ask === undefined ? [] : [{ label: copy.yourAsk, value: ask, color: 'draft' }]
+	// In order of value, so the legend reads in the same direction as the scale.
+	const marks = ask !== undefined && ask > highest ? [limit, ...draft] : [...draft, limit]
 	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), 1n)
 	// The scale starts at zero, the end where bids win first.
 	const position = (value: bigint) => Number((value * 9_800n) / max) / 100
@@ -246,7 +243,7 @@ function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: b
 		<div className='statoblast-auction-ask-scale'>
 			<strong>{copy.askScale}</strong>
 			<div className='statoblast-auction-ask-track' aria-hidden='true'>
-				{highest !== undefined && <span className='statoblast-auction-ask-range' style={{ insetInlineStart: '0%', inlineSize: `${position(highest)}%` }} />}
+				<span className='statoblast-auction-ask-range' style={{ insetInlineStart: '0%', inlineSize: `${position(highest)}%` }} />
 				{marks.map(mark => (
 					<span key={mark.label} className='statoblast-auction-ask-mark' data-tone={mark.color} style={{ insetInlineStart: `${position(mark.value)}%` }} />
 				))}

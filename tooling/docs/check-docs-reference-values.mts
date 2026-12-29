@@ -101,8 +101,10 @@ function assertOpenOracleVendorAndEventDocs(): void {
 
 async function assertAuctionClearingFormula(): Promise<void> {
 	const forkReference = await readFile('docs/reference/contracts/questionforker.html', 'utf8')
+	const invariants = await readFile('docs/reference/invariants.html', 'utf8')
 	const auction = await readFile('solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', 'utf8')
 	assert.match(forkReference, /<code>F = min\(T, D\)<\/code>/, 'Auction reference must identify its clearing formula')
+	assert.match(invariants, /<code>min\(T, D\)<\/code>/, 'Auction invariant must identify the same winning lots')
 	assert.match(auction, /uint256 filledLots = Math\.min\(targetLots, nodes\[root\]\.subtreeLots\);/, 'Reference clearing formula must match the auction')
 	assert.match(auction, /result\.attoRepPerLot = bids\[_lotAt\(filledLots\)\]\.minimumAttoRepPerLot;/, 'Every winning lot receives the highest winning limit')
 }
