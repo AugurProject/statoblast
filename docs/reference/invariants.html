@@ -1154,7 +1154,7 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The auction inventory of a branch is all provider REP pledged by owners who did not choose it; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold plus leftover REP equals the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">The auction inventory of a branch is all provider REP pledged by owners who did not choose it; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold plus leftover REP equals the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning ask, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1933,7 +1933,7 @@
 					<details class="invariant-entry" id="i-auction-price-independence">
 						<summary><code>I-AUCTION-PRICE-INDEPENDENCE</code><span class="invariant-title">Auction price independence</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A collateral repair auction’s inventory, lots, bid limits, clearing and fills depend only on the recorded branch choices, pledged REP, commitments, collateral and bids. No price report can change them. A branch accepts no report before activation, and none once it has forked natively. A native fork of the child does not cancel the sale: bidding continues to the fixed close, and winning lots join the child’s own fork, whose choice window starts at branch activation.</div>
+							<div class="invariant-property">A collateral repair auction’s inventory, lots, bounds on asks, clearing and fills depend only on the recorded branch choices, pledged REP, commitments, collateral and bids. No price report can change them. A branch accepts no report before activation, and none once it has forked natively. A native fork of the child does not cancel the sale: bidding continues to the fixed close, and winning lots join the child’s own fork, whose choice window starts at branch activation.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
