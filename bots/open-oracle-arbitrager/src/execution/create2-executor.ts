@@ -38,7 +38,7 @@ async function includedExecutorDeployment(parameters: { address: Address; client
 			}
 		}),
 	)
-	const available = availableSettledValues(settled)
+	const available = availableSettledValues(settled, { requirement, endpointOf: observation => observation.endpoint })
 	if (available.length < requirement) {
 		const failures = settled.flatMap(result => (result.status === 'rejected' ? [errorMessage(result.reason)] : []))
 		throw new ConnectivityDegradedError(`executor deployment receipt requires at least ${requirement === 1 ? 'one available RPC endpoint' : 'two available independent RPC endpoints'}${failures.length === 0 ? '' : `; ${failures.join('; ')}`}`)

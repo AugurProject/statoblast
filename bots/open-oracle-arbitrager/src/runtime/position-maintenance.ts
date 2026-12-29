@@ -1,27 +1,26 @@
+import type { ReadClient, WriteClient } from '#core/operator-types'
 import { positionConsumesRisk } from '#core/safety-controls'
-import { isExecutionPausedError } from '#execution/execution-orchestration'
 import { processPositionLifecycle, reconcileExpiredAttemptsWithQuorum } from '#execution/position-lifecycle'
 import { recordOperation, type OperatorState } from '#state/operator-state'
 import type { PositionRecord } from '#state/position-store'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
+import type { BotShutdownController } from '@zoltar/bot-shared/execution/bot-process-locks'
 import { operationalFailureDisposition } from '@zoltar/bot-shared/monitoring/resilience'
 import { completeSuccessfulPoll } from './poll-completion.ts'
 import type { OperatorContext, OperatorRuntime, ScanPass } from './operator-runtime.ts'
+
+type PositionMaintenanceRuntime = Pick<OperatorRuntime, 'positions'> & { client: ReadClient; readClients: readonly ReadClient[]; wallet: WriteClient | undefined }
+type PositionMaintenanceContext = Pick<OperatorContext, 'config' | 'persistPosition' | 'state' | 'trackTransaction'> & { readonly shutdown: Pick<BotShutdownController, 'isRequested'> | undefined }
 
 /** How a failed position step ends: finish the poll with `result`, or record the failure and continue. */
 type PositionFailureOutcome = { finish: true; result: boolean } | { finish: false }
 
 /**
- * A paused execution ends the poll successfully, a shutdown stops it, and a degraded connection propagates;
+ * A shutdown stops the poll and a degraded connection propagates;
  * any other failure fails the position closed and lets the scan continue with the next position.
  */
-function positionFailureOutcome(context: OperatorContext, scan: ScanPass, error: unknown, position: PositionRecord, failure: { message: string; describe: (reason: string) => string }): PositionFailureOutcome {
-	const { config, shutdown, state } = context
-	if (isExecutionPausedError(error)) {
-		if (shutdown?.isRequested()) return { finish: true, result: true }
-		state.lastPollAt = new Date().toISOString()
-		return { finish: true, result: completeSuccessfulPoll(state, scan.nextError, config.once) }
-	}
+function positionFailureOutcome(context: PositionMaintenanceContext, scan: ScanPass, error: unknown, position: PositionRecord, failure: { message: string; describe: (reason: string) => string }): PositionFailureOutcome {
+	const { shutdown, state } = context
 	if (shutdown?.isRequested()) return { finish: true, result: true }
 	if (operationalFailureDisposition(error) === 'connectivity-degraded') throw error
 	const message = failure.describe(errorMessage(error))
@@ -61,7 +60,7 @@ function recordLifecycleProgress(state: OperatorState, result: 'processed' | 'pr
  * Reconciles expired transaction attempts and advances every risk-consuming position before new reports are
  * considered. Returns the poll result when this phase ends the poll, or `undefined` when the scan continues.
  */
-export async function maintainPositions(runtime: OperatorRuntime, context: OperatorContext, scan: ScanPass, blockNumber: bigint): Promise<boolean | undefined> {
+export async function maintainPositions(runtime: PositionMaintenanceRuntime, context: PositionMaintenanceContext, scan: ScanPass, blockNumber: bigint): Promise<boolean | undefined> {
 	const { config, shutdown, state } = context
 	const wallet = runtime.wallet
 	if (!config.execute || wallet === undefined) return undefined
@@ -101,7 +100,8 @@ export async function maintainPositions(runtime: OperatorRuntime, context: Opera
 				blockNumber,
 				context.persistPosition,
 				context.trackTransaction,
-				() => state.paused || shutdown?.isRequested() === true,
+				// Pause stops new entries only: a funded position keeps settling and withdrawing until shutdown.
+				() => shutdown?.isRequested() === true,
 				awaitingSettlement => {
 					if (awaitingSettlement) overdue.add(position.reportId)
 					else overdue.delete(position.reportId)

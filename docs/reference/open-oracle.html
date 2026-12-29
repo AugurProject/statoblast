@@ -192,7 +192,7 @@
 				<ol>
 					<li>a target error strictly below 100%, with combined OpenOracle fees below that error</li>
 					<li>a nonzero <code>escalationHaltMultiplierBps</code></li>
-					<li><code>settlementTime</code> greater than <code>disputeDelay</code>, and a dispute <code>multiplier</code> of at least <code>100</code></li>
+					<li><code>settlementTime</code> greater than <code>disputeDelay</code> and at least 240 seconds, so that 30 settlements span the two hours in which a <a href="../explanation/liquidations.html">liquidation</a> reward grows, and a dispute <code>multiplier</code> of at least <code>100</code></li>
 					<li><code>maxSettlementBaseFeeMultiplierBps</code> of at least <code>1x</code></li>
 				</ol>
 				<p>The priority-fee bound uses the fixed gas and security factors above and half the smaller of the maximum report amount and the escalation-halt capacity. It also requires the minimum ordinary settlement bounty to fit <code>uint96</code> at zero base fee. A larger fee reverts with <code>Initial report priority fee exceeds OpenOracle limits</code>. Each security pool validates its positive priority fee against that configuration when it is created, and its feeds read the fee from it.</p>
@@ -312,7 +312,7 @@
 						<tr>
 							<td><code>settlementTime</code></td>
 							<td><code>480 seconds</code><br />Deployment configuration <code>ORACLE_SETTLEMENT_TIME</code></td>
-							<td>Report settlement delay on the timestamp clock. The shared price feed implementation’s constructor requires it to exceed <code>disputeDelay</code>.</td>
+							<td>Report settlement delay on the timestamp clock. The shared price feed implementation’s constructor requires it to exceed <code>disputeDelay</code> and last at least 240 seconds.</td>
 						</tr>
 						<tr>
 							<td><code>disputeDelay</code></td>

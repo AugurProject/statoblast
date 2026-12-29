@@ -13,8 +13,9 @@ import { OpenOracle } from '../openOracle/OpenOracle.sol';
 import { SharedPoolReportCallback } from './SharedPoolReportCallback.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../securityPool/capital/SecurityPoolCapitalMath.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { REPORT_EXPOSURE_DIVISOR, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
+import { REPORT_EXPOSURE_DIVISOR, PRICE_HISTORY, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
 
 /// @notice One REP/collateral report and freshness clock for all question ledgers in one pool and universe.
 /// @dev Report sizing reads live aggregate capital, including direct authorizations
@@ -123,6 +124,8 @@ contract SharedPoolPriceFeed {
 	constructor(IWeth9 _weth, OpenOracle _openOracle, uint256 _targetPriceErrorForDispute, uint48 _settlementTime, uint24 _disputeDelay, uint24 _protocolFee, uint24 _feePercentage, uint16 _multiplier, address _protocolFeeRecipient, uint256 _escalationHaltMultiplierBps, uint256 _maxSettlementBaseFeeMultiplierBps) {
 		OraclePriceMath.maximumPriorityFee(_targetPriceErrorForDispute, _protocolFee, _feePercentage, _escalationHaltMultiplierBps, _maxSettlementBaseFeeMultiplierBps);
 		require(_settlementTime > _disputeDelay, 'Settlement time must exceed dispute delay');
+		// One report is open at a time, so kept prices span at least one settlement time per report. A child's first two can be closer.
+		require((PRICE_HISTORY - 2) * _settlementTime >= CapitalMath.LIQUIDATION_AUCTION_DURATION, 'Settlement time too short for price history');
 		require(_multiplier >= 100, 'Oracle dispute multiplier must be at least one hundred percent');
 		weth = _weth;
 		openOracle = _openOracle;

@@ -16,6 +16,7 @@ import {
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterLedgerHarness as harness,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterAuthorityHarness as authorityArtifact,
 } from '../types/contractArtifact'
+import { fuzzDefault } from './auditFuzzBudget'
 
 // Stateful fuzz of SecurityPoolReporterLedger through its canonical game/authority harnesses and
 // the real Zoltar (real forks, real REP burns and child mints). The reference model keeps an
@@ -23,7 +24,7 @@ import {
 // call must succeed and the exact ledger state and token custody afterwards.
 // Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=120 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditReporterLedgerFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '4')
+const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? fuzzDefault('4', '1'))
 const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
 const STEPS = Number(process.env['AUDIT_FUZZ_STEPS'] ?? '100')
 const SHRINK_MS = Number(process.env['AUDIT_FUZZ_SHRINK_MS'] ?? '60000')

@@ -77,3 +77,5 @@ export const tickCountError = 'Enter a positive whole number of ticks that leave
 export const totalTicks = 'Total ticks'
 export const outcomeWeights = 'Outcome weights (ticks)'
 export const weightTotal = (total: bigint, ticks: bigint) => `Allocated ${total.toString()} of ${ticks.toString()} ticks`
+
+export const duplicateCheckUnavailable = 'Could not check for a duplicate. You can still create this question, but the transaction will fail if it already exists.'

@@ -28,6 +28,9 @@ type GoLiveContext = {
 
 /** The Go live dashboard controls: the execution signer, transaction delivery, and the readiness-gated execution mode switch. */
 export function createGoLiveControls({ activePrivateKey, applySigner, locks, persist, runMutation, settings, settingsRevision, state }: GoLiveContext) {
+	// Emergency pauses take effect outside the mutation queue and invalidate even
+	// a resume whose settings write has already started.
+	let pauseGeneration = 0
 	return {
 		setPaused: async (value: unknown) => {
 			if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -36,14 +39,21 @@ export function createGoLiveControls({ activePrivateKey, applySigner, locks, per
 			const paused = Reflect.get(value, 'paused')
 			if (typeof paused !== 'boolean') throw new Error('paused must be a boolean')
 			if (paused) {
+				pauseGeneration++
 				state.paused = true
 				await runMutation(async () => persist(current => ({ ...current, paused: true })))
 			} else {
+				const reviewedGeneration = pauseGeneration
+				const assertCurrent = () => {
+					if (reviewedGeneration !== pauseGeneration) throw new Error('A newer pause superseded this request.')
+				}
 				await runMutation(async () => {
+					assertCurrent()
 					if (settings().runtime.execute && Reflect.get(value, 'revision') !== settingsRevision()) throw new Error('Configuration changed. Review the live resume preflight again.')
 					if (!settings().networkConfigured) throw new Error('Configure the chain and RPC endpoints before resuming')
 					if (settings().runtime.execute) assertLiveExecutionReadiness(settings(), activePrivateKey())
 					await persist(current => ({ ...current, paused: false }))
+					assertCurrent()
 					state.paused = false
 				})
 			}

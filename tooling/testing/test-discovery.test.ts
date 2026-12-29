@@ -191,10 +191,9 @@ describe('canonical test discovery', () => {
 		expect(toBunTestPath('./solidity/ts/tests/auction.test.ts')).toBe('./solidity/ts/tests/auction.test.ts')
 	})
 
-	test('the local runner clamps concurrency to the CI-proven maximum', () => {
-		expect(MAXIMUM_TEST_PARALLELISM).toBe(2)
-		expect(getDefaultTestParallelism(128)).toBe(2)
-		expect(getDefaultTestParallelism(1)).toBe(1)
+	test('the local runner scales workers with the machine up to a fixed maximum', () => {
+		expect(MAXIMUM_TEST_PARALLELISM).toBe(8)
+		expect([1, 2, 4, 8, 9, 12, 24, 128].map(getDefaultTestParallelism)).toEqual([1, 2, 2, 2, 3, 4, 8, 8])
 	})
 
 	test('explicit source files and directories suppress canonical full-suite injection', () => {

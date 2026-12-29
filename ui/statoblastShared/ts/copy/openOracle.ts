@@ -349,3 +349,5 @@ export const disputeWindowTooShort = 'Dispute window ends too soon. Wait to sett
 
 export const repQuoteTimeout = (version: 'V3' | 'V4') => `RPC timeout while loading the Uniswap ${version} REP price.`
 export const repPriceRefreshTimeout = 'RPC timeout while loading REP price. Refresh prices to retry.'
+
+export const createdReportMissing = 'This report is missing from your downloaded reports. Open it below to save it to Favorites.'

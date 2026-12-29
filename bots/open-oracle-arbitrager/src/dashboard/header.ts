@@ -1,3 +1,4 @@
+import { PAUSE_NOT_SAVED } from '#state/executor-deployment-recovery'
 import { renderOperatorHeader } from '@zoltar/bot-shared/dashboard/header'
 
 export const operatorHeader = renderOperatorHeader({
@@ -14,6 +15,10 @@ export const operatorHeader = renderOperatorHeader({
 	notices: `<section id="launch-notice" class="notice" aria-live="polite">
 				<strong id="launch-notice-title">Checking execution network</strong>
 				<span id="launch-notice-copy">Waiting for the selected network.</span>
+			</section>
+			<section id="pause-not-saved-notice" class="notice" data-tone="danger" aria-live="polite" hidden>
+				<strong>Paused, but not saved</strong>
+				<span>${PAUSE_NOT_SAVED}</span>
 			</section>
 			<section id="notice" class="notice" aria-live="polite">
 				<strong id="notice-title">Connecting to bot</strong>

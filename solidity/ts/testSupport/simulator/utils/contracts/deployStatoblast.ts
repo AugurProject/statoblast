@@ -31,6 +31,7 @@ import {
 	Zoltar_Zoltar,
 	ZoltarQuestionData_ZoltarQuestionData,
 } from '../../../../types/contractArtifact'
+import { once } from '../once'
 import { objectEntries } from '../typescript'
 import { getRepTokenAddress } from './zoltar'
 import { boundCloneInitCode, priceFeedCloneBindings } from '../../../boundClones'
@@ -94,14 +95,16 @@ const getZoltarQuestionDataByteCode = (): Hex =>
 		bytecode: `0x${ZoltarQuestionData_ZoltarQuestionData.evm.bytecode.object}`,
 	})
 
-const { getZoltarAddress, getZoltarQuestionDataAddress } = createZoltarAddressHelpers({
+const zoltarHelpers = createZoltarAddressHelpers({
 	getZoltarInitCode,
 	proxyDeployerAddress: addressString(PROXY_DEPLOYER_ADDRESS),
 	zeroSalt: ZERO_SALT,
 	zoltarQuestionDataBytecode: getZoltarQuestionDataByteCode,
 })
 
-export const getInfraContractAddresses = statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, { getZoltarAddress, getZoltarQuestionDataAddress })
+// Deriving the addresses hashes every contract's init code, and tests ask for them on most calls.
+const infraAddresses = once(statoblastInitCodes.createInfraContractAddresses(MAINNET_WETH_ADDRESS, zoltarHelpers))
+export const getInfraContractAddresses = () => ({ ...infraAddresses() })
 
 const { getDeploymentStatusReaderAddress } = createDeploymentStatusReaderAddressHelper({
 	deploymentStatusReaderBytecode: getDeploymentStatusReaderByteCode,
@@ -210,7 +213,7 @@ export async function ensureInfraDeployed(client: WriteClient): Promise<void> {
 		})
 		await deployBytecode('zoltar', initCode)
 	}
-	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getZoltarAddress()))
+	if (!existence['shareTokenFactory']) await deployBytecode('shareTokenFactory', getShareTokenFactoryByteCode(getInfraContractAddresses().zoltar))
 	if (!existence['sharedPoolPriceFeedImplementation']) await deployBytecode('sharedPoolPriceFeedImplementation', getSharedPoolPriceFeedImplementationByteCode(MAINNET_WETH_ADDRESS, contractAddresses.openOracle))
 	if (!existence['questionForker']) await deployBytecode('questionForker', getQuestionForkerByteCode(contractAddresses.zoltar))
 	if (!existence['escalationGameFactory']) await deployBytecode('escalationGameFactory', escalationGameFactoryByteCode)

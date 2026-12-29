@@ -1,4 +1,4 @@
-import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -61,6 +61,10 @@ type Model = {
 	unassignedRawCollateral: bigint
 }
 
+/** Accepted reports that the index keeps. */
+const PRICE_HISTORY = 32
+const MAX_REPORT_PRICE = 2n ** 192n - 1n
+
 const find = (m: Model, id: bigint) => (id === 0n ? undefined : m.positions[Number(id) - 1])
 const inTree = (p: Position) => p.k !== 0n
 const live = (m: Model) => m.positions.filter(inTree)
@@ -93,10 +97,14 @@ const trigger = (m: Model, p: Position) => {
 	const recovered = recoveredThrough(m, p)
 	if (recovered === 0 && p.pinned >= 0) return p.pinned
 	const threshold = recovered !== 0 || p.startThreshold === 0n ? p.price : p.startThreshold
-	return m.history.findIndex((report, index) => index >= Math.max(p.boundary, recovered) && report.price > threshold)
+	return m.history.findIndex((report, index) => index >= Math.max(p.boundary, recovered, dropped(m)) && report.price > threshold)
 }
-/** Number of reports up to the last one since the position's last change that fully backed it, or zero. */
-const recoveredThrough = (m: Model, p: Position) => m.history.findLastIndex((report, index) => index >= Math.max(p.boundary, p.changed) && report.price <= p.price) + 1
+/** Number of reports that the index no longer keeps. */
+const dropped = (m: Model) => Math.max(0, m.history.length - PRICE_HISTORY)
+/** Number of reports up to the last kept one since the position's last change that fully backed it, or zero. */
+const recoveredThrough = (m: Model, p: Position) => m.history.findLastIndex((report, index) => index >= Math.max(p.boundary, p.changed, dropped(m)) && report.price <= p.price) + 1 || unseenThrough(m, p)
+/** A dropped report may have backed the position since its last change, so nothing up to it can start a liquidation. */
+const unseenThrough = (m: Model, p: Position) => (Math.max(p.boundary, p.changed) < dropped(m) ? dropped(m) : 0)
 const applyRecovery = (m: Model, p: Position) => {
 	const recovered = recoveredThrough(m, p)
 	if (recovered !== 0) resolve(m, p, recovered)
@@ -106,7 +114,13 @@ const resolve = (m: Model, p: Position, boundary = m.history.length) => {
 	p.pinned = -1
 	p.startThreshold = 0n
 }
-const started = (m: Model, p: Position) => m.history[trigger(m, p)]?.time ?? 0n
+const started = (m: Model, p: Position) => {
+	const start = trigger(m, p)
+	// Safety holds against the full history: a report that fully backed the position ended every earlier start.
+	const backed = m.history.findLastIndex((report, index) => index >= Math.max(p.boundary, p.changed) && report.price <= p.price)
+	if (start >= 0 && start <= backed) throw new Error('A liquidation started before the position was last fully backed')
+	return start < 0 ? 0n : (m.history[Math.max(start, dropped(m))]?.time ?? 0n)
+}
 const operational = (m: Model) => requireModel(!m.importsOpen, 'Commitment imports are open')
 const known = (m: Model, id: bigint) => {
 	const p = find(m, id)
@@ -121,7 +135,7 @@ const reinsert = (m: Model, p: Position, previousPrice: bigint) => {
 	if (p.price >= latestPrice(m)) resolve(m, p)
 	else {
 		p.changed = m.history.length
-		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= p.boundary && report.price > previousPrice)) p.startThreshold = previousPrice
+		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= Math.max(p.boundary, dropped(m)) && report.price > previousPrice)) p.startThreshold = previousPrice
 	}
 }
 const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {
@@ -445,7 +459,7 @@ const generate = (m: Model, random: Random, wide: boolean, capacity: number): Op
 			target: p === undefined || random.chance(0.6) ? 0n : (p.k * BigInt(random.int(1001))) / 1000n,
 		}
 	}
-	if (roll < 90) return { c: 'observe', first: price(), second: random.chance(0.25) ? price() : undefined }
+	if (roll < 90) return { c: 'observe', first: min(price(), MAX_REPORT_PRICE), second: random.chance(0.25) ? min(price(), MAX_REPORT_PRICE) : undefined }
 	if (roll < 96) return { c: 'credit', eth: BigInt(1 + random.int(1_000_000)) * 10n ** BigInt(random.int(12)) }
 	return { c: 'claim', id: anyId() }
 }
@@ -853,6 +867,13 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect((await read(1, [WAD], [])).snapshots[0]?.started).toBe(genesis + 2n)
 	})
 
+	test('a long shortage starts at the oldest kept report, also after a partial repair', async () => {
+		baseline = ''
+		const reports = Array.from({ length: PRICE_HISTORY + 3 }, (): Operation => ({ c: 'observe', first: 4n * WAD, second: undefined }))
+		const trace: Operation[] = [{ c: 'create', rep: 105n, k: 100n, price: WAD }, ...reports, { c: 'updatePosition', id: 1n, rep: 210n, k: 100n, price: 2n * WAD, recover: false }, ...reports]
+		expect((await run(1, trace.length, trace)).failure).toBeUndefined()
+	})
+
 	test('a repair that reaches full backing ends the liquidation', async () => {
 		baseline = ''
 		const repaired: Operation[] = [
@@ -896,7 +917,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(snapshots[0]?.account).toMatchObject({ commitment: INDEX_MINIMUM, rep: 10n })
 	})
 
-	test.each(auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
+	test.each(auditFuzzSeeds(fuzzDefault([1, 2, 3, 6, 19, 37, 54], [1, 19, 54])))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 260)
@@ -920,7 +941,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 	test('random funding and release schedules pay each stream exactly its linear amount', async () => {
 		baseline = ''
 		const from = client().account.address
-		const seeds = auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54])
+		const seeds = auditFuzzSeeds(fuzzDefault([1, 2, 3, 6, 19, 37, 54], [1, 19, 54]))
 		for (const seed of seeds) {
 			await reset()
 			const random = createRandom(seed)

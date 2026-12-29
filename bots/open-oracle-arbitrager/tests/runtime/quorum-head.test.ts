@@ -1,6 +1,6 @@
 import { networkConfiguration } from '#config/network'
-import { expect, test } from 'bun:test'
-import { createPublicClient, type Chain, type PublicClient, type Transport } from '@zoltar/bot-shared/ethereum'
+import { describe, expect, test } from 'bun:test'
+import { createPublicClient, RpcError, type Chain, type PublicClient, type Transport } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { selectQuorumHead, selectQuorumChainClient } from '../../src/runtime/quorum-head.ts'
 
@@ -85,4 +85,47 @@ test('a lagging third reader cannot pin a two-reader quorum to an old head', asy
 	)
 	expect(result.block.number).toBe(100n)
 	expect(reads).toEqual(endpoints.slice(0, 2).map(endpoint => ({ endpoint, block: 100n })))
+})
+
+/** Two healthy readers and a third that answers `method` with `answer`, under quorum 2. */
+async function headWithThirdReader(method: 'eth_blockNumber' | 'eth_getBlockByNumber', answer: RpcError | { hash: string }) {
+	const clients = endpoints.map((_, index) =>
+		createPublicClient({
+			chain: network.chain,
+			transport: custom({
+				request: async request => {
+					const substituted = index === 2 && request.method === method
+					if (substituted && answer instanceof RpcError) throw answer
+					if (request.method === 'eth_blockNumber') return '0x64'
+					if (request.method === 'eth_getBlockByNumber') return { number: '0x64', hash: `0x${'11'.repeat(32)}`, timestamp: '0x1', transactions: [], ...(substituted ? answer : {}) }
+					throw new Error(`Unexpected ${request.method}`)
+				},
+			}),
+		}),
+	)
+	return await selectQuorumHead(
+		clients,
+		endpoints,
+		async (_method, request, url) => {
+			const client = clients[endpoints.indexOf(url)]
+			if (client === undefined) throw new Error('Missing client')
+			return await request(client)
+		},
+		2,
+	)
+}
+
+describe.each(['eth_blockNumber', 'eth_getBlockByNumber'] as const)('a third reader failing %s', method => {
+	test('does not stop head selection with an ordinary JSON-RPC error', async () => {
+		expect((await headWithThirdReader(method, new RpcError('project disabled', { code: -32001 }))).block.number).toBe(100n)
+	})
+
+	test('still stops head selection with an execution revert or an authentication failure', async () => {
+		await expect(headWithThirdReader(method, new RpcError('execution reverted', { code: -32000 }))).rejects.toThrow('execution reverted')
+		await expect(headWithThirdReader(method, new RpcError(`HTTP 401 while calling ${method}`))).rejects.toThrow('HTTP 401')
+	})
+})
+
+test('a third reader with another hash for the shared head stops head selection', async () => {
+	await expect(headWithThirdReader('eth_getBlockByNumber', { hash: `0x${'22'.repeat(32)}` })).rejects.toThrow('RPC disagreement')
 })

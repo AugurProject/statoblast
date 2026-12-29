@@ -159,7 +159,7 @@ test('revisioned writes return the saved revision and reject a changed or missin
 	await rm(path)
 	await expect(writeRevisionedFile(path, 'fourth', { conflict, expectedRevision: contentRevision('external') })).rejects.toThrow('revision conflict')
 	expect(await readFileIfPresent(path)).toBeUndefined()
-	expect(await readdir(directory)).toEqual([])
+	expect(await readdir(directory)).toEqual(['.configuration-locks'])
 })
 
 test('appends sync the owner-only file and then its directory', async () => {
@@ -234,4 +234,29 @@ test('durable state files refuse oversized contents and write queued snapshots i
 test('JSON documents report the labelled syntax error', () => {
 	expect(parseJsonDocument('{"a":1}', 'Operator configuration')).toEqual({ a: 1 })
 	expect(() => parseJsonDocument('{', 'Operator configuration')).toThrow('Operator configuration is not valid JSON:')
+})
+
+test('concurrent configuration commits consume a revision only once', async () => {
+	const path = join(await temporaryDirectory(), 'settings.json')
+	const conflict = () => new Error('revision conflict')
+	const expectedRevision = await writeRevisionedFile(path, 'original', { conflict })
+	const started = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	const filesystem = {
+		...durableFilesystem,
+		rename: async (from: string, to: string) => {
+			started.resolve()
+			await release.promise
+			await durableFilesystem.rename(from, to)
+		},
+	}
+	const first = writeRevisionedFile(path, 'first', { conflict, expectedRevision, filesystem })
+	await started.promise
+	try {
+		await expect(writeRevisionedFile(path, 'second', { conflict, expectedRevision })).rejects.toThrow('revision conflict')
+	} finally {
+		release.resolve()
+		await first
+	}
+	expect(await readFile(path, 'utf8')).toBe('first')
 })
