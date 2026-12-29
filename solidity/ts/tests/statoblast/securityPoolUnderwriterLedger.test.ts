@@ -719,7 +719,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(7201n)
 		await price(2n * E)
 		await price(3n * E)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(started)
+		// The clock counts at most the full duration, so it can stand later than the first report but not below that duration.
+		const resumed = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })
+		expect(resumed).toBeGreaterThanOrEqual(started)
+		expect((await alice.getBlock()).timestamp - resumed).toBeGreaterThanOrEqual(7198n)
+		await getAnvilWindowEthereum().advanceTime(2n)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 1_000n * E)))
 		expect((await position(id)).rep).toBe((105n * E) / 2n)
 	})

@@ -675,7 +675,7 @@ describe('Statoblast: linear liquidation auction', () => {
 	test('a renewal preserves elapsed time and earlier partial takeover rewards', async () => {
 		const source = await prepare()
 		await f.deposit(2, 10n)
-		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [2n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
+		await writeContractAndWait(f.client(), async () => f.client().writeContract({ ...f.harness, functionName: 'setPrice', args: [3n * E, Number((await f.client().getBlock()).timestamp + 60n)] }))
 		const started = await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })
 		await f.getAnvilWindowEthereum().advanceTime(900n)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'isPriceValid' })).toBe(false)
@@ -685,7 +685,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(paid).toBe(105n * E - (await f.position(source)).rep)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
-		for (const price of [2n * E, (3n * E) / 2n, 2n * E]) {
+		for (const price of [3n * E, (5n * E) / 2n, 2n * E]) {
 			await f.price(price)
 			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n, 2n, started])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)

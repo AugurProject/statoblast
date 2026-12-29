@@ -52,19 +52,47 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(later - VESTING / 4n)
 	})
 
-	test('#2119 reports that expose no new shortage keep the clock running', async () => {
-		const { id, start } = await prepare(60n * E, 2n * E)
-		const deepened = await priceAt(5n * E, start + VESTING / 2n)
-		const clock = await started(id)
-		// A rise from 4 to 4.5 stays below the highest price of 5, so it must not become the new reference.
-		for (const [index, price] of [4n * E, (9n * E) / 2n, 5n * E, 2n * E, 5n * E].entries()) {
-			await priceAt(price, deepened + 600n * BigInt(index + 1))
-			expect(await started(id)).toBe(clock)
-		}
-		const again = await priceAt(E / 2n, deepened + 3_600n)
+	test('#2119 a large shortage that went away does not age while a small one remains', async () => {
+		// The spike to 5 leaves a shortage of 40 for a minute. For two hours after it only 10 remain.
+		const { id, start } = await prepare(60n * E, 5n * E)
+		const dip = await priceAt(2n * E, start + 60n)
+		expect(await started(id)).toBe(start)
+		const back = await priceAt(5n * E, dip + VESTING)
+		// The 10 that stayed count two hours. The 30 that returned count the minute they had before.
+		expect(await started(id)).toBe(back - (10n * VESTING + 30n * 60n) / 40n)
+	})
+
+	test('#2119 shortage that returns in steps resumes the age it had', async () => {
+		const { id, start } = await prepare(60n * E, 5n * E)
+		const dip = await priceAt(2n * E, start + 400n)
+		// 20 of the 30 that went away return at a price of 10 / 3, which backs 30.
+		const partial = await priceAt((10n * E) / 3n, dip + 1_200n)
+		const partialAge = (10n * 1_600n + 20n * 400n) / 30n
+		expect(partial - (await started(id))).toBeGreaterThanOrEqual(partialAge - 1n)
+		expect(partial - (await started(id))).toBeLessThanOrEqual(partialAge)
+		const full = await priceAt(5n * E, partial + 900n)
+		const fullAge = (30n * (partialAge + 900n) + 10n * 400n) / 40n
+		expect(full - (await started(id))).toBeGreaterThanOrEqual(fullAge - 2n)
+		expect(full - (await started(id))).toBeLessThanOrEqual(fullAge)
+	})
+
+	test('#2119 reports around one price cannot wear the clock down', async () => {
+		const { id, start } = await prepare(60n * E, 5n * E)
+		let last = await priceAt(5n * E, start + VESTING)
+		expect(await started(id)).toBe(start)
+		for (const price of [4n * E, 5n * E, 2n * E, (9n * E) / 2n, 3n * E, 5n * E]) last = await priceAt(price, last + 2n)
+		// The shortage has existed for the full duration, so at most rounding is lost.
+		expect(last - (await started(id))).toBeGreaterThanOrEqual(VESTING - 3n)
+	})
+
+	test('#2119 a covered pool ends the shortage and clears every age', async () => {
+		const { id, start } = await prepare(60n * E, 5n * E)
+		const covered = await priceAt(E / 2n, start + VESTING)
 		expect(await started(id)).toBe(0n)
-		const restarted = await priceAt(5n * E, again + 600n)
+		const restarted = await priceAt(2n * E, covered + 600n)
 		expect(await started(id)).toBe(restarted)
+		const deeper = await priceAt(5n * E, restarted + 1_200n)
+		expect(await started(id)).toBe(deeper - 300n)
 	})
 
 	test('#2119 returned demand is not counted as shortage that aged', async () => {

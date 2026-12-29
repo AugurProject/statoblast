@@ -154,7 +154,7 @@ export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
 export const liquidatingExit = 'You can exit during liquidation. You need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
 export const auctionInProgress =
-	'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. A price report that deepens the shortage lowers the time already counted. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
+	'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. A price report that raises the shortage lowers the time already counted. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
 
 export const smallWithdrawal = '< 0.0001 REP'
 export const currentBacking = 'Current backing'

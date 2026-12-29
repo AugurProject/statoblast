@@ -177,7 +177,8 @@ export function useSecurityPoolAggregate(
 						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
 							const before = selected.positions.find(position => position.liquidationStarted !== 0n)
 							const after = latest.positions.find(position => position.liquidationStarted !== 0n)
-							if (before?.id !== after?.id || before?.liquidationStarted !== after?.liquidationStarted) throw new Error(capitalCopy.liquidationChanged)
+							// A worse report can move the reward clock during the same liquidation, so only its start and end count here.
+							if (before?.id !== after?.id) throw new Error(capitalCopy.liquidationChanged)
 							const reason = capitalDepositReason(latest)
 							if (reason !== undefined) throw new Error(reason)
 							const amount = (action.includes('Health') ? healthDepositAttoRep : depositAttoRep) ?? 0n

@@ -547,7 +547,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
 	}
 
-	/// @notice The time from which the reward clock of an open liquidation counts, or zero. A report that deepens the shortage moves it later. For clients only.
+	/// @notice The time from which the reward clock of an open liquidation counts, or zero. A report that raises the shortage moves it later. For clients only.
 	function liquidationStarted(uint96 id) external view returns (uint48 started) {
 		(, , , , , , , , started) = commitmentIndex.liquidationTerms(id);
 	}

@@ -89,6 +89,8 @@ export type Model = {
 	shortageStart: number
 	/** When the shortage's reward clock began. A report that deepens the shortage moves it later. */
 	shortageSince: bigint
+	/** Average age of shortage that a higher price caused before and the latest price does not. */
+	pausedAge: bigint
 	/** Highest conservative price since the shortage started. */
 	shortagePeak: bigint
 	/** Conservative price of the last recorded report. */
@@ -133,6 +135,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	observations: [],
 	shortageStart: 0,
 	shortageSince: 0n,
+	pausedAge: 0n,
 	shortagePeak: 0n,
 	repair: 0n,
 	liq: 0n,
@@ -404,12 +407,15 @@ const observe = (m: Model) => {
 		m.shortageStart = m.observations.length
 		m.shortageSince = m.now
 		m.shortagePeak = m.repair
-	} else if (m.repair > m.shortagePeak) {
-		// Shortage that an earlier report exposed keeps its age, and the part this report adds has none.
-		const exposed = max(0n, m.demand - eligible(m, m.shortagePeak))
-		m.shortageSince = m.now - (min(m.now - m.shortageSince, 2n * HOUR) * exposed) / (m.demand - backed)
-		m.shortagePeak = m.repair
+		return
 	}
+	const shortageAt = (price: bigint) => max(0n, m.demand - eligible(m, price))
+	const [current, before, peak] = [m.demand - backed, shortageAt(previous), shortageAt(m.shortagePeak)]
+	const age = min(m.now - m.shortageSince, 2n * HOUR)
+	// Shortage that a lower price removes keeps its age until a higher price brings it back.
+	if (m.repair > previous) m.shortageSince = m.now - (before * age + (min(current, peak) - before) * m.pausedAge) / current
+	else if (m.repair < previous && peak > current) m.pausedAge = ((before - current) * age + (peak - before) * m.pausedAge) / (peak - current)
+	m.shortagePeak = max(m.shortagePeak, m.repair)
 }
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const p = findPosition(m, id)

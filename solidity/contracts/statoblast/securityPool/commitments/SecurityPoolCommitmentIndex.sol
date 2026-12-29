@@ -34,8 +34,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	bool private importsStarted;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
-	/// @dev When the shortage's reward clock began. A report that deepens the shortage moves it later, so it can lie after `shortageStart`.
+	/// @dev When the shortage's reward clock began. A report that raises the shortage moves it later, so it can lie after `shortageStart`.
 	uint48 private shortageSince;
+	/// @dev Average age in seconds, at most the full duration, of shortage that a higher price caused before and the latest price does not.
+	/// It carries no weight while the latest price is the highest of the shortage.
+	uint48 private pausedShortageAge;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	struct Observation {
@@ -54,7 +57,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint64 epoch => Observation) public observations;
 	/// @dev Conservative price of the latest observation, which decides how much commitment REP backs.
 	uint256 internal repairPrice;
-	/// @dev Highest conservative price since `shortageStart`. Only a report above it adds shortage that no earlier report exposed.
+	/// @dev Highest conservative price since `shortageStart`. A report above it adds shortage that no earlier report caused.
 	uint256 private shortagePeakPrice;
 	// Keyed by the observation that started the reward clock. A later breach or a restarted
 	// clock uses a later observation, so neither inherits past payments.
@@ -267,24 +270,32 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (backed >= demandRawCollateral) return;
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
-		if (epoch == 1 || healthyCommitment(previousPrice) >= demandRawCollateral) {
+		uint256 previouslyBacked = healthyCommitment(previousPrice);
+		if (epoch == 1 || previouslyBacked >= demandRawCollateral) {
 			shortageStart = epoch;
 			shortageSince = CheckedCast.toUint48(block.timestamp);
 			shortagePeakPrice = conservativePrice;
-		} else if (conservativePrice > shortagePeakPrice) {
-			_deepenShortage(conservativePrice, demandRawCollateral, demandRawCollateral - backed);
+		} else if (conservativePrice != previousPrice) {
+			_updateShortageAge(conservativePrice > previousPrice, demandRawCollateral, demandRawCollateral - backed, demandRawCollateral - previouslyBacked);
+			if (conservativePrice > shortagePeakPrice) shortagePeakPrice = conservativePrice;
 		}
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
 	}
 
-	/// @dev Vest only what earlier reports exposed. The new age is the average over the whole shortage, where the part
-	/// this report adds has age zero, so a small aged shortage cannot carry its age to a large new one (#2119).
-	/// Ages stop at the full duration, and both shortages use the current demand and backing. The result rounds towards a later start.
-	function _deepenShortage(uint256 conservativePrice, uint256 demandRawCollateral, uint256 shortage) private {
-		uint256 exposed = Math.min(shortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
+	/// @dev Shortage ages only while the latest price causes it, so a small aged shortage cannot carry its age to a large
+	/// one (#2119). A lower price pauses the age of the part it removes. A higher price brings that part back at its paused
+	/// age and adds the rest at age zero. The current and the paused part each keep one average, weighted by size.
+	/// Every shortage uses the current demand and backing. Ages stop at the full duration and round down.
+	function _updateShortageAge(bool rising, uint256 demandRawCollateral, uint256 shortage, uint256 previousShortage) private {
+		uint256 peakShortage = Math.max(previousShortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
 		uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
-		shortageSince = CheckedCast.toUint48(block.timestamp - Math.mulDiv(age, exposed, shortage));
-		shortagePeakPrice = conservativePrice;
+		uint256 remaining = Math.min(shortage, previousShortage);
+		if (rising) {
+			uint256 resumed = Math.min(shortage, peakShortage) - remaining;
+			shortageSince = CheckedCast.toUint48(block.timestamp - (remaining * age + resumed * pausedShortageAge) / shortage);
+		} else if (peakShortage > remaining) {
+			pausedShortageAge = CheckedCast.toUint48(((previousShortage - remaining) * age + (peakShortage - previousShortage) * pausedShortageAge) / (peakShortage - remaining));
+		}
 	}
 
 	/// @dev Two jumps of equal length merge into one, so every report stores a single jump and any search stays logarithmic.
@@ -461,7 +472,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return trigger > shortageStart ? trigger : shortageStart;
 	}
 
-	/// @dev When the reward clock of a liquidation began. A report that deepens the shortage moves it later but keeps the payment totals.
+	/// @dev When the reward clock of a liquidation began. A report that raises the shortage moves it later but keeps the payment totals.
 	function _clockStart(uint64 trigger) private view returns (uint48) {
 		uint48 triggered = observations[trigger].timestamp;
 		return triggered > shortageSince ? triggered : shortageSince;
