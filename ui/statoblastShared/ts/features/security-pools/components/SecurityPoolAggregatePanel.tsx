@@ -65,6 +65,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 	const gaugeMax = Math.max(200, target)
 	const liquidation = snapshot === undefined || snapshot.conservativePrice === 0n ? undefined : Number((snapshot.liquidationPrice * 10_000n) / snapshot.conservativePrice) / 100
 	const liquidationDuration = snapshot?.liquidationDuration === undefined ? undefined : formatDuration(snapshot.liquidationDuration)
+	const accruedOnly = snapshot?.owner !== undefined && snapshot.claimableEarnings === undefined
 	const reporterShare = String(Number(securityPoolReporterFeeBps) / 100)
 	const liquidationNotice = liquidation === undefined || liquidationDuration === undefined ? copy.liquidationHint(reporterShare, liquidationDuration) : copy.takeoverThresholdNotice(liquidation.toLocaleString('en-US', { maximumFractionDigits: 2 }), reporterShare, liquidationDuration)
 	const priceCurrent = snapshot?.priceValid === true && !priceDeadlineChecking
@@ -77,7 +78,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 		{ id: 'deposit', label: copy.deposit, value: rep(snapshot?.ownerPrincipalAttoRep) },
 		{ id: 'commitment', label: pageCopy.commitmentSection, value: collateral(snapshot?.ownerCommitmentRawCollateral) },
 		{ id: 'withdraw', label: copy.withdraw, value: rep(snapshot?.withdrawableAttoRep) },
-		{ id: 'earnings', label: copy.earnings, value: collateral(snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral) },
+		{ id: 'earnings', label: accruedOnly ? copy.accruedOnly : copy.earnings, value: collateral(snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral) },
 	]
 	let releaseLabel = copy.releaseReduction
 	if (model.serveReason === undefined && actions.lastFailedAction === 'serveSecurityPoolReduction') releaseLabel = copy.retryRelease
@@ -244,7 +245,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 						<SecurityPoolButton model={actions} action='serveSecurityPoolReduction' label={releaseLabel} pendingLabel={copy.serving} reason={model.serveReason} sharedReasonId={actions.busy === undefined ? waitingReasonId : undefined} onClick={model.serve} />
 					</div>
 				)}
-				{!queued && !reducing && <UserMessage tone='warning' detail={liquidationNotice} />}
+				{!queued && !reducing && <UserMessage tone='warning' detail={snapshot !== undefined && liquidationDuration === undefined ? `${copy.durationUnavailable} ${liquidationNotice}` : liquidationNotice} />}
 				{!reducing && (
 					<details>
 						<summary>{copy.howTargetWorks}</summary>
@@ -339,7 +340,7 @@ export function SecurityPoolAggregatePanel({ model, actions, priceDeadlineChecki
 			</SectionBlock>
 			<SectionBlock headingId={`${capitalId}-earnings`} title={copy.earnings} description={actionDescription(snapshot !== undefined ? copy.formatFeeVesting(formatDuration(snapshot.economics.purchaseFeePeriod), formatDuration(snapshot.economics.resolutionFeePeriod)) : copy.earningsHint)}>
 				<MetricGrid>
-					<MetricField label={copy.ethEarnings} loading={fieldsLoading}>
+					<MetricField label={accruedOnly ? copy.accruedOnly : copy.ethEarnings} loading={fieldsLoading}>
 						<CurrencyValue value={snapshot?.claimableEarnings?.feesRawCollateral ?? snapshot?.accruedFeesRawCollateral} suffix={snapshot?.collateral.symbol ?? collateralCopy.fallback} units={snapshot?.collateral.decimals ?? 0} />
 					</MetricField>
 				</MetricGrid>

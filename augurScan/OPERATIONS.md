@@ -2,6 +2,20 @@
 
 This guide covers a Compose deployment whose working directory is `augurScan/`. It shows how to configure the service, prove a backup can be restored, upgrade, inspect historical integrity, export deterministic evidence, and stop the service safely.
 
+## Roll out a schema change with a rollback window
+
+Keep the existing project running. A different schema marker requires a separate database even when the change only adds a table. Run the new checkout with the same genesis outcome, networks and RPC settings. Use a new Compose project name and an unused port for each release. For example, from the new checkout's `augurScan/` directory, use the bundled database with
+
+```bash
+POSTGRES_URL='' AUGURSCAN_PORT=3014 docker compose -p augurscan-green-v14 up -d --build
+curl --fail http://localhost:3014/health/ready
+curl --fail http://localhost:3014/health/indexers
+```
+
+The empty override selects the project-local database even if the environment file supplies an external URL. For external PostgreSQL, supply a fresh dedicated database URL instead. Never point either new process at the old database. Repeat the checks after startup and compare canonical height, hash and coverage for every network before routing traffic. Run `SELECT chain_id, start_block, indexed_block, indexed_hash FROM networks` in each database. Compare hashes at equal indexed heights and verify the replacement starts no later than the required history. Readiness alone does not establish catch-up.
+
+Switch the browser, API and live stream together using the release-specific host port. Keep the previous project indexing for the entire rollback window. To roll back, verify the previous project's head and route traffic back to its port. Reload clients and reconnect streams against that release. Keep both volumes until the new release is accepted. A missing run stop time indicates an unrecorded shutdown or a running process. Use indexer health and ownership heartbeats to determine liveness.
+
 ## Prepare the deployment
 
 Use archival-capable JSON-RPC providers that can return runtime bytecode, block headers, transactions, and receipts throughout the configured history boundary. Each RPC environment variable accepts an ordered comma-separated provider pool. augurScan verifies a provider's chain before using it and resumes failed work from its durable checkpoint.

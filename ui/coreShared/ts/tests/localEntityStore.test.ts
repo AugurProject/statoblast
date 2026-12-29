@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 
+import { simulateFullStorage } from './testUtils/domEnvironment.js'
 import { describe, expect, test } from 'bun:test'
 import { installDomTestLifecycle } from './testUtils/domTestLifecycle.js'
 import { buildLocalBrowseEntries, matchesLocalSearch, normalizeLocalSearchText } from '../lib/localEntityBrowse.js'
@@ -192,6 +193,19 @@ void describe('browser storage', () => {
 		beforeTest: () => {
 			resetLocalEntityStoreForTesting()
 		},
+	})
+
+	void test('reports a memory-only favorite and retries the same selection', () => {
+		const storage = window.localStorage
+		const restore = simulateFullStorage()
+		try {
+			expect(setEntityFavorite(scope, '0xaa', true)).toBe(false)
+			expect(readFavoriteEntries(scope)).toHaveLength(1)
+		} finally {
+			restore()
+		}
+		expect(setEntityFavorite(scope, '0xaa', true)).toBe(true)
+		expect(storage.getItem(getFavoritesStorageKey(scope))).toContain('0xaa')
 	})
 
 	void test('persists favorites per scope and notifies subscribers', () => {

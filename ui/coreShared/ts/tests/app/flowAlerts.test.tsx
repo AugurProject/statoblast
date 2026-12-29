@@ -28,7 +28,7 @@ test('alerts only deliver fixed codes to an explicitly configured same-origin co
 })
 
 test('the shared shell announces each recovery action once and permits dismissal', async () => {
-	const codes = ['transaction_tracking_persistence_failed', 'trade_settings_persistence_mismatch', 'confirmed_report_missing_deposit'] as const
+	const codes = ['transaction_tracking_persistence_failed', 'trade_settings_persistence_mismatch', 'confirmed_report_missing_deposit', 'favorites_unsaved'] as const
 	for (const code of codes) dismissFlowWarning(code)
 	const view = lifecycle.trackRendered(
 		await renderIntoDocument(
@@ -44,7 +44,7 @@ test('the shared shell announces each recovery action once and permits dismissal
 		})
 	}
 	const messages = () => [...view.container.querySelectorAll('[role="alert"]')]
-	expect(messages().map(message => message.textContent)).toEqual([expect.stringContaining('Check your wallet'), expect.stringContaining('slippage and expiry'), expect.stringContaining('Locate deposits')])
+	expect(messages().map(message => message.textContent)).toEqual([expect.stringContaining('Check your wallet'), expect.stringContaining('slippage and expiry'), expect.stringContaining('Locate deposits'), expect.stringContaining('favorites or labels')])
 	for (const message of messages()) await act(() => message.querySelector('button')?.click())
 	expect(messages()).toHaveLength(0)
 })

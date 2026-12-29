@@ -1,3 +1,4 @@
+import { watchlistIncomplete } from '../copy/watchlist.js'
 import { decodeEventLog, getAddress, parseAbiItem, toEventSelector, zeroAddress, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
 import { sameAddress } from '@zoltar/ui-core-shared/lib/address.js'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
@@ -88,7 +89,8 @@ export function reportingDepositStore(profile: NetworkProfile) {
 			// separate so a late import cannot erase a known original principal.
 			for (const deposit of deposits) {
 				const suffix = deposit.originalAttoRep === undefined ? 'partial' : 'full'
-				storage?.setItem(key + ':' + locatedDepositKey(deposit) + ':' + suffix, serializeStoredValue(deposit))
+				if (storage === undefined) throw new Error(watchlistIncomplete)
+				storage.setItem(key + ':' + locatedDepositKey(deposit) + ':' + suffix, serializeStoredValue(deposit))
 			}
 		},
 	}
