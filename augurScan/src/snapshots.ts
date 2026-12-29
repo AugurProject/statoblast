@@ -24,10 +24,7 @@ export type EntityStateSnapshot = {
 	readonly entityType: StateSnapshotTarget['entityType']
 	readonly entityIdentity: string
 	readonly sourceMethod: string
-	readonly readStatus: 'failed' | 'success'
-	readonly readResult?: Readonly<Record<string, unknown>>
-	readonly readFailureReason?: string
-}
+} & ({ readonly readStatus: 'success'; readonly readResult: Readonly<Record<string, unknown>>; readonly readFailureReason?: never } | { readonly readStatus: 'failed'; readonly readResult?: never; readonly readFailureReason: string })
 
 const snapshotAbi = (kind: SystemContractKind): Abi => {
 	const abi = abiForKind(kind)

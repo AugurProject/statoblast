@@ -568,6 +568,19 @@ describe('third-party settlement execution against OpenOracle', () => {
 		// A public transaction never expires by block count: an unconsumed nonce stays pending however far the head moves.
 		await node.anvilWindowEthereum.request({ method: 'anvil_mine', params: ['0x12c'] })
 		expect(await reconcilePendingSettlements([client], config, [pending(`0x${'ef'.repeat(32)}`, { nonce: futureNonce, submissionBlockNumber: '0' })], await client.getBlockNumber())).toEqual([])
+		const directory = await mkdtemp(join(tmpdir(), 'settlement-interruption-'))
+		try {
+			const stageConfig = stageConfiguration(node.rpcUrl, join(directory, 'positions.json'), REWARD)
+			const state = { blockTimestamp: undefined, operationLog: [] as OperationEntry[], paused: false, settlements: emptySettlementSnapshot() }
+			const journal = await createSettlementJournal(stageConfig, state)
+			const interrupted = pending(`0x${'ef'.repeat(32)}`, { nonce: futureNonce, submissionBlockNumber: '0' })
+			await journal.persist(interrupted)
+			for (let scan = 0; scan < 2; scan++) await recoverPendingSettlements({ blockNumber: await client.getBlockNumber(), config: stageConfig, journal, readClients: [client], state })
+			expect(journal.records[0]?.status).toBe('pending')
+			expect(state.operationLog.filter(entry => entry.message === 'Public settlement needs review')).toHaveLength(1)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
 		// A retirement verified at finality depth is final: nothing rechecks it.
 		expect(await reconcilePendingSettlements([client], config, [{ ...pending(confirmed.transactionHash), finalized: true, status: 'expired' }], head)).toEqual([])
 		// A private relay stops at the signed horizon: once that horizon has finalized without a receipt the attempt is dropped,

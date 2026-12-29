@@ -107,3 +107,5 @@ export const watchlistExported = 'Exported the watchlist and deposits located on
 export const watchlistImported = 'Watchlist imported.'
 export const importFailed = 'Could not import this watchlist.'
 export const formatWatchlistImportedWithSkipped = (skipped: number) => `Watchlist imported. Skipped ${skipped} ${skipped === 1 ? 'entry' : 'entries'}.`
+
+export const watchlistIncomplete = 'Some watchlist entries could not be saved. Keep your file, free up browser storage and import it again.'

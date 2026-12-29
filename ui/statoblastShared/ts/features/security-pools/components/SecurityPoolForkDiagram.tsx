@@ -1,3 +1,4 @@
+import { accruedOnly } from '../../../copy/securityPoolCapital.js'
 import { isDistribution } from '@zoltar/ui-zoltar-shared/protocol/helpers.js'
 import { formatDistribution, maxAnswer } from '@zoltar/zoltar-shared/questions/constantSum'
 import { useEffect, useState } from 'preact/hooks'
@@ -189,7 +190,7 @@ export function SecurityPoolForkDiagram({
 				</div>
 				<div className='statoblast-fork-diagram-stays'>
 					<small>{copy.stays}</small>
-					<strong>{copy.fees}</strong>
+					<strong>{hasPositionOwner && snapshot.claimableEarnings === undefined ? accruedOnly : copy.fees}</strong>
 					{hasPositionOwner && (
 						<div className='statoblast-fork-diagram-amounts'>
 							<CurrencyValue value={feesRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />

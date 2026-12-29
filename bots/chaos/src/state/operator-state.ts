@@ -481,7 +481,9 @@ export async function saveDurableState(path: string, state: PersistableDurableSt
 		const reference = snapshot.protocolIndex === undefined ? undefined : await persistProtocolIndexGeneration(resolvedPath, snapshot.protocolIndex, filesystem)
 		const contents = `${JSON.stringify({ ...snapshot.serializedState, protocolIndex: reference ?? null }, undefined, 2)}\n`
 		await persistDurableStateSnapshot(resolvedPath, chainId, contents, filesystem, { index: snapshot.protocolIndex, reference })
-		await pruneProtocolIndexGenerations(resolvedPath, reference, filesystem).catch(() => undefined)
+		await pruneProtocolIndexGenerations(resolvedPath, reference, filesystem).catch(error => {
+			console.warn('Saved chaos state but could not remove old protocol index generations. Cleanup will retry on the next save.', error)
+		})
 	})
 }
 

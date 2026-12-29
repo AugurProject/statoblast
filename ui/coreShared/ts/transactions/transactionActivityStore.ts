@@ -150,7 +150,7 @@ function syncStoredTransactionActivity() {
 	for (const previous of current.entries) {
 		if (previous.status !== 'pending') continue
 		const next = entries.find(entry => entry.hash === previous.hash)
-		if (next === undefined || next.status !== 'failed' || next.failureKind !== 'dropped') continue
+		if (next === undefined || (next.status !== 'expired' && (next.status !== 'failed' || next.failureKind !== 'dropped'))) continue
 		watchedHashes.delete(previous.hash)
 		announceTransactionTrackingStopped(previous.hash)
 	}
@@ -201,7 +201,24 @@ export function setTransactionActivityOwner(account: Address | undefined) {
 	const entries = expireStaleTransactionActivity(stored, Date.now())
 	transactionActivity.value = { chainId, entries, ownerKey, storageKey }
 	if (entries !== stored) persist(transactionActivity.value)
+	if (storageKey !== undefined) {
+		const watch = createActivityWatch()
+		for (const entry of entries) {
+			if (entry.status === 'expired' && entry.chainId === chainId) void checkExpiredReceipt(entry.hash, watch)
+		}
+	}
 	scheduleActivityExpiry()
+}
+
+async function checkExpiredReceipt(hash: Hash, watch: ReturnType<typeof createActivityWatch>) {
+	try {
+		const receipt = await createConnectedReadClient().getTransactionReceipt({ hash })
+		if (!watch.isCurrent() || receipt.transactionHash.toLowerCase() !== hash.toLowerCase()) return
+		update(entries => settleTransactionActivity(entries, hash, transactionReceiptOutcome(receipt.status), Date.now()))
+	} catch (error) {
+		// A missing receipt is an expected result for a dropped hash. Keep the outcome unknown.
+		if (watch.isCurrent() && (!(error instanceof Error) || error.name !== 'TransactionReceiptNotFoundError')) console.warn('Could not verify an expired transaction receipt.')
+	}
 }
 
 export function recordTransactionSubmitted({ hash, previousHash, scope, title }: { hash: Hash; previousHash?: Hash | undefined; scope: TransactionScope | undefined; title: string }) {
