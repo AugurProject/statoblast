@@ -22,12 +22,12 @@ test('target capacity reverses every rounding step and never quotes one extra un
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 9_999n)).toBeUndefined()
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 1n << 256n)).toBeUndefined()
 })
-test('partial reduction keeps a meaningful residual and requires one complete reduction unit', () => {
+test('partial reduction keeps at least the minimum and may be of any size', () => {
 	const snapshot = capitalSnapshot()
 	expect(capitalReductionReason(snapshot, 1n, 8n * unit)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, 0n)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, unit - 1n)).toContain('minimum')
-	expect(capitalReductionReason(snapshot, 1n, 10n * unit - 1n)).toContain('minimum')
+	expect(capitalReductionReason(snapshot, 1n, 10n * unit - 1n)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, 10n * unit)).toContain('smaller')
 })
 test('authorizations cannot cut obligations, bypass personal collateral or consume unfunded commitments', () => {
@@ -41,7 +41,7 @@ test('authorizations cannot cut obligations, bypass personal collateral or consu
 test('all owner principal backs authorization and a pending reduction locks the commitment', () => {
 	const snapshot = capitalSnapshot({ withdrawableAttoRep: 0n })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toBeUndefined()
-	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 2n })) }, 10n * unit)).toContain('locked until its reduction clears')
+	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true })) }, 10n * unit)).toContain('locked until its reduction clears')
 })
 
 test('growth beyond the accepted report needs a new price report', () => {
@@ -59,9 +59,9 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 	expect(capitalAuthorizationReason(snapshot, 11n * unit)).toBeUndefined()
 })
 
-test('a pending reduction can repeat only its saved target for an in-place removal of unbacked commitment', () => {
+test('a pending reduction can repeat only its saved target', () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
 	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
 })

@@ -26,7 +26,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 	const account = (client: WriteClient) => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'ownerAccount', args: [client.account.address] })
 	const position = (id: bigint) => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
 	const healthy = async () => (await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'totals' }))[2]
-	const currentBatch = () => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'currentBatch' })
+	const reductionOrder = (id: bigint) => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'reductionOrder', args: [id] })
 	const price = async (amount: bigint, duration = 100_000) => {
 		const now = (await alice.getBlock()).timestamp
 		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
@@ -76,7 +76,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await price(2n * E)
 		// The 50 ETH surplus cannot cover Bob’s 100 ETH exit.
 		await setCommitment(bob, 0n)
-		expect((await position(bobId)).batch).not.toBe(0n)
+		expect((await position(bobId)).queued).toBe(true)
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		const healthyBefore = await healthy()
 		expect(healthyBefore).toBe(250n * E)
@@ -84,7 +84,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 50n * E)
 		const reduced = await position(aliceId)
 		expect(reduced.commitment).toBe(50n * E)
-		expect(reduced.batch).toBe(0n)
+		expect(reduced.queued).toBe(false)
 		expect(reduced.rep).toBe(105n * E)
 		// Settlement neither adds backing nor gives Bob priority.
 		expect((await position(bobId)).commitment).toBe(100n * E)
@@ -104,11 +104,11 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 20n * E)
 		const account = await position(id)
 		expect(account.commitment).toBe(50n * E)
-		expect(account.batch).not.toBe(0n)
+		expect(account.queued).toBe(true)
 		expect(account.targetCommitment).toBe(20n * E)
 	})
 
-	test('without enough spare, a removal never leaves a partial queued reduction below the economic minimum', async () => {
+	test('without enough spare, a removal stops at the backed commitment and queues a small rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		await demand(150n * E)
@@ -116,13 +116,12 @@ describe('Statoblast: owner-set capital commitment', () => {
 		const target = 50n * E - MINIMUM / 2n
 		await setCommitment(alice, target)
 		const account = await position(id)
-		// Spare covers only the deficit, so the cut stops early and the queued rest is exactly the minimum.
-		expect(account.commitment).toBe(target + MINIMUM)
+		// Spare covers only the deficit, so the backed rest waits, however small.
+		expect(account.commitment).toBe(50n * E)
 		expect(account.targetCommitment).toBe(target)
-		await expect(setCommitment(carol, 100n * E - MINIMUM / 2n)).rejects.toThrow('Reduction below economic minimum')
 	})
 
-	test('a sub-minimum rest queues as a whole minimum even when spare covers it, and anyone can cut what is left because it is queued', async () => {
+	test('an owner’s reduction completes at once during liquidation when spare covers it, even below the backed commitment', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
 		// Spare is 60 ETH, more than the 50 ETH deficit plus the sub-minimum rest.
@@ -130,27 +129,21 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await price(2n * E)
 		const target = 50n * E - MINIMUM / 2n
 		await setCommitment(alice, target)
-		const account = await position(id)
-		// Cutting to the target would free REP that still backs 50 ETH, ahead of the queue.
-		expect(account.commitment).toBe(target + MINIMUM)
-		expect(account.targetCommitment).toBe(target)
-		expect(account.rep).toBe(105n * E)
-		// The shorter cut leaves half a minimum uncovered. Anyone can remove it for a queued position at a fresh price.
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [id] }))
-		expect(await position(id)).toMatchObject({ commitment: 50n * E, targetCommitment: target, rep: 105n * E })
+		// The cut stops at the backed commitment, and the queued rest then executes in the same transaction.
+		expect(await position(id)).toMatchObject({ commitment: target, targetCommitment: 0n, queued: false, rep: 105n * E })
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('a stale price queues the whole reduction without removing anything', async () => {
+	test('a stale price still allows the free cut and queues the backed rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
-		await demand(100n * E)
+		await demand(40n * E)
 		await price(2n * E, 100)
 		await getAnvilWindowEthereum().advanceTime(101n)
 		await setCommitment(alice, 20n * E)
 		const account = await position(id)
-		expect(account.commitment).toBe(100n * E)
+		expect(account.commitment).toBe(50n * E)
 		expect(account.targetCommitment).toBe(20n * E)
-		expect(account.batch).not.toBe(0n)
+		expect(account.queued).toBe(true)
 	})
 
 	test('a pending request is locked: repeating it keeps its place and any other value reverts', async () => {
@@ -159,24 +152,24 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 50n * E)
 		// The owner can recheck the request without changing its place or processing others.
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
-		const promoted = await currentBatch()
-		expect((await position(id)).batch).toBe(promoted)
+		const order = await reductionOrder(id)
+		expect((await position(id)).queued).toBe(true)
 		await setCommitment(alice, 50n * E)
-		expect((await position(id)).batch).toBe(promoted)
+		expect(await reductionOrder(id)).toBe(order)
 		for (const other of [0n, 40n * E, 60n * E, 100n * E, 120n * E]) await expect(setCommitment(alice, other)).rejects.toThrow('Reduction pending')
-		expect(await position(id)).toMatchObject({ batch: promoted, commitment: 100n * E, targetCommitment: 50n * E })
+		expect(await position(id)).toMatchObject({ queued: true, commitment: 100n * E, targetCommitment: 50n * E })
 	})
 
 	// Healthy capacity (carol's 100 ETH) stays below demand, so no queued reduction can execute and only the owner's own removal can act.
 	const queueUnderwaterRequest = async (target: bigint) => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await commit(carol, 420n * E, 100n * E)
-		await demand(150n * E)
-		await price(2n * E, 100)
-		await getAnvilWindowEthereum().advanceTime(101n)
+		// The shortage allows no free cut, so the whole reduction queues.
+		await demand(200n * E)
+		await price(2n * E)
 		await setCommitment(alice, target)
 		expect((await position(id)).commitment).toBe(100n * E)
-		await price(2n * E)
+		await demand(150n * E)
 		return id
 	}
 
@@ -185,19 +178,20 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, 50n * E)
 		const account = await position(id)
 		expect(account.commitment).toBe(50n * E)
-		expect(account.batch).toBe(0n)
+		expect(account.queued).toBe(false)
 		expect(account.targetCommitment).toBe(0n)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
 	})
 
-	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest queued in its batch', async () => {
+	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest in its place in the queue', async () => {
 		const id = await queueUnderwaterRequest(45n * E)
-		const batch = (await position(id)).batch
-		expect(batch).not.toBe(0n)
+		const order = await reductionOrder(id)
+		expect((await position(id)).queued).toBe(true)
 		await setCommitment(alice, 45n * E)
 		const account = await position(id)
 		expect(account.commitment).toBe(50n * E)
-		expect(account.batch).toBe(batch)
+		expect(account.queued).toBe(true)
+		expect(await reductionOrder(id)).toBe(order)
 		expect(account.targetCommitment).toBe(45n * E)
 	})
 
@@ -207,7 +201,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await price(2n * E)
 		// No spare exists, so nothing is removed and the whole exit waits without any health check.
 		await setCommitment(alice, 0n)
-		expect((await position(id)).batch).not.toBe(0n)
+		expect((await position(id)).queued).toBe(true)
 		expect((await position(id)).commitment).toBe(100n * E)
 	})
 })

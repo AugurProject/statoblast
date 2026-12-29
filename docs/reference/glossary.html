@@ -68,9 +68,9 @@
 					<dt id="vault">Vault</dt>
 					<dd>An owner’s capital account: its own REP principal, commitment and fee claims in the shared underwriter ledger. Claiming a winning repair-auction bid moves its lots into the bidder’s own vault and normally pledges the bidder’s free REP.</dd>
 					<dt id="underwriting-commitment">Underwriting commitment</dt>
-					<dd>An owner’s authorized amount of collateral obligations. The part backed at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a> earns a share of <a href="../explanation/fees.html#security-pool-fees">fees</a> even during liquidation. Losses from a distressed position stay with its owner.</dd>
+					<dd>An owner’s authorized amount of collateral obligations. It earns a share of <a href="../explanation/fees.html#security-pool-fees">fees</a> while its owner’s REP backs all of it, or while no vault in the pool is fully backed, at the <a href="../explanation/statoblast.html#rep-price-validity">last accepted conservative price</a>. Losses from a distressed position stay with its owner.</dd>
 					<dt id="commitment-reduction">Commitment reduction</dt>
-					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Queued requests are grouped into reduction batches: the current batch is closed to new requests, which join the next one. A position with a queued reduction can take over another only when both are in the same batch.</dd>
+					<dd>An owner’s request to lower their underwriting commitment to a target, or to zero for a full exit. A request that cannot complete immediately waits in a queue. Earlier requests keep priority over later ones. A position with a queued reduction cannot take over another.</dd>
 					<dt id="security-multiplier">Security multiplier</dt>
 					<dd>The security pool’s fixed protocol backing multiplier, expressed in basis points. Owners can select an additional personal health target; the two settings have different purposes.</dd>
 					<dt id="vault-health">Vault health</dt>
@@ -131,7 +131,7 @@
 					<dt id="target-vault">Target vault</dt>
 					<dd>The unhealthy vault whose underwriting commitment a liquidation reduces.</dd>
 					<dt id="receiver-vault">Receiver vault</dt>
-					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. It must remain healthy on its whole resulting commitment; the takeover reward remains pledged principal.</dd>
+					<dd>The vault that receives transferred commitment and a <a href="#takeover-reward">takeover reward</a> taken from the target vault’s pledged REP, supplies the remaining backing and earns future fees. After the takeover, its pledged REP must back its whole resulting commitment at its health target. The reward stays pledged.</dd>
 					<dt id="takeover-reward">Takeover reward</dt>
 					<dd>REP a receiver vault gains by taking over distressed commitment. It comes from the <a href="#target-vault">target vault</a>’s pledged REP. The <a href="../explanation/liquidations.html#capacity-and-health">two-hour auction</a> limits the reward by both the pledge and the current REP shortfall. Part of the maximum can go to the <a href="../explanation/liquidations.html#reporter-fee">report’s sponsor</a> instead.</dd>
 					<dt id="liquidation-penalty">Liquidation penalty</dt>
