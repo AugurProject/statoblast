@@ -47,7 +47,7 @@ test('discovers a fully prepared security pool with no admitted questions', asyn
 	const identity = topologyIdentity()
 	const { chainId: _chainId, ...deployments } = identity
 	const capital = await discoverSecurityPoolCapital({ client: fake.client, deployments, wallet: address(1), anchorBlockNumber: 10n }, [], 10n)
-	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth, uncollectedAttoRep: '7' })])
+	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth, uncollectedAttoRep: 7n.toString() })])
 })
 
 test('discovers universes without reading unused universe supply', async () => {
