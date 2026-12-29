@@ -92,6 +92,24 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await totals()).toEqual([39n, 39n])
 	})
 
+	test('#2119 a shortage starts aging at the first report, even when demand exceeds all commitment', async () => {
+		// A fork child can open like this, so no earlier price covers its demand.
+		await create(100n, 10n, 10n)
+		await create(300n, 30n, 100n)
+		const demand = 60n
+		const observeShortage = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationWithDemand', args: [price, demand] }))
+		await observeShortage(11n)
+		const start = (await client.getBlock()).timestamp
+		expect(await liquidationStarted(1n)).toBe(start)
+		await getAnvilWindowEthereum().advanceTime(600n)
+		// The second report leaves the other position short too.
+		await observeShortage(101n)
+		const now = (await client.getBlock()).timestamp
+		const [exposed, shortage] = [demand - (await eligible(11n)), demand - (await eligible(101n))]
+		expect(exposed).toBeLessThan(shortage)
+		expect(now - (await liquidationStarted(1n))).toBe(((now - start) * exposed) / shortage)
+	})
+
 	test('non-dividing fees round down on the left both before and after the tree is touched', async () => {
 		const left = await create(10n, 1n, 10n)
 		const right = await create(20n, 2n, 20n)

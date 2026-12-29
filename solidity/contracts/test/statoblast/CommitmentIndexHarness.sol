@@ -176,6 +176,9 @@ contract CommitmentIndexHarness {
 	function recordObservation(uint256 price) external {
 		index.recordObservation(price, price, 0, address(0), 0);
 	}
+	function recordObservationWithDemand(uint256 price, uint256 demand) external {
+		index.recordObservation(price, price, demand, address(0), 0);
+	}
 	function recordObservationTwice(uint256 first, uint256 second) external {
 		index.recordObservation(first, first, 0, address(0), 0);
 		index.recordObservation(second, second, 0, address(0), 0);

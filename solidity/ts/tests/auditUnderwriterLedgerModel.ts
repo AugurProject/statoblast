@@ -87,6 +87,10 @@ export type Model = {
 	observations: { time: bigint; liq: bigint; repair: bigint }[]
 	/** The report that last moved the pool from covered to short. */
 	shortageStart: number
+	/** When the shortage's reward clock began. A report that deepens the shortage moves it later. */
+	shortageSince: bigint
+	/** Highest conservative price since the shortage started. */
+	shortagePeak: bigint
 	/** Conservative price of the last recorded report. */
 	repair: bigint
 	liq: bigint
@@ -128,6 +132,8 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	cons: 0n,
 	observations: [],
 	shortageStart: 0,
+	shortageSince: 0n,
+	shortagePeak: 0n,
 	repair: 0n,
 	liq: 0n,
 	epoch: 0n,
@@ -228,9 +234,9 @@ export const validStarts = (m: Model, p: ModelPosition) => {
 export const startOf = (m: Model, p: ModelPosition) => validStarts(m, p)[0] ?? 0
 export const paidOn = (m: Model, p: ModelPosition, start: number) => p.paid[Math.max(start, m.shortageStart)] ?? 0n
 const clockStart = (m: Model, start: number) => {
-	const observation = m.observations[Math.max(start, m.shortageStart) - 1]
+	const observation = m.observations[start - 1]
 	if (observation === undefined) throw new Error('Model observation missing')
-	return observation.time
+	return max(observation.time, m.shortageSince)
 }
 export const started = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
@@ -392,7 +398,18 @@ const observe = (m: Model) => {
 	const previous = m.repair
 	m.repair = m.cons
 	// A covered interval cannot vest rewards for a subsequent pool shortfall.
-	if (eligible(m, m.repair) < m.demand && eligible(m, previous) >= m.demand) m.shortageStart = m.observations.length
+	const backed = eligible(m, m.repair)
+	if (backed >= m.demand) return
+	if (m.observations.length === 1 || eligible(m, previous) >= m.demand) {
+		m.shortageStart = m.observations.length
+		m.shortageSince = m.now
+		m.shortagePeak = m.repair
+	} else if (m.repair > m.shortagePeak) {
+		// Shortage that an earlier report exposed keeps its age, and the part this report adds has none.
+		const exposed = max(0n, m.demand - eligible(m, m.shortagePeak))
+		m.shortageSince = m.now - (min(m.now - m.shortageSince, 2n * HOUR) * exposed) / (m.demand - backed)
+		m.shortagePeak = m.repair
+	}
 }
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const p = findPosition(m, id)

@@ -34,6 +34,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	bool private importsStarted;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
+	/// @dev When the shortage's reward clock began. A report that deepens the shortage moves it later, so it can lie after `shortageStart`.
+	uint48 private shortageSince;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	struct Observation {
@@ -52,6 +54,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	mapping(uint64 epoch => Observation) public observations;
 	/// @dev Conservative price of the latest observation, which decides how much commitment REP backs.
 	uint256 internal repairPrice;
+	/// @dev Highest conservative price since `shortageStart`. Only a report above it adds shortage that no earlier report exposed.
+	uint256 private shortagePeakPrice;
 	// Keyed by the observation that started the reward clock. A later breach or a restarted
 	// clock uses a later observation, so neither inherits past payments.
 	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private rewardsPaid;
@@ -252,18 +256,35 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Price observations and liquidation auctions
 
-	/// @notice Record the price and the start of a new shortage. No spare is withheld
+	/// @notice Record the price and the start or growth of a shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
 	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
 		uint64 epoch = ++latestObservationEpoch;
 		_storeObservation(epoch, liquidationPrice, conservativePrice);
 		uint256 previousPrice = repairPrice;
 		repairPrice = conservativePrice;
+		uint256 backed = healthyCommitment(conservativePrice);
+		if (backed >= demandRawCollateral) return;
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
-		if (healthyCommitment(conservativePrice) >= demandRawCollateral) return;
-		if (healthyCommitment(previousPrice) >= demandRawCollateral) shortageStart = epoch;
+		if (epoch == 1 || healthyCommitment(previousPrice) >= demandRawCollateral) {
+			shortageStart = epoch;
+			shortageSince = CheckedCast.toUint48(block.timestamp);
+			shortagePeakPrice = conservativePrice;
+		} else if (conservativePrice > shortagePeakPrice) {
+			_deepenShortage(conservativePrice, demandRawCollateral, demandRawCollateral - backed);
+		}
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
+	}
+
+	/// @dev Vest only what earlier reports exposed. The new age is the average over the whole shortage, where the part
+	/// this report adds has age zero, so a small aged shortage cannot carry its age to a large new one (#2119).
+	/// Ages stop at the full duration, and both shortages use the current demand and backing. The result rounds towards a later start.
+	function _deepenShortage(uint256 conservativePrice, uint256 demandRawCollateral, uint256 shortage) private {
+		uint256 exposed = Math.min(shortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
+		uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
+		shortageSince = CheckedCast.toUint48(block.timestamp - Math.mulDiv(age, exposed, shortage));
+		shortagePeakPrice = conservativePrice;
 	}
 
 	/// @dev Two jumps of equal length merge into one, so every report stores a single jump and any search stays logarithmic.
@@ -400,7 +421,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch, uint48 started) {
 		RepairSource memory source = repairSource(id, _findLiquidationEpoch(id));
 		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0, 0);
-		return (observations[source.epoch].liquidationPrice, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, observations[_clockEpoch(source.epoch)].timestamp);
+		return (observations[source.epoch].liquidationPrice, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes. An invalid `named` start returns no epoch.
@@ -418,7 +439,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.supported = supported * lots;
 		source.spare = _allowance(Math.saturatingSub(leaf.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
-		source.elapsed = block.timestamp - observations[clockEpoch].timestamp;
+		source.elapsed = block.timestamp - _clockStart(source.epoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
 		ReporterBudget storage budget = reporterBudgets[clockEpoch];
 		source.reporter = budget.reporter;
@@ -435,9 +456,15 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return lots * Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
 	}
 
-	/// @dev A new pool shortage restarts the reward clock of every liquidation already open.
+	/// @dev A new pool shortage restarts the reward clock and the payment totals of every liquidation already open.
 	function _clockEpoch(uint64 trigger) private view returns (uint64) {
 		return trigger > shortageStart ? trigger : shortageStart;
+	}
+
+	/// @dev When the reward clock of a liquidation began. A report that deepens the shortage moves it later but keeps the payment totals.
+	function _clockStart(uint64 trigger) private view returns (uint48) {
+		uint48 triggered = observations[trigger].timestamp;
+		return triggered > shortageSince ? triggered : shortageSince;
 	}
 
 	function _resolve(Position storage position) internal {

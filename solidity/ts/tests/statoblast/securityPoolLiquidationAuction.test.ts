@@ -685,7 +685,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(paid).toBe(105n * E - (await f.position(source)).rep)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
-		for (const price of [2n * E, 3n * E, 2n * E]) {
+		for (const price of [2n * E, (3n * E) / 2n, 2n * E]) {
 			await f.price(price)
 			expect([...(await f.client().readContract({ ...f.commitments, functionName: 'liquidationTerms', args: [source] }))]).toEqual([2n * E, price, 0n, (await f.client().getBlock()).timestamp - started, paid, zeroAddress, 0n, 2n, started])
 			expect(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [source] })).toBe(started)

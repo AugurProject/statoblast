@@ -194,8 +194,12 @@ describe('Statoblast: reporter fee', () => {
 			return total
 		}
 		const deposited = await principal()
-		const ledgerStart = async (id: bigint) => BigInt(await f.client().readContract({ ...f.capital, functionName: 'liquidationStarted', args: [id] }))
-		const budgets = new Map([[await ledgerStart(ids[0] ?? 0n), 2n * E]])
+		const latestReport = () => f.client().readContract({ ...f.commitments, functionName: 'latestObservationEpoch' })
+		const isShortAt = async (price: bigint) => (await f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [price] })) < 200n * E
+		// The report that started the shortage. It or a position's own later start keys the limits, even if a deeper report moves the clock.
+		let shortageReport = await latestReport()
+		let lastPrice = 2n * E
+		const budgets = new Map([[shortageReport, 2n * E]])
 		const reportFees = new Map<bigint, bigint>()
 		const clockFees = new Map<string, bigint>()
 		let fills = 0
@@ -206,15 +210,19 @@ describe('Statoblast: reporter fee', () => {
 				const budget = pick(4n) * E
 				await reportedBy(owners[Number(pick(4n))] ?? REPORTER, budget)
 				// A price of 1 ends the shortage, and any other price starts one or continues it.
-				await f.price((1n + pick(4n)) * E)
-				budgets.set((await f.client().getBlock()).timestamp, budget)
+				const nextPrice = (1n + pick(4n)) * E
+				await f.price(nextPrice)
+				const report = await latestReport()
+				budgets.set(report, budget)
+				if ((await isShortAt(nextPrice)) && !(await isShortAt(lastPrice))) shortageReport = report
+				lastPrice = nextPrice
 				continue
 			}
 			const id = ids[Number(pick(2n))] ?? 0n
-			const start = await ledgerStart(id)
 			const source = await f.position(id)
-			if (start === 0n || source.commitment === 0n) continue
 			const before = await terms(id)
+			if (before[7] === 0n || source.commitment === 0n) continue
+			const start = before[7] > shortageReport ? before[7] : shortageReport
 			const startingPledge = source.rep + before[4]
 			const receiver = pick(3n) === 0n ? REPORTER : KEEPER
 			const commitment = pick(3n) === 0n ? source.commitment : 1n * E + pick(source.commitment)

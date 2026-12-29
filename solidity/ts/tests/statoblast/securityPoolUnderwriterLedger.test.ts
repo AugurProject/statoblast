@@ -524,7 +524,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(2n * E)
 		await expect(authorize(alice, 100n * E)).rejects.toThrow('Chosen health target unmet')
 		await getAnvilWindowEthereum().advanceTime(3601n)
-		await price(3n * E)
+		await price(2n * E)
 		const nextStart = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })
 		expect(nextStart).toBe(previousStart)
 		const takeover = async () => writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 1_000n * E)))
@@ -557,7 +557,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(enlarged.commitment + repaired.commitment).toBe(200n * E)
 	})
 
-	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and renewal', async () => {
+	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and a deeper report', async () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPriceError', args: [500_000n] }))
 		await price(E)
 		await deposit(alice, 130n * E)
@@ -587,17 +587,20 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(600n)
 		expect(await clockStart()).toBe(started)
 		await price(2n * E)
-		expect(await clockStart()).toBe(started)
+		// The deeper shortage moves the clock later without ending the auction.
+		const moved = await clockStart()
+		expect(moved).toBeGreaterThan(started)
+		expect(moved).toBeLessThan((await alice.getBlock()).timestamp)
 		expect(await paidSoFar()).toBe(paid)
 		const [renewedTrigger, renewedPrice] = await terms()
 		expect(renewedTrigger).toBe(liquidation)
 		expect(renewedPrice).toBeGreaterThan(conservative)
 		await deposit(alice, E)
-		expect(await clockStart()).toBe(started)
+		expect(await clockStart()).toBe(moved)
 		expect(await paidSoFar()).toBe(paid)
 	})
 
-	test('an adverse renewal updates the repair price and preserves the trigger and elapsed time', async () => {
+	test('an adverse renewal updates the repair price, keeps the trigger and ages only the earlier shortage', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
@@ -610,12 +613,18 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'isPriceValid' })).toBe(false)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(previousStart)
 		await price(3n * E)
-		// The observation timestamp changes but the reward clock keeps running.
-		expect((await liquidationProgress(alice, index, id)).elapsed).toBe((await alice.getBlock()).timestamp - previousStart)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(previousStart)
+		// The added shortage starts at age zero, so the age is averaged over the whole shortage.
+		const observedAt = (await alice.getBlock()).timestamp
+		const shortageAt = async (repairPrice: bigint) => 100n * E - (await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [repairPrice] }))
+		const expectedElapsed = ((observedAt - previousStart) * (await shortageAt(2n * E))) / (await shortageAt(3n * E))
+		const nextStart = observedAt - expectedElapsed
+		expect(expectedElapsed).toBeGreaterThan(0n)
+		expect(expectedElapsed).toBeLessThan(observedAt - previousStart)
+		expect((await liquidationProgress(alice, index, id)).elapsed).toBe(expectedElapsed)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(nextStart)
 		// The deposit backs the position at 2 REP but not at 3, so the first report still marks the start.
 		await deposit(alice, 105n * E)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(previousStart)
+		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(nextStart)
 		expect((await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'liquidationTerms', args: [id] })).slice(0, 2)).toEqual([2n * E, 3n * E])
 	})
 
@@ -705,11 +714,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(keeper, 1_000n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
-		await price(2n * E)
+		await price(3n * E)
 		const started = await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		await price(3n * E)
 		await price(2n * E)
+		await price(3n * E)
 		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(started)
 		await writeContractAndWait(keeper, async () => keeper.sendTransaction(await takeoverRequest(keeper, ledger, id, 50n * E, 0n, 1_000n * E)))
 		expect((await position(id)).rep).toBe((105n * E) / 2n)
