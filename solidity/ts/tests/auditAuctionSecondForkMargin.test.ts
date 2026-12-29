@@ -11,7 +11,7 @@ import { BRANCH_GAS, createE2E, NO, YES } from './auditE2EHarness'
 import { backedAsk } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
-type Case = { absent: bigint; fallBps: bigint; net: number; holdersPaid: number }
+type Case = { absent: bigint; fallBps: bigint; net: number; trueChoice: number; holdersPaid: number }
 const inEth = (value: bigint) => Number(value / 10n ** 12n) / 1e6
 
 /** An ask that a bidder needs to keep 10% of the REP's value when one REP is worth one ETH. */
@@ -25,7 +25,8 @@ const MARKET_ASK = (unit * 10n) / 9n
  * branch forks on that question before any price report could liquidate the buyer, and it chooses No. It gives up little
  * REP and takes collateral with it. Nobody bids in the second repair auction.
  *
- * `net` is the buyer's wealth change in the second fork, with REP at the price after the fall. The cost of causing the fork
+ * `net` is the buyer's wealth change in the second fork, with REP at the price after the fall. `trueChoice` is that change if
+ * it chooses Yes instead: it keeps its REP and shares the REP of owners who chose no branch. The cost of causing the fork
  * and of buying the shares is not deducted. If a change moves a result, update
  * docs/explanation/collateral-repair-auctions.html with it.
  */
@@ -33,7 +34,7 @@ const suite = (multiplierBps: bigint, cases: readonly Case[]) =>
 	describe(`known risk: a thinly backed auction winner chooses falsely in the next fork, at ${Number(multiplierBps) / 10_000}x`, () => {
 		const fixture = useSecurityPoolFixture({ annualFeeBps: 0n }, multiplierBps)
 		const e2e = createE2E(fixture)
-		test.each(cases)('$absent absent, $fallBps bps fall after the first auction', async ({ absent, fallBps, net: expectedNet, holdersPaid }) => {
+		test.each(cases)('$absent absent, $fallBps bps fall after the first auction', async ({ absent, fallBps, ...expected }) => {
 			const genesis = fixture.base.genesisUniverse
 			const q2 = fixture.secondQuestionId
 			const [owner, holder] = [fixture.owner(), fixture.other()]
@@ -85,10 +86,16 @@ const suite = (multiplierBps: bigint, cases: readonly Case[]) =>
 			await writeContractAndWait(holder, () => holder.writeContract({ ...e2e.shares(q2), functionName: 'safeTransferFrom', args: [holder.account.address, buyer.account.address, getShareId(first.child, NO), falseShares, '0x'] }))
 			const pledged = (await readOwnerCollateral(owner, first.ledger, buyer.account.address)).principal
 			const cashBefore = await e2e.cash(buyer.account.address)
+			const repValue = (attoRep: bigint) => inEth((attoRep * (10_000n - fallBps)) / 10_000n)
 
 			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 365n * DAY + 1n)
 			const secondFork = await e2e.forkOn(forker, first.child, q2)
 			await e2e.choose(owner, first.child, YES)
+			const beforeChoice = await fixture.base.mockWindow.anvilSnapshot()
+			await e2e.choose(buyer, first.child, YES)
+			const honest = await buyAll(first.child, secondFork, undefined)
+			const trueChoice = repValue(await owner.readContract({ abi: ledgerArtifact.abi, address: honest.ledger, functionName: 'leftoverRepOf', args: [buyer.account.address] }))
+			await fixture.base.mockWindow.anvilRevert(beforeChoice)
 			await e2e.choose(buyer, first.child, NO)
 			const second = await buyAll(first.child, secondFork, undefined)
 			const no = await e2e.startAndActivateBranch(first.child, NO)
@@ -97,21 +104,21 @@ const suite = (multiplierBps: bigint, cases: readonly Case[]) =>
 			await e2e.redeemShares(buyer, (await e2e.materialize(pool, no)).pool)
 			await e2e.migrateShares(holder, first.child, YES, [YES], q2)
 			const paid = (await e2e.redeemShares(holder, (await e2e.materialize(pool, second.child)).pool)).cash
-			const net = inEth((await e2e.cash(buyer.account.address)) - cashBefore) - inEth((pledged * (10_000n - fallBps)) / 10_000n)
-			expect({ net: net.toFixed(1), holdersPaid: inEth(paid).toFixed(1) }).toEqual({ net: expectedNet.toFixed(1), holdersPaid: holdersPaid.toFixed(1) })
+			const net = inEth((await e2e.cash(buyer.account.address)) - cashBefore) - repValue(pledged)
+			expect({ net: net.toFixed(1), trueChoice: trueChoice.toFixed(1), holdersPaid: inEth(paid).toFixed(1) }).toEqual({ net: expected.net.toFixed(1), trueChoice: expected.trueChoice.toFixed(1), holdersPaid: expected.holdersPaid.toFixed(1) })
 		})
 	})
 
 suite(20_000n, [
-	{ absent: 0n, fallBps: 0n, net: -62.5, holdersPaid: 595.2 },
-	{ absent: 0n, fallBps: 2_000n, net: -9.3, holdersPaid: 595.2 },
-	{ absent: 0n, fallBps: 4_000n, net: 44, holdersPaid: 595.2 },
-	{ absent: 300n, fallBps: 0n, net: 21.3, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 2_000n, net: 74.6, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 4_000n, net: 127.8, holdersPaid: 480 },
+	{ absent: 0n, fallBps: 0n, net: -62.5, trueChoice: 0, holdersPaid: 595.2 },
+	{ absent: 0n, fallBps: 2_000n, net: -9.3, trueChoice: 0, holdersPaid: 595.2 },
+	{ absent: 0n, fallBps: 4_000n, net: 44, trueChoice: 0, holdersPaid: 595.2 },
+	{ absent: 300n, fallBps: 0n, net: 21.3, trueChoice: 159.4, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 2_000n, net: 74.6, trueChoice: 127.5, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 4_000n, net: 127.8, trueChoice: 95.6, holdersPaid: 480 },
 ])
 suite(13_000n, [
-	{ absent: 300n, fallBps: 0n, net: -62.5, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 2_000n, net: -9.3, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 4_000n, net: 44, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 0n, net: -62.5, trueChoice: 140.4, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 2_000n, net: -9.3, trueChoice: 112.3, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 4_000n, net: 44, trueChoice: 84.2, holdersPaid: 340.1 },
 ])
