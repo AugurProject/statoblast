@@ -188,6 +188,12 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		get(target, property) {
 			if (property === 'multicall')
 				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean; timestampOverride?: bigint }) => {
+					// Reserving final questions after a checkpoint. `maturedDemand` gives the demand that leaves at a block.
+					if (parameters.contracts.some(call => call.functionName === 'tryExecuteReduction')) {
+						const matured = values['maturedDemand']
+						const stored = 10n ** 30n
+						return [undefined, stored, undefined, stored - (typeof matured === 'function' ? matured(parameters.blockNumber) : 0n)]
+					}
 					if (parameters.allowFailure || parameters.blockNumber !== snapshot.blockNumber) throw new Error('Expected pinned required multicall')
 					let checkpointed = false
 					return parameters.contracts.map(call => {

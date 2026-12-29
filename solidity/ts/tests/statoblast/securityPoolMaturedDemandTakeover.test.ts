@@ -134,6 +134,57 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
 		})
 
+	// The price is accepted before the first question is final, so its claims are still demand at that observation.
+	for (const path of ['takeover', 'batch takeover', 'free cut', 'lower commitment'] as const)
+		test(`#2116 a ${path} does not count a question that resolved after the adverse price`, async () => {
+			const universe = fixture.base.genesisUniverse
+			const [admin, victim, keeper, reporter] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3)]
+			for (const to of [victim, keeper]) await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 1_000n * unit] }))
+			await fixture.prepare(2_000n * unit, 100n * unit)
+			const capital = capitalAt(fixture.underwriterLedger)
+			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] })
+			await fixture.deposit(pledged, victim)
+			await fixture.authorize(100n * unit, victim)
+			await fixture.deposit(1_000n * unit, keeper)
+			await fixture.mint(100n * unit, fixture.base.questionId)
+			await fixture.mint(48n * unit, fixture.secondQuestionId)
+			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+			await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+			await fixture.refreshPrice(fixture.secondQuestionId, 8n * unit)
+			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+			const backing = async () => {
+				const index = await admin.readContract({ ...capital, functionName: 'commitmentIndex' })
+				return await admin.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [await admin.readContract({ ...capital, functionName: 'conservativePrice' })] })
+			}
+			// The pool is short when the price lands, and the question is final and the reward vested 60 days later.
+			expect(await demand()).toBeGreaterThan(await backing())
+			await fixture.base.mockWindow.advanceTime(60n * DAY)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			const before = await principalOf(capital, victim)
+			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const terms = bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))
+			const request = { commitment: before.commitment, minimumReward: 0n, maximumOwnAttoRep: 1_000n * unit, bounds: terms }
+			if (path === 'takeover' || path === 'batch takeover') {
+				const takeover = () =>
+					path === 'takeover'
+						? keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, request.commitment, request.minimumReward, request.maximumOwnAttoRep, terms] })
+						: keeper.writeContract({ ...capital, functionName: 'takeOverBatch', args: [[{ positionId: before.positionId, request }]] })
+				await expect(writeContractAndWait(keeper, takeover)).rejects.toThrow('Backing already covers demand')
+				expect(await principalOf(capital, victim)).toEqual(before)
+			} else {
+				if (path === 'free cut') await cutOwn(capital, victim, before.positionId)
+				else await writeContractAndWait(victim, () => victim.writeContract({ ...capital, functionName: 'setCommitment', args: [25n * unit] }))
+				// The pledge backs a quarter of the commitment at this price, up to price rounding, and the owner keeps all of it.
+				const after = await principalOf(capital, victim)
+				expect(after).toEqual({ ...before, commitment: after.commitment })
+				expect(after.commitment - 25n * unit).toBeGreaterThanOrEqual(0n)
+				expect(after.commitment - 25n * unit).toBeLessThan(100n)
+				expect(await demand()).toBeLessThan(await backing())
+				expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
+			}
+		})
+
 	// The fork question is final from activation, so its inherited claims are the matured demand.
 	for (const funded of [true, false])
 		for (const path of ['position', 'auction bid', 'reported position', 'reported auction bid'] as const)
