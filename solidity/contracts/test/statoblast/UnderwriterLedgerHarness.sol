@@ -207,7 +207,8 @@ contract UnderwriterLedgerHarness {
 		ledger.importChoice(owner, position, target);
 	}
 	function finishImport(uint256 demand) external {
-		ledger.finishForkImport(demand, 0, 0);
+		// These imports leave no REP over. The owners still have a weight in it, so the total weight cannot be zero.
+		ledger.finishForkImport(demand, 0, 1);
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.
