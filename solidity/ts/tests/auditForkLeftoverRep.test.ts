@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
+import {
+	ReputationToken_ReputationToken as tokenArtifact,
+	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
+	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
+} from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
+import { MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
@@ -108,20 +113,39 @@ describe('audit: leftover REP of a fork goes to the owners who chose the branch'
 	})
 
 	test('a branch that is short of nothing shares the REP of absent owners without an auction', async () => {
-		const { child, supply, ledger, auction } = await forkInto([{ pledged: 1_500n * unit, commitment: 700n * unit, choice: YES }, { pledged: 700n * unit, commitment: 300n * unit }], 700n * unit)
+		const { child, supply, ledger, auction } = await forkInto(
+			[
+				{ pledged: 1_500n * unit, commitment: 700n * unit, choice: YES },
+				{ pledged: 700n * unit, commitment: 300n * unit },
+			],
+			700n * unit,
+		)
 		expect(auction).toBe(zeroAddress)
 		expect(await e2e.supply(child)).toBe(supply)
 		expect(await shareOf(ledger, e2e.account(0))).toBe(700n * unit)
 	})
 
 	test('a branch without claims shares it as well', async () => {
-		const { ledger, auction } = await forkInto([{ pledged: 1_500n * unit, commitment: 700n * unit, choice: YES }, { pledged: 700n * unit, commitment: 300n * unit, choice: NO }], 0n)
+		const { ledger, auction } = await forkInto(
+			[
+				{ pledged: 1_500n * unit, commitment: 700n * unit, choice: YES },
+				{ pledged: 700n * unit, commitment: 300n * unit, choice: NO },
+			],
+			0n,
+		)
 		expect(auction).toBe(zeroAddress)
 		expect(await shareOf(ledger, e2e.account(0))).toBe(700n * unit)
 	})
 
 	test('a branch that nobody chose burns what its auction does not sell', async () => {
-		const { child, supply, ledger, soldRep } = await forkInto([{ pledged: 1_500n * unit, commitment: 700n * unit, choice: NO }, { pledged: 700n * unit, commitment: 300n * unit }], 799n * unit, 'half')
+		const { child, supply, ledger, soldRep } = await forkInto(
+			[
+				{ pledged: 1_500n * unit, commitment: 700n * unit, choice: NO },
+				{ pledged: 700n * unit, commitment: 300n * unit },
+			],
+			799n * unit,
+			'half',
+		)
 		expect(soldRep).toBeGreaterThan(0n)
 		expect(supply - (await e2e.supply(child))).toBe(2_200n * unit - soldRep)
 		expect(await e2e.rep(child, ledger.address)).toBe(soldRep)
@@ -129,7 +153,13 @@ describe('audit: leftover REP of a fork goes to the owners who chose the branch'
 
 	// Intended: choosing in time is what earns this REP, however small the owner is.
 	test('a small owner who alone chose the branch receives all of it', async () => {
-		const { owner, ledger } = await forkInto([{ pledged: 3n * unit, commitment: unit, choice: YES }, { pledged: 2_200n * unit, commitment: 999n * unit }], 799n * unit)
+		const { owner, ledger } = await forkInto(
+			[
+				{ pledged: 3n * unit, commitment: unit, choice: YES },
+				{ pledged: 2_200n * unit, commitment: 999n * unit },
+			],
+			799n * unit,
+		)
 		expect((await readOwnerCollateral(owner, ledger.address, e2e.account(0).account.address)).principal).toBe(2_203n * unit)
 	})
 

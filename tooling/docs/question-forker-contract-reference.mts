@@ -15,7 +15,7 @@ export const questionForkerContractReference: ContractReference = {
 			title: 'Branch activation',
 			paragraphs: [
 				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
-				'`startBranch` migrates pledged REP once per branch. Unchosen backing supplies the [repair auction](#repair-auctions). If there are no live claims or no shortfall, branch start burns that inventory instead. `activateBranch` can also trigger the start.',
+				'`startBranch` migrates pledged REP once per branch. If the branch is short of collateral, it also opens the [repair auction](#repair-auctions) for the REP of owners who did not choose the branch. `activateBranch` can also trigger the start.',
 				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. No step before activation reads a price, and the branch accepts its [first price report](./open-oracle.html#security-pool-preparation-reports) only afterward. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral.',
 			],
 		},
@@ -23,7 +23,7 @@ export const questionForkerContractReference: ContractReference = {
 			title: 'Repair auctions',
 			paragraphs: [
 				'The coordinator creates one [SecurityPoolRepairAuction](solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol) per eligible branch when the branch starts. Bidding is open from that call until `closesAt()`, one week after choices close. No price is read at any point.',
-				'Let K be the attoREP pledged by owners who chose another branch, A the attoREP pledged by owners who chose none, U the absent commitment, and L the claims for which no branch received collateral. The sale `inventoryAttoRep()` is `⌊K × 9,000 / 10,000⌋ + ⌊A × min(U, L) / U⌋`. `FORFEIT_BURN_BPS` is the burned tenth. Branch start burns the rest of the unchosen REP, and all of it if the sale is below one step of the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
+				'The sale `inventoryAttoRep()` is all REP pledged by owners who did not choose the branch. No auction opens if the branch has no shortfall, or if that REP is below one step of the REP grid `M / gcd(M, 10000)`, where M is the security multiplier in basis points.',
 				'For shortfall S, minimum commitment C, inventory I and REP grid g, the auction first takes `N = max(1, min(⌊S / C⌋, ⌊I / 100g⌋))`. `lotRawCollateral` is `max(C, ⌈S / N⌉)` and `targetLots` is S divided by that lot, rounded up. `maximumBidAttoRepPerLot` is `I / targetLots` rounded down to the grid. `minimumBidAttoRepPerLot` is the REP that `minimumRepPerCollateral()` gives for one lot, rounded up to the grid and capped at the maximum. `minimumRepPerCollateral()` is all unchosen pledged REP times 10¹⁸, divided by all unchosen commitment.',
 				'The bidder approves the auction for collateral. `submitBid(lots, minimumAttoRepPerLot, maximumCash, deadline)` caps the payment and time. The limit must be a multiple of the grid between the auction’s minimum and maximum. A native fork of the child does not cancel the sale. [I-AUCTION-PRICE-INDEPENDENCE](./invariants.html#i-auction-price-independence) states what the auction may not read.',
 			],
@@ -31,8 +31,8 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			title: 'Clearing and refunds',
 			paragraphs: [
-				'The auction ranks lower limits first and breaks ties by submission order. For target T and book demand D in lots, `F = min(T, D)` lots win. Each receives q attoREP, the limit of the last winning lot, so q is the highest winning limit. At most one bid fills partially. The coordinator credits sold REP and burns the rest. The auction forwards at most the shortfall and burns excess collateral from lot rounding. If the token refuses that burn, the surplus stays in the auction and nobody can withdraw it.',
-				'`bids(bidId)` uses IDs 1 through `bidCount()`. `previewSettlement()` projects the result from current bids until finalization, then returns the recorded outcome. `maximumAdmissibleBidAttoRepPerLot()` returns zero if no new bid can qualify.',
+				'The auction ranks lower limits first and breaks ties by submission order. For target T and book demand D in lots, `F = min(T, D)` lots win. Each receives q attoREP, the limit of the last winning lot, so q is the highest winning limit. At most one bid fills partially. At activation the coordinator transfers the sold REP and the [leftover REP](./glossary.html#leftover-rep) to the child’s [underwriter ledger](./contracts/securitypoolfactory.html#provider-capital). It burns the leftover only if nobody chose the branch. The auction forwards at most the shortfall and burns excess collateral from lot rounding. If the token refuses that burn, the surplus stays in the auction and nobody can withdraw it.',
+				'`bids(bidId)` uses IDs 1 through `bidCount()`. `previewSettlement()` projects the result from current bids until finalization, then returns the recorded outcome. Its `unsoldAttoRep` is the inventory that no bid buys. `maximumAdmissibleBidAttoRepPerLot()` returns zero if no new bid can qualify.',
 				'A bid is permanently excluded once the bids ranked ahead of it cover `targetLots`. The auction rejects such new bids. For an existing excluded bid, `earlyRefundRawCollateral` quotes the full refund. Only the bidder can call `refundBid(bidId, recipient)` to recover unused collateral once, either before finalization for an excluded bid or afterward for unfilled lots.',
 			],
 		},

@@ -51,10 +51,12 @@ const ledgerOutputs: Outputs = {
 	zoltar: [zoltar],
 	getForkTime: [0n],
 	totals: [900n, 40n, 30n],
+	leftoverRep: [60n, 600n, 25n],
+	leftoverRepOf: [0n],
 	demandRawCollateral: [25n],
 	totalFreeAttoRep: [5n],
 	forkController: [controller],
-	forks: [0n, 0n, 0n, 0n, 0n, 0n, false, false],
+	forks: [0n, 0n, 0n, 0n, 0n, false, false],
 	lastPositionId: [9n],
 	priceFeed: [feed],
 	collateralToken: [token],
@@ -160,6 +162,7 @@ test('an underwriter ledger snapshot reads its price, totals, feed and last posi
 		commitmentIndex: index.toLowerCase(),
 		priceFeed: feed.toLowerCase(),
 		pledgedAttoRep: '900',
+		uncollectedLeftoverAttoRep: '25',
 		commitmentRawCollateral: '40',
 		healthyCommitmentRawCollateral: '30',
 		demandRawCollateral: '25',
@@ -266,6 +269,7 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 		freeAttoRep: '20',
 		// The live position's pledged REP, not principal minus free REP.
 		pledgedAttoRep: '500',
+		uncollectedLeftoverAttoRep: '0',
 		targetHealthFactorBps: '12000',
 		// Account fees plus the earnings the index still holds for the position.
 		unclaimedFeesRawCollateral: '5',
@@ -278,6 +282,11 @@ test('a capital owner snapshot reads principal, commitment and the health of the
 		priceValid: true,
 		collateral: { address: token.toLowerCase(), symbol: 'USDC', decimals: 6 },
 	})
+})
+
+test("an owner's uncollected leftover REP is counted once, as the lens reports it", async () => {
+	const snapshot = await sampleEntityStateWithRead({ entityType: 'capital-owner', entityIdentity: 'position', address: ledger, ownerAddress: owner }, reader({ leftoverRepOf: (args: readonly unknown[]) => [args[0] === owner ? 50n : 0n] }))
+	expect(snapshot.readResult).toMatchObject({ principalAttoRep: '520', pledgedAttoRep: '500', uncollectedLeftoverAttoRep: '50', healthFactorBps: '1754' })
 })
 
 test('take-over eligibility survives price expiry only once an adverse observation starts the clock', async () => {

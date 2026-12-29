@@ -32,6 +32,8 @@ test('summarizes a ledger and says whether its price is fresh', () => {
 	const state = { pledgedAttoRep: (1_470n * 10n ** 18n).toString(), commitmentRawCollateral: '150000000', healthyCommitmentRawCollateral: '100000000', acceptedPrice: (200n * 10n ** 30n).toString(), priceValid: false, collateral: usdc }
 	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '0', healthyCommitmentRawCollateral: '0' }, 4)).toBe('1,470 REP pledged · 150 USDC committed · 0 USDC healthy · No accepted price · 4 owners')
 	expect(underwriterLedgerSummary(state, 4)).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price expired · 4 owners')
+	expect(underwriterLedgerSummary({ ...state, uncollectedLeftoverAttoRep: (20n * 10n ** 18n).toString() }, 4)).toStartWith('1,470 REP pledged, including 20 REP of uncollected leftover shares · 150 USDC committed')
+	expect(underwriterLedgerSummary({ ...state, uncollectedLeftoverAttoRep: '0' }, 4)).toStartWith('1,470 REP pledged · 150 USDC committed')
 	expect(underwriterLedgerSummary({ ...state, acceptedPrice: '1', collateral: { symbol: 'TKN', decimals: 38 } }, 4)).toContain('100 REP/TKN')
 	expect(underwriterLedgerSummary({ ...state, priceValid: true }, '1')).toBe('1,470 REP pledged · 150 USDC committed · 100 USDC healthy at the last accepted conservative price · 200 REP/USDC accepted · price fresh · 1 owner')
 })
@@ -63,6 +65,7 @@ test("presents an owner's ledger events in REP and the ledger collateral", () =>
 	expect(at('CommitmentAuthorized', { owner: alice, positionId: '7', rep: (5n * 10n ** 18n).toString(), commitment: '100000000', targetHealthFactorBps: '12000' })?.summary).toBe('position 7 · 5 REP backing 100 USDC · target health 120%')
 	expect(at('FreePrincipalPledged', { owner: alice, positionId: '7', amountAttoRep: (2n * 10n ** 18n).toString(), rep: (5n * 10n ** 18n).toString(), commitment: '100000000' })).toEqual({ title: 'Free principal pledged', summary: '2 REP pledged to position 7 · 5 REP backing 100 USDC' })
 	expect(at('EarningsClaimed', { owner: alice, amountRawCollateral: '1500000' })?.summary).toBe('1.5 USDC')
+	expect(at('LeftoverRepCollected', { owner: alice, positionId: '7', amountAttoRep: (3n * 10n ** 18n).toString() })).toEqual({ title: 'Leftover REP collected', summary: '3 REP added to position 7' })
 	expect(at('RepairAuctionBidClaimed', { bidId: '4', bidder: alice, positionId: '3', principal: (70n * 10n ** 18n).toString(), commitment: '10000000' })?.summary).toBe('bid 4 claimed into position 3 · 70 REP principal · 10 USDC commitment')
 	expect(at('RepairAuctionBidIsolated', { bidId: '4', bidder: alice, positionId: '3' })?.summary).toBe('bid 4 held separately in position 3 during liquidation')
 	expect(at('ReporterFeePaid', { sourceId: '3', reporter: alice, amountAttoRep: (2n * 10n ** 18n).toString() })).toEqual({ title: 'Price report fee', summary: '2 REP from the takeover of position 3' })

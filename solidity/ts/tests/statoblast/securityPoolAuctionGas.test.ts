@@ -94,8 +94,9 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 	const measure = async (bookSize: (typeof bookSizes)[number]) => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
 		const { owner, other, mock } = context
+		// The incumbent also holds the REP the auction did not sell, so only a deep fall leaves the pool short.
 		const renewDistressedPrice = async () => {
-			const reportId = await context.report(60n * unit, 5n * unit)
+			const reportId = await context.report(120n * unit, 5n * unit)
 			// Recycling report inventory is a separate action from accepting its price.
 			await withdrawSettledReportFunding(owner, reportId)
 		}

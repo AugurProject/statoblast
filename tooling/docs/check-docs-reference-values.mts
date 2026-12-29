@@ -27,6 +27,7 @@ assertCoordinatorDataFunctionInventory(coordinatorData, compiledContractArtifact
 assertCoordinatorDataEventAndEnumDeclarations(coordinatorData, compiledContractArtifacts, priceCoordinatorTypes)
 await assertCoordinatorParameterTableValues(openOracleIntegration, priceCoordinator, priceCoordinatorTypes)
 await assertAuctionClearingFormula()
+await assertLeftoverRepFormula()
 
 async function assertNoNarrativeDocumentationSnapshots(): Promise<void> {
 	const validatorPaths = ['tooling/docs/check-docs-examples.mts', 'tooling/docs/check-docs-example-ownership.mts', 'tooling/docs/check-docs-reference-values.mts']
@@ -104,4 +105,13 @@ async function assertAuctionClearingFormula(): Promise<void> {
 	assert.match(forkReference, /<code>F = min\(T, D\)<\/code>/, 'Auction reference must identify its clearing formula')
 	assert.match(auction, /uint256 filledLots = Math\.min\(targetLots, nodes\[root\]\.subtreeLots\);/, 'Reference clearing formula must match the auction')
 	assert.match(auction, /result\.attoRepPerLot = bids\[_lotAt\(filledLots\)\]\.minimumAttoRepPerLot;/, 'Every winning lot receives the highest winning limit')
+}
+
+async function assertLeftoverRepFormula(): Promise<void> {
+	const capitalReference = await readFile('docs/reference/contracts/securitypoolfactory.html', 'utf8')
+	const capitalState = await readFile('solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalState.sol', 'utf8')
+	const coordinator = await readFile('solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', 'utf8')
+	assert.match(capitalReference, /<code>⌊L × p \/ P⌋<\/code>/, 'Capital reference must identify the leftover REP share')
+	assert.match(capitalState, /return Math\.mulDiv\(leftoverRep\.amountAttoRep, weight, leftoverRep\.chosenAttoRep\);/, 'Reference leftover REP share must match the ledger')
+	assert.match(coordinator, /_openRepairAuction\(child, branch, migratingPrincipalAttoRep - branch\.chosenPledgedAttoRep\);/, 'The sale must be all REP of owners who did not choose the branch')
 }

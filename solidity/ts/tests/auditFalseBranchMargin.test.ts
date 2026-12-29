@@ -8,6 +8,7 @@ import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
+import { falseBranchModel, type ModelBid, type ModelStake } from '../testSupport/falseBranchModel'
 import { BRANCH_GAS, createE2E, NO, YES } from './auditE2EHarness'
 import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
@@ -132,12 +133,19 @@ const measure = (multiplierBps: bigint) => {
 		const paid = (await e2e.redeemShares(holder, (await e2e.materialize(fixture.poolFor(fixture.base.questionId).questionLedger, yes)).pool)).cash
 		const { principal } = await readOwnerCollateral(owner, ledger.address, bidder.account.address)
 		expect(principal).toBe(bought.attacker)
-		const forfeited = placedStakes.filter(stake => stake.ours && stake.choice !== YES).reduce((total, stake) => total + stake.pledged, 0n)
+		// The attacker's stakes in the true branch keep their pledge and their share of the REP that the auction did not sell.
+		let kept = 0n
+		for (const stake of placedStakes) if (stake.ours && stake.choice === YES) kept += (await readOwnerCollateral(owner, ledger.address, stake.client.account.address)).principal
+		const [poolRep] = await owner.readContract({ ...ledger, functionName: 'totals' })
+		expect(await e2e.rep(yes, ledger.address)).toBe(poolRep)
+		expect(await e2e.rep(yes, coordinator.address)).toBe(0n)
+		const forfeited = placedStakes.filter(stake => stake.ours).reduce((total, stake) => total + stake.pledged, 0n) - kept
 		const value = (rep: bigint) => (rep * unit) / price
 		return {
 			net: inEth(falseCollateral + value(bought.attacker) - value(forfeited)),
 			short: inEth(sold * unit - paid),
 			rival: inEth((await e2e.cash(rival.account.address)) - cashBefore.rival + value(bought.rival)),
+			poolRep: inEth(poolRep),
 			sale,
 			/** Leaves the true branch with all the REP it bought, once the claims there are redeemed and a price is reported. */
 			withdraw: async () => {
@@ -151,28 +159,18 @@ const measure = (multiplierBps: bigint) => {
 	}
 }
 
-/** What the rules give before any bid, in ETH with REP at its value before the fall. */
-function terms(multiplier: number, { attacker, others, sold: soldUnits }: Scenario) {
-	const sold = Number(soldUnits)
-	const stakes = [...attacker, ...others].map(({ commitment, choice, pledgeBps = 10_000n }) => ({ commitment: Number(commitment), choice, rep: (Number(commitment) * multiplier * Number(pledgeBps)) / 9_500 }))
-	const sum = (select: (stake: (typeof stakes)[number]) => number) => stakes.reduce((total, stake) => total + select(stake), 0)
-	const commitment = sum(stake => stake.commitment)
-	const chosen = sum(stake => (stake.choice === undefined ? 0 : stake.commitment))
-	const carry = (choice: Stake['choice']) => sum(stake => (stake.choice === choice ? Math.max((sold * stake.commitment) / commitment, Math.min((sold * stake.commitment) / chosen, 0.6 * multiplier * stake.commitment)) : 0))
-	const [falseCollateral, trueCollateral] = [carry(NO), carry(YES)]
-	const locked = sold - falseCollateral - trueCollateral
-	const absent = commitment - chosen
-	const absentRep = sum(stake => (stake.choice === undefined ? stake.rep : 0))
-	const forSale = sum(stake => (stake.choice === NO ? stake.rep : 0)) + (absent === 0 ? 0 : (absentRep * Math.min(absent, locked)) / absent)
-	const forfeited = attacker.reduce((total, { commitment: size, choice, pledgeBps = 10_000n }) => total + (choice === YES ? 0 : (Number(size) * multiplier * Number(pledgeBps)) / 9_500), 0)
-	return { falseCollateral, shortfall: sold - trueCollateral, forSale, forfeited }
-}
-/** The most the attacker can end with. Its gain is linear in the share of the lots it buys, so it buys none or all of them. */
-function mostAttackerCanGain(multiplier: number, scenario: Scenario) {
-	const { falseCollateral, shortfall, forSale, forfeited } = terms(multiplier, scenario)
-	const value = 1 - Number(scenario.fallBps) / 10_000
-	const withoutBids = falseCollateral - forfeited * value
-	return Math.max(withoutBids, withoutBids + forSale * value - shortfall)
+const branchNames = { [YES]: 'yes', [NO]: 'no' } as const
+/** The same scenario for the model, which takes asks in REP per unit of collateral. */
+function modelOf(multiplierBps: bigint, { attacker, others, bids, fallBps, sold }: Scenario) {
+	const repValue = 1 - Number(fallBps) / 10_000
+	const stakes = [attacker, others].flatMap((side, index) => side.map(({ commitment, choice, pledgeBps = 10_000n }): ModelStake => ({ size: Number(commitment), choice: choice && branchNames[choice], ours: index === 0, pledge: Number(pledgeBps) / 10_000 })))
+	const pool = { multiplier: Number(multiplierBps) / 10_000, sold: Number(sold), repValue }
+	const { mostAsk } = falseBranchModel(pool, stakes, [])
+	return falseBranchModel(
+		pool,
+		stakes,
+		bids.map(({ by, ask, share = 1 }): ModelBid => ({ by, share, ask: typeof ask === 'number' ? ask / repValue : { most: mostAsk, least: 0 }[ask] })),
+	)
 }
 
 const base: Scenario = { attacker: [{ commitment: 300n, choice: NO }], others: [{ commitment: 700n, choice: YES }], bids: [{ by: 'attacker', ask: 'most' }], fallBps: 0n, reportedFallBps: 0n, sold: 799n }
@@ -190,54 +188,63 @@ const contested = {
 } as const
 /** Everyone pledged a quarter more REP than needed, so the pool could sell all of its commitment. */
 const pledgedMore = { attacker: [{ commitment: 300n, choice: NO, pledgeBps: 12_500n }], others: [{ commitment: 700n, choice: YES, pledgeBps: 12_500n }] } as const
-type Expected = { net: number; short: number; rival?: number }
-type Row = [name: string, scenario: Partial<Scenario>, expected: Expected]
+/** The attacker's other vaults chose the true branch with `own` of the commitment. */
+const bothBranches = (own: bigint, absentCommitment = 0n) =>
+	({
+		attacker: [
+			{ commitment: 300n, choice: NO },
+			{ commitment: own, choice: YES },
+		],
+		others: [{ commitment: 700n - own - absentCommitment, choice: YES }, { commitment: absentCommitment }],
+	}) as const
+const nobody = { bids: [] } as const
+type Row = [name: string, scenario: Partial<Scenario>, expected: { net: number; short: number; rival?: number }]
 
 const suite = (title: string, multiplierBps: bigint, rows: readonly Row[]) =>
 	describe(title, () => {
 		const run = measure(multiplierBps)
 		for (const [name, overrides, expected] of rows)
 			test(name, async () => {
-				const scenario = { ...base, ...overrides }
-				const { net, short, rival } = await run(scenario)
+				const { net, short, rival } = await run({ ...base, ...overrides })
 				expect({ net: net.toFixed(1), short: short.toFixed(1), rival: rival.toFixed(1) }).toEqual({ net: expected.net.toFixed(1), short: expected.short.toFixed(1), rival: (expected.rival ?? 0).toFixed(1) })
-				expect(net).toBeLessThan(mostAttackerCanGain(Number(multiplierBps) / 10_000, scenario) + 0.5)
 			})
 	})
 
 suite('false branch choice at a 2x multiplier (#2125)', 20_000n, [
-	['loses a tenth of the forfeited REP although nobody else bids', {}, { net: -63.16, short: 0 }],
+	['gains nothing when nobody else bids and it buys back all of its REP', {}, { net: 0, short: 0 }],
 	['control: choosing the true branch neither gains nor leaves holders short', choosesTrue, { net: 0, short: 0 }],
-	['one lot buys one lot of REP, not the whole inventory', { bids: [{ by: 'attacker', ask: 'most', share: 0.001 }] }, { net: -390.5, short: 238.7 }],
-	['half of the lots cost more than all of them', { bids: [{ by: 'attacker', ask: 'most', share: 0.5 }] }, { net: -226.83, short: 119.35 }],
-	['loses all of the forfeited REP when somebody else buys it', rivalOnly, { net: -391.88, short: 0, rival: 264.93 }],
-	['almost all lots at the least REP and one at the most does not shut a rival out of the price (#2002)', contested, { net: -128.06, short: 0, rival: 1.11 }],
-	['still loses at a 50% fall although nobody else bids', { fallBps: 5_000n }, { net: -31.58, short: 0 }],
-	['a bidder that keeps 10% still repairs the branch at a 50% fall', { fallBps: 5_000n, ...rivalOnly }, { net: -76.09, short: 0, rival: 26.63 }],
-	['nobody bids at a 60% fall, so holders stay short, and the false choice still loses', { fallBps: 6_000n, ...rivalOnly }, { net: -12.93, short: 239.7 }],
-	['pays at a 65% fall, when the forfeited REP is worth less than the collateral', { fallBps: 6_500n, ...rivalOnly }, { net: 18.65, short: 239.7 }],
-	['loses the same with 30% absent although nobody else bids', absent(300n), { net: -63.16, short: 0 }],
-	['nobody bids at a 40% fall with 30% absent', { fallBps: 4_000n, ...absent(300n), ...rivalOnly }, { net: -36.52, short: 342.43 }],
-	['with 60% absent, a lone bidder gains on the absent owners REP', absent(600n), { net: 289.42, short: 0 }],
-	['control: with 60% absent, the same bidder gains more in the true branch', { ...absent(600n), ...choosesTrue }, { net: 352.58, short: 0 }],
-	['a pool that used up its buffer before the fork loses the same', { sold: 999n, ...pledgedMore, reportedFallBps: 2_000n, fallBps: 2_000n }, { net: -63.16, short: 0 }],
-	['an owner that pledged three times the REP loses three times as much', { attacker: [{ commitment: 300n, choice: NO, pledgeBps: 30_000n }] }, { net: -189.47, short: 0 }],
-	['owners that were underbacked at the fork leave less for sale, but enough for a 30% fall', { reportedFallBps: 3_000n, fallBps: 3_000n, ...rivalOnly }, { net: -202.41, short: 0, rival: 113.54 }],
+	['one lot buys one lot of REP, not the whole inventory', { bids: [{ by: 'attacker', ask: 'most', share: 0.001 }] }, { net: -390.2, short: 238.7 }],
+	['half of the lots cost more than all of them', { bids: [{ by: 'attacker', ask: 'most', share: 0.5 }] }, { net: -195.1, short: 119.3 }],
+	['loses all of the forfeited REP when somebody else buys it', rivalOnly, { net: -391.9, short: 0, rival: 264.9 }],
+	['almost all lots at the least REP and one at the most does not shut a rival out of the price (#2002)', contested, { net: -128.1, short: 0, rival: 1.1 }],
+	['a bidder that keeps 10% still repairs the branch at a 55% fall', { fallBps: 5_500n, ...rivalOnly }, { net: -44.5, short: 0, rival: 26.6 }],
+	['nobody bids at a 60% fall, so holders stay short, and the false choice still loses', { fallBps: 6_000n, ...rivalOnly }, { net: -12.9, short: 239.7 }],
+	['pays at a 65% fall, when the forfeited REP is worth less than the collateral', { fallBps: 6_500n, ...rivalOnly }, { net: 18.6, short: 239.7 }],
+	['with 30% absent, a lone bidder gains on the absent owners REP', absent(300n), { net: 631.6, short: 0 }],
+	['control: with 30% absent, the same bidder gains less in the true branch', { ...absent(300n), ...choosesTrue }, { net: 270.7, short: 0 }],
+	['with 30% absent, one more bidder takes most of that gain, which leaves less than a true choice earns', { ...absent(300n), ...contested }, { net: 88.2, short: 0, rival: 1.1 }],
+	['with 60% absent, a lone bidder gains on the absent owners REP', absent(600n), { net: 944.2, short: 0 }],
+	['control: with 60% absent, the same bidder gains as much in the true branch', { ...absent(600n), ...choosesTrue }, { net: 944.2, short: 0 }],
+	['an owner of everything gets its REP back without paying when nobody bids, and holders stay short', { ...bothBranches(700n), ...nobody }, { net: 239.7, short: 239.7 }],
+	['the same owner loses when somebody else buys the REP', { ...bothBranches(700n), ...rivalOnly }, { net: -264.9, short: 0, rival: 264.9 }],
+	['with a vault of 40% in the true branch, keeping out of the auction loses without a fall', { ...bothBranches(400n), ...nobody }, { net: -31, short: 239.7 }],
+	['a pool that used up its buffer before the fork gives the same result', { sold: 999n, ...pledgedMore, reportedFallBps: 2_000n, fallBps: 2_000n }, { net: 0, short: 0 }],
+	['an owner that pledged three times the REP buys all of it back as well', { attacker: [{ commitment: 300n, choice: NO, pledgeBps: 30_000n }] }, { net: 0, short: 0 }],
+	['owners that were underbacked at the fork leave less for sale, but enough for a 30% fall', { reportedFallBps: 3_000n, fallBps: 3_000n, ...rivalOnly }, { net: -202.4, short: 0, rival: 113.5 }],
 ])
 
 suite('false branch choice at the lowest multiplier, 1.3x (#2166)', 13_000n, [
-	['loses a tenth of the forfeited REP although nobody else bids', {}, { net: -41.06, short: 0 }],
-	['nobody bids at a 40% fall, so holders stay short, and the false choice still loses', { fallBps: 4_000n, ...rivalOnly }, { net: -6.62, short: 239.7 }],
-	['pays at a 50% fall', { fallBps: 5_000n, ...rivalOnly }, { net: 34.44, short: 239.7 }],
-	['with 30% absent, a lone bidder gains on the absent owners REP', absent(300n), { net: 47.26, short: 0 }],
-	['control: with 30% absent, the same bidder gains more in the true branch', { ...absent(300n), ...choosesTrue }, { net: 88.31, short: 0 }],
+	['gains nothing when nobody else bids and it buys back all of its REP', {}, { net: 0, short: 0 }],
+	['nobody bids at a 40% fall, so holders stay short, and the false choice still loses', { fallBps: 4_000n, ...rivalOnly }, { net: -6.6, short: 239.7 }],
+	['pays at a 50% fall', { fallBps: 5_000n, ...rivalOnly }, { net: 34.4, short: 239.7 }],
+	['with 30% absent, a lone bidder gains on the absent owners REP', absent(300n), { net: 170.8, short: 0 }],
 ])
 
 suite('owners that stay absent on purpose at a 3x multiplier (#2125)', 30_000n, [
-	['with 60% absent, choosing the true branch and bidding alone gains', { ...absent(600n), ...choosesTrue }, { net: 170.47, short: 0 }],
-	['with 60% absent, staying absent and bidding alone gains more, and holders are paid in full', { ...absent(600n), attacker: [{ commitment: 300n }] }, { net: 388.37, short: 0 }],
-	['staying absent loses when somebody else bids', { ...absent(600n), attacker: [{ commitment: 300n }], bids: [{ by: 'rival', ask: 'least' }] }, { net: -947.37, short: 0, rival: 1335.74 }],
-	['staying absent loses when everyone else chose', { attacker: [{ commitment: 300n }] }, { net: -947.37, short: 0 }],
+	['with 60% absent, choosing the true branch and bidding alone gains', { ...absent(600n), ...choosesTrue }, { net: 1815.7, short: 0 }],
+	['with 60% absent, staying absent and bidding alone gains no more', { ...absent(600n), attacker: [{ commitment: 300n }] }, { net: 1275.7, short: 0 }],
+	['staying absent loses when somebody else bids', { ...absent(600n), attacker: [{ commitment: 300n }], bids: [{ by: 'rival', ask: 'least' }] }, { net: -947.4, short: 0, rival: 1335.7 }],
+	['staying absent loses when everyone else chose', { attacker: [{ commitment: 300n }] }, { net: -947.4, short: 0 }],
 ])
 
 describe('the REP an attacker buys back is its own (#2125)', () => {
@@ -249,44 +256,43 @@ describe('the REP an attacker buys back is its own (#2125)', () => {
 	})
 })
 
+const multipliers = [13_000n, 15_000n, 20_000n, 30_000n] as const
+
 /**
- * Bids of the attacker and a rival at random limits and sizes. Bids for few lots stand for withheld ones.
+ * Bids of the attacker and a rival at random limits and sizes, with vaults of the attacker on both sides.
  * Long run: FALSE_BRANCH_RUNS=8 FALSE_BRANCH_SEED=<n>.
  */
-describe('no set of bids makes a false choice pay more than the rules allow (#2125)', () => {
+describe('the contracts pay what the model says for any set of bids (#2125)', () => {
 	const RUNS = Number(process.env['FALSE_BRANCH_RUNS'] ?? '1')
 	let state = Number(process.env['FALSE_BRANCH_SEED'] ?? '7')
 	const random = (limit: number) => {
 		state = (state * 48_271) % 2_147_483_647
 		return state % limit
 	}
-	for (const multiplierBps of [13_000n, 15_000n, 20_000n, 30_000n])
+	for (const multiplierBps of multipliers)
 		describe(`${Number(multiplierBps) / 10_000}x`, () => {
 			const run = measure(multiplierBps)
 			for (const absentCommitment of [0n, 300n, 600n])
 				for (let index = 0; index < RUNS; index++) {
 					const fallBps = BigInt(random(9) * 1_000)
-					// Some attackers also keep a part of their commitment out of every branch.
-					const abstains = BigInt(random(3) * 100)
-					const attackerPledgeBps = BigInt(10_000 + random(3) * 5_000)
-					const bids = Array.from({ length: 1 + random(5) }, (): Bid => {
+					const own = BigInt(random(Number(700n - absentCommitment) / 100 + 1) * 100)
+					const pledgeBps = BigInt(10_000 + random(3) * 5_000)
+					const bids = Array.from({ length: random(5) }, (): Bid => {
 						const ask = (['most', 'least', 1.05 + random(20) / 10] as const)[random(3)] ?? 'most'
 						return { by: random(2) === 0 ? 'attacker' : 'rival', ask, share: (1 + random(100)) / 100 }
 					})
-					const scenario: Scenario = { ...base, ...absent(absentCommitment), attacker: [{ commitment: 300n - abstains, choice: NO, pledgeBps: attackerPledgeBps }, { commitment: abstains }], bids, fallBps }
-					test(`${absentCommitment} absent, ${fallBps} bps fall, attacker keeps ${abstains} out, bids ${JSON.stringify(bids)}`, async () => {
-						const multiplier = Number(multiplierBps) / 10_000
-						const { net, rival, sale } = await run(scenario)
-						const most = mostAttackerCanGain(multiplier, scenario)
-						expect(net).toBeLessThan(most + 0.5)
-						// A bidder that the attacker works with does not lift them above that limit together.
-						expect(net + rival).toBeLessThan(most + 0.5)
-						// The same bidder does at least as well in the true branch, unless REP fell so far that the forfeited REP is worth less than the collateral.
-						if (abstains === 0n) {
-							const { falseCollateral, forfeited } = terms(multiplier, scenario)
-							const honest = mostAttackerCanGain(multiplier, { ...scenario, attacker: [{ commitment: 300n, choice: YES, pledgeBps: attackerPledgeBps }] })
-							if (forfeited * (1 - Number(fallBps) / 10_000) > falseCollateral) expect(most).toBeLessThan(honest + 0.001)
-						}
+					const stakes = bothBranches(own, absentCommitment)
+					const scenario: Scenario = { ...base, ...stakes, attacker: stakes.attacker.map(stake => ({ ...stake, pledgeBps })), bids, fallBps }
+					test(`${absentCommitment} absent, attacker holds ${own} in the true branch, ${fallBps} bps fall, bids ${JSON.stringify(bids)}`, async () => {
+						const { net, short, rival, poolRep, sale } = await run(scenario)
+						const model = modelOf(multiplierBps, scenario)
+						for (const [real, expected] of [
+							[net, model.net],
+							[short, model.short],
+							[rival, model.rival],
+							[poolRep, model.poolRep],
+						] as const)
+							expect(Math.abs(real - expected)).toBeLessThan(0.5)
 						if (sale !== undefined && sale.filled !== 0n) {
 							expect(sale.repPerLot).toBeGreaterThanOrEqual(sale.least)
 							expect(sale.repPerLot * sale.filled).toBeLessThanOrEqual((sale.forSale * sale.filled) / sale.lots)
@@ -294,4 +300,47 @@ describe('no set of bids makes a false choice pay more than the rules allow (#21
 					})
 				}
 		})
+})
+
+// The rule the design rests on: an honest bidder that wants the REP is enough to make a false choice worse than a true one.
+describe('while an honest bidder bids for every lot, a false choice beats a true one only once its REP is worth less than the collateral it moves (#2125)', () => {
+	test.each(multipliers)('multiplier %d', multiplierBps => {
+		const multiplier = Number(multiplierBps) / 10_000
+		let compared = 0
+		for (const size of [50, 150, 300])
+			for (const absentSize of [0, 300, 600])
+				for (const ownShare of [0, 0.1, 0.3, 0.6, 1])
+					for (const fall of [0, 0.2, 0.4, 0.55]) {
+						const rest = 1_000 - size - absentSize
+						const pool = { multiplier, sold: 799, repValue: 1 - fall }
+						const stakes = (choice: 'yes' | 'no'): ModelStake[] => [
+							{ size, choice, ours: true },
+							{ size: rest * ownShare, choice: 'yes', ours: true },
+							{ size: rest * (1 - ownShare), choice: 'yes', ours: false },
+							{ size: absentSize, choice: undefined, ours: false },
+						]
+						const ask = 1 / 0.9 / pool.repValue
+						const { mostAsk, falseCollateral } = falseBranchModel(pool, stakes('no'), [])
+						if ((size * multiplier * pool.repValue) / 0.95 < falseCollateral) continue
+						// Nobody honest bids when even the most REP per lot is worth less than the lot costs.
+						if (mostAsk < ask) continue
+						const rival: ModelBid = { by: 'rival', ask, share: 1 }
+						/** The attacker's best result over staying out, undercutting or topping the rival, before or after it, with all or some lots. */
+						const best = (choice: 'yes' | 'no') => {
+							const nets = [falseBranchModel(pool, stakes(choice), [rival]).net]
+							for (const own of [0, ask - 0.001, ask, 1 / pool.repValue, 1.5 / pool.repValue, falseBranchModel(pool, stakes(choice), []).mostAsk])
+								for (const share of [0.01, 0.25, 0.5, 0.75, 0.99, 1])
+									for (const bids of [
+										[{ by: 'attacker' as const, ask: own, share }, rival],
+										[rival, { by: 'attacker' as const, ask: own, share }],
+									])
+										nets.push(falseBranchModel(pool, stakes(choice), bids).net)
+							return Math.max(...nets)
+						}
+						// Whole lots make amounts jump by at most one lot.
+						expect(best('no')).toBeLessThan(best('yes') + 1)
+						compared++
+					}
+		expect(compared).toBeGreaterThan(50)
+	})
 })

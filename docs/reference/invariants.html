@@ -273,6 +273,14 @@
 						</tr>
 						<tr>
 							<td>
+								<a href="#i-leftover-rep"><code>I-LEFTOVER-REP</code></a>
+							</td>
+							<td>Leftover REP shares</td>
+							<td>Conservation</td>
+							<td>Tested property</td>
+						</tr>
+						<tr>
+							<td>
 								<a href="#i-bid-refunds"><code>I-BID-REFUNDS</code></a>
 							</td>
 							<td>Bid and refund ownership</td>
@@ -1146,7 +1154,7 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only unchosen provider REP is auction inventory, less the share burned at branch start; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">The auction inventory of a branch is all provider REP pledged by owners who did not choose it; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold, leftover and burned REP together equal the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1163,6 +1171,28 @@
 										>,
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolEthOnlyAuction.test.ts"><code>securityPoolEthOnlyAuction.test.ts</code></a>
+									</dd>
+								</div>
+							</dl>
+						</div>
+					</details>
+					<details class="invariant-entry" id="i-leftover-rep">
+						<summary><code>I-LEFTOVER-REP</code><span class="invariant-title">Leftover REP shares</span></summary>
+						<div class="invariant-details">
+							<div class="invariant-property">An owner who chose a branch by pledging <code>p</code> of the <code>P</code> attoREP pledged into it receives <code>⌊L × p / P⌋</code> of its leftover <code>L</code> attoREP, exactly once. The order of collection, the caller who collects and a split of one pledge over several accounts cannot raise the total an owner receives. Collection never changes total pledged REP, which includes uncollected shares. After every owner has collected, less than one attoREP per owner stays uncollected. Auction winners and owners who did not choose the branch receive no share.</div>
+							<dl class="invariant-metadata">
+								<div>
+									<dt>Type</dt>
+									<dd>Conservation</dd>
+								</div>
+								<div>
+									<dt>Enforcement status</dt>
+									<dd>Tested property</dd>
+								</div>
+								<div>
+									<dt>Primary evidence</dt>
+									<dd>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkLeftoverRep.test.ts"><code>auditForkLeftoverRep.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1993,7 +2023,7 @@
 					<details class="invariant-entry" id="i-early-refund">
 						<summary><code>I-EARLY-REFUND</code><span class="invariant-title">Exact early refund eligibility</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now and the auction closed at its original maximum raise with floor zero. Once this most favorable close cannot include the bid, extensions of bidding, a higher floor, or a smaller raise limit cannot restore it.</div>
+							<div class="invariant-property">For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now. Later bids cannot restore an excluded bid.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2639,7 +2669,8 @@
 					<dt>Inventory</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkLeftoverRep.test.ts"><code>auditForkLeftoverRep.test.ts</code></a>
 					</dd>
 					<dt>Clearing</dt>
 					<dd>

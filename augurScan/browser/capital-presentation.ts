@@ -79,8 +79,10 @@ export const underwriterLedgerSummary = (state: Readonly<Record<string, unknown>
 	const owners = integer(String(ownerCount ?? ''))
 	const acceptedPrice = integer(state['acceptedPrice'])
 	const hasAcceptedPrice = acceptedPrice !== undefined && acceptedPrice !== '0'
+	const uncollected = integer(state['uncollectedLeftoverAttoRep'])
+	const leftover = uncollected === undefined || uncollected === '0' ? '' : `, including ${amount(uncollected, 18, 'REP')} of uncollected leftover shares`
 	return [
-		`${amount(state['pledgedAttoRep'], 18, 'REP')} pledged`,
+		`${amount(state['pledgedAttoRep'], 18, 'REP')} pledged${leftover}`,
 		`${amount(state['commitmentRawCollateral'], collateral.decimals, collateral.symbol)} committed`,
 		`${amount(state['healthyCommitmentRawCollateral'], collateral.decimals, collateral.symbol)} healthy${hasAcceptedPrice ? ' at the last accepted conservative price' : ''}`,
 		!hasAcceptedPrice ? 'No accepted price' : `${exactUnit(acceptedPrice, collateralPriceDecimals(collateral.decimals), `REP/${collateral.symbol}`)} accepted · ${state['priceValid'] === true ? 'price fresh' : 'price expired'}`,
@@ -94,6 +96,7 @@ const capitalEventTitles: Readonly<Record<string, string>> = {
 	CommitmentAuthorized: 'Commitment authorized',
 	FreePrincipalPledged: 'Free principal pledged',
 	EarningsClaimed: 'Earnings claim',
+	LeftoverRepCollected: 'Leftover REP collected',
 	RepairAuctionBidClaimed: 'Auction bid claimed',
 	RepairAuctionBidIsolated: 'Auction bid isolated',
 	ReporterFeePaid: 'Price report fee',
@@ -112,6 +115,7 @@ export const capitalEventPresentation = (item: Readonly<Record<string, unknown>>
 		CommitmentAuthorized: () => `position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])} · target health ${capitalHealthText(data['targetHealthFactorBps'])}`,
 		FreePrincipalPledged: () => `${amount(data['amountAttoRep'], 18, 'REP')} pledged to position ${integer(data['positionId']) ?? '—'} · ${amount(data['rep'], 18, 'REP')} backing ${commitment(data['commitment'])}`,
 		EarningsClaimed: () => commitment(data['amountRawCollateral']),
+		LeftoverRepCollected: () => `${amount(data['amountAttoRep'], 18, 'REP')} added to position ${integer(data['positionId']) ?? '—'}`,
 		ReporterFeePaid: () => `${amount(data['amountAttoRep'], 18, 'REP')} from the takeover of position ${integer(data['sourceId']) ?? '—'}`,
 		RepairAuctionBidIsolated: () => `bid ${integer(data['bidId']) ?? '—'} held separately in position ${integer(data['positionId']) ?? '—'} during liquidation`,
 		RepairAuctionBidClaimed: () => `bid ${integer(data['bidId']) ?? '—'} claimed into position ${integer(data['positionId']) ?? '—'} · ${amount(data['principal'], 18, 'REP')} principal · ${commitment(data['commitment'])} commitment`,
