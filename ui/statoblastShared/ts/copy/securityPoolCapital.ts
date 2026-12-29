@@ -82,6 +82,7 @@ export const reductionPreviewStatus = {
 	ready: 'Enough free capacity now',
 }
 export const reductionWaits = 'The reduction waits for free capacity in queue order.'
+export const reductionMayRemove = (remaining: string) => `${reductionWaits} If the pool’s backing covers demand at confirmation, unbacked commitment above ${remaining} is cut at once.`
 export const reductionWithImmediateRemoval = (remaining: string, reachesTarget: boolean) => {
 	const cut = `At the last accepted price, unbacked commitment above ${remaining} can be cut at once.`
 	if (reachesTarget) return `${cut} The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.`

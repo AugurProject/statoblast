@@ -33,9 +33,12 @@ import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 /** Describe what a reduction can remove at once and the portion that can still queue. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
-	const kept = position === undefined ? undefined : commitmentAfterFreeCut(snapshot, position)
+	// Stored demand still counts questions that are already final. The transaction releases them first, so a cut is possible even during a shortage.
+	const kept = position === undefined ? undefined : commitmentAfterFreeCut({ ...snapshot, demandRawCollateral: 0n }, position)
 	if (kept === undefined) return capitalCopy.reductionWaits
-	return capitalCopy.reductionWithImmediateRemoval(`${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`, targetCommitment >= kept)
+	const remaining = `${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`
+	if (snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return capitalCopy.reductionMayRemove(remaining)
+	return capitalCopy.reductionWithImmediateRemoval(remaining, targetCommitment >= kept)
 }
 
 function capitalComparison(label: string, before: bigint, after: bigint, units: number, symbol: string) {
