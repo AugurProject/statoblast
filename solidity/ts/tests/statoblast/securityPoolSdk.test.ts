@@ -79,11 +79,10 @@ describe('Statoblast: central capital SDK against production contracts', () => {
 			totalCommitmentRawCollateral: 100n * unit,
 			ownerPrincipalAttoRep: 1_000n * unit,
 			ownerCommitmentRawCollateral: 100n * unit,
-			withdrawableAttoRep: 789_473_684_210_526_315_600n,
-			ownerConservativePrice: 1_052_631_578_947_368_422n,
+			withdrawableAttoRep: 736_842_105_263_157_894_400n,
 			priceValid: true,
 		})
-		await expect(writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: snapshot.withdrawableAttoRep + 1n })))).rejects.toThrow('Owner collateral too low')
+		await expect(writeContractAndWait(client, () => client.sendTransaction(buildSecurityPoolCapitalWithdrawPrincipalRequest({ ...base, amountAttoRep: snapshot.withdrawableAttoRep + 1n })))).rejects.toThrow('Withdrawal uses safety buffer')
 		expect(snapshot.positions).toHaveLength(1)
 		const position = snapshot.positions[0]
 		if (position === undefined) throw new Error('SDK position missing')

@@ -51,8 +51,9 @@ interface ISecurityPoolReporterIdentity {
 /// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
 ///
 /// Takeover: UnderwriterLedger checkpoints -> UnderwriterOperationsDelegate runs in ledger storage
-/// -> CommitmentIndex removes unbacked source commitment. If risk remains, the
-/// delegate checks bounds, moves commitment and reconciles REP. The index never has token custody.
+/// and rejects the request when backing covers demand. Otherwise it checks bounds, has the
+/// CommitmentIndex apply the proportional cut and move commitment, then reconciles REP.
+/// The index never has token custody.
 ///
 /// Fork: ForkCoordinator freezes capital, settlement and reporters. A choice imports
 /// a position, not tokens. Starting a child splits REP and auctions or burns excess.
@@ -239,6 +240,7 @@ contract SecurityPool is ISecurityPool {
 		require(SecurityPoolUtils.repairRepGrid(origin.securityMultiplierBps) <= Constants.MAX_ATTO_REP, 'Repair grid exceeds REP supply');
 		require(address(zoltar.getRepToken(origin.universeId)) != address(0), 'Universe REP token missing');
 		require(zoltar.getForkTime(origin.universeId) == 0, 'Origin universe forked');
+		SecurityPoolUtils.requireMinimumRepSupply(zoltar.getUniverseTheoreticalSupplyAttoRep(origin.universeId));
 	}
 
 	function _validateCollateral(address token) private view {
@@ -419,7 +421,7 @@ contract SecurityPool is ISecurityPool {
 		capital = SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
 		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));
 		ICapitalFeeStreams streams = ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())));
-		capital.initialize(index, streams);
+		capital.initialize(index, streams, factory.sharedPriceFeedImplementation().targetPriceErrorForDispute());
 		underwriterLedger[universeId] = capital;
 		emit UniversePrepared(universeId, address(capital));
 	}

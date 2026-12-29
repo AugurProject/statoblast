@@ -10,7 +10,20 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Address, Hex } from '@zoltar/bot-shared/ethereum'
-import { appendExecutionHistoryIfMissing, clearWalletDerivedState, decimalSignedEth, ensureExecutionHistoryWritable, gameCapitalSnapshot, loadExecutionHistory, operatorSnapshot, parseSignedDecimalEth, type ExecutionHistoryFilesystem, type MutableStrategy, type OperatorState } from '#state/operator-state'
+import {
+	appendExecutionHistoryIfMissing,
+	clearWalletDerivedState,
+	decimalSignedEth,
+	ensureExecutionHistoryWritable,
+	gameCapitalSnapshot,
+	loadExecutionHistory,
+	operatorSnapshot,
+	parseSignedDecimalEth,
+	recordOperation,
+	type ExecutionHistoryFilesystem,
+	type MutableStrategy,
+	type OperatorState,
+} from '#state/operator-state'
 import { publicOperatorSnapshot } from '#state/public-snapshot'
 import { updateStrategyFromRequest } from '#state/strategy-request'
 import type { ExecutionRecord } from '#state/execution-record'
@@ -203,6 +216,15 @@ test('publishes the pending executor deployment recovery and lets it own the ope
 	})
 	expect(pauseFailurePresentation('Configure the chain and RPC endpoints before resuming')).toEqual({ noticeCopy: 'Configure the chain and RPC endpoints before resuming', noticeTitle: 'Unable to change bot state', noticeTone: 'danger' })
 	expect(pauseFailurePresentation('The bot run state could not be changed. Wait for the next state update and check protected bot logs.').noticeCopy).not.toContain('Deploy predictable executor')
+})
+
+test('publishes a pause that was not saved', () => {
+	const state = capabilityState()
+	state.pauseNotSaved = true
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	expect(snapshot.pauseNotSaved).toBe(true)
+	expect(isSnapshot(JSON.parse(JSON.stringify(snapshot)))).toBe(true)
+	expect(isSnapshot(JSON.parse(JSON.stringify({ ...snapshot, pauseNotSaved: 'yes' })))).toBe(false)
 })
 
 test('reports operator capability only after a complete current scan and signer readiness', () => {
@@ -738,6 +760,38 @@ test('publishes absent deployments without console errors, keeps execution block
 		logged.mockRestore()
 		noticed.mockRestore()
 	}
+})
+
+test('publishes a log of failed scans quickly when an endpoint answered with long repetitive errors', () => {
+	const state = operatorStateFixture()
+	const logged = spyOn(console, 'error').mockImplementation(() => {})
+	try {
+		for (let scan = 0; scan < 5; scan += 1) recordMarketDiscoveryFailure(state, new Error(`rpc rate limited ${scan.toString()} ${'='.repeat(10_000)}`))
+	} finally {
+		logged.mockRestore()
+	}
+	expect(state.operationLog.every(entry => (entry.reason?.length ?? 0) <= 1_500)).toBe(true)
+	const startedAt = performance.now()
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	// Unbounded cleaning needed seconds here.
+	expect(performance.now() - startedAt).toBeLessThan(250)
+	expect(snapshot.lastError).toContain('rpc rate limited 4')
+	expect(snapshot.operationLog.map(entry => entry.reason?.includes('rpc rate limited'))).toEqual([true, true, true, true, true])
+})
+
+test('bounds every recorded text and withholds informational text that was shortened', () => {
+	const state = operatorStateFixture()
+	const details = '123456789, '.repeat(200)
+	const entry = { category: 'configuration', details, message: 'Approved universe selection saved', reason: undefined, reportId: undefined } as const
+	recordOperation(state, { ...entry, level: 'info' })
+	recordOperation(state, { ...entry, level: 'warning' })
+	recordOperation(state, { ...entry, details: details.repeat(2), level: 'info' })
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	expect(snapshot.operationLog[2]?.details).toBe(details)
+	expect(snapshot.operationLog[0]?.details).toBeUndefined()
+	state.operationLog.shift()
+	expect(state.operationLog[0]?.details?.length).toBeLessThanOrEqual(1_500)
+	expect(state.operationLog[0]?.details).toEndWith('123456789, …')
 })
 
 test('keeps safe quote diagnostics but omits credential-bearing opportunity details', () => {

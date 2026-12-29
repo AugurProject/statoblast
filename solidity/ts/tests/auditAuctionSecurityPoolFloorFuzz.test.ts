@@ -1,3 +1,4 @@
+import { deployCommitmentIndexHarness } from './statoblast/securityPoolCommitmentIndexHarness'
 import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
@@ -9,6 +10,7 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	ReputationToken_ReputationToken as repArtifact,
 } from '../types/contractArtifact'
@@ -80,7 +82,8 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 				context.owner.readContract({ ...read, functionName: 'openingConservativePrice' }),
 			])
 			const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
-			const requiredAt = (price: bigint, health: bigint) => context.owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'requiredRep', args: [lot, price, multiplier, health] })
+			const { harness: math } = await deployCommitmentIndexHarness(context.owner)
+			const requiredAt = (price: bigint, health: bigint) => context.owner.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [lot, price, multiplier, health] })
 			const onGrid = (value: bigint) => ((value + grid - 1n) / grid) * grid
 			// Random bids with ties around a few price levels, including asks below the opening requirement.
 			const levels = [grid, onGrid(await requiredAt(opening, 12_000n)), onGrid(await requiredAt(opening, 15_000n)), 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid)]

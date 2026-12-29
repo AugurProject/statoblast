@@ -40,6 +40,9 @@ contract SecurityPoolForkZoltarMock {
 	function getRepToken(uint256 u) external view returns (ReputationToken) {
 		return universes[u].token;
 	}
+	function getUniverseTheoreticalSupplyAttoRep(uint256 u) external view returns (uint256) {
+		return universes[u].token.getTotalTheoreticalSupply();
+	}
 	function genesisReputationToken() external view returns (ReputationToken) {
 		return universes[0].token;
 	}
@@ -141,7 +144,7 @@ contract SecurityPoolForkHarness {
 	}
 	function _createCapital(uint256 u) private returns (SecurityPoolUnderwriterLedger capital) {
 		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentRawCollateral, forkController);
-		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
+		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)), 0);
 		underwriterLedger[u] = capital;
 	}
 	function prepareForkChild(uint256 source, uint256 outcome) external {
@@ -155,7 +158,7 @@ contract SecurityPoolForkHarness {
 		require(msg.sender == forkController && knownUniverses[u], 'Only fork coordinator');
 	}
 	function setPrice(uint256 u, uint256 price, uint48 expiry) external {
-		underwriterLedger[u].acceptPrice(price, expiry, 1, 0);
+		underwriterLedger[u].acceptPrice(price, expiry, 1, 0, address(0), 0);
 	}
 	function priceFeed(uint256) external view returns (address) {
 		return address(this);

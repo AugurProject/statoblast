@@ -74,11 +74,11 @@ function rpcServer(includeEffectiveGasPrice: boolean, receiptBlockHash = blockHa
 	})
 }
 
-async function recoveryContext(primaryPort: number, secondaryPort: number) {
+async function recoveryContext(primaryPort: number, ...quorumPorts: number[]) {
 	const settings = parseSettings(JSON.parse(await Bun.file(new URL('../../config/operator.example.json', import.meta.url)).text()))
 	settings.connectivity = {
 		publicRpcUrls: [],
-		quorumRpcUrls: [`http://127.0.0.1:${secondaryPort.toString()}`],
+		quorumRpcUrls: quorumPorts.map(port => `http://127.0.0.1:${port.toString()}`),
 		readRpcUrl: `http://127.0.0.1:${primaryPort.toString()}`,
 		rpcQuorum: 2,
 	}
@@ -233,4 +233,38 @@ test('#1455 a read endpoint lagging behind the receipt block leaves the transact
 		secondary.stop(true)
 		await rm(directory, { recursive: true, force: true })
 	}
+})
+
+/** Checks finality with two healthy readers and a third that answers every request with `respond`, under quorum 2. */
+async function finalityWithThirdReader(respond: (id: unknown) => Response) {
+	const third = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		fetch: async request => {
+			const payload: unknown = await request.json()
+			if (typeof payload !== 'object' || payload === null) throw new Error('Expected a JSON-RPC request object')
+			return respond(Reflect.get(payload, 'id'))
+		},
+	})
+	const servers = [rpcServer(true), rpcServer(true), third]
+	try {
+		const [primaryPort, ...quorumPorts] = servers.map(server => {
+			if (server.port === undefined) throw new Error('Receipt recovery RPCs did not expose ports')
+			return server.port
+		})
+		if (primaryPort === undefined) throw new Error('Missing primary reader')
+		const { settings, wallet } = await recoveryContext(primaryPort, ...quorumPorts)
+		return await finalizedReceiptWithQuorum(settings, wallet, transactionHash)
+	} finally {
+		for (const server of servers) server.stop(true)
+	}
+}
+
+test('one reader refusing every request with an ordinary JSON-RPC error does not block a finality quorum', async () => {
+	const result = await finalityWithThirdReader(id => Response.json({ id, jsonrpc: '2.0', error: { code: -32001, message: 'project disabled' } }))
+	expect(result.receipt).toMatchObject({ blockHash, blockNumber: 100n, status: 'success', transactionHash })
+})
+
+test('one reader failing authentication still blocks a finality quorum', async () => {
+	await expect(finalityWithThirdReader(() => new Response('invalid key', { status: 401 }))).rejects.toThrow('HTTP 401')
 })

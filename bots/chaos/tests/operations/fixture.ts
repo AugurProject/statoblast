@@ -178,7 +178,6 @@ export function completeGenesisInitializationState(overrides: Partial<GenesisIni
 /** The OpenOracle report with id 42 that `pool` has pending, created by its shared price feed, with the feed's callback relay, for an authenticated sponsor; tests override what they exercise. */
 export function pendingPoolReportFixture(snapshot: EcosystemSnapshot, pool: PoolSnapshot, overrides: Partial<OracleGameSnapshot> = {}): OracleGameSnapshot {
 	const sponsor = address(87)
-	pool.reportSponsors = { ...pool.reportSponsors, [overrides.reportId ?? '42']: sponsor }
 	return {
 		currentAmount1: '1000',
 		currentAmount2: '1000',

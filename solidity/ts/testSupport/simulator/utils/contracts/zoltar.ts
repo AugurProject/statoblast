@@ -5,6 +5,7 @@ import { type ReadClient, type WriteClient, writeContractAndWait } from '../clie
 import { GENESIS_REPUTATION_TOKEN, PROXY_DEPLOYER_ADDRESS } from '../constants'
 import { encodeDeployData, getAddress, getCreate2Address, keccak256, type Address, type Hex, toHex } from '@zoltar/core-shared/evm/ethereum'
 import { addressString } from '../bigint'
+import { once } from '../once'
 import { nonDecisionThresholdAttoRep } from '@zoltar/statoblast-shared/escalationGame/escalationMath'
 import { ensureProxyDeployerDeployed, requireAddress, requireArray, requireBigInt } from '../utilities'
 
@@ -26,12 +27,13 @@ function getZoltarInitCode(zoltarQuestionDataAddress: Address): Hex {
 	})
 }
 
-export const { getZoltarAddress } = createZoltarAddressHelpers({
+const zoltarAddressHelpers = createZoltarAddressHelpers({
 	getZoltarInitCode,
 	proxyDeployerAddress: addressString(PROXY_DEPLOYER_ADDRESS),
 	zeroSalt: ZERO_SALT,
 	zoltarQuestionDataBytecode: () => `0x${ZoltarQuestionData_ZoltarQuestionData.evm.bytecode.object}`,
 })
+export const getZoltarAddress = once(zoltarAddressHelpers.getZoltarAddress)
 
 const { getZoltarQuestionDataAddress } = createZoltarAddressHelpers({
 	getZoltarInitCode,

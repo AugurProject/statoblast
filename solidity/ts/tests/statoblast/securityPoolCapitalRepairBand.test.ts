@@ -78,7 +78,7 @@ describe('a position between the liquidation and conservative price stays repair
 		await demand(250n * E)
 		// Spare is 50 ETH, so Mallory's full exit queues first.
 		await setCommitment(mallory, 0n)
-		expect((await position(malloryId)).batch).not.toBe(0n)
+		expect((await position(malloryId)).queued).toBe(true)
 		await price((101n * E) / 100n)
 		const band = await position(malloryId)
 		expect(band.maxHealthyPrice < (await read('conservativePrice'))).toBe(true)
@@ -118,15 +118,56 @@ describe('a position between the liquidation and conservative price stays repair
 		expect(await healthy()).toBeGreaterThanOrEqual(200n * E)
 	})
 
-	test('#1571 a takeover that removes unbacked commitment with nominal spare repairs to the conservative price', async () => {
+	test.each([0n, 3n])('a partial deposit made between the two prices keeps the liquidation that an earlier report started (%s reports later)', async later => {
+		await priceError(500_000n)
+		await price(E)
+		const malloryId = await commit(mallory, 400n * E, 100n * E)
+		await commit(bob, 1_000n * E, 100n * E)
+		await demand(200n * E)
+		// Barely starts the liquidation, so a small deposit lifts the position above this report's liquidation price.
+		await price((401n * E) / 100n)
+		const start = await started(malloryId)
+		expect(start).not.toBe(0n)
+		// The liquidation price falls below the health price, but the repair price stays above it.
+		for (let report = 0n; report <= later; report++) await price((39n * E) / 10n)
+		const band = await position(malloryId)
+		expect(band.maxHealthyPrice >= (await read('liquidationPrice'))).toBe(true)
+		expect(band.maxHealthyPrice < (await read('conservativePrice'))).toBe(true)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(mallory, 5n * E)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(mallory, 5n * E)
+		expect(await started(malloryId)).toBe(start)
+		await deposit(carol, 1_000n * E)
+		await getAnvilWindowEthereum().advanceTime(3_600n)
+		await take(carol, malloryId, 10n * E)
+		expect((await account(carol)).positionId).not.toBe(0n)
+	})
+
+	test('a position that was only ever between the two prices starts its clock when it falls below the liquidation price', async () => {
+		await priceError(500_000n)
+		await price(E)
+		const malloryId = await commit(mallory, 400n * E, 100n * E)
+		await commit(bob, 1_000n * E, 100n * E)
+		await demand(200n * E)
+		await price((39n * E) / 10n)
+		await deposit(mallory, 5n * E)
+		// Above the first health price, but not above the one after the deposit.
+		await price((403n * E) / 100n)
+		expect(await started(malloryId)).toBe(0n)
+		await getAnvilWindowEthereum().advanceTime(100n)
+		await price((42n * E) / 10n)
+		expect(await started(malloryId)).toBe((await mallory.getBlock()).timestamp)
+	})
+
+	test('#1571 an owner cut of unbacked commitment with nominal spare repairs to the conservative price', async () => {
 		await priceError(200_000n)
 		await price(E)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
 		await commit(bob, 400n * E, 100n * E)
 		await demand(150n * E)
 		await price((12n * E) / 10n)
-		await deposit(carol, 1_000n * E)
-		await take(carol, malloryId, 100n * E)
+		await writeContractAndWait(mallory, () => mallory.writeContract({ abi: artifact.abi, address: ledger, functionName: 'settleFreeCut', args: [malloryId] }))
 		await expectEligibleOrTakeable(malloryId)
 		expect((await position(malloryId)).maxHealthyPrice >= (await read('conservativePrice'))).toBe(true)
 		expect(await healthy()).toBeGreaterThanOrEqual(await read('demandRawCollateral'))
@@ -134,7 +175,7 @@ describe('a position between the liquidation and conservative price stays repair
 
 	test('#1571 a removal limited by nominal spare continues into a receiver-funded transfer', async () => {
 		await priceError(200_000n)
-		await price(E)
+		await price((3n * E) / 5n)
 		const malloryId = await commit(mallory, (10715n * E) / 100n, 100n * E)
 		await commit(bob, 400n * E, 100n * E)
 		// Only 5 ETH of nominal spare, less than the ~16.7 ETH the source must shed.
@@ -149,7 +190,7 @@ describe('a position between the liquidation and conservative price stays repair
 
 	test('a spare-limited conservative removal preserves an accrued takeover reward through the price band', async () => {
 		await priceError(200_000n)
-		await price(E)
+		await price((3n * E) / 5n)
 		const principal = (10715n * E) / 100n
 		const sourceId = await commit(mallory, principal, 100n * E)
 		await commit(bob, 400n * E, 100n * E)
@@ -168,7 +209,7 @@ describe('a position between the liquidation and conservative price stays repair
 
 	test('#1563 a takeover never hands the receiver a reduction target below the minimum', async () => {
 		await priceError(0n)
-		await price(E)
+		await price((3n * E) / 5n)
 		const aliceId = await commit(mallory, (10n * MIN * 105n) / 100n + 1n, 10n * MIN)
 		await commit(carol, 400n * E, 100n * E)
 		await deposit(bob, 100n * E)

@@ -102,3 +102,9 @@ export const themeDark = 'Dark'
 export const mainnetDisabledTitle = 'Ethereum mainnet is disabled'
 export const mainnetDisabled = 'Ethereum mainnet is disabled.'
 export const mainnetDisabledDetail = 'Switch your wallet to Sepolia or use browser simulation.'
+
+export const flowWarnings = {
+	confirmed_report_missing_deposit: 'Report confirmed. This device couldn’t verify the deposit record. Use Locate deposits to find it.',
+	transaction_tracking_persistence_failed: 'Transaction history may be incomplete. Check your wallet before resubmitting.',
+	trade_settings_persistence_mismatch: 'Saved trade settings may differ from this session. Check slippage and expiry before trading.',
+}

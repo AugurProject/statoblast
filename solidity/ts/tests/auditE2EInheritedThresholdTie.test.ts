@@ -3,7 +3,7 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken, getChildUniverseId } from '../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, NONE, OUTCOMES, WEEK, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, NONE, OUTCOMES, WEEK, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
 import { getRepTokenAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
@@ -48,7 +48,7 @@ describe('auditE2E: an inherited threshold tie resolves through a second-generat
 		for (const [sender, outcome, amount] of plan) await e2e.deposit(sender, source, outcome, amount)
 		const game0 = await e2e.gameOf(source)
 		const balances = await e2e.balances(game0)
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		const live = balances[YES] + balances[NO]
 		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'nonDecisionState' })).toBe(1n)
 		expect(await e2e.gameBalance(game0)).toBe(live)

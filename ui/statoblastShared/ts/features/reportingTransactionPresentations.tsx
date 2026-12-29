@@ -133,12 +133,8 @@ export function createOpenOracleSuccessPresentation(result: OpenOracleActionResu
 	let rows = getOpenOracleTransactionRows(context)
 	let detail: string | undefined
 	if (result.priceSettlement?.status === 'accepted') {
-		const { candidate } = result.priceSettlement
-		detail = openOracleCopy.poolPriceAccepted
-		if (candidate !== undefined) {
-			detail = candidate.canonicalUpdated ? openOracleCopy.poolPriceObservationUpdated : openOracleCopy.poolPriceObservationRetained
-			rows = [...(rows ?? []), { label: openOracleCopy.candidatePrice, value: formatAcceptedPrice(candidate.candidatePrice, context?.priceUnits) }, { label: openOracleCopy.canonicalPrice, value: formatAcceptedPrice(candidate.canonicalPrice, context?.priceUnits) }]
-		}
+		detail = openOracleCopy.poolPriceUpdated
+		rows = [...(rows ?? []), { label: openOracleCopy.poolPrice, value: formatAcceptedPrice(result.priceSettlement.price, context?.priceUnits) }]
 	}
 	return buildPresentation({
 		hash: result.hash,

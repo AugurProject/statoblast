@@ -1,6 +1,7 @@
 import type { UniverseIdentity } from '@zoltar/bot-shared/monitoring/universe-policy'
 import type { MissingContractDeployment } from '@zoltar/bot-shared/monitoring/deployed-contracts'
 import { appendFileDurably, durableFilesystem, type DurableAppendFilesystem } from '@zoltar/bot-shared/config/durable-file'
+import { boundedErrorText } from '@zoltar/bot-shared/infrastructure/bounded-error-text'
 import { isErrorCode } from '@zoltar/bot-shared/infrastructure/error-code'
 import { formatDecimalAmount, parseDecimalAmount, parseSignedDecimalAmount } from '@zoltar/bot-shared/infrastructure/json-validation'
 import { bigintToSafeNumber, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
@@ -11,6 +12,7 @@ import type { ExecutorDeploymentRecoveryStatus } from '#state/executor-deploymen
 import type { ConnectivitySettings, EndpointCheck, NetworkName } from '@zoltar/bot-shared/monitoring/connectivity'
 import type { SubmissionSettings, SubmissionTargetResult } from '#execution/transaction-submission'
 import type { OpportunitySnapshot } from '#state/opportunity-snapshot'
+import { MAXIMUM_INFORMATION_LENGTH } from '#state/public-operation-value'
 import type { SettlementSnapshot } from '#state/settlement-store'
 import { parseExecutionRecord, type ExecutionRecord } from '#state/execution-record'
 import type { MarketPricePoint, TokenMarketSnapshot } from '#monitoring/market-monitor'
@@ -152,6 +154,7 @@ export type OperatorSnapshot = PollStatus & {
 	operationLog: readonly OperationEntry[]
 	opportunities: readonly OpportunitySnapshot[]
 	positions: readonly PositionRecord[]
+	pauseNotSaved?: boolean | undefined
 	paused: boolean
 	queuedSettings: readonly QueuedSettingsSection[]
 	queuedSigner: QueuedSigner | undefined
@@ -240,6 +243,7 @@ export type PublicOperatorSnapshot = PollStatus &
 		operationLog: readonly PublicOperationEntry[]
 		opportunities: readonly OpportunitySnapshot[]
 		positions: readonly PublicPositionRecord[]
+		pauseNotSaved?: boolean | undefined
 		paused: boolean
 		queuedSettings: readonly QueuedSettingsSection[]
 		queuedSigner: QueuedSigner | undefined
@@ -277,6 +281,8 @@ export type OperatorState = PollStatus & {
 	positions: PositionRecord[]
 	positionArchive?: PositionJournalArchive | undefined
 	operationLog: OperationEntry[]
+	/** The last pause holds in this process, but its save failed, so a restart may start the bot again. */
+	pauseNotSaved?: boolean | undefined
 	paused: boolean
 	status: OperatorSnapshot['status']
 	universes?: UniverseIdentity[] | undefined
@@ -289,7 +295,9 @@ export type OperatorState = PollStatus & {
 }
 
 export function recordOperation(state: Pick<OperatorState, 'operationLog'>, entry: Omit<OperationEntry, 'timestamp'> & { timestamp?: string | undefined }) {
-	state.operationLog = [{ ...entry, timestamp: entry.timestamp ?? new Date().toISOString() }, ...state.operationLog].slice(0, 500)
+	// Any entry can carry text an endpoint chose, including the quote failures behind an informational skipped report.
+	const bounded = (text: string | undefined) => (text === undefined ? undefined : boundedErrorText(text, entry.level === 'info' ? MAXIMUM_INFORMATION_LENGTH : undefined))
+	state.operationLog = [{ ...entry, details: bounded(entry.details), reason: bounded(entry.reason), timestamp: entry.timestamp ?? new Date().toISOString() }, ...state.operationLog].slice(0, 500)
 }
 
 export function clearWalletDerivedState(state: OperatorState) {
@@ -495,6 +503,7 @@ export function operatorSnapshot(
 		opportunities: state.opportunities,
 		positions: state.positions.slice(0, 500),
 		operationLog: state.operationLog,
+		pauseNotSaved: state.pauseNotSaved,
 		paused: state.paused,
 		queuedSettings,
 		queuedSigner: fixed.queuedSigner,

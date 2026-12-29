@@ -1,11 +1,11 @@
 import { capital, newPriceRequired } from '../../../copy/securityPoolTransactions.js'
 import * as copy from '../../../copy/securityPoolCapital.js'
-import { minimumSecurityPoolHealthFactorBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { minimumSecurityPoolHealthFactorBps, securityPoolSafetyBufferBps, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - 1n) / divisor
 
-export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps' | 'ownerAccount'>, commitment: bigint, proofPrice?: bigint, targetHealthFactorBps?: bigint) {
-	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
+export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps'> & { ownerAccount: Pick<SecurityPoolCapitalSnapshot['ownerAccount'], 'targetHealthFactorBps'> }, commitment: bigint, targetHealthFactorBps?: bigint) {
+	const price = snapshot.conservativePrice
 	const health = targetHealthFactorBps ?? (snapshot.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps)
 	const value = ceilDivide(commitment * price, 10n ** 18n)
 	const backing = ceilDivide(value * snapshot.securityMultiplierBps, 10_000n)
@@ -13,8 +13,8 @@ export function requiredSecurityPoolCollateral(snapshot: Pick<SecurityPoolCapita
 }
 
 /** Reverse the contract's nested upward rounding, preserving the exact maximum. */
-export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'ownerConservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>, health: bigint | undefined, proofPrice?: bigint) {
-	const price = proofPrice !== undefined && proofPrice > snapshot.ownerConservativePrice ? proofPrice : snapshot.ownerConservativePrice
+export function maximumSecurityPoolCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'ownerPrincipalAttoRep'>, health: bigint | undefined) {
+	const price = snapshot.conservativePrice
 	if (health === undefined || health < minimumSecurityPoolHealthFactorBps || health >= 1n << 256n || price <= 0n || snapshot.securityMultiplierBps <= 0n) return undefined
 	const backing = (snapshot.ownerPrincipalAttoRep * 10_000n) / health
 	const value = (backing * 10_000n) / snapshot.securityMultiplierBps
@@ -30,42 +30,53 @@ export function capitalHealthReason(snapshot: SecurityPoolCapitalSnapshot, healt
 	if (health <= saved || snapshot.ownerCommitmentRawCollateral === 0n) return undefined
 	if (!snapshot.priceValid) return copy.healthNeedsCurrentPrice
 	const pledged = snapshot.positions.find(position => position.commitment > 0n)?.rep ?? 0n
-	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, undefined, health)) return copy.healthNeedsMoreRep
+	if (pledged + additionalRep < requiredSecurityPoolCollateral(snapshot, snapshot.ownerCommitmentRawCollateral, health)) return copy.healthNeedsMoreRep
 	return undefined
 }
 
-/** Collateral a position's REP backs when the fresh liquidation price shows it underwater. */
-export function coveredUnderwaterCommitment(snapshot: Pick<SecurityPoolCapitalSnapshot, 'priceValid' | 'liquidationPrice' | 'securityMultiplierBps'>, position: Pick<SecurityPoolCapitalSnapshot['positions'][number], 'rep' | 'commitment' | 'maxHealthyPrice'>) {
-	if (!snapshot.priceValid || snapshot.liquidationPrice === 0n || position.maxHealthyPrice >= snapshot.liquidationPrice) return undefined
+/** Commitment left after the free cut that a reduction request makes first, or undefined when it cuts nothing. */
+export function commitmentAfterFreeCut(snapshot: Pick<SecurityPoolCapitalSnapshot, 'conservativePrice' | 'securityMultiplierBps' | 'healthyCommitmentRawCollateral' | 'demandRawCollateral' | 'economics'>, position: Pick<SecurityPoolCapitalSnapshot['positions'][number], 'rep' | 'commitment' | 'maxHealthyPrice'>) {
+	if (position.maxHealthyPrice >= snapshot.conservativePrice || snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return undefined
 	// Matches the commitment index's rounding: the REP-backed amount rounds down.
-	const covered = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.liquidationPrice
-	return covered < position.commitment ? covered : undefined
+	const backed = (((position.rep * 10_000n) / snapshot.securityMultiplierBps) * 10n ** 18n) / snapshot.conservativePrice
+	const minimum = snapshot.economics.minimumCommitmentRawCollateral
+	const remaining = backed > minimum ? backed : minimum
+	return remaining < position.commitment ? remaining : undefined
 }
-
 export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id: bigint, remaining: bigint | undefined) {
 	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.reductionsClosed
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
 	if (position === undefined) return copy.positionInactive
 	if (remaining === undefined || remaining < 0n) return copy.remainingCommitmentRequired
-	if (position.batch !== 0n) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
+	if (position.queued) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
 	if (remaining >= position.commitment) return copy.smallerRemainingCommitmentRequired
-	if (remaining !== 0n && (remaining < snapshot.economics.minimumCommitmentRawCollateral || position.commitment - remaining < snapshot.economics.minimumCommitmentRawCollateral)) return copy.reductionBelowMinimum
+	if (remaining !== 0n && remaining < snapshot.economics.minimumCommitmentRawCollateral) return copy.reductionBelowMinimum
 	return undefined
 }
 
-export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint | undefined, proofPrice?: bigint) {
+export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint | undefined) {
 	if (snapshot.forkTime > 0n || snapshot.frozen || snapshot.importing || snapshot.forkChoiceExported) return capital.newCommitmentsClosed
 	if (!snapshot.priceValid) return newPriceRequired
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
 	if (commitment < snapshot.economics.minimumCommitmentRawCollateral) return copy.commitmentBelowMinimum
 	const active = snapshot.positions.find(position => position.commitment > 0n)
-	if (active !== undefined && active.liquidationStarted !== 0n) return copy.liquidationActive
-	if (active !== undefined && active.batch !== 0n) return copy.queuedCommitmentLock
+	if (active?.queued === true) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
-	if (proofPrice === undefined && (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral)) return capital.priceForLargerCommitment
-	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment, proofPrice)) return copy.commitmentBelowHealthTarget
+	if (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral) return capital.priceForLargerCommitment
+	if (snapshot.ownerPrincipalAttoRep < requiredSecurityPoolCollateral(snapshot, commitment)) return copy.commitmentBelowHealthTarget
 	return undefined
+}
+
+/** REP that could leave after a change to an active position's commitment, target or pledge. `required` is what the target
+ * needs. The pledge must also back the whole commitment after REP loses the safety buffer.
+ */
+export function withdrawableAfterChange(snapshot: SecurityPoolCapitalSnapshot, commitment: bigint, principal: bigint, required: bigint) {
+	if (snapshot.healthyCommitmentRawCollateral + commitment - snapshot.ownerCommitmentRawCollateral < snapshot.demandRawCollateral) return 0n
+	const price = ceilDivide(snapshot.conservativePrice * 10_000n, 10_000n - securityPoolSafetyBufferBps)
+	const buffered = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: price }, commitment, minimumSecurityPoolHealthFactorBps)
+	const kept = buffered > required ? buffered : required
+	return principal > kept ? principal - kept : 0n
 }
 
 export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, amount: bigint | undefined) {
@@ -79,5 +90,30 @@ export function capitalWithdrawalReason(snapshot: SecurityPoolCapitalSnapshot, a
 }
 
 export function capitalDepositReason(snapshot: Pick<SecurityPoolCapitalSnapshot, 'positions'>) {
-	return snapshot.positions.some(position => position.liquidationStarted !== 0n) ? copy.liquidationActive : undefined
+	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
+	return position !== undefined && position.liquidationTerms === undefined ? copy.liquidationActive : undefined
+}
+
+type RecoverySnapshot = Pick<SecurityPoolCapitalSnapshot, 'positions' | 'securityMultiplierBps' | 'ownerAccount'>
+
+/** REP that would end the owner's liquidation at the last accepted price, or undefined outside liquidation. */
+function recoveryRep(snapshot: RecoverySnapshot) {
+	const position = snapshot.positions.find(item => item.liquidationStarted !== 0n)
+	if (position?.liquidationTerms === undefined) return undefined
+	const required = requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: position.liquidationTerms[1] }, position.commitment, minimumSecurityPoolHealthFactorBps)
+	return required > position.rep ? required - position.rep : 0n
+}
+
+/** Whether a deposit ends the owner's liquidation. Undefined outside liquidation. */
+export function endsLiquidation(snapshot: RecoverySnapshot, amount: bigint) {
+	const needed = recoveryRep(snapshot)
+	return needed === undefined ? undefined : amount >= needed
+}
+
+/** What a deposit does during liquidation, as guidance beside the input or as the outcome of a reviewed amount. The last accepted price can be out of date once it expires. */
+export function recoveryDepositNotice(snapshot: RecoverySnapshot & Pick<SecurityPoolCapitalSnapshot, 'priceValid'>, amount: bigint | undefined, partialNotice = copy.partialRecoveryDeposit) {
+	const needed = recoveryRep(snapshot)
+	if (needed === undefined) return undefined
+	const effect = amount !== undefined && amount >= needed ? copy.fullRecoveryDeposit : partialNotice(needed)
+	return snapshot.priceValid ? effect : `${effect} ${copy.recoveryPriceExpired}`
 }

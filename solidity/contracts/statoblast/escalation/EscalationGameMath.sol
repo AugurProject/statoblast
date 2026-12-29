@@ -15,6 +15,8 @@ library EscalationGameMath {
 		require(timeSinceStart <= escalationDuration, 'Time too high');
 		if (timeSinceStart == 0) return startBondAttoRep;
 		if (timeSinceStart == escalationDuration) return nonDecisionThresholdAttoRep;
+		// When the positive log rounds to zero, interpolate the gap instead of jumping only at expiry.
+		if (lnRatioScaled == 0) return startBondAttoRep + Math.mulDiv(nonDecisionThresholdAttoRep - startBondAttoRep, timeSinceStart, escalationDuration);
 		uint256 exponent = (lnRatioScaled * timeSinceStart) / escalationDuration;
 		uint256 exponentPow2 = exponent / LN2_SCALED;
 		uint256 exponentRemainder = exponent - exponentPow2 * LN2_SCALED;
@@ -68,16 +70,17 @@ library EscalationGameMath {
 	}
 
 	function resolveQuestion(uint256[3] memory balancesAttoRep, uint256 currentRequiredSupportAttoRep) internal pure returns (BinaryOutcomes.BinaryOutcome) {
-		if (medianBalanceAttoRep(balancesAttoRep) >= currentRequiredSupportAttoRep) return BinaryOutcomes.BinaryOutcome.None;
+		if (secondLargestBalanceAttoRep(balancesAttoRep) >= currentRequiredSupportAttoRep) return BinaryOutcomes.BinaryOutcome.None;
 		if (balancesAttoRep[0] == 0 && balancesAttoRep[1] == 0 && balancesAttoRep[2] == 0) return BinaryOutcomes.BinaryOutcome.Invalid;
 		return strictLeader(balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
 	}
 
 	function hasReachedNonDecision(uint256[3] memory balancesAttoRep, uint256 nonDecisionThresholdAttoRep) internal pure returns (bool) {
-		return medianBalanceAttoRep(balancesAttoRep) >= nonDecisionThresholdAttoRep;
+		return secondLargestBalanceAttoRep(balancesAttoRep) >= nonDecisionThresholdAttoRep;
 	}
 
-	function medianBalanceAttoRep(uint256[3] memory balancesAttoRep) internal pure returns (uint256 medianAttoRep) {
+	/// @dev Binding capital. Tied leaders count separately, so a tie for the lead returns the leading balance.
+	function secondLargestBalanceAttoRep(uint256[3] memory balancesAttoRep) internal pure returns (uint256) {
 		(uint256 low, uint256 middle, uint256 high) = (balancesAttoRep[0], balancesAttoRep[1], balancesAttoRep[2]);
 		if (low > middle) (low, middle) = (middle, low);
 		if (middle > high) (middle, high) = (high, middle);

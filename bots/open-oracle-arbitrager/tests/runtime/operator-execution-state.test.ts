@@ -6,9 +6,9 @@ import { chmod, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MarketConsensusEstimate, MarketConsensusObservation } from '@zoltar/bot-shared/monitoring/market-consensus'
-import { createPublicClient } from '@zoltar/bot-shared/ethereum'
+import { createPublicClient, RpcError } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { authenticateConfiguredDeployments, refreshIncompleteCanonicalDeployments } from '#config/runtime-deployment'
+import { authenticateConfiguredDeployments, refreshIncompleteCanonicalDeployments, verifyCanonicalExecutorDeployed } from '#config/runtime-deployment'
 import { validateDeploymentSettings } from '#config/deployment-settings'
 import { loadConfiguration, runnableOperatorSettings } from '#config/configuration'
 import type { OperatorState } from '#state/operator-state'
@@ -309,6 +309,17 @@ test('live authentication tolerates a lagging endpoint once the quorum has verif
 		}),
 	})
 	await expect(authenticateConfiguredDeployments([offline, offline, verified], liveQuorumTwo, {})).rejects.toThrow('Deployment authentication requires at least two independent RPC endpoints')
+	const refusing = createPublicClient({
+		chain: config.network.chain,
+		transport: custom({
+			request: async () => {
+				throw new RpcError('project disabled', { code: -32001 })
+			},
+		}),
+	})
+	expect((await authenticateConfiguredDeployments([refusing, verified, verified], liveQuorumTwo, {})).executorDeployed).toBe(true)
+	expect(await verifyCanonicalExecutorDeployed([refusing, verified, verified], liveQuorumTwo)).toBe(true)
+	await expect(authenticateConfiguredDeployments([refusing, offline, verified], liveQuorumTwo, {})).rejects.toThrow('project disabled')
 })
 
 for (const name of ['mainnet', 'sepolia'] as const)

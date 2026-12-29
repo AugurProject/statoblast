@@ -1,3 +1,4 @@
+import { showFlowWarning, emitFlowAlert } from '../lib/flowAlerts.js'
 import { signal } from '@preact/signals'
 import type { Address, Hash, ReplacementReason } from '@zoltar/core-shared/evm/ethereum'
 import { useEffect } from 'preact/hooks'
@@ -84,25 +85,42 @@ function createActivityWatch() {
 	return { isCurrent: () => environment.isCurrent() && transactionActivity.peek().ownerKey === ownerKey }
 }
 
+function warnActivity() {
+	showFlowWarning('transaction_tracking_persistence_failed')
+	emitFlowAlert('transaction_tracking_persistence_failed')
+}
+
 function persist(state: TransactionActivityState) {
 	const key = state.storageKey
 	if (key === undefined) return
 	const commit = () => {
 		try {
+			const storage = getBrowserStorage('localStorage')
+			if (!storage) return warnActivity()
 			const entries = mergeStoredTransactionActivity(state.entries, readStored(key))
-			getBrowserStorage('localStorage')?.setItem(key, serializeTransactionActivity(entries))
+			storage.setItem(key, serializeTransactionActivity(entries))
 		} catch (error) {
+			// A full or blocked storage keeps the in-memory list; the next successful write stores it.
 			if (!(error instanceof DOMException)) throw error
+			warnActivity()
 		}
 	}
 	// Keep the synchronous in-memory state. Re-read under the origin-wide writer
 	// lock so a concurrent receipt, replacement or submission survives reload.
 	if (typeof navigator === 'undefined' || navigator.locks == null) commit()
-	else void navigator.locks.request(key, commit).catch(() => undefined)
+	else void navigator.locks.request(key, commit).catch(warnActivity)
 }
 
 function readStored(storageKey: string | undefined) {
-	return storageKey === undefined ? [] : parseStoredTransactionActivity(getBrowserStorage('localStorage')?.getItem(storageKey))
+	if (storageKey === undefined) return []
+	try {
+		const storage = getBrowserStorage('localStorage')
+		if (storage) return parseStoredTransactionActivity(storage.getItem(storageKey), warnActivity)
+	} catch (error) {
+		if (!(error instanceof DOMException)) throw error
+	}
+	warnActivity()
+	return []
 }
 
 function update(change: (entries: readonly TransactionActivityEntry[]) => readonly TransactionActivityEntry[]) {

@@ -22,7 +22,7 @@ import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.so
 contract SecurityPoolFactory is ISecurityPoolFactory {
 	ShareTokenFactory immutable shareTokenFactory;
 	/// @dev Every shared price feed is a clone of this implementation, which holds the oracle configuration.
-	SharedPoolPriceFeed public immutable sharedPriceFeedImplementation;
+	SharedPoolPriceFeed public immutable override sharedPriceFeedImplementation;
 	Zoltar public immutable override zoltar;
 	ZoltarQuestionData immutable questionData;
 	IQuestionForker immutable questionForker;
@@ -151,7 +151,10 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		require(shape.numTicks == 1, 'Binary question must have one tick');
 		require(keccak256(bytes(questionData.getOutcomeLabel(questionId, 1))) == keccak256(bytes('Yes')), 'First outcome must be Yes');
 		require(keccak256(bytes(questionData.getOutcomeLabel(questionId, 2))) == keccak256(bytes('No')), 'Second outcome must be No');
-		require(SecurityPoolUtils.nonDecisionThresholdAttoRep(zoltar.getForkThresholdAttoRep(universeId)) > SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(zoltar.getUniverseTheoreticalSupplyAttoRep(universeId)), 'Escalation threshold too low');
+		uint256 supplyAttoRep = zoltar.getUniverseTheoreticalSupplyAttoRep(universeId);
+		SecurityPoolUtils.requireMinimumRepSupply(supplyAttoRep);
+		// A custom fork divisor can still put the threshold below the bond.
+		require(SecurityPoolUtils.nonDecisionThresholdAttoRep(zoltar.getForkThresholdAttoRep(universeId)) > SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(supplyAttoRep), 'Escalation threshold too low');
 		// Each question has one share token, shared by its ledgers in every universe.
 		IShareToken shareToken = shareTokenFactory.deployShareToken(keccak256(abi.encode(securityPool, questionId)), questionId);
 		return _deployQuestionLedger(_getOrCreateSharedPriceFeed(securityPool, universeId), shareToken, IQuestionLedger(payable(address(0))), universeId, questionId, securityPool);

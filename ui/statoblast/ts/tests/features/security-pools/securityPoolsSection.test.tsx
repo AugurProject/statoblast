@@ -1,3 +1,6 @@
+import { useSecurityPoolPriceFunds } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolPriceFunds.js'
+import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
+import { renderHookWithProps } from '../../support/renderHook.js'
 import { expect, mock, test } from 'bun:test'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
@@ -279,7 +282,7 @@ test('authenticated refresh preserves position controls while disabling transact
 
 test('a pending reduction shows its locked request without an editable form', async () => {
 	const snapshot = capitalSnapshot()
-	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 0n })) })
+	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())
@@ -360,7 +363,7 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 					case 'reportCandidates':
 						if (typeof first !== 'bigint') throw new Error('Expected report ID')
 						readReportIds.push(first)
-						return [first === 11n ? foreignFunder : owner, 1n]
+						return [first === 11n ? foreignFunder : owner, 1n, 0n]
 					case 'tokenHolder':
 						if (failFundingRead) {
 							failedReads++
@@ -400,10 +403,12 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 	failFundingRead = true
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(failedReads).toBeGreaterThan(0))
+	await waitFor(() => expect(view.container.textContent).toContain('Couldn’t check for funds to return'))
 	expect(priceTab()?.textContent).toContain(returnFundsOnly)
 	failFundingRead = false
 	walletCredit = 1n
 	await act(() => invalidateAppData())
+	await waitFor(() => expect(view.container.textContent).not.toContain('Couldn’t check for funds to return'))
 	await waitFor(() => expect(priceTab()?.textContent).toContain(poolTabLabels.price))
 	expect(priceTab()?.textContent).not.toContain(returnFundsOnly)
 })
@@ -446,4 +451,36 @@ test('the REP price tab preserves its draft through a failed pool refresh', asyn
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(view.container.textContent).not.toContain('Unable to load this security pool position'))
 	expect(priceInput()?.value).toBe('2')
+})
+
+test('unverified refund status alerts after one minute and cancels on disconnect', async () => {
+	const snapshot = capitalSnapshot({ forkTime: 100n, priceFeed })
+	const fixture = priceFixture(snapshot)
+	const client = fixture.client.extend(() => ({
+		multicall: createMulticallStub(async () => {
+			throw new Error('RPC unavailable')
+		}),
+	}))
+	installActiveEnvironmentForTesting({ ...fixture.backend, createReadClient: () => client })
+	const alerts: unknown[] = []
+	window.addEventListener('zoltar:flow-alert', event => alerts.push(Reflect.get(event, 'detail')))
+	await withFakeClock(async clock => {
+		const hook = lifecycle.trackRendered(await renderHookWithProps(({ wallet }: { wallet: Address | undefined }) => useSecurityPoolPriceFunds(snapshot, snapshot, true, wallet), { wallet: owner }))
+		await act(async () => {
+			await new Promise<void>(resolve => setImmediate(resolve))
+		})
+		expect(hook.state().unavailable).toBe(true)
+		await clock.advance(59999)
+		expect(alerts).toEqual([])
+		await hook.setProps({ wallet: undefined })
+		await clock.advance(1)
+		expect(alerts).toEqual([])
+		expect(hook.state().unavailable).toBe(false)
+		await hook.setProps({ wallet: owner })
+		await act(async () => {
+			await new Promise<void>(resolve => setImmediate(resolve))
+		})
+		await clock.advance(60000)
+		expect(alerts).toEqual(['oracle_refund_status_unknown'])
+	})
 })

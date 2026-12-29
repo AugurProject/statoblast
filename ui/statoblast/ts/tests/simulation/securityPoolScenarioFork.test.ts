@@ -13,7 +13,7 @@ import { loadSecurityPoolBranchAuction } from '@zoltar/ui-statoblast-shared/prot
 import { expect, test } from 'bun:test'
 import { createPublicClient, custom, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
-import { simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
+import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
 import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 
 test(
@@ -98,23 +98,12 @@ test(
 test(
 	'native auction seeding produces binding demand and a provably excluded refundable bid',
 	async () => {
-		const engine = await createSimulationEngine({
-			dependencies: {
-				applyScenario: async parameters => {
-					setRuntimeNetworkProfile(parameters.profile)
-					return await applyStatoblastScenario(parameters)
-				},
-				getDeploymentSteps,
-				getZoltarAddress,
-			},
-			initialization: { kind: 'scenario', scenario: 'portfolio-auction' },
-		})
+		const backend = await createBootstrappedSimulationBackendWithRetry('portfolio-auction', 1, 'statoblast')
 		try {
-			await engine.bootstrap()
-			const client = createPublicClient({ transport: custom({ request: request => engine.request(request) }) })
-			const [owner] = await engine.getAccounts()
+			const client = backend.createReadClient()
+			const [owner] = await backend.getAccounts()
 			if (owner === undefined) throw new Error('Missing auction owner')
-			const securityPool = engine.getState().seededSecurityPool?.address
+			const securityPool = backend.seededSecurityPool?.address
 			if (securityPool === undefined) throw new Error('Missing auction security pool')
 			const fork = await loadSecurityPoolForkSnapshot({ client: securityPoolReadClient(client), securityPool, owner, universeId: 0n, outcomeIndex: 1n })
 			if (fork.branch === undefined) throw new Error('Missing auction branch')
@@ -128,6 +117,7 @@ test(
 			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
 			expect(() => quoteSecurityPoolAuctionRefund(snapshot, binding.id)).toThrow('may still win')
 		} finally {
+			await backend.dispose()
 			resetActiveEnvironmentForTesting()
 		}
 	},

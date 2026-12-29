@@ -1,3 +1,6 @@
+import { reportOutcomeInQuestionLedger } from '@zoltar/ui-statoblast-shared/protocol/reporting.js'
+import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
+import { asWriteClient, createMockWriteClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, keccak256, parseAbi, parseAbiParameters, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { reportingDepositCursorStore, searchReportingDepositsPage } from '@zoltar/ui-statoblast-shared/protocol/reportingDepositSearch.js'
@@ -190,4 +193,33 @@ test('an older search cannot regress a confirmed deposit cursor', async () => {
 	await second.write({ block: 10n, hash, nextIndex: 30n })
 	await first.write({ block: 10n, hash, nextIndex: 30n })
 	expect(first.read()?.nextIndex).toBe(60n)
+})
+
+test('a confirmed report without receipt logs fails deposit verification', async () => {
+	const client = testDouble<Parameters<typeof captureReportingDeposits>[0]>({ account: { address: wallet } })
+	expect(await captureReportingDeposits(client, MAINNET_NETWORK_PROFILE, other, 0n, { blockNumber: 42n, logs: [] })).toBe(false)
+})
+
+test('missing deposit metadata keeps the confirmed report successful and alerts after 30 seconds', async () => {
+	const alerts: unknown[] = []
+	window.addEventListener('zoltar:flow-alert', event => alerts.push(Reflect.get(event, 'detail')))
+	const client = asWriteClient(
+		createMockWriteClient(
+			() => undefined,
+			async request => {
+				if (request.functionName === 'universeId') return 0n
+				if (request.functionName === 'escalationGame') return game
+				if (request.functionName === 'getEscalationGameEndDate') return 1000n
+				throw new Error(request.functionName)
+			},
+		),
+	)
+	client.getBlock = async () => createBlockWithTimestamp(1n)
+	await withFakeClock(async clock => {
+		expect((await reportOutcomeInQuestionLedger(client, other, 'yes', 7n)).action).toBe('reportOutcome')
+		await clock.advance(29999)
+		expect(alerts).toEqual([])
+		await clock.advance(1)
+		expect(alerts).toEqual(['confirmed_report_missing_deposit'])
+	})
 })

@@ -100,6 +100,15 @@ describe('useExistingQuestionCheck', () => {
 			)
 			await waitForLookup()
 			expect(check.latest()).toEqual({ status: 'unavailable' })
+			const alerts: unknown[] = []
+			window.addEventListener('zoltar:flow-alert', event => {
+				if (event instanceof CustomEvent) alerts.push(event.detail)
+			})
+			for (let i = 1; i <= 5; i++) {
+				await check.rerender({ enabled: true, form: { ...validForm, title: validForm.title + i.toString() } })
+				await waitForLookup()
+				expect(alerts).toEqual(i < 4 ? [] : ['question_duplicate_check_unavailable'])
+			}
 		})
 	})
 })

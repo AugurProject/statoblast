@@ -759,6 +759,11 @@ button.quiet[aria-disabled="true"] {
 	margin-top: 0.25rem;
 }
 
+.notice.warning.closeable {
+	min-block-size: calc(var(--touch-target-min) + 1.6rem + 2px);
+	padding-right: calc(var(--touch-target-min) + 1.8rem);
+}
+
 .notice.closeable {
 	position: relative;
 	padding-right: 4.6rem;

@@ -1,9 +1,10 @@
+import { securityPoolObservation } from '../support/security-pool-observation.ts'
 import { describe, expect, test } from 'bun:test'
 import { RpcError } from '@zoltar/bot-shared/ethereum'
 import { shouldStopAfterSuccessfulCycle } from '../../src/core/cycle-control.ts'
 import { assertExecutionActive, requireFinalizedTransactionReceipt, setExecutionShutdownCheck } from '../../src/execution/execution-safety.ts'
 import { initialRuntimeState } from '../../src/state/operator-state.ts'
-import { availableExecutionObservations, liquidationExecutionSnapshotObservation } from '../../src/monitoring/execution-quorum.ts'
+import { agreedScanPools, availableExecutionObservations, liquidationExecutionSnapshotObservation } from '../../src/monitoring/execution-quorum.ts'
 
 describe('liquidator execution safety', () => {
 	test('tolerates one offline scan but never hides malformed state behind two agreeing scans', async () => {
@@ -81,4 +82,31 @@ describe('liquidator execution safety', () => {
 		}).toThrow('awaiting canonical finality')
 		expect(dependentTransactionStarted).toBe(false)
 	})
+})
+
+test('scan agreement drops only disputed forecasts and keeps the actual checkpoint mandatory', async () => {
+	const pool = securityPoolObservation()
+	const other = securityPoolObservation()
+	other.selection.universeId = 2n
+	const forecast = { horizonSeconds: 86400, scheduledRawCollateral: 10n }
+	pool.holdingFees.projection = forecast
+	other.holdingFees.projection = forecast
+	const peer = securityPoolObservation()
+	const read = async () =>
+		Promise.allSettled(
+			[pool, peer].map(async (first, index) => ({
+				endpoint: String(index),
+				scan: { block: 1n, securityPools: [first, other], universes: [], walletRepByToken: new Map<string, bigint>() },
+			})),
+		)
+	const compare = (responses: Awaited<ReturnType<typeof read>>) => availableExecutionObservations('scan', responses, liquidationExecutionSnapshotObservation, 2)
+	const available = compare(await read())
+	expect(agreedScanPools(available).map(item => item.holdingFees.projection)).toEqual([undefined, forecast])
+	expect(available).toHaveLength(2)
+	peer.holdingFees.projection = { ...forecast, horizonSeconds: 3600 }
+	expect(agreedScanPools(compare(await read())).map(item => item.holdingFees.projection)).toEqual([undefined, forecast])
+	expect(pool.holdingFees.projection).toEqual(forecast)
+	peer.holdingFees.accruedRawCollateral = 1n
+	const different = await read()
+	expect(() => compare(different)).toThrow('RPC disagreement')
 })

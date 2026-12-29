@@ -88,7 +88,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		const ledgerImplementation = infrastructure.securityPoolUnderwriterLedgerImplementation
 		const implementation = { abi: capitalArtifact.abi, address: ledgerImplementation } as const
 		const securityPoolCaller = createWriteClient(base.mockWindow, BigInt(fixture.securityPool))
-		const emptyModules = [zeroAddress, zeroAddress] as const
+		const emptyModules = [zeroAddress, zeroAddress, 0n] as const
 		await expect(owner().readContract({ ...implementation, functionName: 'universeId' })).rejects.toThrow('Module requires a clone')
 		await expect(securityPoolCaller.simulateContract({ ...implementation, functionName: 'initialize', args: emptyModules })).rejects.toThrow('Module requires a clone')
 		await base.mockWindow.setTime(fixture.secondEndTime + 1n)
@@ -156,7 +156,6 @@ describe('Statoblast: bounded fork initialization', () => {
 		// Purchase fees vest in schedule 0 over the purchase-fee period and resolution fees in schedule 1 over the resolution-fee period.
 		expect(await owner().readContract({ ...streams, functionName: 'rewardDuration', args: [0] })).toBe(streamArgs[0])
 		expect(await owner().readContract({ ...streams, functionName: 'rewardDuration', args: [1] })).toBe(streamArgs[1])
-		expect(await owner().readContract({ ...index, functionName: 'nextBatch' })).toBe(2n)
 		for (const [address, implementation, bindings] of [
 			[index.address, indexImplementation, addressCloneBindings(childLedger)],
 			[streams.address, streamsImplementation, feeStreamsCloneBindings({ underwriterLedger: childLedger, purchaseFeePeriod: streamArgs[0], resolutionFeePeriod: streamArgs[1] })],
@@ -166,9 +165,9 @@ describe('Statoblast: bounded fork initialization', () => {
 			await expect(owner().readContract({ ...index, address: implementation, functionName: 'underwriterLedger' })).rejects.toThrow('Module requires a clone')
 			await expect(other().call({ to: address, value: 1n, gas: 500_000n })).rejects.toThrow()
 		}
-		await expect(other().simulateContract({ ...index, functionName: 'initialize' })).rejects.toThrow('Only underwriter ledger')
-		await expect(ledgerCaller.simulateContract({ ...index, functionName: 'initialize' })).rejects.toThrow('Commitment index initialized')
-		await expect(ledgerCaller.simulateContract({ ...index, address: indexImplementation, functionName: 'initialize' })).rejects.toThrow('Module requires a clone')
+		await expect(other().simulateContract({ ...index, functionName: 'initialize', args: [10_500n, 1n, 0n] })).rejects.toThrow('Only underwriter ledger')
+		await expect(ledgerCaller.simulateContract({ ...index, functionName: 'initialize', args: [10_500n, 1n, 0n] })).rejects.toThrow('Commitment index initialized')
+		await expect(ledgerCaller.simulateContract({ ...index, address: indexImplementation, functionName: 'initialize', args: [10_500n, 1n, 0n] })).rejects.toThrow('Module requires a clone')
 		await expect(other().simulateContract({ ...streams, functionName: 'initialize' })).rejects.toThrow('Only underwriter ledger')
 		await expect(ledgerCaller.simulateContract({ ...streams, functionName: 'initialize' })).rejects.toThrow('Fee streams initialized')
 		await expect(ledgerCaller.simulateContract({ ...streams, address: streamsImplementation, functionName: 'initialize' })).rejects.toThrow('Module requires a clone')

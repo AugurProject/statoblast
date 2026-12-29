@@ -33,9 +33,13 @@ function isEndpointResponseError(error: unknown): boolean {
 	return [...errorChain(error)].some(cause => cause instanceof RpcError && typeof cause.code === 'number' && cause.code < 0 && !/\bexecution reverted\b/i.test(cause.shortMessage ?? cause.message))
 }
 
-export function availableSettledValues<T>(settled: readonly PromiseSettledResult<T>[], quorum?: { requirement: RpcQuorumRequirement; endpointOf: (value: T) => string }) {
+/**
+ * Returns the successful reads. Once distinct endpoints meet `requirement`, another reader's ordinary JSON-RPC error counts as
+ * an unavailable reader; every other safety failure is thrown. A `requirement` equal to the number of readers sets no such error aside.
+ */
+export function availableSettledValues<T>(settled: readonly PromiseSettledResult<T>[], quorum: { requirement: number; endpointOf: (value: T) => string }) {
 	const available = settled.flatMap(result => (result.status === 'fulfilled' ? [result.value] : []))
-	const hasQuorum = quorum !== undefined && new Set(available.map(quorum.endpointOf)).size >= quorum.requirement
+	const hasQuorum = new Set(available.map(quorum.endpointOf)).size >= quorum.requirement
 	const safetyFailure = settled.find(result => result.status === 'rejected' && !(hasQuorum && isEndpointResponseError(result.reason)) && operationalFailureDisposition(result.reason) === 'safety-paused')
 	if (safetyFailure?.status === 'rejected') throw safetyFailure.reason
 	return available

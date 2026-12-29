@@ -170,7 +170,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @notice Exact last-open curve second for the current balances, independent of cached state.
-	/// @dev `_refreshCurveCrossing` uses this when the median changes, including the threshold plateau.
+	/// @dev `_refreshCurveCrossing` uses this when binding capital changes, including the threshold plateau.
 	function computeCurveFinalityElapsed() public view returns (uint256) {
 		uint256 bindingCapital = getBindingCapitalAttoRep();
 		if (bindingCapital < startBondAttoRep) return 0;
@@ -249,7 +249,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	function getBindingCapitalAttoRep() public view returns (uint256) {
-		return EscalationGameMath.medianBalanceAttoRep(getOutcomeBalancesAttoRep());
+		return EscalationGameMath.secondLargestBalanceAttoRep(getOutcomeBalancesAttoRep());
 	}
 
 	function getOutcomeBalancesAttoRep() public view returns (uint256[3] memory balancesAttoRep) {
@@ -350,7 +350,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @dev Settlement retires all losing principal at once and reserves the winners' REP. Winning deposits, local and
 	/// carried, partition the winning balance, so the reserve needs no visit to any of them.
-	/// The payout and burn together never exceed the winning balance plus the median, which custody holds until a fork
+	/// The payout and burn together never exceed the winning balance plus binding capital, which custody holds until a fork
 	/// prepays the burn from it.
 	function _reserveWinnings(address ledger) private returns (ISecurityPoolReporterLedger custody) {
 		BinaryOutcomes.BinaryOutcome outcome = getFinalQuestionResolution();
@@ -388,7 +388,7 @@ contract EscalationGame is IEscalationGameEvents {
 			state.balanceAttoRep = resolutionBalancesAttoRep[index];
 			state.inheritedUnresolvedTotalAttoRep = carryTotalsAttoRep[index];
 		}
-		// The refreshed cache is the inherited median; two balances reach the threshold exactly when it does.
+		// The refreshed cache is the inherited binding capital; two balances reach the threshold exactly when it does.
 		_refreshCurveCrossing();
 		if (cachedBindingCapitalAttoRep >= nonDecisionThresholdAttoRep) {
 			nonDecisionState = NonDecisionState.InheritedThresholdTie;
@@ -407,7 +407,7 @@ contract EscalationGame is IEscalationGameEvents {
 		bool firstOrdinaryDeposit = _isFirstOrdinaryDeposit();
 		depositId = _appendDeposit(depositor, outcome, amountAttoRep, expectedCumulativeRepAmountAttoRep);
 		address authority = EscalationGameRepCustody.securityPool(ledger);
-		// An accepted deposit leaves the question open, so the curve has not passed the median: its crossing, the new
+		// An accepted deposit leaves the question open, so the curve has not passed binding capital: its crossing, the new
 		// deadline, is never before now. The reporter ledger still rejects an elapsed deadline.
 		uint48 reporterFinalAfter = _reporterFinalAfter(finalAfter());
 		if (firstOrdinaryDeposit) ISecurityPool(authority).registerReporterGame(address(this));
@@ -439,7 +439,7 @@ contract EscalationGame is IEscalationGameEvents {
 		selectedOutcomeState.localUnresolvedTotalAttoRep += amountAttoRep;
 
 		emit DepositOnOutcome(depositor, outcome, amountAttoRep, depositIndex, expectedCumulativeRepAmountAttoRep, _escrowedRepOfDepositor(depositor));
-		// The cache was refreshed after this balance write, so it is the current median.
+		// The cache was refreshed after this balance write, so it is the current binding capital.
 		if (cachedBindingCapitalAttoRep >= nonDecisionThresholdAttoRep) {
 			nonDecisionState = NonDecisionState.Local;
 			nonDecisionTime = EscalationGameRepCustody.securityPoolTime(address(questionLedger()));
@@ -588,7 +588,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev Only a new game's first report has a minimum: it starts the clock and must buy its reporter time to reply.
-	/// Any later deposit moves the deadline by what it adds to the median, so its size needs no minimum.
+	/// Any later deposit moves the deadline by what it adds to binding capital, so its size needs no minimum.
 	function _openingMinimumAttoRep() private view returns (uint256) {
 		// At the reference 1.1 REP bond and 275,000 REP threshold, one day on the 49-day
 		// curve costs (275,000 / 1.1)^(1/49) ≈ 1.289 bonds. Round to a fixed 1.3×.
@@ -600,7 +600,7 @@ contract EscalationGame is IEscalationGameEvents {
 	function previewDepositOnOutcome(BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep) public view returns (uint256 acceptedAmountAttoRep, uint256 resultingCumulativeAmountAttoRep) {
 		// One reason covers every rejection: the question ledger runs this preview inside its deposit after
 		// reporting its own 'Forked' and 'Pool inactive' failures.
-		// Deposits close once the curve passes the median and a provisional leader exists.
+		// Deposits close once the curve passes binding capital and a provisional leader exists.
 		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
 		require(amountAttoRep != 0 && (!_isFirstOrdinaryDeposit() || amountAttoRep >= _openingMinimumAttoRep()), 'Invalid deposit preview');
 		// A full outcome has no room and a one-attoREP tie is trimmed away: the math accepts nothing and the check below rejects both.

@@ -11,10 +11,14 @@ const TEST_DOMAINS = ['all', 'application', 'solidity'] as const
 export type TestDomain = (typeof TEST_DOMAINS)[number]
 const IGNORED_TEST_DIRECTORY_NAMES = new Set(['node_modules', 'js', 'dist', 'vendor'])
 export const EXPLICIT_TEST_TIER_FILES = new Set(['tooling/ui/browserSmoke.test.ts', 'tooling/ui/layoutAudit.test.ts', 'tooling/ui/productionBuild.test.ts'])
-export const MAXIMUM_TEST_PARALLELISM = 2
+export const MAXIMUM_TEST_PARALLELISM = 8
+const MINIMUM_TEST_PARALLELISM = 2
+/** A Solidity test worker also keeps an Anvil node and the test's child processes busy. */
+const PROCESSORS_PER_TEST_WORKER = 3
 
 export function getDefaultTestParallelism(availableParallelism: number) {
-	return Math.max(1, Math.min(MAXIMUM_TEST_PARALLELISM, availableParallelism))
+	const workers = Math.max(MINIMUM_TEST_PARALLELISM, Math.min(MAXIMUM_TEST_PARALLELISM, Math.floor(availableParallelism / PROCESSORS_PER_TEST_WORKER)))
+	return Math.max(1, Math.min(workers, availableParallelism))
 }
 
 export function isTestSourceFile(filePath: string) {

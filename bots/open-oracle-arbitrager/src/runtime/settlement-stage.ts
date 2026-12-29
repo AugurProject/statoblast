@@ -1,9 +1,9 @@
 import type { Configuration } from '#config/configuration'
-import type { CoordinatorGamePolicy } from '#core/game-policy'
+import { settlesThroughFeed, type CoordinatorGamePolicy } from '#core/game-policy'
 import type { ReadClient, WriteClient } from '#core/operator-types'
 import { rewardWithdrawalDecision, settlementMaxFeePerGas } from '#core/settlement-strategy'
-import { selectSettlementPlan, settlementQueue } from '#core/settlement-queue'
-import { executeRewardWithdrawal, executeSettlement, reconcilePendingSettlements, unclaimedSettlementReward, type SettlementExecutionContext } from '#execution/settlement-execution'
+import { selectSettlementPlan, settleableReports, settlementQueue } from '#core/settlement-queue'
+import { executeRewardWithdrawal, executeSettlement, feedSettlementPayments, reconcilePendingSettlements, unclaimedSettlementReward, type SettlementExecutionContext } from '#execution/settlement-execution'
 import type { TrackTransaction } from '#execution/transaction-tracker'
 import type { ActiveReport } from '#monitoring/oracle-log-state'
 import { recordOperation, type OperatorState } from '#state/operator-state'
@@ -147,19 +147,19 @@ export async function runSettlementStage(parameters: SettlementStageParameters) 
 		unclaimedRewardAttoEth,
 	})
 	journal.setUnclaimedReward(unclaimedRewardAttoEth, withdrawalDecision)
+	const candidates = { account, blockNumber: block.number, blockTimestamp: block.timestamp, config, coordinatorPolicies: parameters.coordinatorPolicies }
+	const reports = settleableReports({ ...candidates, reports: parameters.reports })
+	const feedReports = reports.map(report => report.latest).filter(report => settlesThroughFeed(report, parameters.coordinatorPolicies))
 	const { plans, queue } = settlementQueue({
-		account,
-		blockNumber: block.number,
-		blockTimestamp: block.timestamp,
-		config,
-		coordinatorPolicies: parameters.coordinatorPolicies,
+		...candidates,
 		dailyGas,
 		executionReady: parameters.executionReady,
+		feedPaymentsAttoEth: await feedSettlementPayments(readClients, config, feedReports, block),
 		gasPrice: parameters.gasPrice,
 		maxFeePerGas,
 		paused: state.paused,
 		records: journal.records,
-		reports: parameters.reports,
+		reports,
 		signerReady,
 		tokenSymbol: parameters.tokenSymbol,
 	})

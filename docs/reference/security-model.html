@@ -193,10 +193,10 @@
 						<p class="assumption-links">See <a href="./open-oracle.html#integration-terms">shared price expiry</a>.</p>
 					</li>
 					<li id="a-dispute-limit">
-						<h3><span class="assumption-id">A-DISPUTE-LIMIT</span> One candidate has at most a specified number of further disputes</h3>
-						<p>For one shared-feed candidate, at most <code>cap</code> successful replacements follow the current report. The same bound holds for every finite prefix of the dispute sequence. Each entry in <code>gaps</code> is the number of seconds since the preceding report. Each replacement restarts the clock.</p>
-						<p><strong>Required by</strong> — Bounding when this candidate becomes eligible to settle. A different candidate can progress independently.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — A replacement arrives just before each round ends. The candidate can remain ineligible past any proposed deadline.</p>
+						<h3><span class="assumption-id">A-DISPUTE-LIMIT</span> One report has at most a specified number of further disputes</h3>
+						<p>For one shared-feed report, at most <code>cap</code> successful replacements follow the current report. The same bound holds for every finite prefix of the dispute sequence. Each entry in <code>gaps</code> is the number of seconds since the preceding report. Each replacement restarts the clock.</p>
+						<p><strong>Required by</strong> — Bounding when this report becomes eligible to settle, and so when the next report can open.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A replacement arrives just before each round ends. The report can remain ineligible past any proposed deadline, and no other report can open.</p>
 						<details>
 							<summary>Dispute activity · Conditional · Lean 4</summary>
 							<p><code>def «A-DISPUTE-LIMIT» (gaps : List Nat) (cap : Nat) : Prop := gaps.length ≤ cap</code></p>
@@ -221,7 +221,7 @@
       simp only [List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul]
       omega
   exact Nat.add_le_add_right (Nat.le_trans bound (Nat.mul_le_mul_right period a)) period</code></pre>
-					<p>Settlement still needs a valid call. Feed acceptance separately checks funding, reporting state and freshness. A base fee above the <a href="./open-oracle.html#settlement-base-fee-cap">candidate’s cap</a> can defer processing until the price expires.</p>
+					<p>Settlement still needs a valid call. Feed acceptance separately checks funding, reporting state and freshness. A base fee above the <a href="./open-oracle.html#settlement-base-fee-cap">report’s cap</a> can defer processing until the price expires.</p>
 				</details>
 			</section>
 
@@ -395,11 +395,11 @@
 					</li>
 					<li id="excluded-guarantee-eg03">
 						<strong>EG03.</strong>
-						Shared security pools bound ordinary commitment growth by the accepted report’s exposure limit and require a separate funded proof for additional growth. Settlement does not prove external price correctness.
+						Shared security pools bound commitment growth by the accepted report’s exposure limit. Further growth needs a larger accepted report. Settlement does not prove external price correctness.
 					</li>
 					<li id="excluded-guarantee-eg04">
 						<strong>EG04.</strong>
-						Shared security pools keep concurrent reports’ funding separate, credited to each report’s sponsor, but cannot guarantee that any particular disputed report settles within a bounded time. A participant with enough capital can keep correcting one candidate without blocking other independently funded candidates.
+						A security pool cannot guarantee that a new price arrives within a bounded time. Its feed handles one report at a time, and a participant with enough capital can keep disputing it. That <a href="./open-oracle.html#pending-report-stall">holds back every new price</a> for that pool and universe, including the liquidations and exits that need one.
 					</li>
 					<li id="excluded-guarantee-eg05">
 						<strong>EG05.</strong>
@@ -411,7 +411,7 @@
 					</li>
 					<li id="excluded-guarantee-eg07">
 						<strong>EG07.</strong>
-						Shared security pools do not reserve spare commitment for distressed positions. <a href="../explanation/liquidations.html#demand-before-price">Purchases ahead of an adverse price, and provider exits before or after it,</a> can use it up, so a takeover can take pledged REP from a provider whose position would otherwise be restored to full backing for free.
+						<a href="../explanation/liquidations.html#rule">Liquidation</a> guarantees neither a free repair nor a deadline for one. Backing counts without individual settlement, but changing a position requires someone to pay gas. <a href="../explanation/liquidations.html#demand-before-price">Purchases and exits before an adverse price is accepted</a> can leave too little spare commitment for a full repair. Rounding and the minimum commitment can further limit a free cut. A takeover can cost the provider all its pledged REP before a price correction arrives.
 					</li>
 					<li id="excluded-guarantee-eg08">
 						<strong>EG08.</strong>
@@ -419,7 +419,11 @@
 					</li>
 					<li id="excluded-guarantee-eg09">
 						<strong>EG09.</strong>
-						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch. When owners split across branches, a holder who migrates shares to several children can be paid in more than one of them.
+						A fork does not guarantee that a child receives all the collateral behind its claims. Collateral above the <a href="../explanation/collateral-repair-auctions.html#carried-collateral">carried limit</a> stays locked in the parent, including all of it when no owner chooses a branch.
+					</li>
+					<li id="excluded-guarantee-eg10">
+						<strong>EG10.</strong>
+						A security pool does not prevent a profit from <a href="../explanation/collateral-repair-auctions.html#late-purchases">complete sets bought just before a fork</a>. If owners split across branches, the buyer can be paid in more than one child, and earlier holders of the winning outcome can receive less than they would without the purchase.
 					</li>
 				</ul>
 			</section>

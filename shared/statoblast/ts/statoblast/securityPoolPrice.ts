@@ -43,8 +43,11 @@ const abi = parseAbi([
 ])
 type PriceReadClient = SecurityPoolReadClient & { getBalance(parameters: { address: Address; blockNumber: bigint }): Promise<bigint> }
 
-/** Read one branch feed directly, without a question coordinator or history scan. */
-export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceReadClient; securityPool: Address; owner: Address; universeId: bigint; blockNumber?: bigint }) {
+/**
+ * Read one branch feed directly, without a question coordinator or history scan. The quoted bounty covers inclusion in
+ * the next block, or at any base fee up to `bountyBaseFeePerGas` when the caller allows a longer wait.
+ */
+export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceReadClient; securityPool: Address; owner: Address; universeId: bigint; blockNumber?: bigint; bountyBaseFeePerGas?: bigint }) {
 	const { client } = parameters
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
 	const owner = decodeAddress(parameters.owner, 'Report funder')
@@ -144,7 +147,7 @@ export async function loadSecurityPoolPriceSnapshot(parameters: { client: PriceR
 			minimumRawCollateral: minimum === undefined ? undefined : decodeUint(minimum, 'Minimum collateral', 128),
 			minimumRepAttoRep: minimumRep === undefined ? undefined : decodeUint(minimumRep, 'Minimum REP', 128),
 			bounty: bountyAt(baseFeePerGas),
-			nextBlockBounty: bountyAt(nextBlockBaseFee),
+			nextBlockBounty: bountyAt(parameters.bountyBaseFeePerGas ?? nextBlockBaseFee),
 			lastPrice: decodeUint(price, 'Last price'),
 			lastSettlementTimestamp: decodeUint(settled, 'Last settlement'),
 			validitySeconds: decodeUint(validity, 'Price validity'),
@@ -175,7 +178,7 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	const inventoryRawCollateral = (observation.minimumRepAttoRep * 10n ** 18n + price - 1n) / price
 	const required = inventoryRawCollateral > observation.minimumRawCollateral ? inventoryRawCollateral : observation.minimumRawCollateral
 	// The feed judges the report against exposure at settlement. Its minimum covers
-	// current exposure; the margin tolerates small growth while independently accepted reports can secure later operations.
+	// current exposure; the margin tolerates small growth while the report is pending.
 	if (requestedRawCollateral > 0n && requestedRawCollateral < required) throw new Error(`Requested report funding is below the required minimum ${required.toString()}.`)
 	const suggested = requestedRawCollateral === 0n ? required + required / SECURITY_POOL_REPORT_FUNDING_HEADROOM_DIVISOR : requestedRawCollateral
 	const amountRawCollateral = decodeUint(suggested > required ? suggested : required, 'Initial collateral report', 128)
@@ -196,12 +199,12 @@ export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolP
 	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
 }
 // Anchor both sponsor paths to the reviewed block, including time spent waiting for a signature.
-const REPORT_INCLUSION_SECONDS = 120n
+export const SECURITY_POOL_REPORT_INCLUSION_SECONDS = 120n
 
 export function buildSecurityPoolPriceRequest(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral = 0n) {
 	const funding = quoteSecurityPoolPriceFunding(snapshot, proposedRepPerCollateral, requestedRawCollateral)
 	if (!snapshot.reportingOpen) throw new Error('The branch price reporting window is closed.')
-	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS] }) }
+	return { account: snapshot.owner, to: snapshot.feed, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPrice', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS] }) }
 }
 export function buildSecurityPoolPriceApprovalRequest(snapshot: SecurityPoolPriceSnapshot, token: 'collateral' | 'rep', amount: bigint) {
 	if (snapshot.observation === undefined) throw new Error('Prepare the branch price feed first.')
@@ -238,12 +241,11 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 			'function withdrawPrincipal(uint256 amount,address recipient)',
 			'function setHealthTarget(uint256 targetHealthFactorBps)',
 			'function setCommitment(uint256 commitment) returns (uint96)',
-			'function setCommitmentWithReport(uint256 reportId,uint256 commitment) returns (uint96)',
 			'function tryExecuteReduction(uint96 id)',
 			'function claimEarnings(address recipient)',
-			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds) returns (uint96)',
+			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns (uint96)',
 			'function claimRepairAuctionBids(uint256[] bidIds)',
-			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint96 expectedSourceBatch) bounds)',
+			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds)',
 		]).map(item => toFunctionSelector(item)),
 	)
 	let requiredGas = 0n
@@ -255,5 +257,5 @@ export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPr
 	}
 	if (requiredGas > batch.gasLimit) throw new Error('Operation gas budget insufficient.')
 	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for operation settlement bounty.')
-	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + REPORT_INCLUSION_SECONDS, batch] }) }
+	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS, batch] }) }
 }

@@ -41,7 +41,9 @@ describe('Audit PoC: escalation logarithm precision liveness', () => {
 			await approveToken(burner, token, zoltar)
 			await writeContractAndWait(burner, () => burner.writeContract({ abi: Zoltar_Zoltar.abi, address: zoltar, functionName: 'burnRep', args: [genesisUniverse, balance] }))
 		}
-		const threshold = reportBond + 10n ** 12n
+		const gap = 10n ** 12n
+		const threshold = reportBond + gap
+		const challenger = reportBond + gap / 2n - 1n
 		const targetSupply = 2n * threshold * DEFAULT_PROTOCOL_CONFIG.forkThresholdDivisor
 		const finalBurn = (await readTrackedSupply()) - targetSupply
 		await approveToken(client, token, zoltar)
@@ -54,20 +56,20 @@ describe('Audit PoC: escalation logarithm precision liveness', () => {
 		await approveToken(client, token, pool)
 		for (const [outcome, amount] of [
 			[QuestionOutcome.Yes, threshold],
-			[QuestionOutcome.No, reportBond + 1n],
+			[QuestionOutcome.No, challenger],
 		] as const) {
 			await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
 		}
 		const game = await getQuestionLedgersEscalationGame(client, pool)
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' }), reportBond + 1n, 'both successful deposits must leave binding capital strictly between the bond and threshold')
+		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getBindingCapitalAttoRep' }), challenger, 'both successful deposits must leave binding capital strictly between the bond and threshold')
 		const activationTime = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'startTime' })
 		const deadline = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getEscalationGameEndDate' })
-		assert.strictEqual(deadline, activationTime + ESCALATION_DURATION - 1n, 'the flat rounded curve stays unresolved until its terminal jump')
+		assert.strictEqual(deadline, activationTime + ESCALATION_DURATION / 2n - 1n, 'support must first exceed the challenger at the midpoint')
 		await mockWindow.setTime(deadline)
 		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.None, 'the exact deadline must remain unresolved')
 		await assert.rejects(client.simulateContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [QuestionOutcome.Yes, [0n]] }), /Question not final/)
 		await mockWindow.setTime(deadline + 1n)
-		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.Yes, 'the strict leader must finalize after the terminal deadline')
+		assert.strictEqual(await getQuestionOutcome(client, pool), QuestionOutcome.Yes, 'the strict leader must finalize at the midpoint')
 		const walletBeforeClaim = await getERC20Balance(client, token, client.account.address)
 		await withdrawFromEscalationGame(client, pool, QuestionOutcome.Yes, [0n])
 		assert.ok((await getERC20Balance(client, token, client.account.address)) - walletBeforeClaim > threshold, 'the winning deposit must unlock its principal and reward')

@@ -5,7 +5,7 @@ import { deployContract } from '../testSupport/deployContract'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { balanceOfShares } from '../testSupport/simulator/utils/contracts/statoblast'
-import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
+import { liquidationProgress, takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import {
 	statoblast_securityPool_capital_SecurityPoolCapitalFeeStreams_SecurityPoolCapitalFeeStreams as streams,
@@ -39,6 +39,7 @@ describe('Accounting across liquidation fills', () => {
 		await fixture.refreshPrice(q, 4n * unit)
 		const { positionId } = await owner.readContract({ ...host, functionName: 'ownerAccount', args: [owner.account.address] })
 		const start = BigInt(await owner.readContract({ ...host, functionName: 'liquidationStarted', args: [positionId] }))
+		const commitmentIndex = await owner.readContract({ ...host, functionName: 'commitmentIndex' })
 		const price = await owner.readContract({ ...host, functionName: 'conservativePrice' })
 		const fill = model.liquidation(owner.account.address, price, 20000n, unit)
 		const take = (amount: bigint, limit: bigint) => writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, address, positionId, amount, 0n, limit)))
@@ -52,8 +53,8 @@ describe('Accounting across liquidation fills', () => {
 		const wallet = await chain.rep(root, receiver.account.address)
 		for (const [elapsed, amount, idle] of [
 			[1500n, 20n * unit, deposit],
-			[3601n, 30n * unit, 0n],
-			[4200n, 50n * unit, 0n],
+			[3601n, 20n * unit, 0n],
+			[7200n, 60n * unit, 0n],
 		] as const) {
 			await mockWindow.setTime(start + elapsed)
 			expect(await owner.readContract({ ...host, functionName: 'isPriceValid' })).toBe(false)
@@ -62,14 +63,14 @@ describe('Accounting across liquidation fills', () => {
 			const expected = fill(receiver.account.address, amount, age, idle)
 			const paid = (await readOwnerCollateral(owner, address, receiver.account.address))[0] - deposit
 			expect(paid).toBeGreaterThanOrEqual(0n)
-			expect(paid).toBeLessThanOrEqual((400n * unit * (age < 3600n ? age : 3600n)) / 3600n)
+			expect(paid).toBeLessThanOrEqual((400n * unit * (age < 7200n ? age : 7200n)) / 7200n)
 			expect(expected.commitment).toBe(amount)
 			for (const provider of [owner, receiver]) {
 				const holder = provider.account.address
 				const position = model.position(root, holder)
 				expect((await readOwnerCollateral(owner, address, holder)).slice(0, 2)).toEqual([position.rep, position.commitment])
 			}
-			if (model.position(root, owner.account.address).commitment) expect(await owner.readContract({ ...host, functionName: 'takeoverRewardPaidAttoRep', args: [positionId] })).toBe(expected.paid)
+			if (model.position(root, owner.account.address).commitment) expect((await liquidationProgress(owner, commitmentIndex, positionId)).paidAttoRep).toBe(expected.paid)
 			expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
 			expect(await chain.rep(root, receiver.account.address)).toBe(wallet)
 			expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)

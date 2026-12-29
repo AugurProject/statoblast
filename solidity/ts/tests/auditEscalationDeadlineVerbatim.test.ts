@@ -7,7 +7,7 @@ import { createE2E, NO, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // The game, the reporter ledger and settlement hold one finality deadline: the game schedules its own deadline
-// verbatim. A deposit is accepted only while the curve has not passed the median, so even a deposit in the last
+// verbatim. A deposit is accepted only while the curve has not passed binding capital, so even a deposit in the last
 // open second never schedules an elapsed deadline the reporter ledger would have to move.
 describe('audit: escalation deposits schedule the game deadline verbatim', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })

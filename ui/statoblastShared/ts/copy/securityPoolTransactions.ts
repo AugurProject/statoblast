@@ -84,7 +84,7 @@ export const capital = {
 	repDepositRequired: 'Enter a REP deposit.',
 	commitmentRequired: 'Enter a commitment.',
 	priceForLargerCommitment: 'Fund a REP price report for this larger commitment.',
-	reviewCommitment: (commitment: string, pledgedRep: string, target: string, reportId: bigint | undefined) => `Authorize ${commitment} backed by ${pledgedRep} REP at your ${target}% health target.${reportId === undefined ? '' : ` Report ${reportId} sets a price floor until a newer accepted report covers the pool.`}`,
+	reviewCommitment: (commitment: string, pledgedRep: string, target: string) => `Authorize ${commitment} backed by ${pledgedRep} REP at your ${target}% health target.`,
 	targetChanged: 'Your health target changed. Review the commitment again.',
 	pledgedRepChanged: 'Your pledged REP changed. Review the commitment again.',
 	reviewClaim: (collateral: string) => `Collect your earned ${collateral} and REP. Your pledged REP stays in the position.`,

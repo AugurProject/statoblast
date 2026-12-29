@@ -1,6 +1,6 @@
 import { capitalPoolStateFixture, capitalOwnerStateFixture } from '../../../../../../tooling/testing/capitalLensFixture.js'
 import { addressCloneBindings, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings, repairAuctionCloneBindings, SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblast/securityPool'
-import { createPublicClient, encodeAbiParameters, http, getAddress, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { createPublicClient, encodeAbiParameters, http, getAddress, parseAbiParameters, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { createMockReadClient, createBlockWithTimestamp, createMulticallStub, getContractFunctionName } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { createFakeBackend } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
 import { installActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
@@ -96,6 +96,13 @@ export function capitalClient(initial = capitalSnapshot()) {
 		multicall: createMulticallStub(async request =>
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
+				if (request.contracts.length === 3 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
+					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
+					if (name === 'checkpoint') return undefined
+					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
+					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
+					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+				}
 				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
 				multicallBlocks.push(request.blockNumber)
 				// With failures allowed, the client reports each call the node ran as its own success or failure entry.
@@ -138,7 +145,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				acceptedPrice: snapshot.acceptedPrice,
 				conservativePrice: snapshot.conservativePrice,
 				liquidationPrice: snapshot.liquidationPrice,
-				ownerConservativePrice: snapshot.ownerConservativePrice,
 				priceFeed: snapshot.priceFeed,
 				acceptedExposureLimitRawCollateral: snapshot.oracleExposureLimitRawCollateral,
 				securityMultiplierBps: snapshot.securityMultiplierBps,
@@ -156,8 +162,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				ownerCollateral: [snapshot.ownerPrincipalAttoRep, snapshot.ownerCommitmentRawCollateral, snapshot.withdrawableAttoRep],
 				unclaimedRepairAuctionBids: snapshot.unclaimedRepairAuctionBids,
 				totals: [snapshot.totalPledgedAttoRep, snapshot.totalCommitmentRawCollateral, snapshot.healthyCommitmentRawCollateral],
-				currentBatch: snapshot.currentBatch,
-				nextBatch: snapshot.nextBatch,
 				getForkTime: snapshot.forkTime,
 				getForkChoiceDeadline: snapshot.forkChoiceDeadline,
 				getForkRecapitalizationDeadline: snapshot.forkRecapitalizationDeadline,
@@ -176,6 +180,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 				getOutcomeLabel: request.args?.[1] === 1n ? 'Yes' : 'No',
 				getForkThresholdAttoRep: 4n * 10n ** 18n,
 				getUniverseTheoreticalSupplyAttoRep: 1_000_000n * 10n ** 18n,
+				unclaimedAuctionPosition: [owner, 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 				...overrides,
 			}
 			if (request.functionName === 'poolState') return overrides['poolState'] ?? capitalPoolStateFixture({ ...values, securityPool })
@@ -192,28 +197,32 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
-					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment],
+					accountOf: position === undefined ? undefined : [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment],
 					liquidationStarted: position?.liquidationStarted ?? 0n,
 					liquidationElapsed: position?.liquidationElapsed ?? 0n,
 					takeoverRewardPaidAttoRep: position?.takeoverRewardPaidAttoRep ?? 0n,
-					previewReduction: preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
+					previewReduction: preview === undefined ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
 				})
 			}
 			if (request.functionName === 'securityPool') {
 				if (request.address === modules.claimLedger) return modules.engine
 				return securityPool
 			}
-			if (request.functionName === 'liquidationTerms') return [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n]
-			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted' || request.functionName === 'takeoverRewardPaidAttoRep' || request.functionName === 'liquidationElapsed') {
+			if (request.functionName === 'liquidationTerms') {
+				const position = snapshot.positions.find(item => item.id === request.args?.[0])
+				const terms = position?.liquidationTerms ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n]
+				return [...terms, position?.liquidationElapsed ?? 0n, position?.takeoverRewardPaidAttoRep ?? 0n, position?.reporterBudget?.reporter ?? zeroAddress, position?.reporterBudget?.attoRep ?? 0n, position?.liquidationStarted ? 1n : 0n, position?.liquidationStarted ?? 0n]
+			}
+			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')
-				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment]
-				return request.functionName === 'takeoverRewardPaidAttoRep' ? (position.takeoverRewardPaidAttoRep ?? 0n) : position.liquidationStarted
+				if (request.functionName === 'accountOf') return [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment]
+				return position.liquidationStarted
 			}
 			if (request.functionName === 'previewReduction') {
 				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.reductionPreview
 				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
-				return preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
+				return preview === undefined ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
 			}
 			if (request.functionName === 'getQuestions') {
 				if ('getQuestions' in overrides) return overrides['getQuestions']

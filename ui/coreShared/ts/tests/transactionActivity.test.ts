@@ -472,3 +472,48 @@ test('concurrent activity commits merge the latest durable list inside the write
 		restore()
 	}
 })
+
+test('a failed writer lock warns that the submission was not saved', async () => {
+	const restore = installActiveEnvironmentForTesting(createFakeBackend())
+	const warning = spyOn(console, 'warn').mockImplementation(() => undefined)
+	Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async () => Promise.reject(new DOMException('Denied', 'SecurityError')) } })
+	try {
+		setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
+		recordTransactionSubmitted({ hash: hashOf(12), scope: undefined, title: 'Pending' })
+		await Bun.sleep(0)
+		expect(transactionActivity.peek().entries[0]?.status).toBe('pending')
+		expect(warning).toHaveBeenCalledWith('[flow-alert]', 'transaction_tracking_persistence_failed')
+	} finally {
+		warning.mockRestore()
+		restore()
+	}
+})
+
+test.each([true, false])('storage failure warns once and keeps submissions in memory (corrupt history %s)', corrupt => {
+	const restore = installActiveEnvironmentForTesting(createFakeBackend())
+	const warning = spyOn(console, 'warn').mockImplementation(() => undefined)
+	const account = '0x00000000000000000000000000000000000000a1'
+	const key = getTransactionActivityStorageKey({ account, backendId: 'injected', chainId: 1 })
+	if (corrupt) window.localStorage.setItem(key, '{')
+	const storage = window.localStorage
+	Object.defineProperty(window, 'localStorage', {
+		configurable: true,
+		value: {
+			getItem: (key: string) => storage.getItem(key),
+			setItem: () => {
+				throw new DOMException('Full', 'QuotaExceededError')
+			},
+		},
+	})
+	try {
+		setTransactionActivityOwner(account)
+		expect(warning).toHaveBeenCalledTimes(corrupt ? 1 : 0)
+		recordTransactionSubmitted({ hash: hashOf(12), scope: undefined, title: 'Pending' })
+		expect(transactionActivity.peek().entries[0]?.status).toBe('pending')
+		expect(warning).toHaveBeenCalledWith('[flow-alert]', 'transaction_tracking_persistence_failed')
+		expect(warning).toHaveBeenCalledTimes(1)
+	} finally {
+		warning.mockRestore()
+		restore()
+	}
+})

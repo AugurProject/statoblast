@@ -135,7 +135,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), yesCarryBefore, 'failed funding check must not consume the deposit')
 		assert.strictEqual(await readIsDepositConsumed(client, child.escalationGameAddress, depositIdOf(parent.escalationGameAddress, QuestionOutcome.Yes, 0n)), false, 'failed funding check must not record the deposit as consumed')
 		assert.strictEqual(await getERC20Balance(client, getRepTokenAddress(0n), client.account.address), walletBefore, 'failed funding check must not pay the winner')
-		// The winners are owed their 400 bonds, 60% of the 320-bond median as reward and 40% as the burn: 720 bonds.
+		// The winners are owed their 400 bonds, 60% of the 320-bond binding capital as reward and 40% as the burn: 720 bonds.
 		await fundEscalationGame(child.escalationGameAddress, 572n * reportBond)
 		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 540n * reportBond, 'the claim spends its 148-bond payout and 32-bond burn')
