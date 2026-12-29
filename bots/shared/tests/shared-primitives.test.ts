@@ -327,6 +327,16 @@ describe('shared bot primitives', () => {
 		await expect(confirmCanonicalReceiptFinality([reader(102n, '22'), reader(101n, '33'), reader(100n, '11')], ['one', 'two', 'three'], 'staggered receipt', receipt, { blockTag: 'finalized' }, undefined, 2)).resolves.toBe(true)
 		await expect(confirmCanonicalReceiptFinality([reader(100n, '11'), reader(99n, '33'), reader(98n, '44')], ['one', 'two', 'three'], 'insufficient finalized receipt', receipt, { blockTag: 'finalized' }, undefined, 2)).resolves.toBe(false)
 		await expect(confirmCanonicalReceiptFinality([reader(102n, '22'), reader(101n, '33', `0x${'55'.repeat(32)}`), reader(100n, '11')], ['one', 'two', 'three'], 'conflicting receipt', receipt, { blockTag: 'finalized' }, undefined, 2)).rejects.toThrow('RPC disagreement')
+
+		const refusing = (error: RpcError): CanonicalBlockReader => ({
+			...reader(100n, '11'),
+			getFinalizedBlock: async () => {
+				throw error
+			},
+		})
+		const withThird = async (third: CanonicalBlockReader) => await confirmCanonicalReceiptFinality([reader(102n, '22'), reader(101n, '33'), third], ['one', 'two', 'three'], 'refused receipt', receipt, { blockTag: 'finalized' }, undefined, 2)
+		expect(await withThird(refusing(new RpcError('project disabled', { code: -32001 })))).toBe(true)
+		await expect(withThird(refusing(new RpcError('execution reverted', { code: -32000 })))).rejects.toThrow('execution reverted')
 	})
 
 	test('rejects a finalized checkpoint that changes while receipt identity is verified', async () => {

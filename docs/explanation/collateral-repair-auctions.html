@@ -27,7 +27,11 @@
 				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
 				<p>A child can therefore open with more collateral than commitment. Until redemptions or new commitment close that gap, its owners cannot reduce commitments or withdraw surplus pledged REP, and nobody can buy new complete sets there. After that, these actions must still respect the <a href="./liquidations.html#safety-buffer">safety buffer</a>.</p>
 				<p><strong>Collateral above the limit stays locked in the parent permanently.</strong> Nobody can claim it. Paying it to parent shares would give value to shares that lose in the true branch, and the parent has no answer to tell them apart. If no owner chooses a branch, all collateral backing live questions is locked and each child depends on its auction.</p>
-				<p>The limit and the auction do not cover owners who split across branches. Each child then receives part of the collateral and can sell REP to repair the rest, so someone who bought complete sets shortly before the fork can be paid in more than one child.</p>
+			</section>
+			<section id="late-purchases">
+				<h2>Complete sets bought just before a fork</h2>
+				<p>When owners split across branches, each child receives part of the collateral and can sell REP to repair the rest. A <a href="../reference/glossary.html#complete-set">complete set</a> contains the winning share in every child, so someone who buys complete sets just before the fork can be paid in more than one child and make a profit. The purchase adds claims to repair but no bids or REP, so earlier holders can receive less when either runs out.</p>
+				<p>Suppose a pool backs 80 USDC of claims on the question that forks, and someone buys 240 USDC of complete sets of another question just before the fork. Half the commitment chooses Yes and half chooses No, so each child receives 160 USDC. Nobody bids in the No child. If the Yes auction raises the missing 160 USDC, the buyer collects 240 USDC there and 120 in No, a gain of 120 USDC before fees. If bids raise only 40 USDC, the buyer still gains 30, but earlier Yes holders receive 50 USDC instead of 80.</p>
 			</section>
 			<section id="security-pool-auctions">
 				<h2>Shared security pool auctions</h2>

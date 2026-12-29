@@ -126,6 +126,7 @@ export function publicOperatorSnapshot(snapshot: OperatorSnapshot): PublicOperat
 			withdrawnToken: position.withdrawnToken,
 			withdrawnWeth: position.withdrawnWeth,
 		})),
+		pauseNotSaved: snapshot.pauseNotSaved,
 		paused: snapshot.paused,
 		queuedSettings: snapshot.queuedSettings,
 		queuedSigner: snapshot.queuedSigner,
