@@ -106,6 +106,8 @@ Simulation uses a browser-local chain with funded test accounts. You can use it 
 
 Serve commands prepare Yes-genesis scenario snapshots. To rebuild or check them directly, use `bun run ui:snapshots <app>` or `bun run ui:snapshots:check`.
 
+UI tests keep the scenarios they seed in `node_modules/.cache/zoltar-seeded-scenarios` and reuse them until a compiled file they were seeded from changes. Set `ZOLTAR_SIMULATION_SNAPSHOTS=0` to seed every scenario live.
+
 ## Common Commands
 
 Each serve command first builds the selected app and its dependencies, then serves the app. Watch commands also rebuild the selected app and its dependencies as you edit.
@@ -141,7 +143,7 @@ Root scripts are grouped by prefix:
 
 - `setup`, `generate`, `compile-contracts`, `shared:build`, `ui:vendor`, `ensure-*`: install dependencies and create generated outputs. `tooling/repo/generated-artifacts.ts` lists every generated output with the command that recreates it.
 - `app:serve:<app>`, `app:watch:<app>`, `ui:build*`, `ui:browser-smoke:<app>`, `ui:layout-scan`, `ui:publish:*`: build, serve, smoke-test, layout-scan, and publish the UI apps.
-- `test`, `test:*`, `coverage*`: `test` runs `tsc` and then the canonical root suite (`test:run`), which includes the project registry and CI tooling tests. Run `test:preflight` to check that subset on its own. Browser workflow and live integration suites have dedicated commands.
+- `test`, `test:*`, `coverage*`: `test` runs `tsc` and then the canonical root suite (`test:run`), which includes the project registry and CI tooling tests. It uses one worker per three CPU cores, from 2 to 8; pass `--parallel=<count>` to `test:run` to change that. Local runs use fewer fuzz seeds than CI; set `ZOLTAR_FULL_FUZZ=1` to run them all. Run `test:preflight` to check that subset on its own. Browser workflow and live integration suites have dedicated commands.
 - `check`, `check:*`, `lint:*`, `docs:check*`, `format*`, `knip*`: static analysis. `check` runs `check:static` (Biome and custom lint rules), `docs:check`, and `check:repository`. `check:complete` adds formatting, dead-code analysis, and generated-output freshness, and is the repository's `check` task in `validate`.
 - `validate`: comprehensive local validation with browser smoke. `test:all` is an alias. CI additionally runs mutation smoke, the browser workflow tier, dependency auditing and augurScan PostgreSQL integration.
 - `projects:*`: run one task (`setup`, `test`, `check`, `typecheck`, `workers`) across the projects registered in `tooling/repo/projects.ts`.
