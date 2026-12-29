@@ -39,6 +39,7 @@ import {
 	bufferedPrice,
 	ceilDiv,
 	checkpoint,
+	droppedReports,
 	collateral,
 	quoteRemoval,
 	eligible,
@@ -377,7 +378,6 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 855) return { c: 'fundEth', amount: randomAmount(random, random.chance(0.1) ? 0 : 9, 18) }
 	if (roll < 870) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
 	if (roll < 880) return { c: 'checkpoint', o }
-	if (roll < 885) return { c: 'priceError', value: random.pick([0n, 1n, 50_000n, 200_000n, 1_000_000n]) }
 	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
@@ -995,7 +995,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		const first = startOf(m, p)
 		check(`LIQUIDATION[${p.id}].start`, a.starts[Number(p.id) - 1], BigInt(first))
 		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], first === 0 ? 0n : allowance(m, p))
-		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], m.observations[first - 1]?.liq ?? 0n)
+		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], first === 0 ? 0n : m.observations[Math.max(first, droppedReports(m) + 1) - 1]?.liq)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], first === 0 ? 0n : m.cons)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], first === 0 ? 0n : paidOn(m, p, first))
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)

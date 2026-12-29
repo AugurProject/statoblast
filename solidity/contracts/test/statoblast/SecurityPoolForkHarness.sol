@@ -144,7 +144,7 @@ contract SecurityPoolForkHarness {
 	}
 	function _createCapital(uint256 u) private returns (SecurityPoolUnderwriterLedger capital) {
 		capital = components.createCapital(address(this), Zoltar(address(zoltar)), u, 10_500, minimumCommitmentRawCollateral, forkController);
-		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)));
+		capital.initialize(components.createIndex(address(capital)), components.createStreams(address(capital)), 0);
 		underwriterLedger[u] = capital;
 	}
 	function prepareForkChild(uint256 source, uint256 outcome) external {

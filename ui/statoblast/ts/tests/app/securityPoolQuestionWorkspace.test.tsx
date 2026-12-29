@@ -7,13 +7,15 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { createAccountState, disconnectedAccountState } from '@zoltar/ui-core-shared/tests/testUtils/accountFixtures.js'
-import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
+import { fireEvent, waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { createBootstrappedSimulationBackendWithRetry, simulationSetupTimeoutMs, simulationWaitOptions } from '@zoltar/ui-core-shared/tests/simulation/testUtils.js'
 import { invalidateAppData } from '@zoltar/ui-core-shared/lib/dataRefresh.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
 import type { RegisterStatoblastPageRefresh, ReportStatoblastReadStatus } from '@zoltar/ui-statoblast-shared/features/useStatoblastPageRefresh.js'
 import type { DeploymentStatus } from '@zoltar/ui-core-shared/types/contracts.js'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { approveReportingRep, reportOutcomeInQuestionLedger } from '@zoltar/ui-statoblast-shared/protocol/reporting.js'
+import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/questionLedgers.js'
 import { statoblastDisplayCache } from '@zoltar/ui-statoblast-shared/protocol/statoblastPageCache.js'
 
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
@@ -225,6 +227,62 @@ test(
 			} finally {
 				intervals.mockRestore()
 			}
+		} finally {
+			await backend.dispose()
+		}
+	},
+	simulationSetupTimeoutMs,
+)
+
+test(
+	'a thin lead warns once: in the overview, or in the report form while a draft would keep it thin',
+	async () => {
+		const backend = await createBootstrappedSimulationBackendWithRetry('securitypoolx2', 1, 'statoblast')
+		try {
+			const pool = backend.seededSecurityPool
+			const questionId = pool?.questionIds[0]
+			const [owner] = await backend.getAccounts()
+			if (pool === undefined || questionId === undefined || owner === undefined) throw new Error('Missing seeded pool, question or wallet.')
+			installActiveEnvironmentForTesting(backend)
+			installStatoblastRouting()
+			await backend.advanceTime(366n * 86_400n)
+			const { question } = await loadStatoblastQuestion(backend.createReadClient(), pool.address, questionId, 0n, true, false)
+			const writer = backend.createWriteClient(owner)
+			const rep = 10n ** 18n
+			for (const [outcome, amount] of [
+				['yes', 10n * rep + rep / 20n],
+				['no', 10n * rep],
+			] as const) {
+				await approveReportingRep(writer, question.questionLedgerAddress, outcome, amount)
+				await reportOutcomeInQuestionLedger(writer, question.questionLedgerAddress, outcome, amount)
+			}
+			const view = lifecycle.trackRendered(
+				await renderIntoDocument(
+					<SecurityPoolQuestionWorkspace
+						accountState={createAccountState({ address: owner, chainId: backend.profile.chainIdHex })}
+						parameters={{ ...callbacks, accountAddress: owner }}
+						deploymentStatuses={[]}
+						enabled
+						environmentKey={0}
+						universeId={0n}
+						currentTimestamp={undefined}
+						entry={{ kind: 'question', pool: pool.address, questionId, tab: 'reporting' }}
+					/>,
+				),
+			)
+			const warnings = (area: string) => [...view.container.querySelectorAll(`${area} [data-message-tone="warning"]`)].filter(message => message.textContent?.startsWith('Less than 24h to respond.')).length
+			const expectWarnings = async (overview: number, form: number) => await waitFor(() => expect([warnings('.statoblast-report-stakes'), warnings('.statoblast-report-inputs')]).toEqual([overview, form]), simulationWaitOptions)
+			await expectWarnings(1, 0)
+			const yes = view.container.querySelector('.statoblast-report-option input')
+			const amount = view.container.querySelector('#reporting-contribution-amount')
+			if (yes === null || amount === null) throw new Error('Missing report form')
+			// Selecting the leader drafts the top-up for 24 hours, so the form has nothing to warn about.
+			await act(() => fireEvent.click(yes))
+			await expectWarnings(1, 0)
+			await act(() => fireEvent.input(amount, { target: { value: '0.01' } }))
+			await expectWarnings(0, 1)
+			await act(() => fireEvent.input(amount, { target: { value: '' } }))
+			await expectWarnings(1, 0)
 		} finally {
 			await backend.dispose()
 		}
