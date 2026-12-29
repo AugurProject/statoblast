@@ -44,6 +44,7 @@
 		"./execution/canonical-finality": "./src/execution/canonical-finality.ts",
 		"./execution/bot-process-locks": "./src/execution/bot-process-locks.ts",
 		"./execution/process-lock": "./src/execution/process-lock.ts",
+		"./infrastructure/bounded-error-text": "./src/infrastructure/bounded-error-text.ts",
 		"./infrastructure/error-code": "./src/infrastructure/error-code.ts",
 		"./infrastructure/log-event": "./src/infrastructure/log-event.ts",
 		"./execution/receipt-quorum": "./src/execution/receipt-quorum.ts",
