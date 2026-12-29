@@ -83,7 +83,7 @@ Follow `sealUniverse` and `createChildUniverse` in settlement. Then compare the 
 
 ## Trace a capital change
 
-Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a position change, identify the last checkpoint before any change in outstanding commitment. Capital weights holding income and vested purchase and resolution fees by [backed commitment](../../../../docs/reference/contracts/questionledger.html#fee-custody-and-vesting) at the latest repair price. Unassigned income enters `pendingBurnCash` and cannot be claimed by a later entrant.
+Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a position change, identify the last checkpoint before any change in outstanding commitment. Capital splits holding income and vested purchase and resolution fees between [fully backed positions](../../../../docs/reference/contracts/questionledger.html#fee-custody-and-vesting) by commitment, at the latest repair price. While none is fully backed, all live positions share it. Unassigned income enters `pendingBurnCash` and cannot be claimed by a later entrant.
 
 | Boundary | Caller and permitted effect |
 | --- | --- |
@@ -91,7 +91,7 @@ Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a p
 | Reserve or release demand | A purchase calls `setDemandForPurchase` before minting. An increase needs an accepted price, which may have expired, and enough [backing for new demand](../../../../docs/reference/contracts/securitypoolfactory.html#purchase-capacity) one safety buffer beyond its conservative price. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `reduceDemandTo` at sealing. |
 | Payout | Settlement keeps deferred fees until the authorized underwriter ledger withdraws them. The claim ledger has already released that escrow. |
 
-[CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health and tracks reduction reservations and distress independently of that order. In `transferToExistingPosition`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and a queued receiver is requeued. Repricing alone must never reset reduction priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditUnderwriterLedgerModel.test.ts).
+[CommitmentIndex](commitments/SecurityPoolCommitmentIndex.sol) orders positions by health and tracks reduction reservations independently of that order. It records every report. A takeover names the report that started the liquidation, and `_liquidationEpoch` checks it. Liquidation ends when a change restores full backing, which `_reinsert` decides, or when a report does, which `_recoverySinceChange` finds in logarithmic steps and `_applyRecovery` stores before the next change. Merging auction lots after a fork also ends the receiver's liquidation, even if the position stays short. A partial repair keeps the earlier health price in `startThreshold`, so it cannot move the reward clock. In `takeOver`, check that both owners' existing fee entitlements survive, the source keeps its queue priority and the receiver's commitment is active. Repricing alone must never reset reduction priority. Compare the [position tests](../../../ts/tests/statoblast/securityPoolCommitmentIndex.test.ts) and [capital model](../../../ts/tests/auditUnderwriterLedgerModel.test.ts).
 
 ## Reproduce the checks
 

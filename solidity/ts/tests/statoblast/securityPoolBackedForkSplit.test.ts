@@ -56,8 +56,8 @@ describe('Statoblast: fork collateral follows backed commitment', () => {
 		const target = await capital(universe)
 		const index = await owner().readContract({ ...target, functionName: 'commitmentIndex' })
 		const { positionId } = await owner().readContract({ ...target, functionName: 'ownerAccount', args: [client.account.address] })
-		const { rep, commitment, batch, targetCommitment, maxHealthyPrice } = await owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [positionId] })
-		return { rep, commitment, batch, targetCommitment, maxHealthyPrice }
+		const { rep, commitment, queued, targetCommitment, maxHealthyPrice } = await owner().readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [positionId] })
+		return { rep, commitment, queued, targetCommitment, maxHealthyPrice }
 	}
 	const status = async (parent: bigint, outcome: number) => owner().readContract({ ...(await e2e.coordinator()), functionName: 'getBranchStatus', args: [getChildUniverseId(parent, outcome)] })
 	const carried = async (parent: bigint, outcome: number) => (await status(parent, outcome)).parentCash

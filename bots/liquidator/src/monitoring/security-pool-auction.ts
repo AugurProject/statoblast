@@ -127,15 +127,16 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		multicallAddress: multicall3,
 	})
 	const terms = merged[3]
-	if (!Array.isArray(terms) || terms.length !== 8) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
-	const batch = uint(account['batch'])
+	const queued = account['queued']
+	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
 	return {
 		id: bidId,
 		auctionTarget: { auction: auction.address, bidId, bidder },
 		owner: bidder,
-		batch,
+		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
 		maxHealthyPrice: uint(account['maxHealthyPrice']),
@@ -145,8 +146,8 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		liquidationElapsed: uint(terms[3]),
 		takeoverRewardPaidAttoRep: uint(terms[4]),
 		reporterBudget: { reporter: address(terms[5]), attoRep: uint(terms[6]) },
-		repairDepositsAttoRep: uint(terms[7]),
-		reductionStatus: batch === 0n ? 'No pending reduction' : 'Bidder position has a pending reduction',
+		liquidationEpoch: uint(terms[7]),
+		reductionStatus: queued ? 'Bidder position has a pending reduction' : 'No pending reduction',
 		stalledReduction: false,
 	}
 }

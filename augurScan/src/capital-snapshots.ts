@@ -193,7 +193,6 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['healthyCommitmentRawCollateral']]
 	const demand = pool['demandRawCollateral']
 	const free = pool['totalFreeAttoRep']
-	const pendingCredit = pool['pendingCreditAttoRep']
 	const lastPositionId = pool['lastPositionId']
 	// The fork coordinator keeps the pledged backing and commitment the ledger froze at the universe's fork.
 	const fork = tuple(await call(address(controller, 'forkController'), 'securityPoolForkCoordinator', 'forks', [state.universeId]), 9, 'forks')
@@ -208,7 +207,6 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		// Commitment above demand. While it covers a position's deficit, the ledger rejects take-overs and lets the owner remove the unbacked commitment.
 		spareCommitmentRawCollateral: (quantity(totals[1], 'totals.commitment') > quantity(demand, 'demandRawCollateral') ? quantity(totals[1], 'totals.commitment') - quantity(demand, 'demandRawCollateral') : 0n).toString(),
 		totalFreeAttoRep: quantity(free, 'totalFreeAttoRep').toString(),
-		pendingCreditAttoRep: quantity(pendingCredit, 'pendingCreditAttoRep').toString(),
 		frozenBackingAttoRep: quantity(fork[0], 'forks.pledgedAttoRep').toString(),
 		frozenCommitmentRawCollateral: quantity(fork[1], 'forks.commitment').toString(),
 		lastPositionId: quantity(lastPositionId, 'lastPositionId').toString(),
@@ -321,8 +319,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		const belowLiquidationPrice = quantity(indexed['commitment'], 'accountOf.commitment') !== 0n && state.liquidationPrice !== 0n && maxHealthyPrice < state.liquidationPrice
 		position = {
 			maxHealthyPrice: maxHealthyPrice.toString(),
-			releasedAttoRep: quantity(indexed['releasedRep'], 'accountOf.releasedRep').toString(),
-			reductionBatch: quantity(indexed['batch'], 'accountOf.batch').toString(),
+			reductionQueued: flag(indexed['queued'], 'accountOf.queued'),
 			targetCommitmentRawCollateral: quantity(indexed['targetCommitment'], 'accountOf.targetCommitment').toString(),
 			liquidationStartedAt: liquidationStartedAt.toString(),
 			belowLiquidationPrice,

@@ -3,7 +3,7 @@ import { securityPoolReporterBudgetAttoRep, securityPoolSettlementPaymentAttoEth
 
 const unit = 10n ** 18n
 const snapshot = { conservativePrice: (12n * unit) / 10n, securityMultiplierBps: 10_500n, totalCommitmentRawCollateral: 101n * unit, demandRawCollateral: 100n * unit, economics: { minimumCommitmentRawCollateral: unit } }
-const position = { rep: (105n * unit) / 100n, commitment: unit, batch: 0n, targetCommitment: 0n }
+const position = { rep: (105n * unit) / 100n, commitment: unit }
 
 test('#1254 a minimum-size removal cannot take commitment that still has REP backing', () => {
 	expect(securityPoolTakeoverSource(snapshot, position)).toMatchObject({ removed: 0n, commitment: unit, rep: position.rep, healthy: false })
@@ -38,14 +38,14 @@ test('half-hour quotes account for the takeover reward from the provider before 
 test('#1571 removing unbacked commitment measures health at the conservative repair price, not the liquidation price', () => {
 	// 2% uncertainty around 1.2: liquidation 1.17647, conservative 1.22449; 50 of nominal spare.
 	const band = { ...snapshot, conservativePrice: 1224489795918367347n, totalCommitmentRawCollateral: 200n * unit, demandRawCollateral: 150n * unit }
-	const source = securityPoolTakeoverSource(band, { rep: (10715n * unit) / 100n, commitment: 100n * unit, batch: 0n, targetCommitment: 0n })
+	const source = securityPoolTakeoverSource(band, { rep: (10715n * unit) / 100n, commitment: 100n * unit })
 	const supported = (((((10715n * unit) / 100n) * 10_000n) / 10_500n) * unit) / band.conservativePrice
 	expect(source).toMatchObject({ commitment: supported, healthy: true, maximumTakeoverCommitment: 0n })
 })
 
 test('#1571 a removal limited by nominal spare does not settle the takeover', () => {
 	const band = { ...snapshot, conservativePrice: 1224489795918367347n, totalCommitmentRawCollateral: 200n * unit, demandRawCollateral: 195n * unit }
-	const source = securityPoolTakeoverSource(band, { rep: (10715n * unit) / 100n, commitment: 100n * unit, batch: 0n, targetCommitment: 0n })
+	const source = securityPoolTakeoverSource(band, { rep: (10715n * unit) / 100n, commitment: 100n * unit })
 	expect(source.removed).toBe(5n * unit)
 	expect(source.healthy).toBe(false)
 	expect(source.maximumTakeoverCommitment).toBeGreaterThan(0n)
@@ -54,7 +54,7 @@ test('#1571 a removal limited by nominal spare does not settle the takeover', ()
 test('a partial fill between the liquidation and conservative price keeps its proportional reward', () => {
 	// 5% uncertainty at P = 4.2: liquidation 4.0, conservative 4.421; 400 REP backs 100 with no nominal spare.
 	const band = { ...snapshot, timestamp: 1900n, conservativePrice: 4421052631578947369n, totalCommitmentRawCollateral: 200n * unit, demandRawCollateral: 200n * unit }
-	const source = securityPoolTakeoverSource(band, { rep: 400n * unit, commitment: 100n * unit, batch: 0n, targetCommitment: 0n, liquidationStarted: 1000n })
+	const source = securityPoolTakeoverSource(band, { rep: 400n * unit, commitment: 100n * unit, liquidationStarted: 1000n })
 	expect(source).toMatchObject({ removed: 0n, maximumTakeoverReward: (band.conservativePrice * 105n - 400n * unit) / 4n })
 	for (const requested of [4n * unit, 10n * unit, 15n * unit]) {
 		expect(requested).toBeLessThan(source.maximumTakeoverCommitment)
@@ -79,7 +79,7 @@ test('a later report and spare cannot reprice or erase an active takeover previe
 
 test('the reward vests linearly against the remaining shortfall after a partial fill', () => {
 	const pool = { ...snapshot, conservativePrice: 2n * unit, totalCommitmentRawCollateral: 100n * unit, demandRawCollateral: 51n * unit }
-	const source = { ...position, commitment: 100n * unit, rep: 105n * unit, batch: 3n, targetCommitment: 80n * unit }
+	const source = { ...position, commitment: 100n * unit, rep: 105n * unit }
 	const budget = (21n * unit) / 10n
 	const quote = (liquidationElapsed: bigint) => securityPoolTakeoverSource(pool, { ...source, liquidationElapsed })
 	expect(quote(0n).maximumTakeoverReward).toBe(0n)
@@ -87,10 +87,8 @@ test('the reward vests linearly against the remaining shortfall after a partial 
 	expect(quote(5400n).maximumTakeoverReward).toBe((3n * budget) / 2n)
 	expect(quote(7200n).maximumTakeoverReward).toBe(2n * budget)
 	const fill = securityPoolTakeoverFill(quote(3600n), unit, unit)
-	expect(fill).toMatchObject({ takeoverReward: budget / 2n, removed: (49n * unit) / 2n, remainingCommitment: (149n * unit) / 2n, batch: 0n, targetCommitment: 0n })
-	expect(securityPoolTakeoverFill(quote(3600n), 2n * unit, unit)).toMatchObject({ takeoverReward: budget, removed: 49n * unit, remainingCommitment: 49n * unit, batch: 0n, targetCommitment: 0n })
-	const queued = securityPoolTakeoverSource(pool, { ...source, liquidationElapsed: 3600n, targetCommitment: 75n * unit })
-	expect(securityPoolTakeoverFill(queued, unit, unit)).toMatchObject({ batch: 3n, targetCommitment: 75n * unit })
+	expect(fill).toMatchObject({ takeoverReward: budget / 2n, removed: (49n * unit) / 2n, remainingCommitment: (149n * unit) / 2n })
+	expect(securityPoolTakeoverFill(quote(3600n), 2n * unit, unit)).toMatchObject({ takeoverReward: budget, removed: 49n * unit, remainingCommitment: 49n * unit })
 	const remainder = { ...source, rep: source.rep - fill.takeoverReward, commitment: fill.remainingCommitment, liquidationTerms: [2n * unit, 2n * unit, (49n * unit) / 2n] as const, takeoverRewardPaidAttoRep: fill.takeoverReward }
 	for (const elapsed of [3600n, 3601n, 5400n, 7199n, 7200n, 7201n]) {
 		// The remaining shortfall of 1.05 REP vests up to 2.1 REP without a second payout deduction.
@@ -99,13 +97,14 @@ test('the reward vests linearly against the remaining shortfall after a partial 
 	}
 })
 
-test('owner deposits lower a mild payout and never raise a severe one', () => {
-	const quote = (conservativePrice: bigint, added: bigint) =>
-		securityPoolTakeoverSource({ ...snapshot, conservativePrice, totalCommitmentRawCollateral: 100n * unit, demandRawCollateral: 100n * unit }, { ...position, commitment: 100n * unit, rep: 105n * unit + added, repairDepositsAttoRep: added, liquidationElapsed: 7200n }).maximumTakeoverReward
+test('owner deposits lower a mild payout and join the pledge at risk in a severe one', () => {
+	const quote = (conservativePrice: bigint, added: bigint) => securityPoolTakeoverSource({ ...snapshot, conservativePrice, totalCommitmentRawCollateral: 100n * unit, demandRawCollateral: 100n * unit }, { ...position, commitment: 100n * unit, rep: 105n * unit + added, liquidationElapsed: 7200n }).maximumTakeoverReward
 	const mild = (12n * unit) / 10n
 	expect(quote(mild, 0n)).toBe(42n * unit)
 	expect(quote(mild, 10n * unit)).toBe(22n * unit)
-	for (const added of [0n, unit, 10n * unit, 95n * unit]) expect(quote(5n * unit, added)).toBe(105n * unit)
+	// Backing at a price of 5 takes 525 REP. The whole pledge is at risk until it covers two thirds of that.
+	for (const added of [0n, unit, 10n * unit, 95n * unit, 245n * unit]) expect(quote(5n * unit, added)).toBe(105n * unit + added)
+	expect(quote(5n * unit, 300n * unit)).toBe(240n * unit)
 })
 
 test('a deep shortage vests the original pledge from zero and deducts prior payouts once', () => {
@@ -126,15 +125,12 @@ test('a fully covered allowance cannot pay a receiver just to satisfy the positi
 	expect(needed).toMatchObject({ maximumTakeoverCommitment: unit, maximumTakeoverReward: 6n, minimumBlocked: false })
 })
 
-test.each([
-	{ target: 0n, cut: 0n },
-	{ target: unit / 2n - 1n, cut: 0n },
-	{ target: unit / 2n + 1n, cut: unit / 2n - 1n },
-])('a covered position below the minimum can only be cut to a queued target above its backing: $target', ({ target, cut }) => {
-	// The position backs half of its commitment, which is below the minimum.
-	const quote = (allowance: bigint) => securityPoolTakeoverSource(snapshot, { ...position, batch: 1n, targetCommitment: target, liquidationElapsed: 7200n, liquidationTerms: [unit, 2n * unit, allowance] })
-	expect(quote(unit / 2n)).toMatchObject({ targetCut: cut, removed: 0n, healthy: false, maximumTakeoverCommitment: 0n })
-	expect(quote(unit / 2n - 1n).targetCut).toBe(0n)
+test('a covered position whose REP backs less than the minimum can only be cut to the minimum', () => {
+	// The REP backs half of the minimum, so even the largest cut leaves the position short.
+	for (const commitment of [unit, 3n * unit]) {
+		const source = securityPoolTakeoverSource({ ...snapshot, totalCommitmentRawCollateral: 10n * unit, demandRawCollateral: 0n }, { ...position, commitment, liquidationElapsed: 7200n, liquidationTerms: [unit, 2n * unit, commitment - unit / 2n] })
+		expect(source).toMatchObject({ removed: commitment - unit, commitment: unit, healthy: false, maximumTakeoverCommitment: 0n, minimumBlocked: true })
+	}
 })
 
 test('a complete takeover can trim a sub-minimum cut to leave exactly the minimum', () => {

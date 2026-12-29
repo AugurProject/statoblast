@@ -26,29 +26,16 @@ import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
 import { securityPoolAmountOrUndefined } from '../lib/draft.js'
 import { securityPoolBasisPointsOrUndefined } from '../lib/creation.js'
-import { capitalDepositReason, endsLiquidation, recoveryDepositNotice, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, coveredUnderwaterCommitment } from '../lib/capital.js'
+import { capitalDepositReason, endsLiquidation, recoveryDepositNotice, capitalAuthorizationReason, capitalWithdrawalReason, requiredSecurityPoolCollateral, maximumSecurityPoolCommitment, capitalHealthReason, capitalReductionReason, commitmentAfterFreeCut } from '../lib/capital.js'
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
 /** Describe what a reduction can remove at once and the portion that can still queue. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
-	const covered = position === undefined ? undefined : coveredUnderwaterCommitment(snapshot, position)
-	const minimum = snapshot.economics.minimumCommitmentRawCollateral
-	if (position === undefined || covered === undefined || position.commitment - covered < minimum) return capitalCopy.reductionWaits
-	// Rounding down keeps "covers only" and the suggested commitment conservative.
-	const display = (amount: bigint) => `${formatRoundedCurrencyBalance(amount, collateral.decimals, 4, 'down')} ${collateral.symbol}`
-	// The queued rest must be a whole minimum, so a commitment this close below the covered amount removes less now.
-	if (targetCommitment !== 0n && targetCommitment < covered && covered - targetCommitment < minimum) {
-		const warning = capitalCopy.reductionJustBelowCovered(display(covered))
-		// The suggestion is shown rounded down to four decimals, and that number must itself be an allowed commitment.
-		const displayStep = 10n ** BigInt(Math.max(collateral.decimals - 4, 0))
-		const safeCommitment = ((covered - minimum) / displayStep) * displayStep
-		// A queued request cannot change its commitment.
-		if (position.batch !== 0n || safeCommitment < minimum) return warning
-		return `${warning} ${capitalCopy.removeUncoveredAtOnce(display(safeCommitment))}`
-	}
-	return capitalCopy.reductionWithImmediateRemoval(display(covered), targetCommitment >= covered)
+	const kept = position === undefined ? undefined : commitmentAfterFreeCut(snapshot, position)
+	if (kept === undefined) return capitalCopy.reductionWaits
+	return capitalCopy.reductionWithImmediateRemoval(`${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`, targetCommitment >= kept)
 }
 
 function capitalComparison(label: string, before: bigint, after: bigint, units: number, symbol: string) {
@@ -100,7 +87,7 @@ export function useSecurityPoolAggregate(
 	const changedSuggestion = usingSuggestion && opportunity?.suggestedCommitmentRawCollateral !== commitmentRawCollateral ? capitalCopy.backingChanged : undefined
 	const livePositions = snapshot?.positions.filter(position => position.commitment > 0n) ?? []
 	const activePosition = livePositions.find(position => position.id === snapshot?.ownerAccount.positionId)
-	const pendingReduction = livePositions.find(position => position.batch !== 0n)
+	const pendingReduction = livePositions.find(position => position.queued)
 	const reducing = pendingReduction === undefined && activePosition !== undefined && commitmentRawCollateral !== undefined && commitmentRawCollateral < activePosition.commitment
 	// Initialize drafts before an interactive render can accept input for the new identity.
 	useLayoutEffect(() => {
@@ -254,8 +241,6 @@ export function useSecurityPoolAggregate(
 			let amount = targetCapacity
 			if (activePosition !== undefined && amount < activePosition.commitment) {
 				const minimum = snapshot.economics.minimumCommitmentRawCollateral
-				const maximumResidual = activePosition.commitment - minimum
-				if (amount > maximumResidual) amount = maximumResidual
 				if (amount < minimum) amount = 0n
 			}
 			suggested.value = false
@@ -416,7 +401,7 @@ export function useSecurityPoolAggregate(
 					if (!latest.priceValid) throw new Error(newPriceRequired)
 					if (latest.forkTime > 0n || latest.frozen || latest.importing) throw new Error(transactionCopy.reductionsClosed)
 					if (pendingReduction === undefined) throw new Error(transactionCopy.reductionRequired)
-					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.batch !== 0n)
+					const current = latest.positions.find(position => position.id === pendingReduction.id && position.commitment > 0n && position.queued)
 					if (current === undefined || current.targetCommitment !== pendingReduction.targetCommitment) throw new Error(transactionCopy.reductionChanged)
 					if (pendingReduction.reductionPreview?.status === 'ready' && current.reductionPreview?.status !== 'ready') throw new Error(transactionCopy.freeCapacityChanged)
 				},
@@ -429,7 +414,7 @@ export function useSecurityPoolAggregate(
 		reduceCommitment: (id: bigint, requestedCommitment = commitmentRawCollateral) =>
 			run(
 				`reduceSecurityPool-${id}`,
-				livePositions.some(position => position.id === id && position.batch !== 0n) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
+				livePositions.some(position => position.id === id && position.queued) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
 				ownerReason ?? inactiveReason ?? changedSuggestion,
 				selected => {
 					const reason = capitalReductionReason(selected, id, requestedCommitment)
