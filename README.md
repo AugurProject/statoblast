@@ -106,6 +106,8 @@ Simulation uses a browser-local chain with funded test accounts. You can use it 
 
 Serve commands prepare Yes-genesis scenario snapshots. To rebuild or check them directly, use `bun run ui:snapshots <app>` or `bun run ui:snapshots:check`.
 
+UI tests keep the scenarios they seed in `node_modules/.cache/zoltar-seeded-scenarios` and reuse them until a compiled file they were seeded from changes. Set `ZOLTAR_SIMULATION_SNAPSHOTS=0` to seed every scenario live.
+
 ## Common Commands
 
 Each serve command first builds the selected app and its dependencies, then serves the app. Watch commands also rebuild the selected app and its dependencies as you edit.

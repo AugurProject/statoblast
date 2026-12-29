@@ -216,7 +216,8 @@ test(
 				const schedule = spyOn(globalThis, 'setTimeout').mockImplementation(shortTimers)
 				try {
 					await act(() => tick?.())
-					await waitFor(() => expect(boundaryReads).toBe(5), { timeout: 6_000 })
+					// The four retries each finish a full question read from the simulation chain before the next one starts.
+					await waitFor(() => expect(boundaryReads).toBe(5), simulationWaitOptions)
 				} finally {
 					later.mockRestore()
 					schedule.mockRestore()
