@@ -271,8 +271,7 @@ function saveFavoriteEntries(scope: LocalEntityScope, entries: FavoriteEntry[]) 
 	favoritesCache.set(key, entries)
 	const persisted = writeStorageItem(scope, key, entries)
 	if (persisted) {
-		unsavedFavorites.delete(key)
-		if (unsavedFavorites.size === 0) dismissFlowWarning('favorites_unsaved')
+		if (unsavedFavorites.delete(key) && unsavedFavorites.size === 0) dismissFlowWarning('favorites_unsaved')
 	} else {
 		unsavedFavorites.add(key)
 		showFlowWarning('favorites_unsaved')
