@@ -193,6 +193,10 @@
 			"bun": "./ts/features/reporting/components/ReportingSection.tsx",
 			"default": "./js/features/reporting/components/ReportingSection.js"
 		},
+		"./features/reporting/components/ShortReplyWarning.js": {
+			"bun": "./ts/features/reporting/components/ShortReplyWarning.tsx",
+			"default": "./js/features/reporting/components/ShortReplyWarning.js"
+		},
 		"./features/reporting/hooks/useReportingOperations.js": {
 			"bun": "./ts/features/reporting/hooks/useReportingOperations.ts",
 			"default": "./js/features/reporting/hooks/useReportingOperations.js"
