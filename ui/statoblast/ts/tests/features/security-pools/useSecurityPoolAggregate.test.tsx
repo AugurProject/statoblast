@@ -246,6 +246,12 @@ test('#2116 during a shortage the reduction review promises no removal but names
 	expect(requests[0]?.reviewDescription).not.toContain('can be cut at once')
 	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity in queue order. If the pool’s backing covers demand at confirmation, unbacked commitment above 7.1428 WETH is cut at once.')
 })
+test('#2116 during a shortage the reduction review does not name a cut below the requested commitment', async () => {
+	const { hook, requests } = await setup({ ...underwaterSnapshot(), healthyCommitmentRawCollateral: 10n * unit - 1n })
+	await act(() => hook.state().setCommitmentAmount('9'))
+	await act(() => hook.state().reduceCommitment(1n))
+	expect(requests[0]?.reviewDescription).toContain('unbacked commitment above 9.0000 WETH is cut at once.')
+})
 test('target sizing suggests the exact commitment for a small reduction', async () => {
 	const { hook } = await setup()
 	await act(() => hook.state().setHealthPercent('150'))

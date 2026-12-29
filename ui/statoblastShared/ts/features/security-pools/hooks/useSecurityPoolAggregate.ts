@@ -36,9 +36,10 @@ function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, positi
 	// Stored demand still counts questions that are already final. The transaction releases them first, so a cut is possible even during a shortage.
 	const kept = position === undefined ? undefined : commitmentAfterFreeCut({ ...snapshot, demandRawCollateral: 0n }, position)
 	if (kept === undefined) return capitalCopy.reductionWaits
-	const remaining = `${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`
-	if (snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return capitalCopy.reductionMayRemove(remaining)
-	return capitalCopy.reductionWithImmediateRemoval(remaining, targetCommitment >= kept)
+	const amount = (commitment: bigint) => `${formatRoundedCurrencyBalance(commitment, collateral.decimals, 4, 'down')} ${collateral.symbol}`
+	// The cut never goes below the requested commitment.
+	if (snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return capitalCopy.reductionMayRemove(amount(targetCommitment > kept ? targetCommitment : kept))
+	return capitalCopy.reductionWithImmediateRemoval(amount(kept), targetCommitment >= kept)
 }
 
 function capitalComparison(label: string, before: bigint, after: bigint, units: number, symbol: string) {
