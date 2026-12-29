@@ -76,6 +76,13 @@ describe('Security pool oracle configuration guards', () => {
 			},
 			{
 				change: args => {
+					// 30 settlement times must span the two hours in which a liquidation reward grows.
+					args[3] = 239
+				},
+				message: /Settlement time too short for price history/,
+			},
+			{
+				change: args => {
 					args[4] = args[3] + 1
 				},
 				message: /Settlement time must exceed dispute delay/,
