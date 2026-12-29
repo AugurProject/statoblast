@@ -20,8 +20,8 @@ const candidatePrice = unit
 
 // #1822, #2163: REP-side sibling of #1341. A capital deposit raises pledged REP without an
 // oracle check, so only REP pledged when the report opened counts against its REP side.
-// A dispute can still settle a report below that budget. Such a report is rejected, but its
-// bounded operations run against a fresh accepted price instead of being voided.
+// A dispute can still settle a report below that budget. Such a report is rejected and runs
+// none of its operations.
 describe('audit4: pledged REP added after a report opens cannot reject it', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
@@ -108,7 +108,7 @@ describe('audit4: pledged REP added after a report opens cannot reject it', () =
 		expect(await sponsor.readContract({ ...feed, functionName: 'minimumToken2ReportAttoRep' })).toBe(10n * unit + (added + 99n) / 100n)
 	})
 
-	test('#1822 a report disputed below its REP budget is rejected, but its operations still run', async () => {
+	test('#1822 a report disputed below its REP budget is rejected and voids its operations', async () => {
 		const { sponsor, feed, address, report } = await requestExactMinimumReport(0n)
 		const lastSettlementBefore = await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })
 		await disputeBelowRepBudget(report)
@@ -116,9 +116,13 @@ describe('audit4: pledged REP added after a report opens cannot reject it', () =
 		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
 		expect(await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })).toBe(lastSettlementBefore)
-		// Rejection grants no price authority; the signed withdrawal uses the fresh accepted price.
-		expect(attempts).toEqual([true])
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
+		// The earlier accepted price is still fresh, yet no operation uses it.
+		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(true)
+		expect(attempts).toEqual([])
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
+		// Nothing pends afterwards, and the sponsor can send the same operation directly.
+		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
+		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }))
 	})
 
 	test('a disputed report is accepted when REP withdrawn meanwhile leaves enough coverage', async () => {
@@ -132,7 +136,7 @@ describe('audit4: pledged REP added after a report opens cannot reject it', () =
 		expect(await sponsor.readContract({ ...feed, functionName: 'acceptedRepExposureLimitAttoRep' })).toBe(100n * amount2)
 	})
 
-	test('a REP-budget rejection above the base-fee cap is deferred, then recovered with its operations', async () => {
+	test('a rejected report retires above the base-fee cap instead of deferring', async () => {
 		const { sponsor, feed, report } = await requestExactMinimumReport(0n)
 		const griefer = fixture.owner()
 		await disputeBelowRepBudget(report)
@@ -141,26 +145,8 @@ describe('audit4: pledged REP added after a report opens cannot reject it', () =
 		const spike = ceiling + 1n
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${spike.toString(16)}`] })
 		await openOracleSettleWithGasPrice(griefer, report, spike)
-		// Settling in an expensive block neither rejects the report nor discards its operations.
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(0n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
-		await expect(sponsor.simulateContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: spike })).rejects.toThrow('Base fee too high')
-
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${ceiling.toString(16)}`] })
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 5_000_000n }))
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
-	})
-
-	test('a REP-budget rejection drops operations once the accepted price is stale', async () => {
-		const { sponsor, feed, address, report } = await requestExactMinimumReport(0n)
-		await disputeBelowRepBudget(report)
-		// The accepted price expires before settlement, so no price authorises the operations.
-		const { rejections, attempts } = await settle(address, report, 800n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(false)
-		expect(rejections).toEqual(['Report REP inventory budget insufficient'])
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect(attempts).toEqual([])
+		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(0n)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
 	})
 

@@ -556,7 +556,7 @@ describe('Statoblast: central capital shared price feed', () => {
 								.toString(16)
 								.padStart(40, '0')}`,
 						)
-			const position = { rep, commitment: unit, batch: BigInt(i % 3), targetCommitment: 0n, reductionOrder: 0n }
+			const position = { rep, commitment: unit, targetCommitment: 0n, reductionOrder: i % 3 === 0 ? 0n : BigInt(i) }
 			const hash = await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'importChoice', args: [holder, position, 10_000n] }))
 			positionSetupGas += (await root.waitForTransactionReceipt({ hash })).gasUsed
 			backing += rep

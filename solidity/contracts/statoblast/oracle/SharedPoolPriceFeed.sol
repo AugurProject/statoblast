@@ -388,33 +388,26 @@ contract SharedPoolPriceFeed {
 		// Both callers loaded the candidate just before, with no write in between.
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
 		(PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) = _validateSettledReport(reportId, amount1, amount2);
-		// Rejection grants no price authority. An earlier accepted price that is still
-		// fresh can still satisfy the sponsor's signed operation bounds.
-		bool runOperations = reason == PriceReportRejectionReason.None || _canUseCanonicalPrice(reportId, reason);
-		if (runOperations && block.basefee > candidate.maxSettlementBaseFee) {
+		bool accepted = reason == PriceReportRejectionReason.None;
+		if (accepted && block.basefee > candidate.maxSettlementBaseFee) {
 			emit PriceReportDeferred(reportId, block.basefee, candidate.maxSettlementBaseFee);
 			return false;
 		}
 		processingReport = true;
 		// Publish the terminal outcome before calling capital.
 		pendingReportId = 0;
-		if (reason == PriceReportRejectionReason.None) {
+		if (accepted) {
 			reports[reportId].outcome = REPORT_ACCEPTED;
 			_advanceCanonicalPrice(amount1, amount2, priceTimestamp, price, candidate.sponsor);
 			emit PriceReported(reportId, price, priceTimestamp);
+			_executeReportOperations(reportId, candidate.sponsor);
 		} else {
 			reports[reportId].outcome = REPORT_REJECTED;
 			emit PriceReportRejected(reportId, reason, lastPrice, lastSettlementTimestamp);
 		}
-		if (runOperations) _executeReportOperations(reportId, candidate.sponsor);
 		processingReport = false;
 		_releaseBounty(reportId, candidate, recipient);
 		return true;
-	}
-
-	/// @dev Only these rejection reasons allow an existing fresh price to authorize a batch.
-	function _canUseCanonicalPrice(uint256 reportId, PriceReportRejectionReason reason) private view returns (bool) {
-		return operationBatches[reportId].operations.length != 0 && lastPrice != 0 && _isFreshPriceTimestamp(lastSettlementTimestamp) && (reason == PriceReportRejectionReason.Uneconomic || reason == PriceReportRejectionReason.RepBudgetInsufficient);
 	}
 
 	function _advanceCanonicalPrice(uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
@@ -459,8 +452,7 @@ contract SharedPoolPriceFeed {
 	/// exceeded its base-fee ceiling, using the amounts and observation timestamp OpenOracle stored.
 	/// The caller earns the report's settlement payment as in `settle`.
 	/// Funding remains withdrawable by the sponsor from its OpenOracle internal balance.
-	/// Expired observations retire normally. A rejected report can still run its bounded
-	/// operations against an earlier fresh price. Fresh reports retain
+	/// Expired observations retire normally. A rejected report runs no operations. Fresh reports retain
 	/// their original sponsor operations and cannot be killed by callback starvation
 	/// or by a third party settling them in a high-base-fee block. These guarantees assume
 	/// well-behaved collateral: transfers must not invoke external callbacks or recipient
@@ -497,17 +489,14 @@ contract SharedPoolPriceFeed {
 
 	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
 	function canonicalObservation() external view returns (Observation memory observation, uint256 epoch) {
-		return (_observation(lastPrice, lastSettlementTimestamp, acceptedExposureLimitRawCollateral, acceptedRepExposureLimitAttoRep), acceptedEpoch);
-	}
-
-	function _observation(uint256 price, uint256 timestamp, uint256 exposureLimit, uint256 repLimit) private view returns (Observation memory observation) {
-		observation.price = price;
-		observation.conservativePrice = OraclePriceMath.conservativePrice(price, targetPriceErrorForDispute);
-		observation.liquidationPrice = OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute);
-		observation.timestamp = timestamp;
-		observation.validUntil = _validUntil(timestamp);
-		observation.exposureLimitRawCollateral = exposureLimit;
-		observation.repExposureLimitAttoRep = repLimit;
+		epoch = acceptedEpoch;
+		observation.price = lastPrice;
+		observation.conservativePrice = OraclePriceMath.conservativePrice(lastPrice, targetPriceErrorForDispute);
+		observation.liquidationPrice = OraclePriceMath.liquidationPrice(lastPrice, targetPriceErrorForDispute);
+		observation.timestamp = lastSettlementTimestamp;
+		observation.validUntil = priceValidUntil();
+		observation.exposureLimitRawCollateral = acceptedExposureLimitRawCollateral;
+		observation.repExposureLimitAttoRep = acceptedRepExposureLimitAttoRep;
 	}
 
 	function _exposureLimit(uint256 acceptedAmount) private view returns (uint256) {

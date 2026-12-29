@@ -112,7 +112,7 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			frozen: capital.frozen,
 			importing: capital.importing,
 			forkChoiceExported: capital.forkChoiceExported,
-			reductionPending: capital.positions.some(position => position.batch !== 0n),
+			reductionPending: capital.positions.some(position => position.queued),
 			reductionReady: capital.positions.some(position => position.reductionPreview?.status === 'ready'),
 		})
 	}

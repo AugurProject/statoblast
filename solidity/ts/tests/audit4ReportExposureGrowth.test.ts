@@ -19,7 +19,7 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
 
-	test('#1341 an underfunded price cannot discard bounded operations against a fresh accepted price', async () => {
+	test('#1341 a commitment above the funded exposure rejects an exact-minimum report and voids its operations', async () => {
 		// The fixture's accepted report is funded with 100 WETH, so the accepted exposure budget has headroom.
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		const sponsor = fixture.other()
@@ -60,17 +60,17 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 			})
 		expect(reasons).toEqual(['Report uneconomic'])
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		// Rejection preserves the accepted price; signed operations use that independently challenged price.
+		// Rejection preserves the accepted price, and no operation runs against it.
 		expect(await sponsor.readContract({ ...feed, functionName: 'lastSettlementTimestamp' })).toBe(lastSettlementBefore)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
 		const attempts = receipt.logs
 			.filter(log => log.address.toLowerCase() === address.toLowerCase() && log.topics[0] === keccak256('ReportOperationAttempted(uint256,address,uint256,bool)'))
 			.map(log => decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data }))
 			.map(event => (event.eventName === 'ReportOperationAttempted' ? event.args.success : undefined))
-		expect(attempts).toEqual([true])
+		expect(attempts).toEqual([])
 	})
 
-	test('operations that can use the earlier accepted price keep an underfunded report recoverable at its fee cap', async () => {
+	test('an underfunded report retires above its fee cap without running operations at the earlier accepted price', async () => {
 		// The fixture's accepted report is funded with 100 WETH, so the accepted exposure budget has headroom.
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		const sponsor = fixture.other()
@@ -102,12 +102,8 @@ describe('audit4: settlement checks live exposure before accepting a report or i
 		const spike = ceiling + 1n
 		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${spike.toString(16)}`] })
 		await openOracleSettleWithGasPrice(griefer, report, spike)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(0n)
-		await expect(sponsor.simulateContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: spike })).rejects.toThrow('Base fee too high')
-		await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${ceiling.toString(16)}`] })
-		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 5_000_000n }))
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(2n)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2_999n * unit)
+		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(3_000n * unit)
 	})
 
 	test('control: one attoETH of extra report funding survives the same bump', async () => {
