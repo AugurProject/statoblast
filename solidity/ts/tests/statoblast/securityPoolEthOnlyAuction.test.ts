@@ -1,7 +1,7 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, parseAbi, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, parseAbi, toEventSelector, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -53,7 +53,10 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		expect(position.principal).toBe(2n * minimum)
 	})
 
-	test('closing a repair auction without bids finalizes it and burns its whole inventory (#1412)', async () => {
+	/** What `holder` is due of the REP the auction did not sell. Only the owner chose the branch. */
+	const leftoverOf = (context: Awaited<ReturnType<typeof prepareSecurityPoolCollateralRepairAuction>>, holder: Address) => context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [holder] })
+
+	test('closing a repair auction without bids finalizes it and hands its whole inventory to the branch’s owner (#1412)', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const inventory = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		// The fork coordinator keeps the inventory; the auction never holds REP.
@@ -61,16 +64,18 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		expect(await context.balance(context.forks)).toBe(inventory)
 		expect(await context.balance(context.auction)).toBe(0n)
 		const supply = () => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
-		const supplyBefore = await supply()
+		const [supplyBefore, capitalBefore] = await Promise.all([supply(), context.balance(context.capital)])
 		await context.finalize()
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'finalized' })).toBeTrue()
 		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		expect(clearing).toMatchObject({ filledLots: 0n, soldAttoRep: 0n, raisedRawCollateral: 0n })
-		expect(supplyBefore - (await supply())).toBe(inventory)
+		expect(await supply()).toBe(supplyBefore)
+		expect((await context.balance(context.capital)) - capitalBefore).toBe(inventory)
+		expect(await leftoverOf(context, context.owner.account.address)).toBe(inventory)
 		expect(await context.balance(context.forks)).toBe(0n)
 	})
 
-	test('branch settlement moves sold REP to capital and burns the rest of the inventory', async () => {
+	test('branch settlement moves the sold REP and the unsold rest of the inventory to capital', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const inventory = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		const minimum = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'minimumBidAttoRepPerLot' })
@@ -82,11 +87,13 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const { soldAttoRep } = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 		expect(soldAttoRep).toBeGreaterThan(0n)
 		expect(soldAttoRep).toBeLessThan(inventory)
-		const burned = supplyBefore - (await supply())
-		const sold = (await context.balance(context.capital)) - capitalBefore
-		// REP conservation: every unit of the inventory is either sold into capital custody or burned.
-		expect(sold).toBe(soldAttoRep)
-		expect(sold + burned).toBe(inventory)
+		// REP conservation: every unit of the inventory reaches capital custody, sold or left over, and none is burned.
+		expect(await supply()).toBe(supplyBefore)
+		expect((await context.balance(context.capital)) - capitalBefore).toBe(inventory)
+		// The winner's lots hold the sold REP and the branch's owner is due the rest.
+		expect((await repairAuctionPositionOf(context.owner, context.capital, 1n)).principal).toBe(soldAttoRep)
+		expect(await leftoverOf(context, context.other.account.address)).toBe(0n)
+		expect(await leftoverOf(context, context.owner.account.address)).toBe(inventory - soldAttoRep)
 		expect(await context.balance(context.forks)).toBe(0n)
 		expect(await context.balance(context.auction)).toBe(0n)
 	})
@@ -161,7 +168,10 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 		const materialized = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(materialized.principal).toBe(3n * minimum)
-		expect(await context.balance(context.capital)).toBe(1_000n * unit + result.soldAttoRep)
+		// The unsold REP is in custody too, for the owner who chose the branch and not for the winner.
+		expect(await context.balance(context.capital)).toBe(2_000n * unit)
+		expect(await leftoverOf(context, context.other.account.address)).toBe(0n)
+		expect(await leftoverOf(context, context.owner.account.address)).toBe(1_000n * unit - result.soldAttoRep)
 		// Unsold inventory creates no winner earning, including after the winner
 		// migrates its purchased principal to another fork.
 		const threshold = await getZoltarForkThreshold(context.owner, context.child)

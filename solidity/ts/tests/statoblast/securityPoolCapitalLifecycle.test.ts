@@ -29,7 +29,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, queued: false, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n, 0n, 0n] }),
 		]) {
 			await expect(sender.call({ to: fixture.capital.address, data })).rejects.toThrow('Only fork authority')
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow()

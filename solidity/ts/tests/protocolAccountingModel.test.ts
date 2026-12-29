@@ -35,6 +35,36 @@ test('the model rejects duplicate commitments and locks the cash no child receiv
 	expect(model.custody()).toEqual({ settlement: 4n, fees: 1n, traderDelta: -5n })
 })
 
+test('the model shares unsold REP by pledge, keeps the rounding dust and burns only what nobody can receive', () => {
+	const model = accountingModel(0n, 1n)
+	for (const [owner, rep] of [
+		['a', 100n],
+		['b', 50n],
+		['c', 50n],
+		['d', 51n],
+	] as const)
+		model.underwrite(owner, rep, 10n)
+	model.mint(9n, 40n)
+	model.fork(
+		0n,
+		new Map([
+			[1n, ['a', 'b', 'c']],
+			[2n, []],
+		]),
+	)
+	expect(model.activate(1n)).toEqual({ burned: 0n })
+	expect(['a', 'b', 'c', 'd'].map(owner => model.position(1n, owner).rep)).toEqual([125n, 62n, 62n, 0n])
+	expect(model.capital(1n).rep).toBe(251n)
+	expect(model.activate(2n)).toEqual({ burned: 251n })
+	expect(model.capital(2n).rep).toBe(0n)
+	// The dust and the pledge of an owner who stays away are shared again in the next fork.
+	model.fork(1n, new Map([[3n, ['b', 'c']]]))
+	expect(model.unsold(3n)).toBe(127n)
+	model.activate(3n)
+	expect(['b', 'c'].map(owner => model.position(3n, owner).rep)).toEqual([125n, 125n])
+	expect(model.capital(3n).rep).toBe(251n)
+})
+
 test.each([
 	{ multiplier: 20_000n, cash: 100n, carried: 100n },
 	{ multiplier: 20_000n, cash: 309n, carried: 240n },
@@ -154,10 +184,9 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				]),
 			)
 			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
-			// A tenth of the REP that chose No is burned when the Yes branch starts, and the rest is for sale.
-			const forfeited = model.capital(root).rep - model.capital(child).rep
-			const inventory = (forfeited * 9n) / 10n
-			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
+			// All REP that chose No is for sale in the Yes branch.
+			expect(model.unsold(child)).toBe(1000n * unit)
+			expect(await chain.rep(child, coordinator.address)).toBe(model.unsold(child))
 			// Both seeds leave a deficit of 10 ETH plus 1 attoETH, split over ten lots.
 			const lot = unit + 1n
 			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotRawCollateral' })).toBe(lot)
@@ -172,11 +201,15 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				bids.push({ sender, owner: sender.account.address, id, lots, limit, before })
 			}
 			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * lot, 0n))
-			const result = model.repair(child, inventory, lot, bids)
+			const result = model.repair(child, lot, bids)
 			const beforeClose = await chain.cash(burnAddress)
 			await controls.finalize()
+			// Whatever the auction did not sell belongs to the owner who chose Yes, so no REP is burned.
+			const unsold = model.unsold(child)
+			expect(model.activate(child)).toEqual({ burned: 0n })
+			expect([...(await owner.readContract({ abi: capital.abi, address: controls.capital, functionName: 'leftoverRep' }))]).toEqual([unsold, 1000n * unit, unsold])
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
-			expect(await chain.supply(child)).toBe(childSupply - (forfeited - inventory) - result.burned)
+			expect(await chain.supply(child)).toBe(childSupply)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)
 			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
 			for (const bid of bids) {
@@ -202,7 +235,11 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 					[right, [bidder.account.address]],
 				]),
 			)
-			for (const id of [left, right]) expect(await chain.supply(id)).toBe(grandSupply - model.capital(child).rep + model.capital(id).rep)
+			for (const id of [left, right]) {
+				expect(model.activate(id)).toEqual({ burned: 0n })
+				expect(model.capital(id).rep).toBe(model.capital(child).rep)
+				expect(await chain.supply(id)).toBe(grandSupply)
+			}
 			await migrate(child, [YES, NO])
 			for (const id of [left, right]) {
 				const address = await chain.capital(id)

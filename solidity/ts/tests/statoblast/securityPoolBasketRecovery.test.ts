@@ -20,7 +20,7 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 describe('Statoblast: native fork claim basket recovery', () => {
 	const fixture = useSecurityPoolFixture()
 
-	test.each([{ chosen: true }, { chosen: false }])('winning claims collect actual ETH without a child oracle or auction while forfeited REP is burned: $chosen', async ({ chosen }) => {
+	test.each([{ chosen: true }, { chosen: false }])('winning claims collect actual ETH without a child oracle or auction while claims receive no forfeited REP, chosen branch: $chosen', async ({ chosen }) => {
 		const { owner, other, base, securityPool } = fixture
 		await fixture.prepare()
 		await fixture.deposit(1_000n * unit, other())
@@ -54,6 +54,9 @@ describe('Statoblast: native fork claim basket recovery', () => {
 		const repOf = (holder: Address) => owner().readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
 		// Forfeited backing never reaches settlement custody: claims hold collateral only.
 		for (const holder of [engine, coordinator]) expect(await repOf(holder)).toBe(0n)
+		// The other provider's REP belongs to the owner who chose the branch. Nobody chose the other case's branch, so all its REP is burned.
+		expect(await repOf(capital)).toBe(chosen ? 2_000n * unit : 0n)
+		expect(await owner().readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'leftoverRepOf', args: [owner().account.address] })).toBe(chosen ? 1_000n * unit : 0n)
 		const repBefore = await repOf(other().account.address)
 		const cashBefore = await collateralBalance(owner(), fixture.securityPool, engine)
 		// The fork fixed this question in the child, so its claims redeem from the branch's activation.

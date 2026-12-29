@@ -1,6 +1,6 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { type Address, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
@@ -36,6 +36,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 	const coordinator = (context: Auction) => ({ abi: forkArtifact.abi, address: context.forks }) as const
 	const fill = (context: Auction, bidId: bigint) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bidId] })
 	const supply = (context: Auction) => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
+	const leftoverOf = (reader: WriteClient, capital: Address, holder: WriteClient) => reader.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
 	const claim = (context: Auction, bidIds: bigint[]) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [bidIds], gas: BRANCH_GAS }))
 	const branch = async (context: Auction, universe: bigint) => {
 		const [, , chosenPledgedAttoRep, chosenCommitment, parentCash, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
@@ -52,7 +53,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(await context.owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [context.child] })).toBe(activation + 8n * WEEK)
 		return activation
 	}
-	/** `choosers` follow the Yes grandchild, which then activates with exactly their backing. */
+	/** `choosers` follow the Yes grandchild, which then activates with their backing and all other REP the child had frozen. */
 	const runChildFork = async (context: Auction, choosers: WriteClient[]) => {
 		let expected = 0n
 		for (const chooser of choosers) {
@@ -64,7 +65,9 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const state = await branch(context, grandchild)
 		expect(state.ready).toBe(true)
 		expect(state.chosenPledgedAttoRep).toBe(expected)
-		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(expected)
+		const [frozen] = await context.owner.readContract({ ...coordinator(context), functionName: 'forks', args: [context.child] })
+		expect(frozen).toBe(2_000n * unit)
+		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(frozen)
 		return grandchild
 	}
 
@@ -103,8 +106,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 			expect(filled?.filledLots).toBe(2n)
 			expect(sold).toBeGreaterThan(0n)
 		}
-		// Whatever the sale did not sell is burned, and the child's collateral state holds its assigned cash plus what was raised.
-		expect(await supply(context)).toBe(supplyBefore - (inventory - sold))
+		// Whatever the sale did not sell belongs to the owner who chose the branch, and the child's collateral state holds its assigned cash plus what was raised.
+		expect(await supply(context)).toBe(supplyBefore)
+		expect(await leftoverOf(context.owner, context.capital, context.owner)).toBe(inventory - sold)
+		expect(await e2e.rep(context.child, context.capital)).toBe(1_000n * unit + inventory)
 		expect(await e2e.rep(context.child, context.auction)).toBe(0n)
 		expect(await e2e.rep(context.child, context.forks)).toBe(0n)
 		const [collateralStateCash] = await e2e.collateralStateTotals(context.child)
@@ -131,17 +136,24 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const [backing] = await context.owner.readContract({ ...target, functionName: 'forks', args: [context.child] })
 		expect(backing).toBe(ownerPrincipal + won.principalAttoRep)
 		const grandchild = await e2e.startBranch(context.child, YES)
-		// The idle winner's REP did not follow anyone. The owner's commitment carries all the cash, so nothing needs that REP and it is burned, not sold.
+		// The idle winner's REP did not follow anyone. The owner's commitment carries all the cash, so nothing needs that REP. It is not sold and waits for the owner who chose.
 		const started = await branch(context, grandchild)
 		expect(started.chosenPledgedAttoRep).toBe(ownerPrincipal)
 		expect(started.repairAuction).toBe(zeroAddress)
-		expect(await e2e.rep(grandchild, context.forks)).toBe(0n)
-		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(ownerPrincipal)
+		expect(await e2e.rep(grandchild, context.forks)).toBe(won.principalAttoRep)
+		const grandchildCapital = await e2e.capital(grandchild)
+		expect(await e2e.rep(grandchild, grandchildCapital)).toBe(ownerPrincipal)
+		const supplyBefore = await e2e.supply(grandchild)
 		// After the window the winner can still claim the lots in the forked child, but can no longer move them.
 		await claim(context, [bid.id])
 		await expect(context.other.simulateContract({ ...target, functionName: 'choose', args: [context.child, BigInt(YES), 0n, 0n, MAX_UINT256], gas: BRANCH_GAS })).rejects.toThrow('Fork choice window closed')
 		await e2e.activateBranch(context.child, YES)
 		expect((await branch(context, grandchild)).ready).toBe(true)
+		expect(await e2e.supply(grandchild)).toBe(supplyBefore)
+		expect(await e2e.rep(grandchild, context.forks)).toBe(0n)
+		expect(await e2e.rep(grandchild, grandchildCapital)).toBe(backing)
+		expect(await leftoverOf(context.owner, grandchildCapital, context.owner)).toBe(won.principalAttoRep)
+		expect(await leftoverOf(context.owner, grandchildCapital, context.other)).toBe(0n)
 	})
 
 	test('what the first auction left unrepaired is for sale again in the next fork, for the REP of owners who chose nothing', async () => {
@@ -167,8 +179,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const second = await repairAuctionControls(fixture, { forks: context.forks, parent: child, outcome: YES, deadline })
 		const read = (functionName: 'inventoryAttoRep' | 'shortfallRawCollateral' | 'targetLots' | 'minimumBidAttoRepPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName })
 		expect(await read('shortfallRawCollateral')).toBe(claims - childCash)
-		// The absent winner's commitment covers fewer claims than are missing, so all its REP is for sale.
-		expect(2n * lot).toBeLessThan(claims - childCash)
+		// All REP of the absent winner is for sale.
 		expect(await read('inventoryAttoRep')).toBe((await fill(context, first.id)).principalAttoRep)
 		await second.bid(other, await read('targetLots'), await read('minimumBidAttoRepPerLot'))
 		await second.finalize()
@@ -216,12 +227,9 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const secondAuction = { abi: auctionArtifact.abi, address: second.auction } as const
 		expect(await owner.readContract({ ...secondAuction, functionName: 'closesAt' })).toBe(secondDeadline)
 		const forSale = await owner.readContract({ ...secondAuction, functionName: 'inventoryAttoRep' })
-		// Nobody chose another branch, so only the absent owner's REP for the collateral that stays locked is for sale.
-		const [, frozenCommitment] = await owner.readContract({ ...target, functionName: 'forks', args: [child] })
-		const absentCommitment = frozenCommitment - firstLots * firstLot
-		const locked = await owner.readContract({ ...target, functionName: 'lockedForkCash', args: [child] })
-		expect(locked).toBeLessThan(absentCommitment)
-		expect(forSale).toBe(((frozenBacking - won.principalAttoRep) * locked) / absentCommitment)
+		// All REP of the absent owner is for sale, with the share it had not collected.
+		expect(frozenBacking).toBe(2_000n * unit)
+		expect(forSale).toBe(frozenBacking - won.principalAttoRep)
 		const started = await branch(context, grandchild)
 		expect(started.chosenPledgedAttoRep).toBe(won.principalAttoRep)
 		const lots = await owner.readContract({ ...secondAuction, functionName: 'targetLots' })
@@ -241,6 +249,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(excess).toBeGreaterThanOrEqual(0n)
 		expect(excess).toBeLessThan(lots)
 		expect(await e2e.rep(grandchild, second.auction)).toBe(0n)
-		expect(await e2e.rep(grandchild, await e2e.capital(grandchild))).toBe(won.principalAttoRep + secondFill.principalAttoRep)
+		// The winner of the first auction chose the branch, so it also receives what the second one did not sell.
+		const grandchildCapital = await e2e.capital(grandchild)
+		expect(await e2e.rep(grandchild, grandchildCapital)).toBe(frozenBacking)
+		expect(await leftoverOf(owner, grandchildCapital, other)).toBe(forSale - secondFill.principalAttoRep)
+		expect(await leftoverOf(owner, grandchildCapital, owner)).toBe(0n)
 	})
 })

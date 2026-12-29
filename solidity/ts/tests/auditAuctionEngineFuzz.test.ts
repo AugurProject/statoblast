@@ -368,7 +368,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const sale = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'previewSettlement' })
 		expect(sale).toMatchObject({
 			gross: expectedFields,
-			burnedAttoRep: config.inventory - expected.soldAttoRep,
+			unsoldAttoRep: config.inventory - expected.soldAttoRep,
 			netRawCollateral: net,
 			surplusRawCollateral: surplus,
 			remainingShortfallRawCollateral: config.shortfall - net,

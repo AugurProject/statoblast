@@ -1,4 +1,4 @@
-import { readCapitalPoolState } from '../../testSupport/capitalLens'
+import { readCapitalPoolState, readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeFunctionData, getAddress, maxUint256, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -351,14 +351,21 @@ describe('nested child fork during the parent fork phases', () => {
 		const AN = await e2e.startAndActivateBranch(A, NO)
 		const child = await frozen(A)
 		const [childYes, childNo] = [await branch(AY), await branch(AN)]
-		expect(child.backing).toBe(yes.chosenPledgedAttoRep)
+		// Both owners of A share the REP of the owner who chose B, and carry it into the next fork.
+		expect(child.backing).toBe(origin.backing)
 		expect(child.cash).toBe(yes.parentCash)
-		expect([childYes.chosenPledgedAttoRep, childNo.chosenPledgedAttoRep]).toEqual([1_000n * unit, 1_000n * unit])
+		expect([childYes.chosenPledgedAttoRep, childNo.chosenPledgedAttoRep]).toEqual([1_500n * unit, 1_500n * unit])
 		expect(child.cash - childYes.parentCash - childNo.parentCash).toBeLessThanOrEqual(1n)
 		expect(childYes.parentCash).toBe(childNo.parentCash)
-		for (const universe of [AY, AN]) {
+		for (const [universe, chooser] of [
+			[AY, owner],
+			[AN, second],
+		] as const) {
 			expect(await owner.readContract({ ...target, functionName: 'isReady', args: [universe] })).toBe(true)
-			expect(await e2e.rep(universe, await e2e.capital(universe))).toBe(1_000n * unit)
+			// The one owner who chose the branch keeps its backing and receives what the other left.
+			const capital = await e2e.capital(universe)
+			expect(await e2e.rep(universe, capital)).toBe(origin.backing)
+			expect((await readOwnerCollateral(owner, capital, chooser.account.address)).principal).toBe(origin.backing)
 		}
 	})
 

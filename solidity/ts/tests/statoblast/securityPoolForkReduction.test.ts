@@ -102,9 +102,10 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(E)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [forks] })).positionId).toBe(0n)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
-		// Only the owner's chosen backing survives; the unchosen 1,105.05 REP is burned rather than held for claims.
+		// The pool holds none of the unchosen 1,105.05 REP for claims. It belongs to the branch's only owner.
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [engine] })).toBe(0n)
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(10_000n * E)
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe((1_110_505n * E) / 100n)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'leftoverRepOf', args: [owner.account.address] })).toBe((110_505n * E) / 100n)
 	})
 
 	test('claim basket redemptions free actual cash demand without adding protocol reduction work', async () => {
@@ -129,9 +130,11 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await writeContractAndWait(alice, () => alice.writeContract({ ...ledger(childCapital), functionName: 'tryExecuteReduction', args: [first.positionId] }))
 		const firstPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [first.positionId] })
 		const secondPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [second.positionId] })
+		// The buyer's 1,000 REP is shared by the 10,105.05 REP that chose the branch.
+		const share = (1_000n * E * 105n) / 1_010_505n
 		expect(firstPosition.commitment).toBe(0n)
 		expect(firstPosition.rep).toBe(0n)
-		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })).freeAttoRep).toBe((105n * E) / 100n)
+		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })).freeAttoRep).toBe((105n * E) / 100n + share)
 		expect(secondPosition.commitment).toBe(99n * E)
 		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe((909n * E) / 10n)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 180n * E, buyer.account.address] }))
@@ -168,6 +171,8 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [child, 1n, buyer.account.address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		await writeContractAndWait(bob, () => bob.writeContract({ ...ledger(childCapital), functionName: 'tryExecuteReduction', args: [holder.positionId] }))
-		expect(await childPosition()).toMatchObject({ rep: 104n * E, commitment: 80n * E, targetCommitment: 0n, queued: false })
+		// The only owner in the branch also receives the REP of the three who stayed away.
+		const unchosen = (1_100_105n * E) / 100n
+		expect(await childPosition()).toMatchObject({ rep: 104n * E + unchosen, commitment: 80n * E, targetCommitment: 0n, queued: false })
 	})
 })

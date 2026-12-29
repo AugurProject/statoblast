@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { collateralBalance } from './statoblast/burnEvidence'
+import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { addRepToMigrationBalance, splitMigrationRep } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
@@ -100,11 +101,15 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 				expect(clearing.attoRepPerLot).toBeGreaterThanOrEqual(minimum)
 				expect(clearing.attoRepPerLot).toBeLessThanOrEqual(maximum)
 			}
-			// Custody: the fork coordinator moves sold REP to the ledger and burns the rest; the auction never holds REP.
+			// Custody: the fork coordinator moves the whole inventory to the ledger, sold or not; the auction never holds REP.
 			expect(await context.balance(context.auction)).toBe(0n)
-			expect((await context.balance(context.capital)) - capitalRepBefore).toBe(expected.sold)
-			// REP conservation: the sold and burned inventory together are exactly the inventory.
-			expect(expected.sold + (supplyBefore - (await supply()))).toBe(inventory)
+			expect((await context.balance(context.capital)) - capitalRepBefore).toBe(inventory)
+			// REP conservation: nothing is burned, and what is not sold belongs to the only owner who chose the branch.
+			expect(await supply()).toBe(supplyBefore)
+			const leftover = inventory - expected.sold
+			const leftoverOf = (holder: WriteClient) => context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
+			expect(await leftoverOf(context.owner)).toBe(leftover)
+			expect(await leftoverOf(context.other)).toBe(0n)
 			expect(await context.balance(context.forks)).toBe(0n)
 			const refunds = bids.reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * lot, 0n)
 			expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(refunds)
@@ -169,6 +174,9 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 				const owner = await accountOf(bidder)
 				const won = bids.filter(bid => bid.bidder === bidder && !waitingBids.has(bid.id)).reduce((sum, bid) => sum + (expected.fills.get(bid.id) ?? 0n), 0n)
 				expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedRepairAuctionBids', args: [bidder.account.address] })).toBe(BigInt(bids.filter(bid => bid.bidder === bidder && waitingBids.has(bid.id)).length))
+				const share = bidder === context.owner ? leftover : 0n
+				// The owner's principal includes the share of the unsold REP, collected or not. Buying lots earns no share.
+				expect((await readOwnerCollateral(context.owner, context.capital, bidder.account.address)).principal).toBe(base.rep + share + won * expected.attoRepPerLot)
 				if (won === 0n) {
 					expect(owner.positionId).toBe(base.positionId)
 					continue
@@ -176,7 +184,9 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 				if (base.positionId !== 0n) expect(owner.positionId).toBe(base.positionId)
 				for (const bid of bids.filter(candidate => candidate.bidder === bidder && !waitingBids.has(candidate.id) && (expected.fills.get(candidate.id) ?? 0n) !== 0n)) expect(await repairAuctionPositionOf(context.owner, context.capital, bid.id)).toMatchObject({ claimed: true, earnedRawCollateral: 0n })
 				const position = await positionOf(owner.positionId)
-				expect({ label, bidder: slot, rep: position.rep, commitment: position.commitment }).toEqual({ label, bidder: slot, rep: base.rep + won * expected.attoRepPerLot, commitment: base.commitment + won * lot })
+				// Claiming winning lots collected the share first.
+				expect(await leftoverOf(bidder)).toBe(0n)
+				expect({ label, bidder: slot, rep: position.rep, commitment: position.commitment }).toEqual({ label, bidder: slot, rep: base.rep + share + won * expected.attoRepPerLot, commitment: base.commitment + won * lot })
 				if (base.positionId !== 0n) continue
 				// A bidder holding only auction lots is liquidatable exactly when its lots lack backing at the ledger's conservative price.
 				const started = BigInt(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'liquidationStarted', args: [owner.positionId] }))

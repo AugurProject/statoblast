@@ -213,7 +213,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 180n * unit)
 			const { owner, other } = context
 			const capital = capitalAt(context.capital)
-			const price = 4n * unit
+			// High enough that the owner is short even with its share of the unsold REP.
+			const price = 8n * unit
 			if (funded) {
 				const auction = { abi: auctionArtifact.abi, address: context.auction }
 				const [shortfall, lot] = await Promise.all([owner.readContract({ ...auction, functionName: 'shortfallRawCollateral' }), owner.readContract({ ...auction, functionName: 'lotRawCollateral' })])
@@ -227,6 +228,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const [childPayout, sourcePayout] = [await payout(context.child), await payout(context.source)]
 			if (funded) expect(childPayout).toBe(sourcePayout)
 			else expect(childPayout).toBeLessThan(sourcePayout)
+			// The takeover below collects this share first, so collect it now to read the position it would see.
+			await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'collectLeftoverRep', args: [owner.account.address] }))
 			const before = await principalOf(capital, owner)
 			const [, totalCommitment] = await owner.readContract({ ...capital, functionName: 'totals' })
 			const [, , freeAllowance] = await owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'liquidationTerms', args: [before.positionId] })

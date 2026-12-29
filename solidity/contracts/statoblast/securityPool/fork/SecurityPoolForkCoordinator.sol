@@ -23,6 +23,8 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 /// Collateral above what the chosen commitment may carry stays locked in settlement: the parent cannot
 /// tell which shares are true, so paying it out there would give losing shares value. Each child's
 /// repair auction raises that shortfall for the branch's own claims instead.
+/// REP of owners who did not choose a child is for sale there. What is not sold goes to the owners who
+/// chose the child, in proportion to the REP they pledged into it. It is burned only if nobody chose the child.
 contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	using SafeERC20Ops for IERC20;
 	using SecurityPoolQuestionMap for SecurityPoolQuestionMap.Store;

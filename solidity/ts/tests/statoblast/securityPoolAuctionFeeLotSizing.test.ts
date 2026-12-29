@@ -57,7 +57,7 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const preview = await read({ ...auction, functionName: 'previewSettlement' })
 		expect(preview).toMatchObject({
 			gross: { filledLots: lots, raisedRawCollateral: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true },
-			burnedAttoRep: inventory - price * lots,
+			unsoldAttoRep: inventory - price * lots,
 			netRawCollateral: shortfall,
 			surplusRawCollateral: lots * lot - shortfall,
 			remainingShortfallRawCollateral: 0n,
@@ -81,12 +81,13 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.forks)).toBe(forksBefore)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(0n)
 
-		// REP: sold inventory enters capital custody and the full repair burns the unsold rest.
+		// REP: the whole inventory enters capital custody. What the full repair leaves unsold belongs to the branch's only owner.
 		expect(await context.balance(context.auction)).toBe(0n)
-		expect((await context.balance(context.capital)) - capitalRepBefore).toBe(soldAttoRep)
+		expect((await context.balance(context.capital)) - capitalRepBefore).toBe(inventory)
 		expect(await context.balance(context.forks)).toBe(forksRepBefore - inventory)
 		expect(await context.balance(settlement)).toBe(settlementRepBefore)
-		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore - (inventory - soldAttoRep))
+		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore)
+		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [context.owner.account.address] })).toBe(inventory - soldAttoRep)
 		expect((await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' }))[1]).toBeGreaterThanOrEqual(targetCash)
 		// The first price report reserves the fork question's final claims, which leaves no demand.
 		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(targetCash)

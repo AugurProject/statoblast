@@ -49,6 +49,8 @@ type ModelOwner = {
 	forkChoiceExported: boolean
 	// Repair auction bids of this owner not yet claimed; they block a fork choice.
 	unclaimed: bigint
+	/** REP pledged into this branch, until the owner's share of the leftover REP is collected. */
+	leftoverWeight: bigint
 	// Scaled by SCALE: every fee ever settled into the owner account.
 	settledEth: bigint
 	dust: bigint
@@ -118,6 +120,8 @@ export type Model = {
 	auctionPositionFeesPerLot: bigint
 	auctionPositionFeesPerLotRemainder: bigint
 	auctionPositionUnallocatedDust: bigint
+	/** REP the repair auction did not sell, shared by the REP that chose the branch. Rounding dust stays uncollected. */
+	leftover: { amount: bigint; chosen: bigint; uncollected: bigint }
 	mintedToLedger: bigint
 	genesisSupply: bigint
 }
@@ -142,7 +146,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	forkTime: 0n,
 	frozenBacking: 0n,
 	backingReleased: false,
-	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
+	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, leftoverWeight: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
 	positions: [],
 	streams: [],
 	releasedThrough,
@@ -158,6 +162,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	auctionPositionFeesPerLot: 0n,
 	auctionPositionFeesPerLotRemainder: 0n,
 	auctionPositionUnallocatedDust: 0n,
+	leftover: { amount: 0n, chosen: 0n, uncollected: 0n },
 	mintedToLedger: 0n,
 	genesisSupply,
 })
@@ -286,7 +291,24 @@ export const checkpoint = (m: Model) => {
 		creditEarnings(m, release(m, m.now))
 	}
 }
+/** The share of the leftover REP that anyone can add to the owner's pledge. */
+export const leftoverOf = (m: Model, o: number) => {
+	const { leftoverWeight } = ownerOf(m, o)
+	return leftoverWeight === 0n || m.importing ? 0n : (m.leftover.amount * leftoverWeight) / m.leftover.chosen
+}
+/** Every operation on an imported position, and every takeover of one, starts here. */
+export const collectLeftover = (m: Model, o: number) => {
+	const share = o === ADAPTER ? 0n : leftoverOf(m, o)
+	if (share === 0n) return
+	const owner = ownerOf(m, o)
+	owner.leftoverWeight = 0n
+	m.leftover.uncollected -= share
+	const p = findPosition(m, owner.positionId)
+	if (p === undefined) throw new Error('Leftover REP has no position to join')
+	indexReplace(m, p.id, p.rep + share, p.k)
+}
 const settle = (m: Model, o: number) => {
+	collectLeftover(m, o)
 	const owner = ownerOf(m, o)
 	if (owner.positionId !== 0n) {
 		requireModel(!m.importing, 'Commitment imports are open')
@@ -361,6 +383,7 @@ const previewReduction = (m: Model, id: bigint): Preview => {
 export const tryExecuteReduction = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
 	if (p === undefined || !priceValid(m) || m.frozen || m.forkTime !== 0n) return false
+	collectLeftover(m, p.owner)
 	if (previewReduction(m, id).status !== 'Ready') return false
 	applyRecovery(m, p)
 	const previous = p.price
@@ -409,6 +432,7 @@ const observe = (m: Model) => {
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const p = findPosition(m, id)
 	requireModel(p?.owner === o, 'Only the owner can cut commitment')
+	collectLeftover(m, o)
 	if (p !== undefined) ownerCut(m, p, 0n)
 }
 /** An unclaimed winning bid of `o`; its lots stay in the auction position, outside the owner's account. */
@@ -418,14 +442,15 @@ export const collateral = (m: Model, o: number) => {
 	const p = findPosition(m, owner.positionId)
 	// Unclaimed lots stay in the auction position and are not part of the owner's collateral.
 	let withdrawable = owner.free
-	const pledged = p !== undefined && inTree(p) ? p.rep : 0n
+	// The owner's next operation first adds its share of the leftover REP to the pledge.
+	const pledged = p !== undefined && inTree(p) ? p.rep + leftoverOf(m, o) : 0n
 	const principal = withdrawable + pledged
 	const commitment = p !== undefined && inTree(p) ? p.k : 0n
 	if (p === undefined || commitment === 0n) return { principal, commitment, withdrawable: principal }
 	if (m.importing || m.frozen || owner.forkChoiceExported || m.forkTime !== 0n || !priceValid(m) || eligible(m, m.cons) < m.demand) return { principal, commitment, withdrawable }
 	const ready = previewReduction(m, p.id).status === 'Ready'
 	const withdrawalCommitment = ready ? p.remaining : commitment
-	if (!ready && startOf(m, p) !== 0) return { principal, commitment, withdrawable }
+	if (!ready && startOf(m, p) !== 0 && (pledged === p.rep || maxHealthyPrice(pledged, commitment) < m.cons)) return { principal, commitment, withdrawable }
 	const buffered = bufferedPrice(m.cons)
 	const required = max(requiredRep(withdrawalCommitment, m.cons, targetOf(owner)), requiredRep(withdrawalCommitment, buffered, BPS))
 	if (pledged > required) withdrawable += pledged - required
@@ -463,7 +488,9 @@ export type Operation =
 	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
 	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; order: bigint; remaining: bigint; target: bigint }
-	| { c: 'finishImport'; demand: bigint }
+	/** `leftover` is burned, and never reaches the ledger, when nobody chose the branch. */
+	| { c: 'finishImport'; demand: bigint; leftover?: bigint }
+	| { c: 'collect'; o: number }
 	| { c: 'fork'; back: bigint; freeze: boolean }
 	| { c: 'export'; o: number }
 	| { c: 'releaseBacking' }
@@ -471,6 +498,7 @@ export type Operation =
 export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
 	const target = findPosition(m, id)
+	if (target !== undefined) collectLeftover(m, target.owner)
 	const starts = target === undefined ? [] : validStarts(m, target)
 	// Without explicit bounds the driver names the start that the read-only view reports. Zero names the latest report.
 	const named = bounds === undefined ? starts[0] : Number(bounds.liquidationEpoch) || m.observations.length
@@ -888,6 +916,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(op.k !== 0n && op.rep !== 0n, 'Empty fork choice')
 			requireModel(op.remaining < op.k && (op.order !== 0n || op.remaining === 0n), 'Invalid imported reduction target')
 			owner.positionId = create(m, op.o, op.order !== 0n, op.rep, op.k, maxHealthyPrice(op.rep, op.k), op.remaining, op.order)
+			owner.leftoverWeight = op.rep
 			m.mintedToLedger += op.rep
 			return undefined
 		}
@@ -895,13 +924,22 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			requireModel(m.importing, 'Commitment imports are sealed')
 			m.importing = false
 			m.demand = op.demand
+			m.leftover.chosen = m.owners.reduce((sum, owner) => sum + owner.leftoverWeight, 0n)
+			m.leftover.amount = m.leftover.chosen === 0n ? 0n : (op.leftover ?? 0n)
+			m.leftover.uncollected = m.leftover.amount
+			m.mintedToLedger += m.leftover.amount
+			return undefined
+		case 'collect':
+			checkpoint(m)
+			collectLeftover(m, op.o)
 			return undefined
 		case 'fork':
 			// The mock sets the native fork time; the ledger freezes in the same or a later transaction.
 			if (m.forkTime === 0n) m.forkTime = m.now - op.back
 			if (!op.freeze || m.frozen) return undefined
 			checkpoint(m)
-			m.frozenBacking = totalRep(m)
+			// A share still to be collected moves with the rest of the pledged backing.
+			m.frozenBacking = totalRep(m) + m.leftover.uncollected
 			m.frozen = true
 			return undefined
 		case 'export': {
@@ -954,6 +992,53 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		name: '#2097 a post-fork claim merges healthy parked lots into a liquidating position',
 		requireSuccess: true,
 		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }],
+	},
+	{
+		name: 'a takeover prices the source with the leftover REP that nobody collected for it',
+		requireSuccess: true,
+		trace: genesis => [
+			{ c: 'beginImport' },
+			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, order: 0n, remaining: 0n, target: BPS },
+			{ c: 'importChoice', o: 1, rep: requiredRep(10n * MINC, WAD, BPS), k: MINC, order: 0n, remaining: 0n, target: BPS },
+			// Owner 0 is due a tenth of its pledge, which leaves it short at the doubled price.
+			{ c: 'finishImport', demand: 11n * MINC, leftover: requiredRep(2n * MINC, WAD, BPS) },
+			{ c: 'price', price: 2n * WAD, until: genesis + DAY },
+			{ c: 'deposit', o: 2, amount: 100n * MINC },
+			{ c: 'time', dt: 2n * HOUR },
+			{ c: 'takeover', o: 2, id: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
+			{ c: 'takeover', o: 2, id: 1n, k: 6n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
+		],
+	},
+	{
+		name: 'leftover REP that covers a short owner lets a claimed bid join its position',
+		requireSuccess: true,
+		trace: genesis => [
+			{ c: 'beginImport' },
+			{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
+			{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
+			{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, order: 0n, remaining: 0n, target: BPS },
+			{ c: 'finishImport', demand: 10n * MINC, leftover: requiredRep(20n * MINC, WAD, BPS) },
+			{ c: 'price', price: 2n * WAD, until: genesis + DAY },
+			{ c: 'materialize', o: 1, bid: 1n },
+		],
+	},
+	{
+		name: 'a fork releases uncollected leftover REP and its dust, and each owner exports its own share',
+		requireSuccess: true,
+		trace: () => [
+			{ c: 'beginImport' },
+			{ c: 'importChoice', o: 0, rep: 5n * MINC + 1n, k: MINC, order: 0n, remaining: 0n, target: BPS },
+			{ c: 'importChoice', o: 1, rep: 7n * MINC, k: 2n * MINC, order: 1n, remaining: MINC, target: BPS },
+			{ c: 'importChoice', o: 2, rep: 11n * MINC, k: MINC, order: 0n, remaining: 0n, target: BPS },
+			{ c: 'finishImport', demand: 0n, leftover: MINC + 1n },
+			{ c: 'collect', o: 2 },
+			{ c: 'fork', back: 0n, freeze: true },
+			{ c: 'releaseBacking' },
+			{ c: 'export', o: 0 },
+			{ c: 'collect', o: 1 },
+			{ c: 'export', o: 1 },
+			{ c: 'export', o: 2 },
+		],
 	},
 	{
 		name: 'a transient adverse report restricts sales and withdrawals until two accepted bucket transitions',

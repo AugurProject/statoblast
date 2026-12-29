@@ -37,11 +37,11 @@ describe('audit: no price report can change a collateral repair auction', () => 
 		const context = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
 		const terms = await Promise.all((['shortfallRawCollateral', 'inventoryAttoRep', 'targetLots', 'lotRawCollateral', 'minimumRepPerCollateral', 'minimumBidAttoRepPerLot', 'maximumBidAttoRepPerLot'] as const).map(functionName => owner.readContract({ ...auction, functionName })))
-		const bids = [await context.bid(owner, 2n, 6n * unit), await context.bid(other, 2n, 7n * unit), await context.bid(owner, 2n, 180n * unit)]
+		const bids = [await context.bid(owner, 2n, 6n * unit), await context.bid(other, 2n, 7n * unit), await context.bid(owner, 2n, 200n * unit)]
 		await context.finalize()
 		const clearing = await owner.readContract({ ...auction, functionName: 'clearing' })
 		const fills = await Promise.all(bids.map(({ id }) => owner.readContract({ ...auction, functionName: 'previewBid', args: [id] })))
-		return { terms, clearing, fills, sold: await context.balance(context.capital) }
+		return { terms, clearing, fills, held: await context.balance(context.capital), leftover: await owner.readContract({ abi: ledgerArtifact.abi, address: context.capital, functionName: 'leftoverRep' }) }
 	}
 
 	test('sales that differ only in the last parent price have the same lots, limits, clearing and fills', async () => {
@@ -53,8 +53,8 @@ describe('audit: no price report can change a collateral repair auction', () => 
 		}
 		const [first, ...rest] = sales
 		if (first === undefined) throw new Error('Missing sale')
-		expect(first.terms).toEqual([5n * unit, 900n * unit, 5n, unit, 5n * unit, 5n * unit, 180n * unit])
-		expect(first.clearing).toMatchObject({ attoRepPerLot: 180n * unit, filledLots: 5n, raisedRawCollateral: 5n * unit })
+		expect(first.terms).toEqual([5n * unit, 1_000n * unit, 5n, unit, 5n * unit, 5n * unit, 200n * unit])
+		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n, raisedRawCollateral: 5n * unit })
 		expect(first.fills.map(fill => fill.filledLots)).toEqual([2n, 2n, 1n])
 		for (const sale of rest) expect(sale).toEqual(first)
 	})

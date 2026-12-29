@@ -34,7 +34,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('a live repair auction sells the locked collateral’s share of the absent REP and a lazy child universe prepares its unprepared branch', async () => {
+	test('a live repair auction sells all absent REP and a lazy child universe prepares its unprepared branch', async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
@@ -44,8 +44,8 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const fork0 = await e2e.forkOn(owner, U0, base.questionId)
 		const coordinator = await e2e.coordinator()
-		// Nobody chooses a branch, so all collateral stays locked. The absent REP pledged for the same amount of commitment, a
-		// twentieth of it, becomes the Yes child's repair-auction inventory. The rest is burned.
+		// Nobody chooses a branch, so all collateral stays locked and all absent REP becomes
+		// the Yes child's repair-auction inventory.
 		const yes = await e2e.startBranch(U0, YES)
 		const yesBranch = await owner.readContract({ ...coordinator, functionName: 'branches', args: [yes] })
 		const repairAuction = { abi: repairAuctionArtifact.abi, address: yesBranch.repairAuction }
@@ -53,7 +53,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const targetLots = await owner.readContract({ ...repairAuction, functionName: 'targetLots' })
 		const lot = await owner.readContract({ ...repairAuction, functionName: 'lotRawCollateral' })
 		const inventory = await owner.readContract({ ...repairAuction, functionName: 'inventoryAttoRep' })
-		expect(inventory).toBe(K / 20n)
+		expect(inventory).toBe(K)
 		expect(await e2e.rep(yes, coordinator.address)).toBe(inventory)
 		expect(targetLots * lot).toBe(10n * unit)
 		// The No branch was never prepared by the coordinator. After the activation window,

@@ -1,4 +1,4 @@
-import { writeForkChoice } from '../../testSupport/capitalLens'
+import { readOwnerCollateral, writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -169,7 +169,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 	})
 
-	test('an unsold repair auction burns the unchosen child REP instead of holding it for claimants', async () => {
+	test('an unsold repair auction gives the unchosen child REP to the owner who chose the branch instead of holding it for claimants', async () => {
 		await choose(alice, 1n)
 		await choose(bob, 2n)
 		const child = await childId(1n)
@@ -178,9 +178,11 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const rep = (holder: Address) => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
-		// Only Alice's chosen backing survives; Bob's backing found no buyer and was burned.
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E)
-		expect(await rep(childCapital)).toBe(150n * E)
+		// Bob's backing found no buyer, so Alice receives it for choosing the branch. None of it is burned.
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(300n * E)
+		expect(await rep(childCapital)).toBe(300n * E)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'leftoverRepOf', args: [alice.account.address] })).toBe(150n * E)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'leftoverRepOf', args: [bob.account.address] })).toBe(0n)
 		for (const holder of [engine, forks]) expect(await rep(holder)).toBe(0n)
 	})
 
@@ -205,7 +207,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(0n)
 	})
 
-	test('a shortfall below the minimum commitment offers one minimum lot, and activation burns the inventory it did not sell', async () => {
+	test('a shortfall below the minimum commitment offers one minimum lot, and activation shares the inventory it did not sell', async () => {
 		// Leave 1,000 attoETH of claims, so the unchosen half of the cash is far below the minimum commitment.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 200n * E - 1_000n, buyer.account.address] }))
 		await choose(alice, 1n)
@@ -220,12 +222,14 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'lotRawCollateral' })).toBe(minimum)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		const inventory = await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [forks] })
-		expect(inventory).toBeGreaterThan(0n)
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E + inventory)
+		expect(inventory).toBe(150n * E)
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(300n * E)
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [engine] })).toBe(0n)
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(150n * E)
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(300n * E)
+		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'leftoverRepOf', args: [alice.account.address] })).toBe(inventory)
 	})
 
 	test('cash-rounded baskets reopen for collateral-only minting', async () => {
@@ -245,7 +249,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ abi: servicesArtifact.abi, address: engine, functionName: 'availableMintCapacity', args: [child] })).toBeGreaterThan(0n)
 	})
 
-	test('a later fork migrates only chosen backing and never moves REP into settlement custody', async () => {
+	test('a later fork migrates chosen backing with its share of the unsold REP and never moves REP into settlement custody', async () => {
 		await choose(alice, 1n)
 		await choose(bob, 2n)
 		const child = await childId(1n)
@@ -262,11 +266,13 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 			await finalize(descendant)
 			const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [descendant] })
 			expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [engine] })).toBe(0n)
-			// Alice's chosen backing reaches her branch; the other branch's unsold inventory is burned.
-			expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(outcome === 1n ? 150n * E : 0n)
+			// Alice's backing and the share she earned reach her branch. Nobody chose the other branch, so its unsold inventory is burned.
+			expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'totalSupply' })).toBe(outcome === 1n ? 300n * E : 0n)
+			const descendantCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [descendant] })
+			expect((await readOwnerCollateral(owner, descendantCapital, alice.account.address)).principal).toBe(outcome === 1n ? 300n * E : 0n)
 		}
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: childToken, functionName: 'balanceOf', args: [engine] })).toBe(0n)
-		expect(await owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, child] })).toBe(150n * E)
+		expect(await owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, child] })).toBe(300n * E)
 	})
 
 	test('#1661 source migration preparation is available before fork choices close', async () => {

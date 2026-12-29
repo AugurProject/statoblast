@@ -89,14 +89,19 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		await writeContractAndWait(b5, () => b5.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [tieB.id, b5.account.address] }))
 		const cashAfterAuction = await cashOf(wallets)
 		expect([cashAfterAuction['loser'], cashAfterAuction['b3'], cashAfterAuction['b4'], cashAfterAuction['b5']]).toEqual([cashBeforeBids['loser'], (cashBeforeBids['b3'] ?? 0n) - 4n * unit, (cashBeforeBids['b4'] ?? 0n) - 3n * unit, (cashBeforeBids['b5'] ?? 0n) - 3n * unit])
-		// Custody after the close: the auction and coordinator are empty, sold REP is in capital, and the full repair burned the rest.
+		// Custody after the close: the auction and coordinator are empty, sold REP is in capital, and the unsold rest belongs to the owner who chose the branch.
 		expect(await e2e.cash(context.auction)).toBe(0n)
 		expect(await e2e.cash(context.forks)).toBe(0n)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
 		expect(await e2e.rep(C, context.forks)).toBe(0n)
-		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit + sold)
+		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit + inventory)
 		expect(await e2e.rep(C, settlement)).toBe(0n)
-		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (inventory - sold))
+		expect(await e2e.supply(C)).toBe(supplyBeforeClose)
+		const unsold = inventory - sold
+		const leftoverOf = (capital: Address, holder: WriteClient) => owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
+		expect(await leftoverOf(context.capital, owner)).toBe(unsold)
+		// Winning lots earn no share of it.
+		for (const winner of [b3, b4, b5]) expect(await leftoverOf(context.capital, winner)).toBe(0n)
 		// One settlement engine holds every universe: 20 sealed in the origin (10 carried here, 10 reserved for the No child) plus 10 raised.
 		expect(await e2e.cash(settlement)).toBe(30n * unit)
 		// The first price after activation reserves the fork question, whose claims are final; the other question's claims stay live.
@@ -112,7 +117,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect((await position(tieA.id)).claimed).toBe(false)
 		expect((await position(tieB.id)).claimed).toBe(false)
 		const totalsC = await owner.readContract({ ...capitalC, functionName: 'totals' })
-		expect(totalsC[0]).toBe(2_000n * unit + sold)
+		expect(totalsC[0]).toBe(2_000n * unit + inventory)
 		expect(totalsC[1]).toBe(210n * unit)
 
 		// The fork question itself is final in this child three days after activation; its holders redeem here.
@@ -128,8 +133,8 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		await e2e.freeze(C, forker)
 		const forkState = await owner.readContract({ ...coordinator, functionName: 'forks', args: [C] })
 		const [backing, commitment, cash] = forkState
-		// The snapshot counts the whole auction position, materialized or not.
-		expect(backing).toBe(2_000n * unit + sold)
+		// The snapshot counts the whole auction position, materialized or not, and the owner's uncollected share.
+		expect(backing).toBe(2_000n * unit + inventory)
 		expect(commitment).toBe(210n * unit)
 
 		// The finalized fork question pays its collateral quote in the forked child, and never REP.
@@ -154,7 +159,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			const [, , chosenPledgedAttoRep, chosenCommitment, parentCash] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [universe] })
 			return { chosenPledgedAttoRep, chosenCommitment, parentCash }
 		}
-		expect(await branch(G1)).toMatchObject({ chosenPledgedAttoRep: 2_000n * unit + 3n * repPerLot, chosenCommitment: 203n * unit })
+		expect(await branch(G1)).toMatchObject({ chosenPledgedAttoRep: 2_000n * unit + unsold + 3n * repPerLot, chosenCommitment: 203n * unit })
 		expect(await branch(G2)).toMatchObject({ chosenPledgedAttoRep: 4n * repPerLot, chosenCommitment: 4n * unit })
 		// After the choice window the idle winner can no longer choose.
 		await e2e.startBranch(C, YES)
@@ -169,14 +174,17 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const g1 = await branch(G1)
 		const g2 = await branch(G2)
 		// Every winner's principal arrived in the branch it chose, under the bidder's own address.
+		// Neither branch sold a lot, so its choosers also share the REP of everyone who did not choose it.
 		const collateralOf = async (capital: Address, holder: Address) => readOwnerCollateral(owner, capital, holder)
-		expect((await collateralOf(capitalG1, b4.account.address)).slice(0, 2)).toEqual([3n * repPerLot, 3n * unit])
-		expect((await collateralOf(capitalG2, b3.account.address)).slice(0, 2)).toEqual([4n * repPerLot, 4n * unit])
-		expect((await collateralOf(capitalG1, owner.account.address)).slice(0, 2)).toEqual([2_000n * unit, 200n * unit])
+		const chosenByOwner = 2_000n * unit + unsold
+		const shareG1 = (pledged: bigint) => ((backing - g1.chosenPledgedAttoRep) * pledged) / g1.chosenPledgedAttoRep
+		expect((await collateralOf(capitalG1, b4.account.address)).slice(0, 2)).toEqual([3n * repPerLot + shareG1(3n * repPerLot), 3n * unit])
+		expect((await collateralOf(capitalG2, b3.account.address)).slice(0, 2)).toEqual([backing, 4n * unit])
+		expect((await collateralOf(capitalG1, owner.account.address)).slice(0, 2)).toEqual([chosenByOwner + shareG1(chosenByOwner), 200n * unit])
 		expect((await collateralOf(capitalG1, b5.account.address))[0]).toBe(0n)
 		expect((await collateralOf(capitalG2, b5.account.address))[0]).toBe(0n)
 
-		// ---- REP per grandchild: unchosen backing was auctioned or burned, so only chosen principal remains ----
+		// ---- REP per grandchild: the whole frozen backing arrived in each branch, and nothing was burned ----
 		const repTable: Record<string, unknown>[] = []
 		for (const [name, universe, capital, auction, state] of [
 			['G1 (Yes)', G1, capitalG1, auctionG1, g1],
@@ -184,9 +192,9 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		] as const) {
 			const held = await repOf(universe, { capital, settlement, coordinator: coordinator.address, auction })
 			repTable.push({ branch: name, ...held, chosenPledgedAttoRep: state.chosenPledgedAttoRep })
-			expect(held['capital']).toBe(state.chosenPledgedAttoRep)
+			expect(held['capital']).toBe(backing)
 			expect(held['coordinator']).toBe(0n)
-			expect(sum(held)).toBe(state.chosenPledgedAttoRep)
+			expect(sum(held)).toBe(backing)
 		}
 		// The forked child keeps no pledged REP.
 
@@ -244,7 +252,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.rep(C, context.capital)).toBe(0n)
 	})
 
-	test('an undersubscribed auction burns unsold inventory while funded winners survive a second fork', async () => {
+	test('an undersubscribed auction shares unsold inventory while funded winners survive a second fork', async () => {
 		const { base } = fixture
 		const U0 = base.genesisUniverse
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
@@ -257,7 +265,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const settlement = await e2e.settlement()
 		const fork0 = await e2e.forkTime(U0)
 		for (const bidder of [b3, b4]) await wrapWeth(bidder, 20n * unit)
-		// Three of five lots are funded: each receives the highest winning ask and the unsold rest is burned.
+		// Three of five lots are funded: each receives the highest winning ask, and the unsold rest goes to the owner who chose Yes.
 		const first = await context.bid(b3, 1n, 5n * unit)
 		const second = await context.bid(b4, 2n, 6n * unit)
 		const supplyBeforeClose = await e2e.supply(C)
@@ -265,11 +273,12 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const [repPerLot, filledLots, , sold] = await owner.readContract({ ...auction, functionName: 'clearing' })
 		expect(filledLots).toBe(3n)
 		expect(sold).toBe(3n * repPerLot)
-		expect(await e2e.rep(C, context.capital)).toBe(1_000n * unit + sold)
-		// Claims are backed by collateral only: no REP reaches settlement and the unsold inventory left supply.
+		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit)
+		expect(await owner.readContract({ ...capitalC, functionName: 'leftoverRepOf', args: [owner.account.address] })).toBe(1_000n * unit - sold)
+		// Claims are backed by collateral only: no REP reaches settlement, and none is burned.
 		expect(await e2e.rep(C, settlement)).toBe(0n)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
-		expect(await e2e.supply(C)).toBe(supplyBeforeClose - (900n * unit - sold))
+		expect(await e2e.supply(C)).toBe(supplyBeforeClose)
 		// b3's bid is claimed before the fork, b4's only afterwards, on the frozen ledger.
 		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
 		await e2e.migrateWalletRep(forker, U0, 700_000n * unit, [YES])
@@ -277,14 +286,20 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		await e2e.forkOn(forker, C, await e2e.unrelatedQuestion('auditE2E auction child: undersubscribed second fork'))
 		await e2e.freeze(C, forker)
 		const [backing] = await owner.readContract({ ...coordinator, functionName: 'forks', args: [C] })
-		expect(backing).toBe(1_000n * unit + 3n * repPerLot)
+		expect(backing).toBe(2_000n * unit)
 		await e2e.choose(owner, C, YES)
 		await writeContractAndWait(forker, () => forker.writeContract({ ...capitalC, functionName: 'claimRepairAuctionBids', args: [[second.id]] }))
 		for (const bidder of [b4, b3]) await writeContractAndWait(bidder, () => writeForkChoice(bidder, coordinator.address, C, BigInt(YES), BRANCH_GAS))
 		const G1 = await e2e.startAndActivateBranch(C, YES)
 		const capitalG1 = await e2e.capital(G1)
-		// Every purchased lot moved to the chosen branch.
+		// Every purchased lot and the owner's share moved to the chosen branch.
 		expect(await e2e.rep(G1, capitalG1)).toBe(backing)
+		for (const [holder, principal] of [
+			[owner, 2_000n * unit - 3n * repPerLot],
+			[b3, repPerLot],
+			[b4, 2n * repPerLot],
+		] as const)
+			expect((await readOwnerCollateral(owner, capitalG1, holder.account.address)).principal).toBe(principal)
 		expect(await e2e.rep(C, context.capital)).toBe(0n)
 		const earned: bigint[] = []
 		for (const bidder of [b3, b4]) {
@@ -292,7 +307,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			await writeContractAndWait(bidder, () => bidder.writeContract({ ...capitalC, functionName: 'claimEarnings', args: [bidder.account.address], gas: BRANCH_GAS }))
 			earned.push((await e2e.rep(C, bidder.account.address)) - before)
 		}
-		// Burned inventory creates no winner earning, and no winner REP is stranded.
+		// Unsold inventory creates no winner earning, and no winner REP is stranded.
 		expect((earned[0] ?? 0n) + (earned[1] ?? 0n) + (await e2e.rep(C, context.capital))).toBe(0n)
 		expect(await e2e.rep(C, context.capital)).toBeLessThanOrEqual(1n)
 	})

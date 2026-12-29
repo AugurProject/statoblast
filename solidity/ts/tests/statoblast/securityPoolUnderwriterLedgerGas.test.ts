@@ -5,11 +5,12 @@ import { createWriteClient, writeContractAndWait } from '../../testSupport/simul
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
-async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint) {
+async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint, leftover = 0n) {
 	const sender = fixture.client()
 	await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'beginImport' }))
 	for (let start = 0; start < count; start += 8) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoices', args: [BigInt(start), 8n, alternating] }))
-	await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [demand] }))
+	if (leftover === 0n) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [demand] }))
+	else await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImportWithLeftover', args: [demand, leftover] }))
 }
 
 async function cutAsOwner(fixture: ReturnType<typeof useCapitalTestFixture>, id: bigint) {
@@ -176,15 +177,20 @@ describe('Statoblast: production capital reduction gas', () => {
 
 describe('Statoblast: production bounded takeover gas', () => {
 	const fixture = useCapitalTestFixture()
-	for (const alternating of [false, true]) {
-		test(`${alternating ? 'alternating health' : 'clustered health'} at 64 and 512 owners executes a fully funded takeover with estimated gas`, async () => {
+	for (const [alternating, uncollected] of [
+		[false, false],
+		[true, false],
+		[false, true],
+		[true, true],
+	] as const) {
+		test(`${alternating ? 'alternating health' : 'clustered health'}${uncollected ? ' with an uncollected share of leftover REP' : ''} at 64 and 512 owners executes a fully funded takeover with estimated gas`, async () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const buyer = fixture.client(1)
 			const baseline = await ethereum.anvilSnapshot()
 			const measurements: { owners: number; estimate: bigint; used: bigint }[] = []
 			for (const count of [64, 512]) {
 				if (count === 512) await ethereum.anvilRevert(baseline)
-				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E)
+				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E, uncollected ? BigInt(count) * 10n ** 12n : 0n)
 				await fixture.fundOwners()
 				await fixture.deposit(1, 100n * E)
 				await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [15_000n] }))
@@ -193,7 +199,11 @@ describe('Statoblast: production bounded takeover gas', () => {
 				await fixture.price(price)
 				await ethereum.advanceTime(18_000n)
 				const id = BigInt(count / 2 + 1)
-				const source = await fixture.position(id)
+				const indexed = await fixture.position(id)
+				// The takeover adds the source owner's uncollected share before it prices anything.
+				const share = await buyer.readContract({ ...fixture.capital, functionName: 'leftoverRepOf', args: [indexed.owner] })
+				expect(share !== 0n).toBe(uncollected)
+				const source = { ...indexed, rep: indexed.rep + share }
 				const owner = await fixture.owner(1)
 				const before = await buyer.readContract({ ...fixture.capital, functionName: 'totals' })
 				const demand = await buyer.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
@@ -251,7 +261,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 			const large = measurements[1]
 			if (small === undefined || large === undefined) throw new Error('Missing production takeover gas populations')
 			expect(large.estimate).toBeLessThan(small.estimate * 3n + 250_000n)
-			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionTakeoverGas: measurements, alternating })
+			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionTakeoverGas: measurements, alternating, uncollected })
 		})
 	}
 })
