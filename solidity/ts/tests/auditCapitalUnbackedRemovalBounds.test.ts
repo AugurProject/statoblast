@@ -1,16 +1,12 @@
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
-import { statoblast_WETH9_WETH9 as wethArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { addressString } from '../testSupport/simulator/utils/bigint'
-import { BURN_ADDRESS } from '../testSupport/simulator/utils/constants'
 import { capitalUnit as E, useCapitalTestFixture } from './statoblast/securityPoolCapitalTestFixture'
 
 // Audit regression for the bounds of the unbacked commitment a takeover or an owner's cut removes. The removal
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
 // applied no rule to what it left: a position slightly under water kept a commitment below the
-// minimum, which its owner could not restate. Whatever a removal leaves is now at least the minimum,
-// except for an owner leaving entirely, whose rest waits in the reduction queue.
+// minimum, which its owner could not restate. Whatever a removal leaves is now at least the minimum.
 describe('audit: removing unbacked commitment never leaves a commitment below the minimum', () => {
 	const fixture = useCapitalTestFixture()
 	const alice = 0
@@ -97,9 +93,9 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		expect((await fixture.owner(bob)).freeAttoRep).toBe(0n)
 	})
 
-	// At a higher price the same position supports less than the minimum. Removing the deficit would leave
-	// too little and removing everything would release backed principal, so the removal is refused.
-	test('a removal that would leave less than the minimum keeps the full position for takeover or reduction', async () => {
+	// At a higher price the same position supports less than the minimum. Removing the whole
+	// deficit would leave too little, so the cut stops at the minimum and the position stays short.
+	test('an owner cut stops at the minimum and leaves the position in liquidation', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, required, supported } = await underwater(commitment, 0n, (16n * E) / 10n)
 		expect(supported).toBeLessThan(MINIMUM)
@@ -107,9 +103,10 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 
 		// Nobody can turn a minimum-sized removal into a free exit.
 		await expect(takeOver(id, commitment)).rejects.toThrow('Backing already covers demand')
+		const start = await started(id)
 		await cut(bob, id)
-		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment })
-		expect(await started(id)).toBeGreaterThan(0n)
+		expect(await fixture.position(id)).toMatchObject({ rep: required, commitment: MINIMUM })
+		expect(await started(id)).toBe(start)
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
 		expect((await fixture.owner(bob)).freeAttoRep).toBe(0n)
 		expect((await totals())[2]).toBe(100n * E + supported)
@@ -141,19 +138,19 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 			expect(receiver.rep - 1_000n * E + (await fixture.owner(bob)).freeAttoRep).toBe(required)
 		})
 
-	test('a full exit during liquidation cannot leave subminimum dust to evade a takeover', async () => {
+	test('an exit request during liquidation cannot leave subminimum dust to evade a takeover', async () => {
 		const commitment = (3n * MINIMUM) / 2n
 		const { id, supported } = await underwater(commitment, 100n * E + MINIMUM / 20n, (15n * E) / 2n)
 		expect(supported).toBe(MINIMUM / 5n)
 		const original = await started(id)
 		expect(original).toBeGreaterThan(0n)
 		await setCommitment(bob, 0n)
-		expect((await fixture.position(id)).commitment).toBe(commitment)
+		expect((await fixture.position(id)).commitment).toBe(MINIMUM)
 		expect(await started(id)).toBe(original)
 	})
 
-	// Inside the error band, only the conservatively backed fraction earns fees.
-	test('commitment inside the price error band earns fees and cannot be removed or taken over', async () => {
+	// Inside the error band the repair price finds the position short, so it earns nothing.
+	test('commitment inside the price error band earns no fees and cannot be removed or taken over', async () => {
 		await fixture.fundOwners()
 		await harnessWrite('setPriceError', 200_000n)
 		await fixture.price(E)
@@ -175,19 +172,15 @@ describe('audit: removing unbacked commitment never leaves a commitment below th
 		await expect(takeOver(b, 100n * E)).rejects.toThrow('Adverse observation missing')
 
 		// One ETH of fees vests over the reward duration while Bob stays in the band.
-		const weth = await admin().readContract({ ...fixture.harness, functionName: 'collateralToken' })
-		const burned = () => admin().readContract({ abi: wethArtifact.abi, address: weth, functionName: 'balanceOf', args: [addressString(BURN_ADDRESS)] })
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName: 'fundFees', value: E }))
 		await fixture.getAnvilWindowEthereum().advanceTime(86_400n)
 		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'checkpoint' }))
 		const earnedByAlice = (await fixture.position(a)).feesRawCollateral
 		const earnedByBob = (await fixture.position(b)).feesRawCollateral
-		const earned = E
-		expect(earnedByBob).toBe((earned * backed) / (100n * E + backed))
-		expect(earnedByAlice + earnedByBob).toBe(earned)
-		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(E - earned)
-		await writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.capital, functionName: 'flushBurn' }))
-		expect(await burned()).toBe(E - earned)
+		// Nothing is sold, so Alice’s fully backed commitment receives the whole stream.
+		expect(earnedByBob).toBe(0n)
+		expect(earnedByAlice).toBe(E)
+		expect(await admin().readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })).toBe(0n)
 
 		// With no outstanding demand Bob can withdraw all of his principal.
 		await setCommitment(bob, 0n)
