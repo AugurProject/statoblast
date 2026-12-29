@@ -7,8 +7,8 @@ const UNIT = 10n ** 18n
 const BPS = 10_000n
 const ORACLE_PERCENTAGE_PRECISION = 10_000_000n
 
-/** Gas for one attached takeover. The takeover gas regression measures about 3.1M at 512 owners when it also collects the owner's share of leftover REP. A funder with an uncollected share of its own needs up to 0.8M more. */
-const REPORT_TAKEOVER_GAS = 4_000_000n
+/** Gas for one attached takeover. The takeover gas regression measures about 3.1M at 512 owners when it also collects the owner's share of leftover REP. A funder's own share is usually collected before, when it deposits the REP that funds the takeover. */
+const REPORT_TAKEOVER_GAS = 3_500_000n
 /** Gas budget of a report with one takeover, including the feed's 100,000 gas of dispatch overhead per operation. */
 export const SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS = REPORT_TAKEOVER_GAS + 100_000n
 // Holding fees keep lowering the reward while the report waits. The default floor allows a little of that.
