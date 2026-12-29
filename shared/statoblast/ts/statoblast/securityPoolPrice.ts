@@ -177,8 +177,8 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	decodeUint(requestedRawCollateral, 'Collateral for the report', 128)
 	const inventoryRawCollateral = (observation.minimumRepAttoRep * 10n ** 18n + price - 1n) / price
 	const required = inventoryRawCollateral > observation.minimumRawCollateral ? inventoryRawCollateral : observation.minimumRawCollateral
-	// The feed judges the report against exposure at settlement. Its minimum covers
-	// current exposure; the margin tolerates small growth while the report is pending.
+	// The feed judges the report's collateral against exposure at settlement, but its REP against
+	// the pledged REP at the request. The margin tolerates small growth of either until then.
 	if (requestedRawCollateral > 0n && requestedRawCollateral < required) throw new Error(`Requested report funding is below the required minimum ${required.toString()}.`)
 	const suggested = requestedRawCollateral === 0n ? required + required / SECURITY_POOL_REPORT_FUNDING_HEADROOM_DIVISOR : requestedRawCollateral
 	const amountRawCollateral = decodeUint(suggested > required ? suggested : required, 'Initial collateral report', 128)

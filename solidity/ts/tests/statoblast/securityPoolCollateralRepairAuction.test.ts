@@ -120,7 +120,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 				underwriterLedger,
 				collateralToken,
 				minimumCommitmentRawCollateral,
-					securityMultiplierBps,
+				securityMultiplierBps,
 			}),
 		)
 		const length = ((runtime.length - 2) / 2).toString(16).padStart(4, '0')
@@ -449,6 +449,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(minimum).toBe(200n * unit)
 		await expect(context.report(unit / 10n, 10n * unit)).rejects.toThrow('Report funding below minimum')
 	})
+
 	test('the feed quote has an exact unrounded two-asset security frontier', async () => {
 		const c = await prepare()
 		await c.finalize()

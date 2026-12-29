@@ -7,7 +7,7 @@ import { installActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/a
 import { getRuntimeNetworkProfile, type NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { getInfraContractAddresses, getSecurityPoolImplementationAddress } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
 import { statoblast_securityPool_admission_SecurityPoolHorizonAdmissionPolicy_SecurityPoolHorizonAdmissionPolicy as horizonArtifact } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
-import { capitalSnapshot, owner, securityPool, capital, token, index, unit } from './capitalFixture.js'
+import { capitalSnapshot, owner, securityPool, capital, token, index } from './capitalFixture.js'
 /** Per-pool module clones. Their shared implementations are the canonical infrastructure addresses. */
 export const modules = {
 	fees: getAddress('0x0000000000000000000000000000000000000061'),

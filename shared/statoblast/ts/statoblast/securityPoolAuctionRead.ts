@@ -196,13 +196,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			unclaimedBidCount: decodeUint(unclaimed, 'Unclaimed bids'),
 			capitalImporting: decodeBool(capitalImporting, 'Invalid capital state.'),
 		}
-		if (
-			terms.minimumCommitmentRawCollateral === 0n ||
-			terms.lotRawCollateral === 0n ||
-			terms.repGrid === 0n ||
-			terms.repGrid > terms.maximumBidAttoRepPerLot ||
-			terms.targetLots !== (terms.shortfallRawCollateral + terms.lotRawCollateral - 1n) / terms.lotRawCollateral
-		)
+		if (terms.minimumCommitmentRawCollateral === 0n || terms.lotRawCollateral === 0n || terms.repGrid === 0n || terms.repGrid > terms.maximumBidAttoRepPerLot || terms.targetLots !== (terms.shortfallRawCollateral + terms.lotRawCollateral - 1n) / terms.lotRawCollateral)
 			throw new Error('Invalid auction lot configuration.')
 		const totalBidCount = decodeUint(count, 'Bid count')
 		const owner = finalized && !terms.capitalImporting && terms.unclaimedBidCount > 0n && base.forkTime === 0n ? await winningClaimState() : undefined

@@ -54,7 +54,7 @@ test('branch activation targets the fork controller', () => {
 test('auction bids default to the highest ask that can win and stay below one lot’s share', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
-	auction.maximumBidAttoRepPerLot = '21'
+	auction.maximumAdmissibleBidAttoRepPerLot = '21'
 	snapshot.auctions = [auction]
 	const bid = bidInCollateralRepairAuction
 	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 12n.toString() } })).eligible).toBe(true)

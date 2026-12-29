@@ -17,14 +17,7 @@ function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction
 	// The auction checks no price. Ask for the most REP that can still win, so a default bid never gives collateral away.
 	const minimum = inputInteger(options, 'minimumAttoRepPerLot', highest, 1n)
 	const value = lots * lot
-	if (
-		minimum % grid !== 0n ||
-		minimum > highest ||
-		value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) ||
-		amount(auction.walletCollateral) < value ||
-		amount(snapshot.wallet.ethBalanceAttoEth) < optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n)
-	)
-		return undefined
+	if (minimum % grid !== 0n || minimum > highest || value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) || amount(auction.walletCollateral) < value || amount(snapshot.wallet.ethBalanceAttoEth) < optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n)) return undefined
 	return { lots, minimum, value }
 }
 

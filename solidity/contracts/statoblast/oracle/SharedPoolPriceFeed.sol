@@ -76,6 +76,7 @@ contract SharedPoolPriceFeed {
 	struct ReportFundingQuote {
 		uint256 collateralAmount;
 		uint256 repAttoRep;
+		uint256 requiredAttoRep;
 		uint256 haltRawCollateral;
 		uint256 maxSettlementBaseFeeAttoEthPerGas;
 	}
@@ -84,6 +85,8 @@ contract SharedPoolPriceFeed {
 	struct ReportCandidate {
 		address sponsor;
 		uint8 outcome;
+		/// @dev REP minimum when the report opened, so pledging more REP while it is pending cannot reject it.
+		uint88 requiredAttoRep;
 		/// @dev ETH this feed holds until the report completes. The bounty fits uint96 and covers
 		/// `maxSettlementBaseFee` over millions of gas, so the ceiling fits the rest of its slot.
 		uint96 bountyAttoEth;
@@ -184,12 +187,12 @@ contract SharedPoolPriceFeed {
 
 	/// @notice Report collateral covers aggregate standing commitment or funded demand.
 	/// Unused accepted capacity does not raise renewal funding. Concurrent growth
-	/// may require sponsor headroom: settlement rechecks actual exposure.
+	/// may require sponsor headroom: settlement rechecks actual collateral exposure.
 	function minimumToken1ReportRawCollateral() public view returns (uint256) {
 		return minimumReportCollateral() + Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 	}
 
-	/// @notice Auction inventory needs a challenged REP-side budget as well as
+	/// @notice Pledged REP needs a challenged REP-side budget as well as
 	/// the collateral liability budget. Neither budget may be inferred from the other
 	/// using an unchallenged proposed price.
 	function minimumToken2ReportAttoRep() public view returns (uint256) {
@@ -278,7 +281,7 @@ contract SharedPoolPriceFeed {
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, callbackGasLimit);
 		pendingReportId = reportId;
-		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, bountyAttoEth: uint96(bountyAttoEth), maxSettlementBaseFee: uint160(quote.maxSettlementBaseFeeAttoEthPerGas) });
+		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, requiredAttoRep: uint88(quote.requiredAttoRep), bountyAttoEth: uint96(bountyAttoEth), maxSettlementBaseFee: uint160(quote.maxSettlementBaseFeeAttoEthPerGas) });
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
 		emit ReportFundingAssigned(reportId, msg.sender);
 	}
@@ -288,11 +291,13 @@ contract SharedPoolPriceFeed {
 		require(requestedInitialRawCollateral >= minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice), 'Report funding below minimum');
 		quote.collateralAmount = requestedInitialRawCollateral;
 		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerCollateralPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
+		quote.requiredAttoRep = minimumToken2ReportAttoRep();
 		quote.haltRawCollateral = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 		if (exposureEscalationHaltRawCollateral > quote.haltRawCollateral) quote.haltRawCollateral = exposureEscalationHaltRawCollateral;
 		require(quote.collateralAmount <= type(uint128).max, 'Collateral report exceeds uint128');
 		require(quote.repAttoRep <= type(uint128).max, 'REP report exceeds uint128');
+		require(quote.requiredAttoRep <= type(uint88).max, 'REP requirement exceeds uint88');
 		require(quote.haltRawCollateral <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
 		require(bountyAttoEth <= type(uint96).max, 'Oracle settler reward exceeds uint96 maximum');
 		quote.maxSettlementBaseFeeAttoEthPerGas = _maxSettlementBaseFee();
@@ -471,7 +476,9 @@ contract SharedPoolPriceFeed {
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
 		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
-		if (amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
+		// REP pledged after the report opened does not count: anyone can add it just before settlement, and
+		// commitment growth is already bounded by the collateral check above.
+		if (amount2 < reports[reportId].requiredAttoRep && amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
 		// Profitability keeps amount1 above the nonzero collateral floor.
 		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);
