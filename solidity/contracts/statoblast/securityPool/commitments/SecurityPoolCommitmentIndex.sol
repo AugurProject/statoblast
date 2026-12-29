@@ -35,14 +35,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	bool private importsStarted;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
+	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
+	uint24 internal priceError;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	struct Observation {
 		/// @dev Accepted price in attoREP per raw collateral unit, scaled by PRICE_PRECISION. A funded report's price is at most uint128.max * 1e18, which fits.
 		uint192 price;
-		uint40 timestamp;
-		/// @dev Price error that a report can carry undisputed, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both price bounds follow from it.
-		uint24 uncertainty;
+		uint48 timestamp;
 	}
 
 	/// @dev The latest reports, numbered from one. Each new report replaces the one PRICE_HISTORY reports before it.
@@ -98,10 +98,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev The bound underwriter ledger initializes its fresh clone once, in the transaction that creates it.
-	function initialize(uint256 multiplier, uint256 minimum) external onlyUnderwriterLedger {
+	function initialize(uint256 multiplier, uint256 minimum, uint256 targetPriceError) external onlyUnderwriterLedger {
 		require(backingMultiplierBps == 0, 'Commitment index initialized');
+		require(targetPriceError < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
 		backingMultiplierBps = multiplier;
 		minimumPosition = minimum;
+		priceError = uint24(targetPriceError);
 	}
 
 	/// @dev Only a newly created child ledger can import positions. Opening the child
@@ -252,12 +254,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Record the price and the start of a new shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
-	function recordObservation(uint256 price, uint256 uncertainty, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
-		require(price <= type(uint192).max && uncertainty < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Observation out of range');
+	function recordObservation(uint256 price, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
+		require(price <= type(uint192).max, 'Observation out of range');
 		uint64 epoch = ++latestObservationEpoch;
-		observations[epoch % PRICE_HISTORY] = Observation({ price: uint192(price), timestamp: uint40(block.timestamp), uncertainty: uint24(uncertainty) });
+		observations[epoch % PRICE_HISTORY] = Observation({ price: uint192(price), timestamp: uint48(block.timestamp) });
 		uint256 previousPrice = repairPrice;
-		repairPrice = OraclePriceMath.conservativePrice(price, uncertainty);
+		repairPrice = OraclePriceMath.conservativePrice(price, priceError);
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
 		if (healthyCommitment(repairPrice) >= demandRawCollateral) return;
@@ -272,8 +274,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev `epoch` must still be kept.
 	function _liquidationPriceAt(uint64 epoch) private view returns (uint256) {
-		Observation storage observation = observations[epoch % PRICE_HISTORY];
-		return OraclePriceMath.liquidationPrice(observation.price, observation.uncertainty);
+		return OraclePriceMath.liquidationPrice(observations[epoch % PRICE_HISTORY].price, priceError);
 	}
 
 	/// @dev When a report was accepted, or the oldest report still kept if that one is gone.
@@ -286,8 +287,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function _lastRecovery(uint64 afterEpoch, uint256 healthPrice) private view returns (uint64) {
 		uint64 oldest = _oldestEpoch();
 		for (uint64 epoch = latestObservationEpoch; epoch > afterEpoch && epoch >= oldest; epoch--) {
-			Observation storage observation = observations[epoch % PRICE_HISTORY];
-			if (OraclePriceMath.conservativePrice(observation.price, observation.uncertainty) <= healthPrice) return epoch;
+			if (OraclePriceMath.conservativePrice(observations[epoch % PRICE_HISTORY].price, priceError) <= healthPrice) return epoch;
 		}
 		return 0;
 	}

@@ -26,6 +26,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	const replace = (id: bigint, rep: bigint, commitment: bigint, price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'updatePosition', args: [id, rep, commitment, price] }))
 	const request = (id: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'request', args: [id] }))
 	const requestPartial = (id: bigint, targetCommitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [id, targetCommitment] }))
+	const setPriceError = (error: number) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPriceError', args: [error] }))
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
 	const liquidationStarted = async (id: bigint) => BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[8])
 	const releasedRep = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })
@@ -952,41 +953,41 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	test('a breach that left the history no longer starts a liquidation at a price between the two limits', async () => {
 		// The liquidation price of a 10% error is below the health price and the conservative price above it.
 		const unit = 10n ** 18n
-		const observeWithError = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationWithError', args: [price, 1_000_000n] }))
+		await setPriceError(1_000_000)
 		const id = await create(105n * unit, 100n * unit, unit)
 		const start = async () => (await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[7]
-		await observeWithError(2n * unit)
-		for (let count = 1; count < 32; count++) await observeWithError(unit)
+		await observe(2n * unit)
+		for (let count = 1; count < 32; count++) await observe(unit)
 		expect(await start()).toBe(1n)
-		await observeWithError(unit)
+		await observe(unit)
 		expect(await client.readContract({ abi: artifact.abi, address, functionName: 'isShort', args: [id] })).toBe(true)
 		expect(await start()).toBe(0n)
-		await observeWithError(2n * unit)
+		await observe(2n * unit)
 		expect(await start()).toBe(34n)
 		// The next breach takes over as the start only when report 34 is gone.
-		for (let count = 1; count < 31; count++) await observeWithError(unit)
-		await observeWithError(2n * unit)
+		for (let count = 1; count < 31; count++) await observe(unit)
+		await observe(2n * unit)
 		expect(await start()).toBe(34n)
-		await observeWithError(unit)
+		await observe(unit)
 		expect(await start()).toBe(65n)
 		expect(await liquidationStarted(id)).toBe((await client.getBlock({ blockNumber: (await client.getBlockNumber()) - 1n })).timestamp)
 	})
 
 	test('a recovery that left the history does not reopen the liquidation it ended', async () => {
 		const unit = 10n ** 18n
-		const observeWithError = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationWithError', args: [price, 1_000_000n] }))
+		await setPriceError(1_000_000)
 		const id = await create(105n * unit, 100n * unit, unit)
 		const terms = () => client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] })
-		await observeWithError(4n * unit)
+		await observe(4n * unit)
 		// The partial repair keeps the old health price for checking the start, until report two fully backs the position.
 		await replace(id, 210n * unit, 100n * unit, 2n * unit)
-		await observeWithError(unit)
+		await observe(unit)
 		for (let count = 0; count < 33; count++) {
-			await observeWithError(2n * unit)
+			await observe(2n * unit)
 			expect((await terms())[7]).toBe(0n)
 			expect((await client.readContract({ abi: artifact.abi, address, functionName: 'repairSource', args: [id, 1n] })).epoch).toBe(0n)
 		}
-		await observeWithError(4n * unit)
+		await observe(4n * unit)
 		expect((await terms())[7]).toBe(36n)
 		expect((await terms())[3]).toBe(0n)
 	})
@@ -1050,7 +1051,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'create', args: [owner(1), 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await create(10n, 10n, 10n)
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, 0n, zeroAddress, 0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, zeroAddress, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [1n, 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')

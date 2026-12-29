@@ -70,6 +70,7 @@ interface IQuestionLedger {
 interface ISecurityPoolFactory {
 	function maximumReportCollateral() external view returns (uint256);
 	function maximumReportPriorityFeeAttoEthPerGas() external view returns (uint256);
+	function sharedPriceFeedImplementation() external view returns (SharedPoolPriceFeed);
 	function zoltar() external view returns (Zoltar);
 	function ensurePriceFeed(address securityPool, uint256 universeId) external returns (address);
 

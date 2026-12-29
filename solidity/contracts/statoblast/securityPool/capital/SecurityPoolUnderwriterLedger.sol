@@ -9,7 +9,6 @@ import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitme
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
-import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
 import { SecurityPoolUnderwriterOperationsDelegate } from './SecurityPoolUnderwriterOperationsDelegate.sol';
 
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
@@ -73,11 +72,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @notice Installs this ledger's commitment index and fee streams, which are bound to it.
-	/// The security pool calls this once, in the transaction that creates the clone.
-	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams) external {
+	/// The security pool calls this once, in the transaction that creates the clone. `targetPriceError` is the fixed
+	/// error of the shared price feed implementation, which every feed of the pool clones.
+	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams, uint256 targetPriceError) external {
 		require(msg.sender == securityPool(), 'Only security pool');
 		require(address(commitmentIndex) == address(0), 'Capital already initialized');
-		index.initialize(securityMultiplierBps(), minimumCommitmentRawCollateral());
+		index.initialize(securityMultiplierBps(), minimumCommitmentRawCollateral(), targetPriceError);
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
@@ -539,7 +539,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function recordActivationPrice() external onlyForkAuthority {
 		if (!isPriceValid()) return;
 		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
-		commitmentIndex.recordObservation(acceptedPrice, SharedPoolPriceFeed(ISecurityPool(securityPool()).priceFeed(universeId())).targetPriceErrorForDispute(), demandRawCollateral, address(0), 0);
+		commitmentIndex.recordObservation(acceptedPrice, demandRawCollateral, address(0), 0);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

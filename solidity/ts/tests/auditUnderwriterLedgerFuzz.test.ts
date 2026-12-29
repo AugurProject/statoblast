@@ -378,7 +378,6 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 855) return { c: 'fundEth', amount: randomAmount(random, random.chance(0.1) ? 0 : 9, 18) }
 	if (roll < 870) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
 	if (roll < 880) return { c: 'checkpoint', o }
-	if (roll < 885) return { c: 'priceError', value: random.pick([0n, 1n, 50_000n, 200_000n, 1_000_000n]) }
 	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
