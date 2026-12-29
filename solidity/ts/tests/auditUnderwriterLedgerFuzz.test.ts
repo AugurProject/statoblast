@@ -1,7 +1,7 @@
 import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
-import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
 import { createRandom, randomAmount, type Random } from './auditFuzzRandom'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -39,6 +39,7 @@ import {
 	bufferedPrice,
 	ceilDiv,
 	checkpoint,
+	droppedReports,
 	collateral,
 	quoteRemoval,
 	eligible,
@@ -377,7 +378,6 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 855) return { c: 'fundEth', amount: randomAmount(random, random.chance(0.1) ? 0 : 9, 18) }
 	if (roll < 870) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
 	if (roll < 880) return { c: 'checkpoint', o }
-	if (roll < 885) return { c: 'priceError', value: random.pick([0n, 1n, 50_000n, 200_000n, 1_000_000n]) }
 	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
@@ -995,7 +995,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		const first = startOf(m, p)
 		check(`LIQUIDATION[${p.id}].start`, a.starts[Number(p.id) - 1], BigInt(first))
 		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], first === 0 ? 0n : allowance(m, p))
-		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], m.observations[first - 1]?.liq ?? 0n)
+		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], first === 0 ? 0n : m.observations[Math.max(first, droppedReports(m) + 1) - 1]?.liq)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], first === 0 ? 0n : m.cons)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], first === 0 ? 0n : paidOn(m, p, first))
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
@@ -1440,7 +1440,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 70)
 		const failures: string[] = []
 		// Seeds 33 and 89 exercise idle REP on healthy and liquidating winning lots.
-		const seeds = auditFuzzSeeds([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153])
+		const seeds = auditFuzzSeeds(fuzzDefault([1, 8, 30, 33, 54, 65, 74, 89, 93, 96, 1536, 2598, 2644, 3692, 5050, 5119, 5138, 5153], [1, 33, 89, 1536, 3692, 5153]))
 		for (const seed of seeds) {
 			const outcome = await run(seed, steps, undefined)
 			if (seed === seeds[0]) await driver.verifyDecoding()

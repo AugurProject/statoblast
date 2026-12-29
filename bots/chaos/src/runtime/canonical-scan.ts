@@ -115,6 +115,7 @@ export async function canonicalAnchor(settings: OperatorSettings, pool: RpcPool,
 				blockNumber: await observation.client.getBlockNumber(),
 			})),
 		),
+		{ requirement: connectivity.rpcQuorum, endpointOf: observation => observation.endpoint },
 	)
 	if (heads.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError('Canonical scan does not have enough independent RPC heads for the configured quorum')
@@ -285,6 +286,7 @@ async function updateCarryWithQuorum(settings: OperatorSettings, pool: RpcPool, 
 				}),
 			})),
 		),
+		{ requirement: connectivity.rpcQuorum, endpointOf: observation => observation.endpoint },
 	)
 	if (candidates.length < connectivity.rpcQuorum) throw new ConnectivityDegradedError('Carried deposit scan does not have enough independent RPC results for the configured quorum')
 	const digest = await settledQuorumValue(

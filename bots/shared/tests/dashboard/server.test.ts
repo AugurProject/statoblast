@@ -153,3 +153,33 @@ test('rejects a listener that disagrees with the Compose port', async () => {
 		else process.env['ZOLTAR_BOT_COMPOSE_UI_PORT'] = original
 	}
 })
+
+for (const path of ['/api/paused', '/api/strategy']) {
+	test(`replayed dashboard mutation cannot undo a later decision on ${path}`, async () => {
+		const applied: string[] = []
+		const server = await startServer({
+			guardMutations: true,
+			route: async request => {
+				if (request.method === 'PUT') applied.push(await request.text())
+				return Response.json({})
+			},
+		})
+		const origin = server.url.origin
+		const readRevision = async () => (await fetch(origin + '/api/state')).headers.get('x-operator-revision') ?? ''
+		const send = (revision: string, paused: boolean) => fetch(origin + path, { method: 'PUT', headers: { origin, 'content-type': 'application/json', 'x-operator-revision': revision }, body: JSON.stringify({ paused }) })
+		const revision = await readRevision()
+		const results = await Promise.all([send(revision, false), send(revision, false)])
+		expect(results.map(response => response.status).sort()).toEqual([200, 409])
+		expect((await send(await readRevision(), true)).status).toBe(200)
+		expect((await send(revision, false)).status).toBe(409)
+		expect(applied).toEqual(['{"paused":false}', '{"paused":true}'])
+	})
+}
+
+test('emergency pause does not authorize stale edits from the same tab', async () => {
+	const server = await startServer({ guardMutations: true, route: async () => Response.json({}) })
+	const origin = server.url.origin
+	const response = await fetch(origin + '/api/paused', { method: 'PUT', headers: { origin, 'content-type': 'application/json', 'x-operator-revision': 'stale' }, body: JSON.stringify({ paused: true }) })
+	expect(response.status).toBe(200)
+	expect(response.headers.has('x-operator-revision')).toBeFalse()
+})

@@ -107,10 +107,12 @@ export function reportingDepositCursorStore(profile: NetworkProfile, side: Depos
 	const { network, persistence } = localEntityScopeForNetwork(profile, 'statoblast', 'question')
 	const storage = getBrowserStorage(persistence === 'session' ? 'sessionStorage' : 'localStorage')
 	const key = `zoltar-ui:statoblast:deposit-cursor:v1:${network}:${locatedDepositKey({ ...side, index: 0n })}`
+	let observed: string | null | undefined
 	return {
 		read: (): DepositSearchCursor | undefined => {
 			try {
 				const text = storage?.getItem(key)
+				observed = text
 				if (text === undefined || text === null) return undefined
 				const cursor = parseStoredValue(text)
 				if (!isStoredRecord(cursor)) return undefined
@@ -123,12 +125,24 @@ export function reportingDepositCursorStore(profile: NetworkProfile, side: Depos
 			}
 		},
 		write: (cursor: DepositSearchCursor | undefined) => {
-			try {
-				if (cursor === undefined) storage?.removeItem(key)
-				else storage?.setItem(key, serializeStoredValue(cursor))
-			} catch (error) {
-				if (!(error instanceof DOMException)) throw error
+			const expected = observed
+			const commit = () => {
+				try {
+					const latest = storage?.getItem(key)
+					if (expected !== undefined && latest !== expected) return
+					if (cursor !== undefined && latest != null) {
+						const prior = parseStoredValue(latest)
+						if (isStoredRecord(prior) && prior['hash'] === cursor.hash && typeof prior['nextIndex'] === 'bigint' && prior['nextIndex'] >= cursor.nextIndex) return
+					}
+					if (cursor === undefined) storage?.removeItem(key)
+					else storage?.setItem(key, serializeStoredValue(cursor))
+					observed = storage?.getItem(key)
+				} catch (error) {
+					if (!(error instanceof DOMException || error instanceof SyntaxError)) throw error
+				}
 			}
+			if (persistence === 'session' || typeof navigator === 'undefined' || navigator.locks == null) return commit()
+			return navigator.locks.request(key, commit)
 		},
 	}
 }

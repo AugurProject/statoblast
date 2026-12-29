@@ -7,7 +7,9 @@ import { resolveHeadlessUiSource, resolveRequestedChainId, runHeadlessTestnetDep
 const privateKey = `0x${'11'.repeat(32)}`
 
 async function waitForFile(filePath: string) {
-	for (let attempt = 0; attempt < 100; attempt += 1) {
+	// Only bounds how long a real failure takes to report; a loaded machine can need seconds to start the child process.
+	const deadline = Date.now() + 30_000
+	while (Date.now() < deadline) {
 		try {
 			await access(filePath)
 			return

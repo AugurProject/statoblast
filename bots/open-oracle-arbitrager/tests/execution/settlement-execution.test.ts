@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPublicClient, createWalletClient, encodeDeployData, http, keccak256, privateKeyToAccount, zeroAddress, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
@@ -703,7 +703,11 @@ describe('third-party settlement execution against OpenOracle', () => {
 			// the budget until the pre-evaluation recovery replaces that with the actual cost from its receipt.
 			const [withdrawal, settled] = journal.records
 			if (withdrawal === undefined || settled === undefined || withdrawal.actualGasCostEth === undefined || settled.actualGasCostEth === undefined) throw new Error('confirmed records missing')
-			await journal.persist({ ...withdrawal, actualGasCostEth: undefined, includedAt: undefined, receiptBlock: undefined, status: 'pending' })
+			// Stop the on-disk journal just before the receipt, then restore from that crash point.
+			const path = settlementJournalPath(stageConfig.positionFile)
+			const lines = (await readFile(path, 'utf8')).trimEnd().split('\n')
+			await writeFile(path, lines.slice(0, -1).join('\n') + '\n')
+			await journal.reload()
 			expect(journal.records.some(record => record.kind === 'reward-withdrawal' && record.status === 'pending')).toBeTrue()
 			expect(parseDecimalWeth(state.settlements.utcDayGasSpentEth)).toBe(parseDecimalWeth(settled.actualGasCostEth) + parseDecimalWeth(withdrawal.projectedGasCostEth))
 			const withdrawnHead = await headBlock()

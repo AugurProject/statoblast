@@ -877,9 +877,9 @@ describe('chaos dashboard configuration boundary', () => {
 		expect(state.activities[0]?.message).toBe('Dry-run mode enabled')
 	})
 
-	test('requires CAS-shaped pause and signer updates', () => {
+	test('requires CAS-shaped resume and signer updates', () => {
 		expect(pausedCandidate(settings(), { paused: true, revision: 'one' }).settings.paused).toBeTrue()
-		expect(() => pausedCandidate(settings(), { paused: true })).toThrow('missing revision')
+		expect(() => pausedCandidate(settings(), { paused: false })).toThrow('missing revision')
 		const key = `0x${'11'.repeat(32)}` as Hex
 		const signed = signerCandidateSettings(settings(), { privateKey: key, remember: false, revision: 'one' })
 		expect(signed.settings.privateKey).toBe(key)

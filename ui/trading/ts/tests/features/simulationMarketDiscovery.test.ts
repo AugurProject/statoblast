@@ -1,5 +1,7 @@
 /// <reference types='bun-types' />
 
+import { testDouble } from '@zoltar/ui-core-shared/tests/testUtils/testDouble.js'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFavoriteEntries, setEntityFavorite } from '@zoltar/ui-core-shared/lib/localEntityStore.js'
 import { getLocalEntityScope } from '@zoltar/ui-core-shared/hooks/useLocalEntities.js'
 import { marketDownloadStore } from '../../lib/favoriteMarkets.js'
@@ -94,6 +96,46 @@ test('only missing pool identity reads are classified as a missing question ledg
 	}
 })
 
+test('discovery preserves a previously confirmed market only when the factory independently confirms it at the new head', async () => {
+	const dom = installDomEnvironment()
+	try {
+		const configuration = deploymentConfigurationFixture()
+		const alerts: unknown[] = []
+		window.addEventListener('zoltar:flow-alert', event => {
+			if (event instanceof CustomEvent) alerts.push(event.detail)
+		})
+		const history: TradingPairIndex = createQuestionLedgerDeploymentIndex()
+		history.key = `${configuration.chainId}:${configuration.factory}:${configuration.rpcUrl}:0`
+		history.anchor = { blockNumber: 1n, blockHash: '0x01' }
+		history.deployments = [{ questionLedger: configuration.zoltar, shareToken: configuration.factory, universeId: 0n, pair: configuration.securityPoolFactory }]
+		let verified = true
+		const client = testDouble<ReturnType<typeof createPublicClient>>({
+			getBlock: async ({ blockNumber = 2n } = {}) => ({ number: blockNumber, hash: blockNumber === 1n ? '0x01' : '0x02' }),
+			readContract: async ({ functionName, blockNumber, args }: { functionName: string; blockNumber: bigint; args: unknown[] }) => {
+				if (functionName === 'getRepToken') return configuration.zoltar
+				if (functionName === 'questionLedgerDeploymentCount') return 1n
+				if (functionName === 'questionLedgerDeploymentsRange') return [{ questionLedger: configuration.zoltar, shareToken: configuration.factory, universeId: 0n }]
+				if (functionName === 'getPair') return '0x0000000000000000000000000000000000000000'
+				if (functionName === 'isPair') {
+					expect(blockNumber).toBe(2n)
+					expect(args).toEqual([configuration.securityPoolFactory])
+					return verified
+				}
+				throw new Error('Unexpected read')
+			},
+		})
+		const discover = async () => await discoverTradingMarketPage(client, configuration, 0n, 0n, 25n, history)
+		await expect(discover()).rejects.toThrow('previously confirmed market')
+		expect(alerts).toEqual(['confirmed_pair_missing_from_discovery'])
+		expect(history.deployments).toHaveLength(1)
+		verified = false
+		expect((await discover()).total).toBe(0n)
+		expect(alerts).toHaveLength(1)
+	} finally {
+		dom.cleanup()
+	}
+})
+
 for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIMULATION_SCENARIO])
 	describe(`${scenario} simulation market discovery`, () => {
 		let backend: SimulationBackend
@@ -114,8 +156,16 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 				const dom = installDomEnvironment()
 				const restore = installActiveEnvironmentForTesting(backend, backend)
 				const originalTimeout = globalThis.setTimeout
-				// Shortens the 30s no-progress read deadline so the stalled pool times out sooner. Every read in the test shares it, so it leaves the healthy pool's simulation reads room on a loaded machine.
-				const timer = spyOn(globalThis, 'setTimeout').mockImplementation(Object.assign((...[handler, delay, ...args]: Parameters<typeof originalTimeout>) => originalTimeout(handler, delay === 30_000 ? 10_000 : delay, ...args), originalTimeout))
+				// Discovery reads one pool at a time, so its newest 30s no-progress deadline belongs to the pool being read. The
+				// stalled read expires that deadline at once, and every other read keeps its full time on a loaded machine.
+				const discovery = new AsyncLocalStorage<true>()
+				let expireDeadline: (() => void) | undefined
+				const timer = spyOn(globalThis, 'setTimeout').mockImplementation(
+					Object.assign((...[handler, delay, ...args]: Parameters<typeof originalTimeout>) => {
+						if (delay === 30_000 && discovery.getStore() === true && typeof handler === 'function') expireDeadline = () => Reflect.apply(handler, undefined, args)
+						return originalTimeout(handler, delay, ...args)
+					}, originalTimeout),
+				)
 				let result: Awaited<ReturnType<typeof discoverSavedMarkets>> | undefined
 				try {
 					const scope = getLocalEntityScope('trading', 'pool')
@@ -127,7 +177,11 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 					setEntityFavorite(scope, stalledPool, true)
 					const client = backend.createReadClient()
 					const readContract: typeof client.readContract = async parameters => {
-						if (parameters.address === stalledPool) return await new Promise<never>(() => undefined)
+						if (parameters.address === stalledPool) {
+							if (expireDeadline === undefined) throw new Error('The stalled read has no deadline')
+							originalTimeout(expireDeadline, 0)
+							return await new Promise<never>(() => undefined)
+						}
 						return await client.readContract(parameters)
 					}
 					const rendered = await renderIntoDocument(
@@ -141,7 +195,7 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 								...liveTradingControllerServices,
 								createTradingPublicClient: () => ({ ...client, readContract }),
 								discoverSavedMarkets: async (...args) => {
-									result = await discoverSavedMarkets(...args)
+									result = await discovery.run(true, async () => await discoverSavedMarkets(...args))
 									return result
 								},
 							},
@@ -327,7 +381,7 @@ for (const scenario of [DEPLOYED_TRADING_SIMULATION_SCENARIO, FUNDED_TRADING_SIM
 				const pairIndex: TradingPairIndex = createQuestionLedgerDeploymentIndex()
 				pairIndex.key = `${configuration.chainId}:${configuration.factory}:${configuration.rpcUrl}:0`
 				pairIndex.anchor = await latestBlockIdentity(client)
-				pairIndex.deployments = Array.from({ length: 1_001 }, (_value, i) => ({ questionLedger: getAddress(`0x${(i + 100_000).toString(16).padStart(40, '0')}`), shareToken: addressedPool, universeId: 0n }))
+				pairIndex.deployments = Array.from({ length: 1_001 }, (_value, i) => ({ questionLedger: getAddress(`0x${(i + 100_000).toString(16).padStart(40, '0')}`), shareToken: addressedPool, pair: addressedPool, universeId: 0n }))
 				const attemptedPools = new Set<Address>()
 				const boundedRead: typeof client.readContract = async parameters => {
 					if (parameters.functionName === 'getRepToken') return await client.readContract(parameters)
