@@ -128,7 +128,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 						case 'accountOf':
 							expect(call.address).toBe(otherLedger)
 							expect(call.args).toEqual([1n])
-							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n, releasedRep: 60n })
+							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n })
 						case 'conservativePrice':
 							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
 						case 'securityMultiplierBps':

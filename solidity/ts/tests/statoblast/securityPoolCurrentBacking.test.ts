@@ -47,7 +47,7 @@ describe('Statoblast: currently backed commitment', () => {
 		expect(await saleLimit(E)).toBe(230n * E)
 	})
 
-	test('settling a free cut changes neither provider income nor the burn amount', async () => {
+	test('settling a free cut lets the backed remainder earn again', async () => {
 		await f.fundOwners()
 		for (const owner of [0, 1]) {
 			await f.deposit(owner, (owner === 0 ? 105n : 210n) * E)
@@ -55,16 +55,16 @@ describe('Statoblast: currently backed commitment', () => {
 		}
 		await f.price(2n * E)
 		await credit(150n * E)
-		expect((await f.position(1n)).feesRawCollateral).toBe(50n * E)
-		expect((await f.position(2n)).feesRawCollateral).toBe(100n * E)
+		expect((await f.position(1n)).feesRawCollateral).toBe(0n)
+		expect((await f.position(2n)).feesRawCollateral).toBe(150n * E)
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.capital, functionName: 'settleFreeCut', args: [1n] }))
 		await credit(150n * E)
-		expect((await f.position(1n)).feesRawCollateral).toBe(100n * E)
-		expect((await f.position(2n)).feesRawCollateral).toBe(200n * E)
+		expect((await f.position(1n)).feesRawCollateral).toBe(50n * E)
+		expect((await f.position(2n)).feesRawCollateral).toBe(250n * E)
 		expect(await f.client().readContract({ ...f.capital, functionName: 'pendingBurnCash' })).toBe(0n)
 	})
 
-	test('backed portions earn in proportion to support while earlier commitment-weighted fees survive a price change', async () => {
+	test('only fully backed positions earn while earlier fees survive a price change', async () => {
 		await f.fundOwners()
 		for (const [owner, rep] of [
 			[0, 105n],
@@ -78,16 +78,16 @@ describe('Statoblast: currently backed commitment', () => {
 		await credit(300n * E)
 		await f.price(2n * E)
 		await credit(300n * E)
-		// At 4 the whole root accrues by backing units while its earlier
-		// commitment-weighted credit is still deferred.
+		// At 4 nobody is fully backed, so all three share the credit by commitment
+		// while the earlier ones are still deferred in the tree.
 		await f.price(4n * E)
 		await credit(300n * E)
 		await f.price(E)
 		let earned = 0n
 		for (const [id, expected] of [
-			[1n, 175n],
-			[2n, 220n],
-			[3n, 250n],
+			[1n, 200n],
+			[2n, 200n],
+			[3n, 500n],
 		] as const) {
 			const fees = (await f.position(id)).feesRawCollateral
 			expect(fees).toBeGreaterThanOrEqual(expected * E - 2n)
@@ -95,6 +95,7 @@ describe('Statoblast: currently backed commitment', () => {
 			earned += fees
 		}
 		const burned = await f.client().readContract({ ...f.capital, functionName: 'pendingBurnCash' })
+		expect(burned).toBe(0n)
 		expect(earned + burned).toBe(900n * E)
 		const before = await Promise.all([f.position(1n), f.position(3n)])
 		const claimant = f.client(1)

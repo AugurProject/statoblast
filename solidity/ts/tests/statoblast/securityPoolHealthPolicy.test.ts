@@ -75,13 +75,13 @@ describe('Statoblast: owner health policy', () => {
 	})
 
 	test('withdrawals cannot cross the saved target even while above the protocol floor', async () => {
-		await target(alice, 12_000n)
-		await deposit(alice, 130n * E)
+		await target(alice, 14_000n)
+		await deposit(alice, 151n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(50n * E)
 		await expect(withdraw(alice, 4n * E + 1n)).rejects.toThrow('Owner collateral too low')
 		await withdraw(alice, 4n * E)
-		expect((await position(id)).rep).toBe(126n * E)
+		expect((await position(id)).rep).toBe(147n * E)
 	})
 
 	test('accepts the shared minimum health target and rejects one basis point below it', async () => {
@@ -135,7 +135,7 @@ describe('Statoblast: owner health policy', () => {
 		await exitCommitment(alice)
 		await expect(authorize(alice, 100n * E)).rejects.toThrow('Reduction pending')
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 0n })
-		expect((await position(id)).batch).not.toBe(0n)
+		expect((await position(id)).queued).toBe(true)
 	})
 
 	test('breaching the chosen buffer alone does not permit liquidation or keeper rewards', async () => {
@@ -217,16 +217,16 @@ describe('Statoblast: owner health policy', () => {
 		await demand(80n * E)
 		expect(await position(id)).toMatchObject({ commitment: 100n * E, targetCommitment: 80n * E })
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n, releasedRep: 0n })
+		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, queued: false })
 		await target(alice, 15_000n)
 		expect([...(await collateral(alice))]).toEqual([126n * E, 80n * E, 0n])
 		await demand(0n)
 		// Anyone may execute a request; a position with no pending request is unchanged.
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
-		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, batch: 0n })
+		expect(await position(id)).toMatchObject({ rep: 126n * E, commitment: 80n * E, queued: false })
 	})
 
-	test('new partial reduction requests require economic minimums on both reduction and residual', async () => {
+	test('a partial reduction must leave the minimum but may itself be smaller', async () => {
 		await deposit(alice, 126n * E)
 		const id = await authorize(alice, 100n * E)
 		await price((3n * E) / 5n)
@@ -235,11 +235,10 @@ describe('Statoblast: owner health policy', () => {
 		const request = (remaining: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [remaining] }))
 		// Keeping the current commitment is not a reduction and queues nothing.
 		await request(100n * E)
-		expect(await position(id)).toMatchObject({ commitment: 100n * E, batch: 0n })
+		expect(await position(id)).toMatchObject({ commitment: 100n * E, queued: false })
 		await expect(request(10n ** 15n - 1n)).rejects.toThrow('Commitment below minimum')
-		await expect(request(100n * E - 10n ** 15n + 1n)).rejects.toThrow('Reduction below economic minimum')
-		await request(100n * E - 10n ** 15n)
-		expect((await position(id)).targetCommitment).toBe(100n * E - 10n ** 15n)
+		await request(100n * E - 1n)
+		expect((await position(id)).targetCommitment).toBe(100n * E - 1n)
 	})
 
 	test('an owner completes their own reduction without processing older requests or spending their reserved capacity', async () => {
@@ -254,10 +253,10 @@ describe('Statoblast: owner health policy', () => {
 		await authorize(keeper, 40n * E)
 		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [second] }))
 		expect(await position(first)).toMatchObject({ rep: 126n * E, commitment: 100n * E, targetCommitment: 80n * E })
-		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, batch: 0n })
+		expect(await position(second)).toMatchObject({ rep: 126n * E, commitment: 80n * E, targetCommitment: 0n, queued: false })
 		expect(await alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [E] })).toBe(200n * E)
 		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [first] }))
-		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, batch: 0n })
+		expect(await position(first)).toMatchObject({ commitment: 80n * E, targetCommitment: 0n, queued: false })
 	})
 
 	test('targeted completion makes no partial progress when an earlier request needs the spare backing', async () => {

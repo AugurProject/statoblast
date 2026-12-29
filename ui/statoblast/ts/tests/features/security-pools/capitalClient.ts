@@ -101,7 +101,7 @@ export function capitalClient(initial = capitalSnapshot()) {
 					if (name === 'checkpoint') return undefined
 					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
 					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
-					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 0n]
+					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
 				}
 				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
 				multicallBlocks.push(request.blockNumber)
@@ -162,8 +162,6 @@ export function capitalClient(initial = capitalSnapshot()) {
 				ownerCollateral: [snapshot.ownerPrincipalAttoRep, snapshot.ownerCommitmentRawCollateral, snapshot.withdrawableAttoRep],
 				unclaimedRepairAuctionBids: snapshot.unclaimedRepairAuctionBids,
 				totals: [snapshot.totalPledgedAttoRep, snapshot.totalCommitmentRawCollateral, snapshot.healthyCommitmentRawCollateral],
-				currentBatch: snapshot.currentBatch,
-				nextBatch: snapshot.nextBatch,
 				getForkTime: snapshot.forkTime,
 				getForkChoiceDeadline: snapshot.forkChoiceDeadline,
 				getForkRecapitalizationDeadline: snapshot.forkRecapitalizationDeadline,
@@ -199,11 +197,11 @@ export function capitalClient(initial = capitalSnapshot()) {
 				return capitalOwnerStateFixture({
 					...values,
 					ownerAccount: account,
-					accountOf: position === undefined ? undefined : [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment],
+					accountOf: position === undefined ? undefined : [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment],
 					liquidationStarted: position?.liquidationStarted ?? 0n,
 					liquidationElapsed: position?.liquidationElapsed ?? 0n,
 					takeoverRewardPaidAttoRep: position?.takeoverRewardPaidAttoRep ?? 0n,
-					previewReduction: preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
+					previewReduction: preview === undefined ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep],
 				})
 			}
 			if (request.functionName === 'securityPool') {
@@ -213,18 +211,18 @@ export function capitalClient(initial = capitalSnapshot()) {
 			if (request.functionName === 'liquidationTerms') {
 				const position = snapshot.positions.find(item => item.id === request.args?.[0])
 				const terms = position?.liquidationTerms ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n]
-				return [...terms, position?.liquidationElapsed ?? 0n, position?.takeoverRewardPaidAttoRep ?? 0n, position?.reporterBudget?.reporter ?? zeroAddress, position?.reporterBudget?.attoRep ?? 0n, position?.repairDepositsAttoRep ?? 0n]
+				return [...terms, position?.liquidationElapsed ?? 0n, position?.takeoverRewardPaidAttoRep ?? 0n, position?.reporterBudget?.reporter ?? zeroAddress, position?.reporterBudget?.attoRep ?? 0n, position?.liquidationStarted ? 1n : 0n, position?.liquidationStarted ?? 0n]
 			}
 			if (request.functionName === 'accountOf' || request.functionName === 'liquidationStarted') {
 				const position = snapshot.positions.find(position => position.id === request.args?.[0])
 				if (position === undefined) throw new Error('Unknown position')
-				if (request.functionName === 'accountOf') return [position.owner, position.batch, position.rep, position.commitment, position.maxHealthyPrice, position.releasedRep, position.feesRawCollateral, position.targetCommitment]
+				if (request.functionName === 'accountOf') return [position.owner, position.queued, position.rep, position.commitment, position.maxHealthyPrice, position.feesRawCollateral, position.targetCommitment]
 				return position.liquidationStarted
 			}
 			if (request.functionName === 'previewReduction') {
 				const preview = snapshot.positions.find(position => position.id === request.args?.[0])?.reductionPreview
 				const statuses = ['no-request', 'imports-open', 'demand-exceeds-healthy', 'earlier-requests', 'insufficient-spare', 'ready']
-				return preview === undefined ? [0n, snapshot.currentBatch, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.effectiveCurrentBatch, preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
+				return preview === undefined ? [0n, 0n, 0n, 0n, 0n, 0n] : [BigInt(statuses.indexOf(preview.status)), preview.healthyCommitment, preview.spareCommitment, preview.queuedAheadCommitment, preview.commitmentReduction, preview.releasedRep]
 			}
 			if (request.functionName === 'getQuestions') {
 				if ('getQuestions' in overrides) return overrides['getQuestions']
