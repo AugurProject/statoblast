@@ -68,9 +68,9 @@ export const rewardMax = 'Maximum reward'
 export const takeoverNow = 'Max takeover now'
 export const takeoverLater = 'Max takeover at full reward'
 export const suggestLimit = 'Use suggested REP limit'
-export const startedPoint = 'Started'
+export const startedPoint = 'Clock start'
 export const nowPoint = 'Now'
-export const fullRewardPoint = 'Full reward by'
+export const fullRewardPoint = 'Full reward at'
 export const formatRewardGrowth = (duration: string, reporterShare: string) =>
 	`The reward starts at zero and grows linearly over ${duration}. The maximum is twice the current REP shortfall, limited by the pledged REP. Up to ${reporterShare}% of it can go to whoever funded the price report that started the liquidation. A severe shortage can still cost the owner the entire pledge.`
 export const formatDataAge = (age: string) => `as of ${age} ago`

@@ -46,6 +46,18 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(later - VESTING / 8n)
 	})
 
+	test('#2119 a better report keeps the average, and the part it removed returns at that average', async () => {
+		const { id, start } = await prepare(60n * E, 2n * E)
+		const deeper = await priceAt(5n * E, start + VESTING)
+		const clock = deeper - VESTING / 4n
+		expect(await started(id)).toBe(clock)
+		const better = await priceAt(2n * E, deeper + 60n)
+		expect(await started(id)).toBe(clock)
+		const back = await priceAt(5n * E, better + 400n)
+		const age = VESTING / 4n + 60n
+		expect(back - (await started(id))).toBe((10n * (age + 400n) + 30n * age) / 40n)
+	})
+
 	test('#2119 an old shortage counts for at most the full duration', async () => {
 		const { id, start } = await prepare(60n * E, 2n * E)
 		const later = await priceAt(5n * E, start + 100n * VESTING)
