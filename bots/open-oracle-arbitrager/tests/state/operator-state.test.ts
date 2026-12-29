@@ -218,6 +218,15 @@ test('publishes the pending executor deployment recovery and lets it own the ope
 	expect(pauseFailurePresentation('The bot run state could not be changed. Wait for the next state update and check protected bot logs.').noticeCopy).not.toContain('Deploy predictable executor')
 })
 
+test('publishes a pause that was not saved', () => {
+	const state = capabilityState()
+	state.pauseNotSaved = true
+	const snapshot = publicOperatorSnapshot(operatorSnapshot(state, strategy(), submission, connectivity, fixed))
+	expect(snapshot.pauseNotSaved).toBe(true)
+	expect(isSnapshot(JSON.parse(JSON.stringify(snapshot)))).toBe(true)
+	expect(isSnapshot(JSON.parse(JSON.stringify({ ...snapshot, pauseNotSaved: 'yes' })))).toBe(false)
+})
+
 test('reports operator capability only after a complete current scan and signer readiness', () => {
 	const state = capabilityState()
 	expect(operatorSnapshot(state, strategy(), submission, connectivity, fixed).operatorCapable).toBe(false)
