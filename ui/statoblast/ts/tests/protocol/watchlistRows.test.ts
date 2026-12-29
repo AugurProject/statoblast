@@ -125,10 +125,13 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 							return state === 'owner-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 10000n, positionId: state === 'idle' ? 0n : 1n })
 						case 'commitmentIndex':
 							return success(otherLedger)
+						case 'leftoverRepOf':
+							expect(call.args).toEqual([owner])
+							return success(state === 'rounding' ? 0n : 4n)
 						case 'accountOf':
 							expect(call.address).toBe(otherLedger)
 							expect(call.args).toEqual([1n])
-							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n })
+							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 36n, commitment: state === 'rounding' ? 4n : 20n })
 						case 'conservativePrice':
 							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
 						case 'securityMultiplierBps':
@@ -163,7 +166,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 		expect(calls).not.toContain('ownerCollateral')
 		expect(calls.filter(name => name === 'totals')).toHaveLength(1)
 		const capitalBatch = batches.find(batch => batch.includes('totals'))
-		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 5)
+		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 6)
 		expect(capitalBatch?.includes('ownerAccount')).toBe(state !== 'public')
 		const needsHealth = state === 'fresh' || state === 'rounding' || state === 'position-failed'
 		expect(calls.filter(name => name === 'conservativePrice')).toHaveLength(needsHealth ? 1 : 0)

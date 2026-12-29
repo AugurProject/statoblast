@@ -286,6 +286,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 			: read([
 					{ abi: capitalAbi, address: ledger, functionName: 'ownerAccount', args: [owner] },
 					{ abi: capitalAbi, address: ledger, functionName: 'commitmentIndex' },
+					{ abi: capitalAbi, address: ledger, functionName: 'leftoverRepOf', args: [owner] },
 				]),
 	])
 	const [price, demand, totals] = poolReads
@@ -293,7 +294,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	if (price.status === 'success') row.priceValid = price.result
 	if (demand.status === 'success') row.demand = demand.result
 	if (owner === undefined || ownerReads === undefined) return row
-	const [account, index] = ownerReads
+	const [account, index, leftover] = ownerReads
 	if (account.status !== 'success') return row
 	row.earnedCollateral = account.result.feesRawCollateral
 	if (account.result.positionId === 0n) {
@@ -301,7 +302,7 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 		row.pledged = 0n
 		return row
 	}
-	if (index.status !== 'success' || index.result === zeroAddress) return row
+	if (index.status !== 'success' || index.result === zeroAddress || leftover.status !== 'success') return row
 	const [positionReads, healthReads] = await Promise.all([
 		read([{ abi: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
 		price.status === 'success' && price.result
@@ -314,7 +315,8 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	const [position] = positionReads
 	if (position.status !== 'success') return row
 	row.commitment = position.result.commitment
-	row.pledged = position.result.rep
+	// The owner’s next operation adds its share of a branch’s unsold REP to the pledge.
+	row.pledged = position.result.rep + leftover.result
 	if (healthReads === undefined) return row
 	const [conservativePrice, multiplier] = healthReads
 	if (conservativePrice.status === 'success' && multiplier.status === 'success') {

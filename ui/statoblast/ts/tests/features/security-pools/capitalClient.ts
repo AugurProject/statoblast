@@ -105,12 +105,17 @@ export function capitalClient(initial = capitalSnapshot()) {
 		multicall: createMulticallStub(async request =>
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
-				if (request.contracts.length === 3 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
-					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
-					if (name === 'checkpoint') return undefined
+				if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
+					if (getContractFunctionName(request.contracts[0]) !== 'collectLeftoverRep') throw new Error('Expected the owner’s share of unsold REP before takeover terms')
+					if (name === 'collectLeftoverRep') return undefined
 					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
+					if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
 					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
-					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+					if (name === 'liquidationTerms') {
+						const terms = overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+						// The ledger reports the same start as the last of the index's terms.
+						return Array.isArray(terms) ? [...terms.slice(0, 8), scopedOverrides.get(`${capital}:liquidationStarted`) ?? terms[8]] : terms
+					}
 				}
 				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
 				multicallBlocks.push(request.blockNumber)

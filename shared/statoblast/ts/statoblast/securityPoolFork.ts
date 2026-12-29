@@ -11,7 +11,7 @@ const abi = parseAbi([
 	'function getChildUniverseId(uint256 universeId,uint256 outcome) pure returns (uint256)',
 	'function getRepToken(uint256 universeId) view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
-	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenCommitment,uint256 chosenPledgedAttoRep,bool frozen,bool migrationPrepared)',
+	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenCommitment,bool frozen,bool migrationPrepared)',
 	'function lockedForkCash(uint256 source) view returns (uint256)',
 	'function choices(uint256 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint256 source)',
@@ -73,7 +73,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		read(controller, 'choices', [universeId, owner]),
 	])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenCommitment', 'chosenPledgedAttoRep', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenCommitment', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
@@ -81,8 +81,8 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		cash: decodeUint(f[2], 'Fork cash'),
 		units: decodeUint(f[3], 'Fork units'),
 		chosenCommitment: decodeUint(f[4], 'Chosen fork commitment'),
-		frozen: decodeBool(f[6], 'Invalid security pool fork state.'),
-		migrationPrepared: decodeBool(f[7], 'Invalid security pool fork state.'),
+		frozen: decodeBool(f[5], 'Invalid security pool fork state.'),
+		migrationPrepared: decodeBool(f[6], 'Invalid security pool fork state.'),
 		/** Cash no branch receives. It is a projection until the choice window closes. */
 		lockedCash: decodeUint(lockedValue, 'Locked fork cash'),
 	}

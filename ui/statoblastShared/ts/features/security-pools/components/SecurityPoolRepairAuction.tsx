@@ -80,6 +80,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 		<WorkflowSubsection title={copy.title}>
 			{actionDataNotice !== undefined && <p className='detail'>{actionDataNotice}</p>}
 			<UserMessage detail={copy.description} />
+			<UserMessage detail={copy.unsoldRep} />
 			<RetryableNotice message={model.error ?? (check.failed ? deadlineChecking : undefined)} retryLabel={tryAgain} onRetry={check.failed ? check.retry : model.refresh} />
 			{model.savedAt !== undefined && (
 				<p className='detail'>

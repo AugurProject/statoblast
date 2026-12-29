@@ -21,6 +21,7 @@ const state = (overrides: Partial<SecurityPoolReportTakeover> = {}): SecurityPoo
 		feesRawCollateral: 0n,
 		targetCommitment: 100n * unit,
 		rep: 400n * unit,
+		leftoverAttoRep: 0n,
 		commitment: 100n * unit,
 		queued: false,
 		maxHealthyPrice: 2n * unit,

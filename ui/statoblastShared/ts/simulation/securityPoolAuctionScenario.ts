@@ -102,7 +102,8 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const controller = await readClient.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController' })
 	// Nobody chooses the Yes branch, so its deficit is the exact claim total. Fractional inherited cash can
 	// otherwise leave a one-lot auction, where the first winning bid correctly excludes every later bid.
-	// The rival chooses No: the Yes auction then sells more REP per lot than backed it, which leaves room between the lowest and highest ask.
+	// The Yes auction sells the REP of both the rival, who chooses No, and the owner, who chooses nothing. Claims use only part
+	// of the commitment, so each lot can get more REP than backed it. That leaves room between the lowest and highest ask.
 	const rivalCapital = await loadSecurityPoolCapitalSnapshot({ client: reader, securityPool, owner: rival, universeId: 0n })
 	const [rivalPosition] = rivalCapital.positions
 	if (rivalPosition === undefined) throw new Error(auctionSetup.rivalPositionMissing)

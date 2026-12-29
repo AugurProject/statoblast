@@ -1,6 +1,7 @@
 import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
 export const description = 'Lowest REP asks win. Every winning lot gets the highest winning ask. Unsold lots leave the branch short of collateral.'
+export const unsoldRep = 'Unsold REP goes to the owners who chose this branch, in proportion to their pledge. A bidder gets no share for its lots. If nobody chose this branch, unsold REP is burned.'
 export const ownership = 'Winning lots normally join this wallet’s position and share its health target, losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
 export const priceNotChecked = 'No REP price is checked. Compare your ask with the market. The first price report after activation can start liquidation if the REP is worth too little. You can claim your lots and add REP before then.'
 export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'

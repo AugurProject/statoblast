@@ -1,5 +1,6 @@
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { useEffect, useState } from 'preact/hooks'
+import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { createActiveEnvironmentGuard, getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { getErrorDetail } from '@zoltar/ui-core-shared/lib/errors.js'
 import { withTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
@@ -34,27 +35,23 @@ export type TakeoverSnapshot = Pick<
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
-/** Takeovers checkpoint fees before computing the allowance. Simulate both in one call. */
-export async function readTakeoverTerms(client: Parameters<typeof readRequiredMulticall>[0], snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
+/** Takeovers checkpoint fees and add the owner’s share of a branch’s unsold REP to its pledge before the quote. Simulate all of it in one call. */
+export async function readTakeoverTerms(client: Pick<ReadClient, 'multicall' | 'readContract'>, snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
 	const ledger = { address: snapshot.underwriterLedger, abi: capital.abi }
-	const [, demandRawCollateral, liquidationTerms] = await readRequiredMulticall(
+	const accountOf = { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id] } as const
+	const { owner } = await client.readContract({ ...accountOf, blockNumber })
+	const [, demandRawCollateral, liquidationTerms, position] = await readRequiredMulticall(
 		client,
-		[
-			{ ...ledger, functionName: 'checkpoint' },
-			{ ...ledger, functionName: 'demandRawCollateral' },
-			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] },
-		],
+		[{ ...ledger, functionName: 'collectLeftoverRep', args: [owner] }, { ...ledger, functionName: 'demandRawCollateral' }, { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] }, accountOf],
 		blockNumber,
 	)
-	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch] = liquidationTerms
-	return { demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, liquidationEpoch }
+	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch, started] = liquidationTerms
+	return { position, started: BigInt(started), demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, liquidationEpoch }
 }
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, { demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }, [, auctionPositionId]] = await Promise.all([
-		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
+	const [epoch, { position, started, demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }, [, auctionPositionId]] = await Promise.all([
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
 		readTakeoverTerms(client, snapshot, id, snapshot.blockNumber),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),
