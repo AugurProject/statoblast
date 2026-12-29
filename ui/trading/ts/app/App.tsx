@@ -23,7 +23,7 @@ import type { DeploymentConfiguration } from '../protocol/config.js'
 import { loadCoreDeployments } from '../protocol/coreDeployments.js'
 import { isTradingDeploymentMissingError, resolveInstalledTradingDeployment, tradingDeploymentMissingError, type CoreDeployment } from '../protocol/deployment.js'
 import { createTradingPublicClient, publicErrorMessage, validateRpcChainId, waitForActiveEnvironmentReady } from '../protocol/live.js'
-import { getActiveNetworkProfile, getActiveSimulationController } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
+import { getActiveBackend, getActiveNetworkProfile, getActiveSimulationController } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { withTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
 import { invalidateAppData } from '@zoltar/ui-core-shared/lib/dataRefresh.js'
 import * as appCopy from '../copy/app.js'
@@ -31,6 +31,7 @@ import { Badge } from '@zoltar/ui-core-shared/components/Badge.js'
 import { LoadingText } from '@zoltar/ui-core-shared/components/LoadingText.js'
 import { AppHeaderShell } from '@zoltar/ui-core-shared/app/components/AppHeaderShell.js'
 import { AppPageHeading } from '@zoltar/ui-core-shared/app/components/AppPageHeading.js'
+import { AppStatusNotices } from '@zoltar/ui-core-shared/app/components/AppStatusNotices.js'
 import { NotFoundSection } from '@zoltar/ui-core-shared/app/components/NotFoundSection.js'
 import { ProtocolAppFrame } from '@zoltar/ui-core-shared/app/components/ProtocolAppFrame.js'
 import { ToolbarField } from '@zoltar/ui-core-shared/components/ToolbarField.js'
@@ -92,6 +93,17 @@ async function resolveCanonicalLiveDeployment(coreDeployments: readonly CoreDepl
 async function resolveLiveDeployment() {
 	await waitForActiveEnvironmentReady()
 	return await resolveCanonicalLiveDeployment(await loadCoreDeployments())
+}
+
+/**
+ * The active read RPC as the page's reads use it. An installed wallet answers normal reads and leaves the RPC as their
+ * fallback; without a wallet, and always on the deployment page, the RPC answers them itself.
+ */
+function tradingReadBackendStatus(deploymentSetupActive: boolean) {
+	const backend = getActiveBackend()
+	const status = backend.getReadBackendStatus?.()
+	if (status === undefined) return undefined
+	return deploymentSetupActive || !backend.hasWallet() ? { ...status, transportMode: 'rpc' as const } : status
 }
 
 function tradingNetworkLabel(liveDeploymentStatus: LiveDeploymentStatus, liveConfiguration: DeploymentConfiguration | undefined, deploymentWalletState: DeploymentWalletState) {
@@ -303,7 +315,10 @@ export function App({
 			currentBlockNumber={undefined}
 			currentTimestamp={undefined}
 			heading={<AppPageHeading formatDocumentTitle={formatDocumentTitle} pageTitle={tradingPageTitle(deploymentSetupActive ? 'deploy' : route)} />}
-			notices={undefined}
+			notices={
+				// Only the RPC choice is reported here. The routes report missing contracts and failed reads, and the simulation banner reports a failed simulation.
+				<AppStatusNotices readBackendMessage={undefined} readBackendStatus={tradingReadBackendStatus(deploymentSetupActive)} showApplicationDeploymentWarning={false} simulationBootstrapError={undefined} />
+			}
 			header={
 				<AppHeaderShell
 					simulationController={simulationController}
