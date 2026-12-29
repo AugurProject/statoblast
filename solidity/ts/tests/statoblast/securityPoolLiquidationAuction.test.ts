@@ -167,7 +167,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		const rep = (commitment * 105n) / 100n
 		await f.deposit(0, rep)
 		const source = await f.authorize(0, commitment)
-		await f.price((1n << 254n) - 1n)
+		await f.price(((1n << 128n) - 1n) * E) // The highest price a funded report can set.
 		await settle(source)
 		expect(await f.position(source)).toMatchObject({ commitment: minimum, rep })
 		await f.authorize(0, 0n)

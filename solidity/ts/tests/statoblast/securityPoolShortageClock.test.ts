@@ -58,6 +58,14 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(back - (await started(id))).toBe((10n * (age + 400n) + 30n * age) / 40n)
 	})
 
+	test('#2119 the shortage keeps its age after the report that started it is no longer kept', async () => {
+		const { id, start } = await prepare(60n * E, 2n * E)
+		let last = start
+		for (let report = 0; report < 33; report++) last = await priceAt(2n * E, last + 240n)
+		const later = await priceAt(5n * E, last + 240n)
+		expect(await started(id)).toBe(later - VESTING / 4n)
+	})
+
 	test('#2119 an old shortage counts for at most the full duration', async () => {
 		const { id, start } = await prepare(60n * E, 2n * E)
 		const later = await priceAt(5n * E, start + 100n * VESTING)

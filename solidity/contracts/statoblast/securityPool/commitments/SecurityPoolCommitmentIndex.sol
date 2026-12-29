@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { CheckedCast } from '../../../CheckedCast.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
+import { OraclePriceMath } from '../../oracle/OraclePriceMath.sol';
+import { OPEN_ORACLE_PERCENTAGE_PRECISION, PRICE_HISTORY } from '../../oracle/OraclePriceTypes.sol';
 import { SecurityPoolCommitmentTree } from './SecurityPoolCommitmentTree.sol';
 import { SecurityPoolCapitalModule } from '../capital/SecurityPoolCapitalModule.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
@@ -34,27 +35,24 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	bool private importsStarted;
 	uint64 public latestObservationEpoch;
 	uint64 private shortageStart;
-	/// @dev When the shortage's reward clock began. A report that raises the shortage moves it later, so it can lie after `shortageStart`.
-	uint48 private shortageSince;
+	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
+	uint24 internal priceError;
 	/// @dev Average age in seconds, at most the full duration, of shortage that a higher price caused before and the latest price does not.
 	/// It carries no weight while the latest price is the highest of the shortage.
-	uint48 private pausedShortageAge;
+	uint24 private pausedShortageAge;
+	/// @dev When the shortage's reward clock began. A report that raises the shortage moves it later, so it can lie after `shortageStart`.
+	uint48 private shortageSince;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	struct Observation {
-		uint256 liquidationPrice;
+		/// @dev Accepted price in attoREP per raw collateral unit, scaled by PRICE_PRECISION. A funded report's price is at most uint128.max * 1e18, which fits.
+		uint192 price;
 		uint48 timestamp;
-		/// @dev An earlier report, chosen so that a search can skip back through the reports in logarithmic steps.
-		uint64 jumpEpoch;
-		uint256 conservativePrice;
-		/// @dev Lowest conservative price after `jumpEpoch`, up to this report.
-		uint256 lowestSinceJump;
-		/// @dev Highest liquidation price after `jumpEpoch`, up to this report.
-		uint256 highestSinceJump;
 	}
 
-	/// @notice Every accepted report, numbered from one. A takeover names the one that started its liquidation.
-	mapping(uint64 epoch => Observation) public observations;
+	/// @dev The latest reports, numbered from one. Each new report replaces the one PRICE_HISTORY reports before it.
+	/// They span at least LIQUIDATION_AUCTION_DURATION, so a clock that began before all of them has vested the full reward.
+	Observation[PRICE_HISTORY] private observations;
 	/// @dev Conservative price of the latest observation, which decides how much commitment REP backs.
 	uint256 internal repairPrice;
 	/// @dev Highest conservative price since `shortageStart`. A report above it adds shortage that no earlier report caused.
@@ -107,10 +105,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev The bound underwriter ledger initializes its fresh clone once, in the transaction that creates it.
-	function initialize(uint256 multiplier, uint256 minimum) external onlyUnderwriterLedger {
+	function initialize(uint256 multiplier, uint256 minimum, uint256 targetPriceError) external onlyUnderwriterLedger {
 		require(backingMultiplierBps == 0, 'Commitment index initialized');
+		require(targetPriceError < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
 		backingMultiplierBps = multiplier;
 		minimumPosition = minimum;
+		priceError = uint24(targetPriceError);
 	}
 
 	/// @dev Only a newly created child ledger can import positions. Opening the child
@@ -261,10 +261,12 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Record the price and the start or growth of a shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
-	function recordObservation(uint256 liquidationPrice, uint256 conservativePrice, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
+	function recordObservation(uint256 price, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
+		require(price <= type(uint192).max, 'Observation out of range');
 		uint64 epoch = ++latestObservationEpoch;
-		_storeObservation(epoch, liquidationPrice, conservativePrice);
+		observations[epoch % PRICE_HISTORY] = Observation({ price: uint192(price), timestamp: uint48(block.timestamp) });
 		uint256 previousPrice = repairPrice;
+		uint256 conservativePrice = OraclePriceMath.conservativePrice(price, priceError);
 		repairPrice = conservativePrice;
 		uint256 backed = healthyCommitment(conservativePrice);
 		if (backed >= demandRawCollateral) return;
@@ -273,7 +275,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 previouslyBacked = healthyCommitment(previousPrice);
 		if (epoch == 1 || previouslyBacked >= demandRawCollateral) {
 			shortageStart = epoch;
-			shortageSince = CheckedCast.toUint48(block.timestamp);
+			shortageSince = uint48(block.timestamp);
 			shortagePeakPrice = conservativePrice;
 		} else if (conservativePrice != previousPrice) {
 			_updateShortageAge(conservativePrice > previousPrice, demandRawCollateral, demandRawCollateral - backed, demandRawCollateral - previouslyBacked);
@@ -285,54 +287,51 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev Shortage ages only while the latest price causes it, so a small aged shortage cannot carry its age to a large
 	/// one (#2119). A lower price pauses the age of the part it removes. A higher price brings that part back at its paused
 	/// age and adds the rest at age zero. The current and the paused part each keep one average, weighted by size.
-	/// Every shortage uses the current demand and backing. Ages stop at the full duration and round down.
+	/// Every shortage uses the current demand and backing. Ages stop at the full duration, which fits a uint24, and round down.
 	function _updateShortageAge(bool rising, uint256 demandRawCollateral, uint256 shortage, uint256 previousShortage) private {
 		uint256 peakShortage = Math.max(previousShortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
 		uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
 		uint256 remaining = Math.min(shortage, previousShortage);
 		if (rising) {
 			uint256 resumed = Math.min(shortage, peakShortage) - remaining;
-			shortageSince = CheckedCast.toUint48(block.timestamp - (remaining * age + resumed * pausedShortageAge) / shortage);
+			shortageSince = uint48(block.timestamp - (remaining * age + resumed * pausedShortageAge) / shortage);
 		} else if (peakShortage > remaining) {
-			pausedShortageAge = CheckedCast.toUint48(((previousShortage - remaining) * age + (peakShortage - previousShortage) * pausedShortageAge) / (peakShortage - remaining));
+			pausedShortageAge = uint24(((previousShortage - remaining) * age + (peakShortage - previousShortage) * pausedShortageAge) / (peakShortage - remaining));
 		}
 	}
 
-	/// @dev Two jumps of equal length merge into one, so every report stores a single jump and any search stays logarithmic.
-	function _storeObservation(uint64 epoch, uint256 liquidationPrice, uint256 conservativePrice) private {
-		uint64 jumpEpoch = epoch - 1;
-		uint256 lowest = conservativePrice;
-		uint256 highest = liquidationPrice;
-		Observation storage previous = observations[jumpEpoch];
-		Observation storage earlier = observations[previous.jumpEpoch];
-		if (jumpEpoch != 0 && jumpEpoch - previous.jumpEpoch == previous.jumpEpoch - earlier.jumpEpoch) {
-			lowest = Math.min(lowest, Math.min(previous.lowestSinceJump, earlier.lowestSinceJump));
-			highest = Math.max(highest, Math.max(previous.highestSinceJump, earlier.highestSinceJump));
-			jumpEpoch = earlier.jumpEpoch;
-		}
-		observations[epoch] = Observation({ liquidationPrice: liquidationPrice, timestamp: CheckedCast.toUint48(block.timestamp), jumpEpoch: jumpEpoch, conservativePrice: conservativePrice, lowestSinceJump: lowest, highestSinceJump: highest });
+	/// @dev The oldest report still kept.
+	function _oldestEpoch() private view returns (uint64) {
+		return latestObservationEpoch > PRICE_HISTORY ? latestObservationEpoch - PRICE_HISTORY + 1 : 1;
 	}
 
-	/// @dev The last report after `afterEpoch` whose conservative price is at most `healthPrice`, or zero.
+	/// @dev `epoch` must still be kept.
+	function _liquidationPriceAt(uint64 epoch) private view returns (uint256) {
+		return OraclePriceMath.liquidationPrice(observations[epoch % PRICE_HISTORY].price, priceError);
+	}
+
+	/// @dev When a report was accepted, or the oldest report still kept if that one is gone.
+	function _timestampAt(uint64 epoch) private view returns (uint48) {
+		uint64 oldest = _oldestEpoch();
+		return observations[(epoch > oldest ? epoch : oldest) % PRICE_HISTORY].timestamp;
+	}
+
+	/// @dev The last kept report after `afterEpoch` whose conservative price is at most `healthPrice`, or zero.
 	function _lastRecovery(uint64 afterEpoch, uint256 healthPrice) private view returns (uint64) {
-		uint64 epoch = latestObservationEpoch;
-		while (epoch > afterEpoch) {
-			Observation storage observation = observations[epoch];
-			if (observation.conservativePrice <= healthPrice) return epoch;
-			epoch = observation.lowestSinceJump > healthPrice ? observation.jumpEpoch : epoch - 1;
+		uint64 oldest = _oldestEpoch();
+		for (uint64 epoch = latestObservationEpoch; epoch > afterEpoch && epoch >= oldest; epoch--) {
+			if (OraclePriceMath.conservativePrice(observations[epoch % PRICE_HISTORY].price, priceError) <= healthPrice) return epoch;
 		}
 		return 0;
 	}
 
-	/// @dev Whether a report after `afterEpoch` had a liquidation price above `healthPrice`.
-	function _breachedSince(uint64 afterEpoch, uint256 healthPrice) private view returns (bool) {
-		uint64 epoch = latestObservationEpoch;
-		while (epoch > afterEpoch) {
-			Observation storage observation = observations[epoch];
-			if (observation.liquidationPrice > healthPrice) return true;
-			epoch = observation.highestSinceJump <= healthPrice ? observation.jumpEpoch : epoch - 1;
+	/// @dev The first kept report after `afterEpoch` whose liquidation price is above `healthPrice`, or zero.
+	function _firstBreach(uint64 afterEpoch, uint256 healthPrice) private view returns (uint64) {
+		uint64 oldest = _oldestEpoch();
+		for (uint64 epoch = afterEpoch < oldest ? oldest : afterEpoch + 1; epoch <= latestObservationEpoch; epoch++) {
+			if (_liquidationPriceAt(epoch) > healthPrice) return epoch;
 		}
-		return false;
+		return 0;
 	}
 
 	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
@@ -366,16 +365,20 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// must be short at that report but not at the one before it, unless the position was resolved in between.
 	/// This keeps a caller from naming a later report of the same shortage to redirect the reporter fee.
 	/// A report that fully backed the position resolved it, so no start before that report is valid.
-	/// The first paid fill pins its start for every later one. Zero names the latest report, for a takeover
+	/// If the named report is no longer kept, the first valid start takes its place,
+	/// so dropping the report that a caller just read does not fail its takeover.
+	/// The first paid fill pins its start for later ones, as long as every report since the latest change is kept. Zero names the latest report, for a takeover
 	/// attached to a report whose number is not known yet. A partial repair does not change which reports qualify.
 	function _liquidationEpoch(uint96 id, uint64 named) private view returns (uint64) {
 		if (!isShort(id)) return 0;
-		Position storage position = positions[id];
-		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(position);
+		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(positions[id]);
 		if (pinnedEpoch != 0) return pinnedEpoch;
 		if (named == 0) named = latestObservationEpoch;
-		if (named <= resolvedEpoch || observations[named].liquidationPrice <= threshold) return 0;
-		if (named - 1 != resolvedEpoch && observations[named - 1].liquidationPrice > threshold) return 0;
+		uint64 oldest = _oldestEpoch();
+		if (named < oldest) return _firstBreach(resolvedEpoch, threshold);
+		if (named <= resolvedEpoch || named > latestObservationEpoch) return 0;
+		if (_liquidationPriceAt(named) <= threshold) return 0;
+		if (named != oldest && named - 1 != resolvedEpoch && _liquidationPriceAt(named - 1) > threshold) return 0;
 		return named;
 	}
 
@@ -388,9 +391,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return (position.pinnedEpoch, position.lastResolvedEpoch, position.startThreshold == 0 ? healthPrice : position.startThreshold);
 	}
 
+	/// @dev The last report since the latest change that fully backed the position, or zero. If some of those reports are no
+	/// longer kept, any of them may have done so. The last dropped one then counts, so an ended liquidation can never reopen.
 	function _recoverySinceChange(Position storage position) private view returns (uint64) {
 		uint64 changed = position.lastChangeEpoch > position.lastResolvedEpoch ? position.lastChangeEpoch : position.lastResolvedEpoch;
-		return _lastRecovery(changed, nodes[position.node].lowestMaxHealthyPrice);
+		uint64 recovery = _lastRecovery(changed, nodes[position.node].lowestMaxHealthyPrice);
+		uint64 lastDropped = _oldestEpoch() - 1;
+		return recovery == 0 && changed < lastDropped ? lastDropped : recovery;
 	}
 
 	/// @dev Called before a change to a live position's health price. An auction merge skips it, because it resolves its receiver anyway.
@@ -399,17 +406,11 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		if (recovery != 0) _resolveAt(position, recovery);
 	}
 
-	/// @dev Find the start that vests the most, for clients to name in a takeover. Only `liquidationTerms`
-	/// uses this scan. No transaction may depend on it, because it reads every report since the last resolution.
+	/// @dev The start that vests the most, for clients to name in a takeover.
 	function _findLiquidationEpoch(uint96 id) private view returns (uint64) {
 		if (!isShort(id)) return 0;
-		Position storage position = positions[id];
-		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(position);
-		if (pinnedEpoch != 0) return pinnedEpoch;
-		for (uint64 epoch = resolvedEpoch + 1; epoch <= latestObservationEpoch; epoch++) {
-			if (observations[epoch].liquidationPrice > threshold) return epoch;
-		}
-		return 0;
+		(uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) = _startRule(positions[id]);
+		return pinnedEpoch != 0 ? pinnedEpoch : _firstBreach(resolvedEpoch, threshold);
 	}
 
 	struct RepairSource {
@@ -427,12 +428,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter, the start to name
-	/// and when its clock began, for one quote. All zero while no liquidation is open.
+	/// and when its clock began, for one quote. All zero while no liquidation is open. If a start is older than
+	/// every kept report, its price is that of the oldest one, and the clock began no earlier than that one.
 	/// @dev For clients only; see `_findLiquidationEpoch`.
 	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch, uint48 started) {
 		RepairSource memory source = repairSource(id, _findLiquidationEpoch(id));
 		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0, 0);
-		return (observations[source.epoch].liquidationPrice, source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
+		uint64 oldest = _oldestEpoch();
+		return (_liquidationPriceAt(source.epoch > oldest ? source.epoch : oldest), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes. An invalid `named` start returns no epoch.
@@ -474,7 +477,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev When the reward clock of a liquidation began. A report that raises the shortage moves it later but keeps the payment totals.
 	function _clockStart(uint64 trigger) private view returns (uint48) {
-		uint48 triggered = observations[trigger].timestamp;
+		uint48 triggered = _timestampAt(trigger);
 		return triggered > shortageSince ? triggered : shortageSince;
 	}
 
@@ -666,7 +669,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			_resolve(position);
 		} else {
 			position.lastChangeEpoch = latestObservationEpoch;
-			if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && _breachedSince(position.lastResolvedEpoch, previousPrice)) position.startThreshold = previousPrice;
+			if (position.pinnedEpoch == 0 && position.startThreshold == 0 && leaf.lowestMaxHealthyPrice > previousPrice && _firstBreach(position.lastResolvedEpoch, previousPrice) != 0) position.startThreshold = previousPrice;
 		}
 		if (leaf.commitment != 0) {
 			_refreshBacking(leaf);

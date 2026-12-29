@@ -878,7 +878,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(99n * E)
-		await price(((1n << 256n) - 1n) / 4n)
+		await price(((1n << 128n) - 1n) * E) // The highest price a funded report can set.
 		await setCommitment(alice, 0n)
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E, targetCommitment: 0n })
 	})
@@ -997,7 +997,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 	test('with zero demand an extreme adverse price permits a queued exit but no keeper payment', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
-		await price(((1n << 256n) - 1n) / 4n)
+		await price(((1n << 128n) - 1n) * E) // The highest price a funded report can set.
 		await setCommitment(alice, 0n)
 		expect(await position(id)).toMatchObject({ rep: 0n, commitment: 0n })
 		expect((await account(keeper)).freeAttoRep).toBe(0n)
