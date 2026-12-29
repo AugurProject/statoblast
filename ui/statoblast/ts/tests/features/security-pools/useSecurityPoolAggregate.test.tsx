@@ -108,7 +108,7 @@ test('raising a saved health target requires present collateral and a fresh pric
 })
 test('a pending reduction locks the commitment: no cancel, no new request and no raise', async () => {
 	const snapshot = capitalSnapshot()
-	const queued = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const queued = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	const { hook } = await setup(queued)
 	expect(Object.keys(hook.state().positionReasons(1n))).toEqual(['reduceCommitment'])
 	expect('cancelReduction' in hook.state()).toBe(false)
@@ -179,7 +179,7 @@ test('target-sized reduction sends a fixed residual without silently saving an u
 })
 function underwaterSnapshot() {
 	const snapshot = capitalSnapshot()
-	return { ...snapshot, liquidationPrice: 4n * unit, positions: snapshot.positions.map(position => ({ ...position, maxHealthyPrice: 2n * unit })) }
+	return { ...snapshot, liquidationPrice: 4n * unit, conservativePrice: 4n * unit, positions: snapshot.positions.map(position => ({ ...position, maxHealthyPrice: 2n * unit })) }
 }
 test('the reduction review omits the immediate removal for a covered position', async () => {
 	const { hook, requests } = await setup()
@@ -188,23 +188,20 @@ test('the reduction review omits the immediate removal for a covered position', 
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
 	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
 })
-test('the reduction review states the immediate removal for a position underwater at a fresh price', async () => {
+test('the reduction review states the immediate removal for a position underwater', async () => {
 	const { hook, requests } = await setup(underwaterSnapshot())
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	// 30 REP at a 10,500 bps multiplier and a liquidation price of 4 backs 7.142857… WETH, shown rounded down.
-	expect(requests[0]?.reviewDescription).toContain('Your REP covers only 7.1428 WETH at the current price. The uncovered part can be removed at once if there is enough free capacity. The rest waits in queue.')
+	expect(requests[0]?.reviewDescription).toContain('At the last accepted price, unbacked commitment above 7.1428 WETH can be cut at once. The rest waits in queue unless there is enough free capacity.')
 	expect(requests[0]?.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 })
-test.each(['0', '5'])('the reduction review queues target %s when the uncovered deficit is below the minimum removal', async remaining => {
+test('the reduction review names the minimum when the REP covers less than that', async () => {
 	const snapshot = underwaterSnapshot()
-	const { hook, requests } = await setup({ ...snapshot, economics: { ...snapshot.economics, minimumCommitmentRawCollateral: 3n * unit } })
-	await act(() => {
-		hook.state().setCommitmentAmount(remaining)
-	})
+	const { hook, requests } = await setup({ ...snapshot, economics: { ...snapshot.economics, minimumCommitmentRawCollateral: 8n * unit } })
+	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
-	expect(requests[0]?.reviewDescription).not.toContain('at once')
-	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
+	expect(requests[0]?.reviewDescription).toContain('unbacked commitment above 8.0000 WETH can be cut at once.')
 })
 test('the reduction review states six-decimal collateral amounts in collateral units', async () => {
 	const usdc = 10n ** 6n
@@ -215,6 +212,7 @@ test('the reduction review states six-decimal collateral amounts in collateral u
 		economics: { ...snapshot.economics, minimumCommitmentRawCollateral: usdc },
 		// A price of 4 × 10^30 makes 30 REP at a 10,500 bps multiplier cover 7.142857 USDC.
 		liquidationPrice: 4n * 10n ** 30n,
+		conservativePrice: 4n * 10n ** 30n,
 		positions: snapshot.positions.map(position => ({ ...position, commitment: 10n * usdc, maxHealthyPrice: 2n * 10n ** 30n })),
 	}
 	const { hook, requests } = await setup(underwaterUsdc)
@@ -224,7 +222,7 @@ test('the reduction review states six-decimal collateral amounts in collateral u
 	if (request === undefined) throw new Error('Missing reduction request')
 	await request.validateBeforeSubmit?.()
 	expect(request.readReviewRows?.()).toEqual([{ label: 'Commitment when reduction completes', value: '10 → 2.5 USDC' }])
-	expect(request.reviewDescription).toContain('Your REP covers only 7.1428 USDC at the current price.')
+	expect(request.reviewDescription).toContain('unbacked commitment above 7.1428 USDC can be cut at once.')
 })
 test('the reduction review claims no queued rest when the kept commitment is at least the covered amount', async () => {
 	const { hook, requests } = await setup(underwaterSnapshot())
@@ -233,49 +231,25 @@ test('the reduction review claims no queued rest when the kept commitment is at 
 	await act(() => hook.state().setCommitmentAmount(formatEther(position.commitment - unit)))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).toContain('The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.')
-	expect(requests[0]?.reviewDescription).not.toContain('The rest waits in queue.')
+	expect(requests[0]?.reviewDescription).not.toContain('The rest waits in queue')
 })
-test.each([
-	// The REP covers 7.142857 WETH, and a queued reduction must be at least the minimum.
-	{ name: 'names the largest commitment that removes it all', minimum: unit, remaining: '6.5', advice: 'To remove it all at once, choose 6.1428 WETH or less. That needs enough free capacity.' },
-	{ name: 'keeps a whole minimum below the covered amount', minimum: (5n * unit) / 2n, remaining: '5', commitment: 12n * unit, advice: 'To remove it all at once, choose 4.6428 WETH or less. That needs enough free capacity.' },
-	{ name: 'suggests nothing when the minimum leaves no smaller commitment', minimum: 4n * unit, remaining: '5', commitment: 12n * unit, advice: undefined },
-	// The exact suggestion, 3.571437, is allowed, but the displayed 3.5714 is below the minimum of 3.57142.
-	{ name: 'suggests nothing when the displayed amount is below the minimum', minimum: (357_142n * unit) / 100_000n, remaining: '5', commitment: 12n * unit, advice: undefined },
-])('a reduction just below the covered amount warns that uncovered commitment can wait and $name', async ({ minimum, remaining, commitment, advice }) => {
-	const snapshot = underwaterSnapshot()
-	const { hook, requests } = await setup({
-		...snapshot,
-		economics: { ...snapshot.economics, minimumCommitmentRawCollateral: minimum },
-		positions: snapshot.positions.map(position => ({ ...position, commitment: commitment ?? position.commitment })),
-	})
-	await act(() => hook.state().setCommitmentAmount(remaining))
-	await act(() => hook.state().reduceCommitment(1n))
-	const review = requests[0]?.reviewDescription
-	expect(review).toContain('Your REP covers only 7.1428 WETH at the current price. Your new commitment is just below that, so some or all of the uncovered part may wait in queue.')
-	if (advice === undefined) expect(review).not.toContain('To remove it all at once')
-	else expect(review).toContain(advice)
-	expect(review).not.toContain('The rest waits in queue.')
-})
-test('repeating a queued reduction just below the covered amount warns without suggesting a different commitment', async () => {
-	const snapshot = underwaterSnapshot()
-	const { hook, requests } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: (13n * unit) / 2n })) })
-	await act(() => hook.state().setCommitmentAmount('6.5'))
-	await act(() => hook.state().reduceCommitment(1n))
-	expect(requests[0]?.reviewDescription).toContain('some or all of the uncovered part may wait in queue.')
-	expect(requests[0]?.reviewDescription).not.toContain('To remove it all at once')
-})
-test('the reduction review omits the immediate removal at a stale price', async () => {
+test('the reduction review states the immediate removal even at a stale price', async () => {
 	const { hook, requests } = await setup({ ...underwaterSnapshot(), priceValid: false })
+	await act(() => hook.state().setCommitmentAmount('0'))
+	await act(() => hook.state().reduceCommitment(1n))
+	expect(requests[0]?.reviewDescription).toContain('can be cut at once')
+})
+test('the reduction review promises no immediate removal during a shortage', async () => {
+	const { hook, requests } = await setup({ ...underwaterSnapshot(), healthyCommitmentRawCollateral: 10n * unit - 1n })
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
 })
-test('target sizing rounds a small reduction up to a meaningful reduction unit', async () => {
+test('target sizing suggests the exact commitment for a small reduction', async () => {
 	const { hook } = await setup()
 	await act(() => hook.state().setHealthPercent('150'))
 	await act(() => hook.state().useTargetCapacity())
-	expect(hook.state().commitmentAmount).toBe('9')
+	expect(hook.state().commitmentAmount).toBe('9.523809523809523809')
 	expect(hook.state().positionReasons(1n).reduceCommitment).toBeUndefined()
 })
 test('idle REP sizes a commitment but cannot satisfy a live health raise', async () => {
@@ -337,7 +311,7 @@ test('custom admission blocks new underwriting while keeping existing owners exi
 	expect(hook.state().withdrawReason).toBeUndefined()
 	expect(hook.state().claimReason).toBeUndefined()
 })
-test('single owner position retains its reduction batch and account changes clear drafts', async () => {
+test('single owner position retains its queued reduction and account changes clear drafts', async () => {
 	const { hook, requests } = await setup()
 	await act(() => hook.state().setCommitmentAmount('0'))
 	expect(hook.state().positionReasons(1n).reduceCommitment).toBeUndefined()
@@ -379,9 +353,9 @@ test('reduction service stays disabled while the owner request lacks capacity', 
 		demandRawCollateral: base.healthyCommitmentRawCollateral,
 		positions: base.positions.map(position => ({
 			...position,
-			batch: 1n,
+			queued: true,
 			targetCommitment: 5n * unit,
-			reductionPreview: { status: 'insufficient-spare' as const, effectiveCurrentBatch: 1n, healthyCommitment: base.healthyCommitmentRawCollateral, spareCommitment: 0n, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'insufficient-spare' as const, healthyCommitment: base.healthyCommitmentRawCollateral, spareCommitment: 0n, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const { hook, requests } = await setup(snapshot)
@@ -399,8 +373,8 @@ test('reduction service without an owner request cannot process other owners', a
 
 test('a reduction reviewed as ready is stopped if its capacity disappears before submission', async () => {
 	const base = capitalSnapshot()
-	const preview = { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n }
-	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit, reductionPreview: preview })) }
+	const preview = { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n }
+	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit, reductionPreview: preview })) }
 	const { hook, requests, transport } = await setup(snapshot)
 	await act(() => hook.state().serve())
 	const request = requests[0]
@@ -486,7 +460,7 @@ test.each(['0', '5'])('the liquidation reduction review explains REP release for
 	const description = requests[0]?.reviewDescription
 	if (target === '0') {
 		expect(description).toContain('when your full exit completes')
-		expect(description).toContain('backs less than the pool minimum')
+		expect(description).toContain('You can exit during liquidation.')
 		expect(description).toContain('earlier exits')
 	} else {
 		expect(description).toContain('REP stays pledged')
@@ -594,7 +568,7 @@ test('a position that enters liquidation during review blocks an already planned
 
 test('re-submits the saved pending target while keeping other reduction values locked', async () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	const { hook, requests } = await setup(pending)
 	expect(hook.state().positionReasons(1n, 5n * unit).reduceCommitment).toBeUndefined()
 	expect(hook.state().positionReasons(1n, 4n * unit).reduceCommitment).toBe('A commitment reduction is already in queue.')
@@ -612,9 +586,9 @@ test('#1677 another connected signer can serve a selected owners ready reduction
 		...base,
 		positions: base.positions.map(position => ({
 			...position,
-			batch: 1n,
+			queued: true,
 			targetCommitment: 5n * unit,
-			reductionPreview: { status: 'ready' as const, effectiveCurrentBatch: 1n, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const { hook, requests } = await setup(snapshot)

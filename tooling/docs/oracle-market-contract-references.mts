@@ -100,7 +100,7 @@ export const oracleMarketContractReferences: ContractReference[] = [
 				call: '`recoverReport(reportId)`',
 				caller: 'Anyone',
 				effect: 'Accepts or rejects a settled report using stored OpenOracle amounts and timestamps. Completing it pays the caller from the bounty and refunds the rest to the sponsor. Funding withdrawal remains separate.',
-				preconditions: 'Known unprocessed report with nonzero settlement timestamp. Accepting its price or attempting operations at an earlier fresh price requires base fee at or below its cap; other invalid reports can retire above the cap.',
+				preconditions: 'Known unprocessed report with nonzero settlement timestamp. Accepting its price requires base fee at or below its cap; an invalid report can retire above the cap.',
 				signals: '`PendingReportRecovered`, `SettlementBountyPaid` and report outcome events',
 				declarations: [{ name: 'recoverReport' }],
 			},

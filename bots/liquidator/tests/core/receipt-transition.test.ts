@@ -78,29 +78,14 @@ test('a settlement that lost its race expires without using the takeover revert 
 	await expect(resolve(0n, 100n)).rejects.not.toBeInstanceOf(FinalizedTakeoverExpired)
 })
 
-test.each(['takeOverWithBounds', 'takeOverBatch'] as const)('%s requires a real queue change before treating a revert as expired', async action => {
-	const { intent, receipt } = await securityPoolReceiptIntent(action)
+test.each([0n, 1n])('a takeover expires only when its named liquidation start is no longer valid (epoch at receipt %s)', async epoch => {
+	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const target = action === 'takeOverBatch' ? 2n : 1n
-	const explain = async (before: bigint, after: bigint) => {
-		const fixture = securityPoolClient({
-			acceptedPriceEpoch: 2n,
-			liquidationStarted: 5n,
-			accountOf: ([id]: readonly unknown[], blockNumber: bigint) => {
-				const targetBatch = blockNumber === intent.submissionBlock ? before : after
-				const batch = id === target ? targetBatch : 0n
-				return { owner: getAddress('0x0000000000000000000000000000000000000077'), batch, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: batch === 0n ? 0n : 99n }
-			},
-		})
-		receipt.blockHash = fixture.observation.snapshot.blockHash
-		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)
-	}
-	// The signed batch is zero because the planned cut satisfies the queued reduction.
-	// A revert rolls back that cut, so an unchanged queue is still visible.
-	expect(await explain(3n, 3n)).toBeUndefined()
-	expect(await explain(0n, 3n)).toBe('Target reduction batch changed')
-	expect(await explain(3n, 0n)).toBeUndefined()
+	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 5n, repairSource: { epoch } })
+	receipt.blockHash = fixture.observation.snapshot.blockHash
+	const reason = await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1)
+	expect(reason).toBe(epoch === 0n ? 'Target liquidation start changed' : undefined)
 })
 
 test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as const)('%s expires when another provider restores pool backing after signing', async action => {
@@ -117,14 +102,14 @@ test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as
 	expect(await explain(100n, 100n)).toBeUndefined()
 })
 
-test('a queued auction position at receipt alone cannot establish a batch change', async () => {
+test('a queued auction position at receipt alone cannot establish a queue change', async () => {
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
 	const fixture = securityPoolClient({
 		acceptedPriceEpoch: 2n,
 		repairAuctionPositions: [{ bidder, principal: 5n, commitment: 5n, liquidationStarted: 5n, claimed: true, earnedRawCollateral: 0n }],
 		ownerAccount: { positionId: 7n },
-		accountOf: { owner: bidder, batch: 3n, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 99n },
+		accountOf: { owner: bidder, queued: true, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 99n },
 		liquidationStarted: 5n,
 	})
 	receipt.status = 'reverted'
@@ -171,7 +156,7 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
 	const claimedBid = (principal: bigint) => [{ bidder, principal, commitment: principal, liquidationStarted: 0, claimed: true, earnedRawCollateral: 0n }]
 	// The bidder's own position closed, so reading it would wrongly report the target as no longer live.
-	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, batch: 0n, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n } }
+	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, queued: false, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, feesRawCollateral: 0n, targetCommitment: 0n } }
 	const explain = async (principal: bigint) => {
 		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
 		receipt.blockHash = fixture.observation.snapshot.blockHash

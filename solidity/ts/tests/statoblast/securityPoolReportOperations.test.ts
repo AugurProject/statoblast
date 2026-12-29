@@ -1,4 +1,5 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeDeployData, encodeFunctionData, parseAbi, keccak256, hexToBytes, toHex, type Hash, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -170,7 +171,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const index = { abi: indexArtifact.abi, address: await owner.readContract({ ...capital(), functionName: 'commitmentIndex' }) }
 		const positionOf = async (client: typeof owner) => (await owner.readContract({ ...capital(), functionName: 'ownerAccount', args: [client.account.address] })).positionId
 		const expectQueued = async () => {
-			for (const attacker of attackers) expect((await owner.readContract({ ...index, functionName: 'accountOf', args: [await positionOf(attacker)] })).batch).not.toBe(0n)
+			for (const attacker of attackers) expect((await owner.readContract({ ...index, functionName: 'accountOf', args: [await positionOf(attacker)] })).queued).toBe(true)
 		}
 		const queueReductions = async () => {
 			await fixture.authorize(0n, attackers[0])
@@ -184,7 +185,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
 		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
-		expect(await owner.readContract({ ...index, functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
+		expect(await owner.readContract({ ...capital(), functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
 	test.each([false, true])('#1248 recovery retries fresh callbacks and retires stale ones (stale: %s)', async stale => {
@@ -240,12 +241,13 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		const third = createWriteClient(fixture.base.mockWindow, TEST_ADDRESSES[2])
 		const targets = await Promise.all([fixture.owner(), third].map(client => client.readContract({ ...capital(), functionName: 'ownerAccount', args: [client.account.address] })))
 		// Two calls with their per-call overhead fill the feed's operation allowance exactly: 2 x (2,900,000 + 100,000) = 6,000,000.
+		const epochs = await Promise.all(targets.map(account => liquidationEpochOf(third, fixture.underwriterLedger, account.positionId)))
 		const operations = targets.map((account, index) => ({
 			gasLimit: 2_900_000n,
 			data: encodeFunctionData({
 				abi: capitalArtifact.abi,
 				functionName: 'takeOverWithBounds',
-				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, expectedSourceBatch: 0n }],
+				args: [account.positionId, 100n * unit, 0n, index === 0 ? 3000n * unit : 0n, { maximumOwnerPrincipal: 5000n * unit, maximumOwnerCommitment: 200n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 0n, liquidationEpoch: epochs[index] ?? 0n }],
 			}),
 		}))
 		return { context, third, operations }

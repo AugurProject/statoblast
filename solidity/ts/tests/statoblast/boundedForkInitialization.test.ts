@@ -156,7 +156,6 @@ describe('Statoblast: bounded fork initialization', () => {
 		// Purchase fees vest in schedule 0 over the purchase-fee period and resolution fees in schedule 1 over the resolution-fee period.
 		expect(await owner().readContract({ ...streams, functionName: 'rewardDuration', args: [0] })).toBe(streamArgs[0])
 		expect(await owner().readContract({ ...streams, functionName: 'rewardDuration', args: [1] })).toBe(streamArgs[1])
-		expect(await owner().readContract({ ...index, functionName: 'nextBatch' })).toBe(2n)
 		for (const [address, implementation, bindings] of [
 			[index.address, indexImplementation, addressCloneBindings(childLedger)],
 			[streams.address, streamsImplementation, feeStreamsCloneBindings({ underwriterLedger: childLedger, purchaseFeePeriod: streamArgs[0], resolutionFeePeriod: streamArgs[1] })],

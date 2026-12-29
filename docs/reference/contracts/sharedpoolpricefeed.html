@@ -65,7 +65,7 @@
 						<tr>
 							<td><code>recoverReport(reportId)</code></td>
 							<td>Anyone</td>
-							<td>Known unprocessed report with nonzero settlement timestamp. Accepting its price or attempting operations at an earlier fresh price requires base fee at or below its cap; other invalid reports can retire above the cap.</td>
+							<td>Known unprocessed report with nonzero settlement timestamp. Accepting its price requires base fee at or below its cap; an invalid report can retire above the cap.</td>
 							<td>Accepts or rejects a settled report using stored OpenOracle amounts and timestamps. Completing it pays the caller from the bounty and refunds the rest to the sponsor. Funding withdrawal remains separate.</td>
 							<td><code>PendingReportRecovered</code>, <code>SettlementBountyPaid</code> and report outcome events</td>
 						</tr>
