@@ -9,6 +9,7 @@ import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitme
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
+import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
 import { SecurityPoolUnderwriterOperationsDelegate } from './SecurityPoolUnderwriterOperationsDelegate.sol';
 
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';
@@ -538,7 +539,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function recordActivationPrice() external onlyForkAuthority {
 		if (!isPriceValid()) return;
 		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
-		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, address(0), 0);
+		commitmentIndex.recordObservation(acceptedPrice, SharedPoolPriceFeed(ISecurityPool(securityPool()).priceFeed(universeId())).targetPriceErrorForDispute(), demandRawCollateral, address(0), 0);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

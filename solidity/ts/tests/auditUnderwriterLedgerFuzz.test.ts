@@ -39,6 +39,7 @@ import {
 	bufferedPrice,
 	ceilDiv,
 	checkpoint,
+	droppedReports,
 	collateral,
 	quoteRemoval,
 	eligible,
@@ -995,7 +996,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 		const first = startOf(m, p)
 		check(`LIQUIDATION[${p.id}].start`, a.starts[Number(p.id) - 1], BigInt(first))
 		check(`LIQUIDATION[${p.id}].share`, a.shares[Number(p.id) - 1], first === 0 ? 0n : allowance(m, p))
-		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], m.observations[first - 1]?.liq ?? 0n)
+		check(`LIQUIDATION[${p.id}].trigger`, a.triggers[Number(p.id) - 1], first === 0 ? 0n : m.observations[Math.max(first, droppedReports(m) + 1) - 1]?.liq)
 		check(`LIQUIDATION[${p.id}].repairPrice`, a.repairPrices[Number(p.id) - 1], first === 0 ? 0n : m.cons)
 		check(`LIQUIDATION[${p.id}].rewardPaid`, a.rewardPaid[Number(p.id) - 1], first === 0 ? 0n : paidOn(m, p, first))
 		if (!within(account.feesRawCollateral, p.feesRawCollateral, p.dust)) issues.push(`FEES.position[${p.id}].eth: actual ${account.feesRawCollateral} model ${p.feesRawCollateral / SCALE} dust ${p.dust}`)
