@@ -55,8 +55,8 @@ describe('Audit regression: escalation start configuration liveness', () => {
 
 		// Change only the external genesis token's theoretical supply: token balances, canonical factory wiring,
 		// vault accounting, and the real complete-set liabilities remain untouched.
-		const trackedSupplyForOneRepThreshold = 2n * reportBond * DEFAULT_PROTOCOL_CONFIG.forkThresholdDivisor
-		await overrideGenesisTheoreticalSupply(mockWindow, client, getRepTokenAddress(genesisUniverse), trackedSupplyForOneRepThreshold)
+		const supplyAtBondThreshold = 2n * reportBond * DEFAULT_PROTOCOL_CONFIG.forkThresholdDivisor
+		await overrideGenesisTheoreticalSupply(mockWindow, client, getRepTokenAddress(genesisUniverse), supplyAtBondThreshold)
 		assert.strictEqual(
 			await client.readContract({
 				abi: Zoltar_Zoltar.abi,
@@ -64,14 +64,11 @@ describe('Audit regression: escalation start configuration liveness', () => {
 				functionName: 'getUniverseTheoreticalSupplyAttoRep',
 				args: [genesisUniverse],
 			}),
-			trackedSupplyForOneRepThreshold,
-			'the liveness PoC must isolate a 40 REP tracked-supply boundary',
+			supplyAtBondThreshold,
+			'the liveness PoC must isolate the tracked-supply boundary for the frozen bond',
 		)
-		assert.strictEqual(await readNonDecisionThreshold(), reportBond, 'the live non-decision threshold must equal the 1 REP start bond')
-		// A newly deployed pool must use the same reduced live supply for its bond,
-		// so the tracked threshold remains safely above that pool's start bond.
-		const fresh = await securityPool.deploySecurityPool()
-		await securityPool.register(fixture.questionId, fresh)
+		assert.strictEqual(await readNonDecisionThreshold(), reportBond, 'the live non-decision threshold must equal the frozen start bond')
+		await assert.rejects(securityPool.deploySecurityPool(), /REP supply below minimum/)
 
 		await mockWindow.setTime(questionData.endTime + 1n)
 		await securityPool.refreshPrice()

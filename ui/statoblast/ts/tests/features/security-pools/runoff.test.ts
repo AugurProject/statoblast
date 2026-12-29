@@ -4,13 +4,13 @@ import { capitalSnapshot, unit } from './capitalFixture.js'
 test('collateral follows the owner health target and each contract rounding step', () => {
 	const snapshot = capitalSnapshot()
 	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit)).toBe(25_200_000_000_000_000_000n)
-	expect(requiredSecurityPoolCollateral({ ...snapshot, ownerConservativePrice: 1n }, 1n)).toBe(3n)
+	expect(requiredSecurityPoolCollateral({ ...snapshot, conservativePrice: 1n }, 1n)).toBe(3n)
 	expect(requiredSecurityPoolCollateral({ ...snapshot, ownerAccount: { ...snapshot.ownerAccount, targetHealthFactorBps: 0n } }, 10n * unit)).toBe(21n * unit)
 })
 test('target capacity reverses every rounding step and never quotes one extra unit of commitment', () => {
 	for (const principal of [0n, 1n, 2n, 3n, 17n, 30n * unit]) {
 		for (const price of [1n, 7n, unit, 2n * unit + 1n]) {
-			const snapshot = capitalSnapshot({ ownerPrincipalAttoRep: principal, ownerConservativePrice: price })
+			const snapshot = capitalSnapshot({ ownerPrincipalAttoRep: principal, conservativePrice: price })
 			const capacity = maximumSecurityPoolCommitment(snapshot, 12_000n)
 			expect(capacity).toBeDefined()
 			if (capacity === undefined) throw new Error('Missing capacity')
@@ -18,16 +18,16 @@ test('target capacity reverses every rounding step and never quotes one extra un
 			expect(requiredSecurityPoolCollateral(snapshot, capacity + 1n)).toBeGreaterThan(principal)
 		}
 	}
-	expect(maximumSecurityPoolCommitment(capitalSnapshot({ ownerConservativePrice: 0n }), 12_000n)).toBeUndefined()
+	expect(maximumSecurityPoolCommitment(capitalSnapshot({ conservativePrice: 0n }), 12_000n)).toBeUndefined()
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 9_999n)).toBeUndefined()
 	expect(maximumSecurityPoolCommitment(capitalSnapshot(), 1n << 256n)).toBeUndefined()
 })
-test('partial reduction keeps a meaningful residual and requires one complete reduction unit', () => {
+test('partial reduction keeps at least the minimum and may be of any size', () => {
 	const snapshot = capitalSnapshot()
 	expect(capitalReductionReason(snapshot, 1n, 8n * unit)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, 0n)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, unit - 1n)).toContain('minimum')
-	expect(capitalReductionReason(snapshot, 1n, 10n * unit - 1n)).toContain('minimum')
+	expect(capitalReductionReason(snapshot, 1n, 10n * unit - 1n)).toBeUndefined()
 	expect(capitalReductionReason(snapshot, 1n, 10n * unit)).toContain('smaller')
 })
 test('authorizations cannot cut obligations, bypass personal collateral or consume unfunded commitments', () => {
@@ -41,15 +41,12 @@ test('authorizations cannot cut obligations, bypass personal collateral or consu
 test('all owner principal backs authorization and a pending reduction locks the commitment', () => {
 	const snapshot = capitalSnapshot({ withdrawableAttoRep: 0n })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toBeUndefined()
-	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 2n })) }, 10n * unit)).toContain('locked until its reduction clears')
+	expect(capitalAuthorizationReason({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true })) }, 10n * unit)).toContain('locked until its reduction clears')
 })
 
-test('a funded report permits growth only with its conservative collateral price', () => {
+test('growth beyond the accepted report needs a new price report', () => {
 	const snapshot = capitalSnapshot({ oracleExposureLimitRawCollateral: 1n, ownerPrincipalAttoRep: 40n * unit })
 	expect(capitalAuthorizationReason(snapshot, 10n * unit)).toContain('Fund a REP price report')
-	expect(capitalAuthorizationReason(snapshot, 10n * unit, 3n * unit)).toBeUndefined()
-	expect(capitalAuthorizationReason({ ...snapshot, ownerPrincipalAttoRep: 30n * unit }, 10n * unit, 3n * unit)).toContain('Collateral')
-	expect(requiredSecurityPoolCollateral(snapshot, 10n * unit, 3n * unit)).toBe(37_800_000_000_000_000_000n)
 })
 test('unfunded authorization cannot ignore demand above nominal commitment', () => {
 	const snapshot = capitalSnapshot({ demandRawCollateral: 101n * unit })
@@ -62,9 +59,9 @@ test('collateral-backed authorization needs no separate ETH execution budget', (
 	expect(capitalAuthorizationReason(snapshot, 11n * unit)).toBeUndefined()
 })
 
-test('a pending reduction can repeat only its saved target for an in-place removal of unbacked commitment', () => {
+test('a pending reduction can repeat only its saved target', () => {
 	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 5n * unit })) }
+	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
 	expect(capitalReductionReason(pending, 1n, 5n * unit)).toBeUndefined()
 	expect(capitalReductionReason(pending, 1n, 4n * unit)).toBe('A commitment reduction is already in queue.')
 })

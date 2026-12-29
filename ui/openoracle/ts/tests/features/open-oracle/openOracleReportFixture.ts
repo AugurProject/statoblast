@@ -1,0 +1,47 @@
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import type { OpenOracleReportDetails } from '@zoltar/ui-statoblast-shared/types/contracts.js'
+
+export function createOpenOracleReportDetails(overrides: Partial<OpenOracleReportDetails> = {}): OpenOracleReportDetails {
+	return {
+		callbackContract: zeroAddress,
+		callbackGasLimit: 0,
+		trustedSettlementCallback: false,
+		currentBlockNumber: 0n,
+		currentAmount1: 0n,
+		currentAmount2: 0n,
+		currentReporter: zeroAddress,
+		currentTime: 0n,
+		disputeDelay: 3600n,
+		disputeOccurred: false,
+		escalationHalt: 5n * 10n ** 17n,
+		exactToken1Report: 10n ** 18n,
+
+		feePercentage: 1000000000000000n,
+		initialReporter: zeroAddress,
+		isDistributed: false,
+		lastReportOppoTime: 0n,
+		multiplier: 2n * 10n ** 18n,
+		numReports: 0n,
+		openOracleAddress: '0x1000000000000000000000000000000000000000',
+		price: 0n,
+		protocolFee: 0n,
+		protocolFeeRecipient: zeroAddress,
+		reportId: 7n,
+		reportTimestamp: 0n,
+		settlementTime: 86400n,
+		settlementTimestamp: 0n,
+		settlerRewardAttoEth: 10n ** 15n,
+		stateHash: '0x1234000000000000000000000000000000000000000000000000000000000000',
+		timeType: true,
+		token1: '0x2000000000000000000000000000000000000000',
+		token1Decimals: 18,
+		token1Symbol: 'REPv2',
+		token2: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+		token2Decimals: 18,
+		token2Symbol: 'WETH',
+		trackDisputes: false,
+		feesOnlyAtHalt: false,
+		flexibleEscalation: false,
+		...overrides,
+	}
+}

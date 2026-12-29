@@ -1,3 +1,4 @@
+import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 import { join } from 'node:path'
 import { toHex } from '@zoltar/core-shared/evm/ethereum'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
@@ -5,7 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact,
 } from '../../types/contractArtifact'
 import { DAY } from '../../testSupport/simulator/utils/constants'
@@ -59,7 +60,8 @@ describe('collateral repair auction REP precision', () => {
 		const rounded = await context.owner.readContract({ ...auction, functionName: 'minimumCollateralAttoRepPerLot' })
 		const price = await context.owner.readContract({ ...auction, functionName: 'openingConservativePrice' })
 		const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
-		const required = await context.owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'requiredRep', args: [lot, price, multiplier, 10_000n] })
+		const { harness: math } = await deployCommitmentIndexHarness(context.owner)
+		const required = await context.owner.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [lot, price, multiplier, 10_000n] })
 		expect(lots * lot).toBe(shortfall)
 		expect(lots === 1n || (rounded - required) * 100n < required).toBe(true)
 	})

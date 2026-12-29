@@ -1,7 +1,7 @@
 import { capitalPoolStateFixture, capitalOwnerStateFixture } from '../../../../tooling/testing/capitalLensFixture.js'
 import { addressCloneBindings, boundCloneRuntimeCode, capitalCloneBindings, feeStreamsCloneBindings, repairAuctionCloneBindings, SECURITY_POOL_BINDING_WORDS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { readFileSync } from 'node:fs'
-import { encodeAbiParameters, getAddress, createPublicClient, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, getAddress, createPublicClient, zeroAddress, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { chainFor } from '../../src/monitoring/operator-chain.ts'
 import { securityPoolObservation, securityPoolSettings, targetAddress } from './security-pool-observation.ts'
@@ -136,6 +136,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		unclaimedRepairAuctionBids: 0n,
 		unclaimedAuctionPosition: ['0x0000000000000000000000000000000000000000', 0n, 0n, 0n, 0n, 0n, 0n, 0n],
 		priceFeed: snapshot.priceFeed,
+		pendingReportId: 0n,
 		sponsorOperationReport: 0n,
 		...snapshot.economics,
 		minimumOutcomeExchangeRate: 1n,
@@ -144,7 +145,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		acceptedPrice: snapshot.acceptedPrice,
 		conservativePrice: snapshot.conservativePrice,
 		liquidationPrice: snapshot.liquidationPrice,
-		ownerConservativePrice: snapshot.ownerConservativePrice,
 		acceptedExposureLimitRawCollateral: snapshot.oracleExposureLimitRawCollateral,
 		securityMultiplierBps: snapshot.securityMultiplierBps,
 		priceValidUntil: snapshot.priceValidUntil,
@@ -162,19 +162,18 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		getForkTime: 0n,
 		getForkChoiceDeadline: 0n,
 		getForkRecapitalizationDeadline: 0n,
-		currentBatch: 0n,
-		nextBatch: 1n,
 		securityPool: snapshot.securityPool,
 		universeId: 0n,
 		getRepToken: snapshot.repToken,
 		acceptedPriceEpoch: observation.acceptedPriceEpoch,
 		lastPositionId: 1n,
 		balanceOf: observation.walletRep,
-		liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral],
+		liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral, snapshot.timestamp - 100n, 0n, zeroAddress, 0n, 1n, 1n],
 		liquidationStarted: 100n,
+		repairSource: ([, named]: readonly unknown[]) => ({ epoch: named }),
 		takeoverRewardPaidAttoRep: 0n,
 		liquidationElapsed: snapshot.timestamp - 100n,
-		accountOf: { owner: targetAddress, batch: 0n, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, releasedRep: 0n, feesRawCollateral: 0n, targetCommitment: 0n },
+		accountOf: { owner: targetAddress, queued: false, rep: 99n * 10n ** 18n, commitment: snapshot.totalCommitmentRawCollateral, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n },
 		...overrides,
 	}
 	const network = createPublicClient({
@@ -188,7 +187,7 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 	const client = new Proxy(network, {
 		get(target, property) {
 			if (property === 'multicall')
-				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean }) => {
+				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean; timestampOverride?: bigint }) => {
 					if (parameters.allowFailure || parameters.blockNumber !== snapshot.blockNumber) throw new Error('Expected pinned required multicall')
 					let checkpointed = false
 					return parameters.contracts.map(call => {
@@ -196,6 +195,10 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 						if (call.functionName === 'checkpoint') {
 							checkpointed = true
 							return undefined
+						}
+						if (parameters.timestampOverride !== undefined && values['scheduledDemand'] instanceof Map) {
+							if (call.functionName === 'getCurrentBlockTimestamp') return parameters.timestampOverride
+							if (call.functionName === 'demandRawCollateral' && checkpointed) return values['scheduledDemand'].get(parameters.timestampOverride)
 						}
 						if (call.functionName === 'feeTimestamp') {
 							const projected = values['projected:feeTimestamp']
@@ -210,7 +213,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 					if (parameters.gasPrice !== values['baseFeePerGas']) throw new Error('Recovery simulation lost the pinned BASEFEE')
 					return { result: undefined }
 				}
-			if (property === 'getLogs') return async () => values['reportLogs'] ?? []
 			if (property === 'getChainId') return async () => 1
 			if (property === 'getBlock') return async () => ({ number: snapshot.blockNumber, hash: snapshot.blockHash, timestamp: snapshot.timestamp, baseFeePerGas: values['baseFeePerGas'] ?? 0n })
 			if (property === 'getCode') return async (parameters: { address: string }) => codes.get(getAddress(parameters.address))

@@ -51,6 +51,11 @@ export function coordinatorPolicySafetyMismatch(policy: CoordinatorGamePolicy) {
 	return undefined
 }
 
+/** Shared feeds hold the settlement bounty themselves, so their reports pay only when settled through the feed. */
+export function settlesThroughFeed(report: OpenOracleStatePreimage, policies: readonly CoordinatorGamePolicy[]) {
+	return policies.some(policy => policy.reportSponsors !== undefined && sameAddress(policy.coordinator, report.helper.creator))
+}
+
 export function gamePolicyMismatch(report: OpenOracleStatePreimage, policies: readonly CoordinatorGamePolicy[], expectedOpenOracle: Address) {
 	const authenticated = (candidate: CoordinatorGamePolicy) => candidate.reportSponsors === undefined || candidate.reportSponsors[report.helper.reportId.toString()] !== undefined
 	const policy = policies.find(candidate => sameAddress(candidate.coordinator, report.helper.creator) && authenticated(candidate))

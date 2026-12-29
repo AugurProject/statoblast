@@ -4,7 +4,7 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../types/contractArtifact'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, OUTCOMES, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, OUTCOMES, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 import { settlementOf } from '../testSupport/securityPoolModules'
 import { getRepTokenAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
@@ -71,7 +71,7 @@ describe('auditE2E: fork on the escalated question conserves reporter REP and se
 		const balances = await e2e.balances(game0)
 		const totalDeposited = balances[0] + balances[1] + balances[2]
 		const minimum = [...balances].sort((left, right) => (left < right ? -1 : 1))[0] ?? 0n
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		expect([...paidIn.values()].reduce((sum, value) => sum + value, 0n)).toBe(totalDeposited)
 		const nonDecision = variant !== 'third-party-fork-while-contested'
 		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'canTriggerOwnFork' })).toBe(nonDecision)

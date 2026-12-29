@@ -129,17 +129,32 @@ describe('Escalation Game: attrition math', () => {
 		assert.strictEqual(timeFromHighCost, ESCALATION_DURATION, 'threshold maps to max time')
 	})
 
-	test('a zero-resolution logarithm maps interior costs monotonically to the terminal curve step', async () => {
+	test('only zero logs interpolate, rounding down to whole attoREP', async () => {
+		const bond = 999_999n * 10n ** 12n
+		// At this gap the scaled atanh argument first reaches one.
+		const gap = 2n * 10n ** 12n
+		for (const [delta, expected] of [
+			[1n, bond],
+			[gap - 1n, bond + gap / 4n - 1n],
+			[gap, bond],
+		] as const) {
+			const game = await deployEscalationGame(client, bond, bond + delta)
+			assert.strictEqual(await readIterativeAttritionCost(client, game, ESCALATION_DURATION / 4n), expected)
+			assert.strictEqual(await readIterativeAttritionCost(client, game, ESCALATION_DURATION), bond + delta)
+		}
+	})
+
+	test('a zero-log curve reaches each interior cost at the first linear crossing', async () => {
 		const { escalationGameAddress } = await fixture.deployEscalationGameWithProofPool()
 		const threshold = reportBond + 10n ** 12n
 		await fixture.startEscalation(escalationGameAddress, reportBond, threshold)
-		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_DURATION - 1n), reportBond, 'the rounded curve stays at its bond before the terminal step')
+		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_DURATION / 2n), reportBond + 5n * 10n ** 11n, 'support rises linearly')
 		assert.strictEqual(await readIterativeAttritionCost(client, escalationGameAddress, ESCALATION_DURATION), threshold, 'the terminal step reaches the threshold')
 		for (const [cost, expectedTime] of [
 			[0n, 0n],
 			[reportBond, 0n],
-			[reportBond + 1n, ESCALATION_DURATION],
-			[reportBond + 10n ** 11n, ESCALATION_DURATION],
+			[reportBond + 1n, 1n],
+			[reportBond + 10n ** 11n, ESCALATION_DURATION / 10n],
 			[threshold - 1n, ESCALATION_DURATION],
 			[threshold, ESCALATION_DURATION],
 			[threshold + 1n, ESCALATION_DURATION],

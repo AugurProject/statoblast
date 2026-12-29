@@ -23,12 +23,60 @@ test('the REP price workflow keeps recovery available outside older reports and 
 	const view = await renderIntoDocument(<SecurityPoolPriceReport scope='universe' target={accountPriceTarget(capitalSnapshot())} actions={actions} bidder={owner} />)
 	lifecycle.trackRendered(view)
 	const button = (name: string) => Array.from(view.container.querySelectorAll('button')).find(candidate => candidate.textContent === name)
-	await waitFor(() => expect(view.container.textContent).toContain('Report #9'))
+	await waitFor(() => expect(view.container.textContent).toContain(copy.settleReportStep(9n)))
 	expect(view.container.querySelectorAll('.statoblast-price-progress time')).toHaveLength(2)
 	expect(button(copy.recover)?.closest('details')).toBeNull()
 	expect(button(copy.recover)?.disabled).toBe(false)
 	expect(view.container.querySelectorAll('.statoblast-price-actions > li')).toHaveLength(6)
 	expect(button('Refresh report status')).toBeUndefined()
+	const text = view.container.textContent ?? ''
+	expect(text).toContain(copy.reportPendingNotice(9n))
+	expect(text.indexOf(copy.reportPendingNotice(9n))).toBeLessThan(text.indexOf(copy.wrapAmount))
+})
+
+test('a pending report does not invite preparing another once too little time remains', async () => {
+	const fixture = priceFixture()
+	fixture.values['pendingReportId'] = 9n
+	const target = branchPriceTarget(await fixture.fork())
+	if (target === undefined) throw new Error('Missing branch price target')
+	const actions: SecurityPoolPriceParameters['actions'] = { scope: unscopedTransaction, busy: undefined, ownerReason: undefined, runSecurityPoolAction: async () => undefined }
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolPriceReport scope='branch' target={{ ...target, reportingDeadline: 1n }} actions={actions} />))
+	await waitFor(() => expect(view.container.textContent).toContain(copy.reportPending(9n)))
+	expect(view.container.textContent).toContain(copy.tooLate)
+	expect(view.container.textContent).not.toContain(copy.reportPendingNotice(9n))
+})
+
+test('a refunded bounty is returnable as released ETH', async () => {
+	const fixture = priceFixture()
+	fixture.set(priceFeed, 'universeId', 0n)
+	fixture.setHoldings(1n, 1n, unit / 2n + 1n)
+	const actions: SecurityPoolPriceParameters['actions'] = { scope: unscopedTransaction, busy: undefined, ownerReason: undefined, runSecurityPoolAction: async () => undefined }
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolPriceReport scope='universe' target={accountPriceTarget(capitalSnapshot())} actions={actions} bidder={owner} />))
+	const button = (name: string) => Array.from(view.container.querySelectorAll('button')).find(candidate => candidate.textContent === name)
+	await waitFor(() => expect(button(copy.withdrawToken('ETH'))?.disabled).toBe(false))
+	expect(button(copy.withdrawToken('REP'))?.disabled).toBe(true)
+	expect(view.container.textContent).toContain('Released ETH0.50 ETH')
+})
+
+test.each([
+	{ stage: 'before eligibility', settlementTime: 300n, present: ['The payment grows from zero'], absent: ['now.', 'settle and earn'] },
+	{ stage: 'while the payment grows', settlementTime: 50n, present: ['The payment grows from zero', 'It pays', 'now.'], absent: ['settle and earn'] },
+	{ stage: 'once the whole bounty is due', settlementTime: 50n, reportTimestamp: 400n, present: ['Anyone can settle and earn'], absent: ['grows from zero', 'now.'] },
+	{ stage: 'without promising it above the base-fee ceiling', settlementTime: 50n, reportTimestamp: 400n, ceiling: 1n, present: ['The payment grows from zero', copy.waitForBaseFee], absent: ['settle and earn', 'now.'] },
+])('the settle step states the payment $stage', async ({ settlementTime, reportTimestamp, ceiling = 10n ** 18n, present, absent }) => {
+	const fixture = priceFixture()
+	fixture.set(priceFeed, 'universeId', 0n)
+	fixture.values['pendingReportId'] = 9n
+	fixture.set(priceFeed, 'reportCandidates', [owner, ceiling, unit])
+	fixture.setHead(10n, 2n)
+	fixture.game.settlementTime = settlementTime
+	if (reportTimestamp !== undefined) fixture.game.reportTimestamp = reportTimestamp
+	const actions: SecurityPoolPriceParameters['actions'] = { scope: unscopedTransaction, busy: undefined, ownerReason: undefined, runSecurityPoolAction: async () => undefined }
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolPriceReport scope='universe' target={accountPriceTarget(capitalSnapshot())} actions={actions} bidder={owner} />))
+	const detail = () => Array.from(view.container.querySelectorAll('.statoblast-price-actions > li')).find(item => item.textContent?.includes('Settle report #9'))?.textContent ?? ''
+	await waitFor(() => expect(detail()).toContain('Anyone can settle'))
+	for (const text of present) expect(detail()).toContain(text)
+	for (const text of absent) expect(detail()).not.toContain(text)
 })
 
 test('a forked pool keeps an older report ID entered before the first authenticated read', async () => {
@@ -57,7 +105,7 @@ test('branch report keeps preparation, wrap, editable approvals and recovery con
 	const labels = () => Array.from(view.container.querySelectorAll('button')).map(button => button.textContent ?? '')
 	const initial = labels()
 	const originalButtons = Array.from(view.container.querySelectorAll('button'))
-	for (const name of ['Prepare price feed', 'Approve Collateral', 'Approve REP', 'Report branch price', 'Settle price report', 'Recover settled report', 'Return released Collateral', 'Return released REP']) expect(initial.some(label => label.includes(name))).toBe(true)
+	for (const name of ['Prepare price feed', 'Approve Collateral', 'Approve REP', 'Report branch price', 'Settle price report', 'Recover settled report', 'Return released Collateral', 'Return released REP', 'Return released ETH']) expect(initial.some(label => label.includes(name))).toBe(true)
 	expect(Array.from(view.container.querySelectorAll('button')).filter(button => !button.disabled)).toHaveLength(0)
 	await act(() => render(<SecurityPoolPriceReport scope='branch' target={branchPriceTarget(fork)} actions={actions} />, view.container))
 	await waitFor(() => expect(view.container.textContent).toContain('already prepared'))

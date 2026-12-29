@@ -22,12 +22,12 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
-		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, false, 0n, 0n] })])
+		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, 0n] })])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'beginForkImport' }),
-			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, batch: 0n, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }),
+			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [sender.account.address, { rep: 2n * E, commitment: E, queued: false, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'exportChoice', args: [sender.account.address] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'finishForkImport', args: [0n] }),
 			encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'recordActivationPrice' }),
@@ -62,8 +62,9 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		await writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [0n] }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setDemandForPurchase', args: [100n * E] }))
 		await writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'tryExecuteReduction', args: [released] }))
-		expect(await fixture.position(released)).toMatchObject({ commitment: 0n, releasedRep: 315n * E })
-		expect(await sender.readContract({ ...fixture.capital, functionName: 'pendingCreditAttoRep' })).toBe(315n * E)
+		expect(await fixture.position(released)).toMatchObject({ commitment: 0n, rep: 0n })
+		// A completed exit credits its owner at once, without a claim.
+		expect((await fixture.owner(2)).freeAttoRep).toBe(315n * E)
 		await writeContractAndWait(sender, async () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [(await sender.getBlock()).timestamp] }))
 		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'releaseForkBacking' }))
 		expect(await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] })).toBe(210n * E)
@@ -71,7 +72,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		for (const owner of [0, 1, 2]) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(owner).account.address] }))
 		expect((await fixture.owner(1)).freeAttoRep).toBe(105n * E)
 		expect((await fixture.owner(2)).freeAttoRep).toBe(315n * E)
-		expect(await sender.readContract({ ...fixture.capital, functionName: 'pendingCreditAttoRep' })).toBe(0n)
 		for (const [owner, amount] of [
 			[1, 105n * E],
 			[2, 315n * E],
@@ -123,7 +123,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			const check = async () => {
 				let feesEth = 0n
 				let healthy = 0n
-				let active = 0n
+				let requested = 0n
 				let totalK = 0n
 				for (let i = 0; i < expected.length; i++) {
 					const entry = expected[i]
@@ -134,20 +134,21 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					expect(collateral[0]).toBe(entry.principal)
 					expect(collateral[1]).toBe(entry.commitment)
 					expect(position.targetCommitment).toBe(entry.remaining)
-					if (entry.commitment !== 0n) expect(position.batch !== 0n).toBe(entry.queued)
+					if (entry.commitment !== 0n) expect(position.queued).toBe(entry.queued)
 					feesEth += owner.feesRawCollateral + position.feesRawCollateral
 					totalK += entry.commitment
-					if (entry.commitment !== 0n && (((entry.principal * 10_000n) / 10_500n) * E) / entry.commitment >= price) {
-						healthy += entry.commitment
-						active += entry.queued ? entry.remaining : entry.commitment
-					}
+					// Only Alice can be underbacked in this trace, so there is no aggregate rounding loss.
+					const supported = (((entry.principal * 10_000n) / 10_500n) * E) / price
+					const backed = supported < entry.commitment ? supported : entry.commitment
+					healthy += backed
+					if (entry.queued) requested += entry.commitment - entry.remaining
 				}
 				// Schedule 0 holds the purchase fees this ledger custodies.
 				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
 				const custodyRep = (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })) + (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] }))
 				expect((await sender.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(totalK)
 				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitment', args: [price] })).toBe(healthy)
-				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(active)
+				expect(await sender.readContract({ ...fixture.commitments, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(healthy > requested ? healthy - requested : 0n)
 				// REP custody is principal only, and no path burns REP.
 				expect(custodyRep).toBe(principal)
 				expect(await sender.readContract({ ...fixture.token, functionName: 'totalSupply' })).toBe(initialSupply)
@@ -200,6 +201,10 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					alice.commitment = 100n * U
 				},
 			)
+			// A fresh lower report after two buckets retires the adverse quote.
+			await ethereum.advanceTime(14_400n)
+			price = (3n * E) / 5n
+			await action('renew before selling full capacity', () => fixture.price(price))
 			await action('demand 300', () => demand(300n * U))
 			await action(
 				'fund ETH fees',
@@ -233,9 +238,9 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			)
 			await action('repeating her request cannot remove unbacked commitment without nominal headroom', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [60n * U] })))
 			await action('raise healthy owner target', () => writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [12_000n] })))
-			await ethereum.advanceTime(3601n)
+			await ethereum.advanceTime(7201n)
 			await action(
-				'takeover transfers queued reduction and inherited residual intent',
+				'takeover fulfils the queued reduction and leaves the receiver without one',
 				async () => writeContractAndWait(fixture.client(2), async () => fixture.client(2).sendTransaction(await takeoverRequest(fixture.client(2), fixture.capital.address, aliceId, 50n * U, 0n, 500n * U))),
 				() => {
 					alice.principal = 63n * U
@@ -244,8 +249,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					alice.queued = false
 					keeper.principal = 563n * U
 					keeper.commitment = 50n * U
-					keeper.remaining = 10n * U
-					keeper.queued = true
 				},
 			)
 			await action(
@@ -256,14 +259,11 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				},
 			)
 			await action('demand release leaves requests for their owners', () => demand(150n * U))
-			const keeperId = (await fixture.owner(2)).positionId
 			await action(
-				'later keeper claims only its own reduction while reserving bob’s earlier full exit',
-				() => writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'tryExecuteReduction', args: [keeperId] })),
+				'later keeper completes only its own reduction while reserving bob’s earlier full exit',
+				() => writeContractAndWait(fixture.client(2), () => fixture.client(2).writeContract({ ...fixture.capital, functionName: 'setCommitment', args: [10n * U] })),
 				() => {
 					keeper.commitment = 10n * U
-					keeper.remaining = 0n
-					keeper.queued = false
 				},
 			)
 			await action(
@@ -282,22 +282,19 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			await action('freeze parent', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [forkTime] })))
 			const child = await fixture.deploy()
 			const childHarness = { abi: harnessArtifact.abi, address: child.address }
-			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [E, Number(forkTime + 1_000_000n)] }))
+			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setPrice', args: [(price * 4n) / 5n, Number(forkTime + 1_000_000n)] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'beginImport' }))
-			const current = await sender.readContract({ ...fixture.commitments, functionName: 'currentBatch' })
 			for (let i = 0; i < expected.length; i++) {
 				const owner = await fixture.owner(i)
 				const position = await fixture.position(owner.positionId)
 				const reductionOrder = await sender.readContract({ ...fixture.commitments, functionName: 'reductionOrder', args: [owner.positionId] })
-				let importedBatch = 0n
-				if (position.batch !== 0n) importedBatch = position.batch === current ? 1n : 2n
 				await action(`export choice owner ${i}`, () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(i).account.address] })))
 				await expect(writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(i).account.address] }))).rejects.toThrow('Fork choice unavailable')
 				await writeContractAndWait(sender, () =>
 					sender.writeContract({
 						...childHarness,
 						functionName: 'importChoice',
-						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, batch: importedBatch, targetCommitment: position.targetCommitment, reductionOrder }, owner.targetHealthFactorBps || 10_000n],
+						args: [fixture.client(i).account.address, { rep: position.rep, commitment: position.commitment, targetCommitment: position.targetCommitment, reductionOrder: position.queued ? reductionOrder : 0n }, owner.targetHealthFactorBps || 10_000n],
 					}),
 				)
 			}
@@ -312,11 +309,11 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 			}
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setDemandForPurchase', args: [160n * U] }))
 			await writeContractAndWait(fixture.client(1), () => fixture.client(1).writeContract({ abi: capitalArtifact.abi, address: child.ledger, functionName: 'tryExecuteReduction', args: [2n] }))
-			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [2n] })).toMatchObject({ commitment: 0n, releasedRep: 420n * U })
-			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [4n] })).toMatchObject({ commitment: 100n * U, targetCommitment: 50n * U, batch: 1n })
+			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [2n] })).toMatchObject({ commitment: 0n, rep: 0n })
+			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [4n] })).toMatchObject({ commitment: 100n * U, targetCommitment: 50n * U, queued: true })
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'setDemandForPurchase', args: [110n * U] }))
 			await writeContractAndWait(fixture.client(3), () => fixture.client(3).writeContract({ abi: capitalArtifact.abi, address: child.ledger, functionName: 'tryExecuteReduction', args: [4n] }))
-			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [4n] })).toMatchObject({ commitment: 50n * U, rep: 315n * U, targetCommitment: 0n, batch: 0n })
+			expect(await sender.readContract({ abi: indexArtifact.abi, address: child.index, functionName: 'accountOf', args: [4n] })).toMatchObject({ commitment: 50n * U, rep: 315n * U, targetCommitment: 0n, queued: false })
 			expect(await sender.readContract({ abi: tokenArtifact.abi, address: child.token, functionName: 'balanceOf', args: [child.ledger] })).toBe(principal)
 			await writeContractAndWait(fixture.client(1), () => fixture.client(1).writeContract({ abi: capitalArtifact.abi, address: child.ledger, functionName: 'withdrawPrincipal', args: [420n * U, fixture.client(1).account.address] }))
 			expect(await sender.readContract({ abi: tokenArtifact.abi, address: child.token, functionName: 'balanceOf', args: [fixture.client(1).account.address] })).toBe(420n * U)

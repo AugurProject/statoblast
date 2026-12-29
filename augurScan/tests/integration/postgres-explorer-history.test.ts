@@ -88,39 +88,26 @@ postgresTest('numbers observed untracked report rounds across keyset pages witho
 	})
 })
 
-postgresTest('links each accepted candidate and its canonical price to that report’s decision history', async () => {
-	await withExplorerTables(['open_oracle_report_events', 'logs', 'contracts'], async connection => {
-		await connection`INSERT INTO contracts (chain_id, address, label, kind, provenance, canonical)
-			VALUES (${chainId}, ${game}, 'Shared feed', 'sharedPoolPriceFeed', 'discovered', true),
-				(${chainId}, ${auction}, 'Other contract', 'shareToken', 'discovered', true)`
-		const candidateEvents = [
-			{ reportId: '7', candidatePrice: '100', canonicalPrice: '100', observationTimestamp: '1767225660', canonicalUpdated: true },
-			{ reportId: '8', candidatePrice: '200', canonicalPrice: '100', observationTimestamp: '1767225660', canonicalUpdated: false },
-		]
-		const decision = async (number: number, index: number, emitter: string, name: string, args: Record<string, unknown>) =>
+postgresTest('links each report to its own decision history', async () => {
+	await withExplorerTables(['open_oracle_report_events', 'logs'], async connection => {
+		const decision = async (number: number, index: number, name: string, args: Record<string, unknown>) =>
 			await connection`INSERT INTO logs (chain_id, tx_hash, block_hash, block_number, transaction_index, log_index, emitter_address, topics, data, event_name, arguments, decode_status, summary, canonical)
-				VALUES (${chainId}, ${txHash(number)}, ${blockHash(number)}, ${number}, 0, ${index}, ${emitter}, '[]', '0x', ${name}, ${JSON.stringify(args)}::text::jsonb, 'decoded', ${name}, true)`
-		for (const [index, args] of candidateEvents.entries()) {
-			const number = index + 1
+				VALUES (${chainId}, ${txHash(number)}, ${blockHash(number)}, ${number}, 0, ${index}, ${game}, '[]', '0x', ${name}, ${JSON.stringify(args)}::text::jsonb, 'decoded', ${name}, true)`
+		const reports = [
+			{ reportId: '7', price: '100' },
+			{ reportId: '8', price: '200' },
+		]
+		for (const [index, { reportId, price }] of reports.entries()) {
+			const number = index * 2 + 1
 			await connection`INSERT INTO open_oracle_report_events (chain_id, block_hash, tx_hash, log_index, block_number, open_oracle_address, report_id, event_name, report_data, canonical)
-				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, 0, ${number}, ${oracle}, ${args.reportId}, 'ReportSubmitted', '{}'::jsonb, true)`
-			await decision(number, 1, game, 'PriceRequested', { reportId: args.reportId })
-			await decision(number + 2, 1, game, 'PriceReported', { reportId: args.reportId, price: '100', lastSettlementTimestamp: '1767225660' })
-			await decision(number + 2, 2, game, 'PriceCandidateAccepted', args)
+				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, 0, ${number}, ${oracle}, ${reportId}, 'ReportSubmitted', '{}'::jsonb, true)`
+			await decision(number, 1, 'PriceRequested', { reportId })
+			await decision(number + 1, 1, 'PriceReported', { reportId, price, lastSettlementTimestamp: '1767225660' })
 		}
-		// A decodable request signature in the same receipt does not establish that its emitter is a shared feed.
-		await decision(2, 3, auction, 'PriceRequested', { reportId: '8' })
-		await decision(5, 3, auction, 'PriceCandidateAccepted', { ...candidateEvents[1], reportId: '8', candidatePrice: '999' })
-		for (const args of candidateEvents) {
-			const response = await request(connection, `/api/v1/state/reports/${chainId}/${oracle}/${args.reportId}`)
+		for (const { reportId, price } of reports) {
+			const response = await request(connection, `/api/v1/state/reports/${chainId}/${oracle}/${reportId}`)
 			expect(response.status).toBe(200)
-			const decisions = (await response.json()).data.coordinatorDecisions.items as readonly Record<string, unknown>[]
-			expect(decisions.filter(row => row['event_name'] === 'PriceCandidateAccepted')).toEqual([expect.objectContaining({ event_name: 'PriceCandidateAccepted', arguments: args, emitter_address: game })])
-			expect(decisions.filter(row => row['emitter_address'] === game)).toEqual([
-				expect.objectContaining({ event_name: 'PriceCandidateAccepted', arguments: args, emitter_address: game }),
-				expect.objectContaining({ event_name: 'PriceReported', arguments: expect.objectContaining({ reportId: args.reportId, price: '100' }) }),
-				expect.objectContaining({ event_name: 'PriceRequested' }),
-			])
+			expect((await response.json()).data.coordinatorDecisions.items).toEqual([expect.objectContaining({ event_name: 'PriceReported', arguments: expect.objectContaining({ reportId, price }) }), expect.objectContaining({ event_name: 'PriceRequested' })])
 		}
 	})
 })

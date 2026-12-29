@@ -27,7 +27,7 @@ export interface SecurityPoolCapitalSnapshot extends Partial<CollateralMetadata>
 	targetHealthFactorBps: CanonicalUintString
 	minimumCommitmentRawCollateral: CanonicalUintString
 	securityMultiplierBps: CanonicalUintString
-	ownerConservativePrice: CanonicalUintString
+	conservativePrice: CanonicalUintString
 	ownerLiquidating: boolean
 	priceValid: boolean
 	priceValidUntil: CanonicalUintString

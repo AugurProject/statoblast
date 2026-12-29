@@ -494,7 +494,7 @@ describe('time to reply after a last-second overtake', () => {
 })
 
 describe('deposit deadline preview', () => {
-	test('uses the projected median balance, including deposits that leave the timer unchanged', () => {
+	test('uses projected binding capital, including deposits that leave the timer unchanged', () => {
 		const details = createReportingDetails({ currentRequiredBond: rep(3n) })
 		const elapsed = (amount: bigint) => computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, amount)
 		details.escalationEndTime = curveStart(details) + elapsed(rep(5n))
@@ -527,10 +527,10 @@ describe('deposit deadline preview', () => {
 		expect(previewReportingDeadline(details, 'yes', rep(10n))).toEqual({ deadline, extension: deadline - 200n, reachesNonDecision: false })
 	})
 
-	test('a report taking the lead projects the curve crossing of the new median, with no restart', () => {
+	test('a report taking the lead projects the curve crossing of the new binding capital, with no restart', () => {
 		const details = createLateDetails({ sides: [side('invalid', rep(1n)), side('yes', rep(5n)), side('no', rep(6n))] })
 		const elapsed = (amount: bigint) => computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, amount)
-		// Yes 5 -> 9 overtakes No 6; the median becomes No's 6 REP, and nothing restarts a three-day period.
+		// Yes 5 -> 9 overtakes No 6; binding capital becomes No's 6 REP, and nothing restarts a three-day period.
 		const deadline = curveStart(details) + elapsed(rep(6n))
 		expect(previewReportingDeadline(details, 'yes', rep(4n))).toEqual({ deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false })
 		expect(deadline).toBeLessThan(details.currentTime + 3n * 86400n)
@@ -542,7 +542,7 @@ function curveStart(details: Pick<ActiveReportingDetails, 'activationTime'>) {
 	return details.activationTime
 }
 
-/** Ten seconds before the curve passes the 5 REP median (by default No leads Yes 8 to 5). */
+/** Ten seconds before the curve passes the 5 REP binding capital (by default No leads Yes 8 to 5). */
 function createLateDetails(overrides: Partial<ActiveReportingDetails> = {}) {
 	const base = createReportingDetails()
 	const escalationEndTime = curveStart(base) + computeEscalationFinalityElapsed(base.startBondAttoRep, base.nonDecisionThresholdAttoRep, rep(5n))

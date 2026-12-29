@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseAbi, zeroHash, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { BRANCH_GAS, createE2E, INVALID, median, NO, YES } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, YES } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // Removed public selectors must remain unreachable on the game, which has no fallback.
@@ -173,7 +173,7 @@ describe('audit4: privileged and claim-checkpoint entry points are inert', () =>
 		await probe(child.game, 'final continuation')
 		const balances = await e2e.balances(child.game)
 		expect(balances).toEqual([5n * K, 90n * K, 80n * K])
-		const settled = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, median(balances), balances[YES])
+		const settled = await e2e.claimEveryWinner(r6, child.pool, YES, leaves, secondLargest(balances), balances[YES])
 		const localPaid = await e2e.claimLocal(r6, child.pool, YES, [0n], r2.account.address)
 		expect(settled.paid + localPaid).toBe(90n * K + 48n * K)
 		await probe(child.game, 'partly settled continuation')

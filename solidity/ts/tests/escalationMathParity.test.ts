@@ -153,7 +153,7 @@ describe('Escalation math parity', () => {
 		if (leadProjection === undefined) return
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 4n * reportBond)
 		const projectedEndTime = projectEscalationEndTime({ activationTime, balancesAttoRep: leadProjection.projectedBalancesAttoRep, nonDecisionThresholdAttoRep, startBondAttoRep: reportBond })
-		assert.strictEqual(projectedEndTime, activationTime + computeEscalationFinalityElapsed(reportBond, nonDecisionThresholdAttoRep, 9n * reportBond), 'the deadline is the curve crossing of the new median')
+		assert.strictEqual(projectedEndTime, activationTime + computeEscalationFinalityElapsed(reportBond, nonDecisionThresholdAttoRep, 9n * reportBond), 'the deadline is the curve crossing of the new binding capital')
 		assert.strictEqual(await readEscalationEndDate(escalationGame), projectedEndTime, 'shared projected end time should match the contract after a change of leader')
 
 		// Before that deadline a start-bond deposit far below the curve is accepted.
@@ -168,7 +168,7 @@ describe('Escalation math parity', () => {
 		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
 		assert.strictEqual(await readEscalationEndDate(escalationGame), projectEscalationEndTime({ activationTime, balancesAttoRep: [reportBond, balances.yes, balances.no], nonDecisionThresholdAttoRep, startBondAttoRep: reportBond }))
 
-		// Once the curve passes the median the game accepts no deposit.
+		// Once the curve passes binding capital the game accepts no deposit.
 		await mockWindow.setTime(projectedEndTime + 1n)
 		await assert.rejects(readPreviewDepositOnOutcome(escalationGame, QuestionOutcome.Invalid, 8n * reportBond), /Invalid deposit preview/)
 	})

@@ -17,7 +17,7 @@ import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQ
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // A carried game resumes with exactly its remaining curve time at branch activation.
-// A late flip against a 50% leader margin raises the median and leaves time to reply,
+// A late flip against a 50% leader margin raises binding capital and leaves time to reply,
 // including when activation happens after the recapitalization deadline.
 describe('a carried game: pause and resume the pure curve', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })

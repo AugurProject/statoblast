@@ -8,6 +8,7 @@ import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
+import { OPEN_ORACLE_PERCENTAGE_PRECISION } from '../../statoblast/oracle/OraclePriceTypes.sol';
 import { WETH9 } from '../../statoblast/WETH9.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
@@ -33,6 +34,25 @@ contract UnderwriterLedgerZoltarMock {
 	}
 	function setFork(uint256 timestamp) external {
 		forkTime = timestamp;
+	}
+}
+
+/// @dev Production ledger that can start from demand sold before a price fall used up part of the safety buffer.
+contract UnderwriterLedgerSeededDemand is SecurityPoolUnderwriterLedger {
+	function seedDemand(uint256 demand) external {
+		require(msg.sender == securityPool(), 'Only security pool');
+		_requireOpen();
+		require(demand <= demandRawCollateral || demand <= commitmentIndex.healthyCommitmentForNewDemand(conservativePrice), 'Seeded demand exceeds backing');
+		demandRawCollateral = demand;
+	}
+}
+
+/// @dev Production index whose price error tests can choose after deployment. Production fixes it at initialization.
+contract UnderwriterLedgerAdjustableErrorIndex is SecurityPoolCommitmentIndex {
+	function setPriceError(uint256 chosenError) external {
+		require(msg.sender == SecurityPoolUnderwriterLedger(underwriterLedger()).securityPool(), 'Only security pool');
+		require(chosenError < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
+		priceError = uint24(chosenError);
 	}
 }
 
@@ -64,7 +84,9 @@ contract UnderwriterLedgerTestComponents {
 
 contract UnderwriterLedgerHarness {
 	WETH9 public collateralToken;
-	uint256 public targetPriceErrorForDispute;
+	uint256 private targetPriceErrorForDispute;
+	address private reporter;
+	uint256 private reporterBudgetAttoRep;
 	uint256 public acceptedEpoch;
 	SecurityPoolUnderwriterLedger public immutable ledger;
 	UnderwriterLedgerZoltarMock public immutable zoltar;
@@ -78,7 +100,7 @@ contract UnderwriterLedgerHarness {
 		zoltar = new UnderwriterLedgerZoltarMock();
 		token = zoltar.token();
 		ledger = components.createCapital(address(this), Zoltar(address(zoltar)), 1, 10_500, 1e15, _coordinator());
-		ledger.initialize(components.createIndex(address(ledger)), components.createStreams(address(ledger)));
+		ledger.initialize(components.createIndex(address(ledger)), components.createStreams(address(ledger)), 0);
 	}
 	/// @dev The ledger's fork authority; none unless a harness plays the fork coordinator.
 	function _coordinator() internal view virtual returns (address) {
@@ -118,8 +140,14 @@ contract UnderwriterLedgerHarness {
 		return address(this);
 	}
 	function validateExposure() external pure {}
+	/// @dev Later accepted prices credit this sponsor. The default earns no fee.
+	function setReporter(address sponsor, uint256 budgetAttoRep) external {
+		reporter = sponsor;
+		reporterBudgetAttoRep = budgetAttoRep;
+	}
 	function setPriceError(uint256 priceError) external {
 		targetPriceErrorForDispute = priceError;
+		UnderwriterLedgerAdjustableErrorIndex(address(ledger.commitmentIndex())).setPriceError(priceError);
 	}
 	function forkController() external pure returns (address) {
 		return address(0);
@@ -137,12 +165,17 @@ contract UnderwriterLedgerHarness {
 		++acceptedEpoch;
 		require(zoltar.forkTime() == 0, 'Fork price already frozen');
 		require(price > 0 && until > block.timestamp, 'Invalid capital price');
-		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute);
+		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute, reporter, reporterBudgetAttoRep);
 		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {
-		ledger.checkpoint();
+		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
 		ledger.setDemandForPurchase(demand);
+	}
+	/// @dev Demand up to the full backing, as left by earlier sales and a later price fall.
+	function seedDemand(uint256 demand) external {
+		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
+		UnderwriterLedgerSeededDemand(address(ledger)).seedDemand(demand);
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();
@@ -185,8 +218,8 @@ contract UnderwriterLedgerHarness {
 			uint256 baseRep = 42 ether;
 			if (alternating) baseRep = i % 2 == 0 ? 21 ether : 84 ether;
 			uint256 rep = baseRep + i * 1e12;
-			uint96 batch = uint96(i % 3);
-			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, batch, batch == 0 ? 0 : 10 ether, uint64(i + 1)), 10_000);
+			bool queued = i % 3 != 0;
+			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, queued ? 10 ether : 0, queued ? uint64(i + 1) : 0), 10_000);
 			principal += rep;
 		}
 		zoltar.mint(address(ledger), principal);

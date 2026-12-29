@@ -50,6 +50,8 @@ function computeLnRatioScaled(lowValue: bigint, highValue: bigint) {
 function computeIterativeAttritionCostAttoRep(startBondAttoRep: bigint, nonDecisionThresholdAttoRep: bigint, lnRatioScaled: bigint, timeSinceStart: bigint) {
 	if (timeSinceStart <= 0n) return startBondAttoRep
 	if (timeSinceStart >= ESCALATION_DURATION) return nonDecisionThresholdAttoRep
+	// Match the contract's linear interpolation when the positive log rounds to zero.
+	if (lnRatioScaled === 0n) return startBondAttoRep + ((nonDecisionThresholdAttoRep - startBondAttoRep) * timeSinceStart) / ESCALATION_DURATION
 	const exponent = (lnRatioScaled * timeSinceStart) / ESCALATION_DURATION
 	const exponentPow2 = exponent / LN2_SCALED
 	const exponentRemainder = exponent - exponentPow2 * LN2_SCALED
@@ -198,15 +200,15 @@ export function projectEscalationDeposit({
 /**
  * The contract's `getEscalationGameEndDate` for an unresolved game without a
  * fixed outcome, given `balancesAttoRep`: the last second the forward curve is at or
- * below the median balance. `activationTime` is the native time the curve starts; a
+ * below binding capital, the second-largest balance. `activationTime` is the native time the curve starts; a
  * resumed continuation's lies on its branch's native timeline, so it adds no new response period.
  */
 export function projectEscalationEndTime({ activationTime, balancesAttoRep, nonDecisionThresholdAttoRep, startBondAttoRep }: { activationTime: bigint; balancesAttoRep: EscalationBalanceTuple; nonDecisionThresholdAttoRep: bigint; startBondAttoRep: bigint }) {
-	const [, medianBalanceAttoRep] = [...balancesAttoRep].sort((left, right) => {
-		if (left < right) return -1
-		return left > right ? 1 : 0
+	const [, secondLargestBalanceAttoRep] = [...balancesAttoRep].sort((left, right) => {
+		if (left > right) return -1
+		return left < right ? 1 : 0
 	})
-	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, medianBalanceAttoRep ?? 0n)
+	return activationTime + computeEscalationFinalityElapsed(startBondAttoRep, nonDecisionThresholdAttoRep, secondLargestBalanceAttoRep ?? 0n)
 }
 
 type WinningEscalationDeposit = { bindingCapitalAttoRep: bigint; depositAmountAttoRep: bigint; cumulativeAmountAttoRep: bigint; winningOutcomeBalanceAttoRep: bigint }

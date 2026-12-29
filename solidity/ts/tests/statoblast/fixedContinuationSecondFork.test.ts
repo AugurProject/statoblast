@@ -4,7 +4,7 @@ import { approveToken, overrideGenesisTheoreticalSupply } from '../../testSuppor
 import { addRepToMigrationBalance, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { createE2E, median, NO, YES } from '../auditE2EHarness'
+import { createE2E, secondLargest, NO, YES } from '../auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -135,7 +135,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (originGame === undefined || balances === undefined) return
 		// Every winning reporter is paid exactly once in the fixed child.
 		const leaves = await e2e.lineageLeaves([originGame], YES)
-		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, median(balances), balances[YES])
+		const winners = await e2e.claimEveryWinner(reporter, fixed.pool, YES, leaves, secondLargest(balances), balances[YES])
 		expect(winners.paid).toBeGreaterThan(150n * unit)
 	})
 })

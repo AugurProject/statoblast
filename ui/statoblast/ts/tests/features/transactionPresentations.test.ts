@@ -32,9 +32,9 @@ describe('transaction presentations', () => {
 	})
 
 	test('distinguishes accepted prices and unconfirmed callbacks from report settlement', () => {
-		const accepted = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'accepted' } })
+		const accepted = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'accepted', price: 10n ** 18n } })
 		expect(accepted.tone).toBe('success')
-		expect(accepted.detail).toBe('Security pool accepted the report.')
+		expect(accepted.detail).toBe('Report accepted. The pool price was updated.')
 		const unconfirmed = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'unconfirmed' } })
 		expect(unconfirmed.tone).toBe('warning')
 		expect(unconfirmed.title).toBe('Report settled; price acceptance unconfirmed')
@@ -46,21 +46,15 @@ describe('transaction presentations', () => {
 		expect(deferred.detail).toContain('33 nanoETH per gas limit')
 	})
 
-	test('shows candidate and canonical receipt prices in the report token units', () => {
-		const priceSettlement = { status: 'accepted' as const, candidate: { candidatePrice: 2n * 10n ** 30n, canonicalPrice: 3n * 10n ** 30n, observationTimestamp: 11n, canonicalUpdated: false } }
+	test('shows the accepted receipt price in the report token units', () => {
 		const context = { priceUnits: { decimals: 30, label: 'REP per USDC' } }
-		const result = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement }, context)
-		expect(result.detail).toBe('Report accepted. The pool price stayed the same.')
-		expect(result.rows).toMatchObject([
-			{ label: 'Candidate price', value: { props: { children: '2 REP per USDC' } } },
-			{ label: 'Pool price', value: { props: { children: '3 REP per USDC' } } },
-		])
-		const updated = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { ...priceSettlement, candidate: { ...priceSettlement.candidate, candidatePrice: 3n * 10n ** 30n, canonicalUpdated: true } } }, context)
-		expect(updated.detail).toBe('Report accepted. The pool price was updated.')
+		const result = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'accepted', price: 3n * 10n ** 30n } }, context)
+		expect(result.detail).toBe('Report accepted. The pool price was updated.')
+		expect(result.rows).toMatchObject([{ label: 'Pool price', value: { props: { children: '3 REP per USDC' } } }])
 	})
 
-	test.each(['Security pool reporting window closed', 'Report timestamp not newer'])('does not recommend another request for %s', reason => {
-		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason } })
+	test('does not recommend another request once reporting closed', () => {
+		const presentation = createOpenOracleSuccessPresentation({ action: 'settle', hash: '0x1234', priceSettlement: { status: 'rejected', reason: 'Security pool reporting window closed' } })
 		expect(presentation.detail).not.toContain('Report a new price')
 	})
 

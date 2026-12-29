@@ -3,7 +3,7 @@ import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } from '../types/contractArtifact'
 import type { WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
-import { createE2E, expectedWinningClaim, INVALID, median, NO, NONE, OUTCOMES, YES, type CarryLeaf } from './auditE2EHarness'
+import { createE2E, expectedWinningClaim, INVALID, secondLargest, NO, NONE, OUTCOMES, YES, type CarryLeaf } from './auditE2EHarness'
 import { auditFuzzSeeds, seededBelow } from './auditFuzzBudget'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
@@ -57,16 +57,16 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		for (const reporter of [r2, r3, r4, r5]) await e2e.migrateWalletRep(reporter, U0, 400n * K, [YES])
 		await e2e.migrateWalletRep(r6, U0, 900n * K, [YES])
 		const end = () => owner.readContract({ ...gA, functionName: 'getEscalationGameEndDate' })
-		// No overtakes Yes, which raises the median from 50k to 70k and can only move the curve deadline later.
+		// No overtakes Yes, which raises binding capital from 50k to 70k and can only move the curve deadline later.
 		const before = await end()
 		expect(await e2e.deposit(r5, childA.pool, NO, 30n * K)).toBe(30n * K)
 		const afterFlip = await end()
 		expect(afterFlip).toBeGreaterThanOrEqual(before)
-		// Yes retakes the lead, raising the median to No's 80k.
+		// Yes retakes the lead, raising binding capital to No's 80k.
 		expect(await e2e.deposit(r2, childA.pool, YES, 20n * K)).toBe(20n * K)
 		const afterSecondFlip = await end()
 		expect(afterSecondFlip).toBeGreaterThanOrEqual(afterFlip)
-		// More support for the leader leaves the median, and so the deadline, unchanged.
+		// More support for the leader leaves binding capital, and so the deadline, unchanged.
 		expect(await e2e.deposit(r4, childA.pool, YES, 40n * K)).toBe(40n * K)
 		expect(await end()).toBe(afterSecondFlip)
 		expect(await e2e.gameBalance(childA.game)).toBe(inheritedBacking + 90n * K)
@@ -84,7 +84,7 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(await e2e.deposit(r3, childA.pool, YES, 60n * K)).toBe(60n * K)
 		const balances = await e2e.balances(childA.game)
 		expect(balances).toEqual([5n * K, 190n * K, 100n * K])
-		const binding = median(balances)
+		const binding = secondLargest(balances)
 		const backing = inheritedBacking + 170n * K
 		expect(await e2e.gameBalance(childA.game)).toBe(backing)
 		const end = await owner.readContract({ ...gA, functionName: 'getEscalationGameEndDate' })
@@ -212,7 +212,7 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		const wallets = async (universe: bigint) => new Map<Address, bigint>(await Promise.all([r2, r3, r4, r5, r6].map(async reporter => [reporter.account.address, await e2e.rep(universe, reporter.account.address)] as const)))
 		const beforeAA = await wallets(AA)
 		const supplyAA = await e2e.supply(AA)
-		const bindingAA = median(balancesA)
+		const bindingAA = secondLargest(balancesA)
 		// A sibling branch's game is not in this grandchild's lineage, so nothing can be claimed from it.
 		await expect(e2e.simulateInheritedClaim(owner, childAA.pool, YES, { ...originYes, game: childAB.game, localIndex: 0n })).rejects.toThrow('Not a carried game')
 		const settledAA = await e2e.claimEveryWinner(r6, childAA.pool, YES, snapshot[YES], bindingAA, balancesA[YES])
@@ -240,7 +240,7 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		// ---- grandchild AB: No wins with claims from generations zero, one and two ----
 		const balancesAB = await e2e.balances(childAB.game)
 		expect(balancesAB).toEqual([5n * K, 130n * K, 140n * K])
-		const bindingAB = median(balancesAB)
+		const bindingAB = secondLargest(balancesAB)
 		const backingAB = backing + 60n * K
 		const supplyAB = await e2e.supply(AB)
 		const localAB = await e2e.localLeaves(childAB.game, NO)
@@ -285,6 +285,6 @@ describe('auditE2E: continuation games mix inherited and local claims across gen
 		expect(expectedWinningClaim(30n, 30n, 40n, 100n)).toEqual({ payout: 42n, burn: 8n })
 		expect(expectedWinningClaim(40n, 70n, 40n, 100n)).toEqual({ payout: 52n, burn: 8n })
 		expect(expectedWinningClaim(30n, 100n, 40n, 100n)).toEqual({ payout: 30n, burn: 0n })
-		expect(median([5n, 9n, 7n])).toBe(7n)
+		expect(secondLargest([5n, 9n, 7n])).toBe(7n)
 	})
 })

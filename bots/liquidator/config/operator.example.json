@@ -57,6 +57,7 @@
 		"maximumTotalPrincipalRep": "0",
 		"maximumCommitmentCollateral": "0",
 		"maximumOwnFundingRep": "0",
+		"maximumReportCollateral": "0",
 		"minimumNetRewardEth": "0.001",
 		"walletReserveEth": "0.01",
 		"targetHealthFactorBps": 15000,

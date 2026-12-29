@@ -59,7 +59,7 @@ export const expectedWinningClaim = (amount: bigint, cumulative: bigint, binding
 	return { payout: amount + difference((binding * 3n) / 5n), burn: difference((binding * 2n) / 5n) }
 }
 
-export const median = (values: readonly [bigint, bigint, bigint]) => {
+export const secondLargest = (values: readonly [bigint, bigint, bigint]) => {
 	const [low, middle, high] = values
 	const smaller = low < middle ? low : middle
 	const larger = low < middle ? middle : low

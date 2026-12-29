@@ -386,12 +386,12 @@ export const capitalPositionRisk = (state: Readonly<Record<string, unknown>>): C
 		return {
 			protocolState: 'takeover-preconditions-met',
 			scannerSeverity: 'critical',
-			scannerReason: `The take-over clock has started. Later prices cannot cancel liquidation. The ledger first removes eligible unbacked commitment for free. If that restores health, no commitment transfers.${stalePrice}`,
+			scannerReason: `The take-over clock is active. Liquidation ends when pledged REP covers the commitment at the latest accepted conservative price. A take-over requires a pool shortfall. When backing covers demand, the owner can remove unbacked commitment instead.${stalePrice}`,
 		}
 	if ((unsigned('repairAuctionPendingLiquidationStartedAt') ?? 0n) > 0n || (state['unclaimedAuctionPosition'] === true && (unsigned('liquidationStartedAt') ?? 0n) > 0n))
-		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `An auction bid has an active liquidation clock. Take-overs proceed per bid even after price recovery.${stalePrice}` }
-	if (state['belowLiquidationPrice'] === true && state['unclaimedAuctionPosition'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `The auction position's pledged REP is below the requirement at the liquidation price; take-overs proceed per bid.${stalePrice}` }
-	if (state['belowLiquidationPrice'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price; a take-over additionally needs an adverse observation that starts the clock.${stalePrice}` }
+		return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `An auction bid has an active liquidation clock. Take-overs apply per bid. Liquidation ends when the bid’s REP covers its commitment at the latest accepted conservative price.${stalePrice}` }
+	if (state['belowLiquidationPrice'] === true && state['unclaimedAuctionPosition'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `The auction position's pledged REP is below the requirement at the liquidation price. Take-overs apply per bid.${stalePrice}` }
+	if (state['belowLiquidationPrice'] === true) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price. A take-over requires an active liquidation clock.${stalePrice}` }
 	const health = unsigned('healthFactorBps')
 	// A bidder whose only commitment is still unclaimed auction lots has no index position to compare with the liquidation price.
 	if (health !== undefined && health < 10_000n) return { protocolState: 'under-collateralized', scannerSeverity: 'critical', scannerReason: `Pledged REP is below the requirement at the liquidation price.${stalePrice}` }

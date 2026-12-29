@@ -26,7 +26,14 @@ test('explicit security pool selections are bounded, unique and independent of u
 	expect(() => parseSecurityPoolPolicy({ maximumPrincipalRep: '2', maximumTotalPrincipalRep: '1' })).toThrow('total')
 })
 
-test('settings have no automatic report sponsorship and reject its former fields', () => {
+test('price reports are off by default, and their limit survives a settings round trip', () => {
+	expect(parseSettings(example).securityPoolPolicy.maximumReportRawCollateral).toBe(0n)
+	const settings = parseSettings({ ...example, securityPoolPolicy: { ...example.securityPoolPolicy, maximumReportCollateral: '2.5' } })
+	expect(settings.securityPoolPolicy.maximumReportRawCollateral).toBe(25n * 10n ** 17n)
+	expect(parseSettings(serializedSettings(settings))).toEqual(settings)
+})
+
+test('settings reject the fields of the former report sponsorship path', () => {
 	expect(Object.keys(serializedSettings(parseSettings(example)).securityPoolPolicy)).not.toContain('maximumReportFundingEth')
 	for (const field of ['maximumReportFundingEth', 'reportOperationGasLimit', 'reportOperationsGasLimit']) {
 		expect(() => parseSettings({ ...example, securityPoolPolicy: { ...example.securityPoolPolicy, [field]: field === 'maximumReportFundingEth' ? '0.25' : 3_000_000 } })).toThrow(`unsupported field ${field}`)

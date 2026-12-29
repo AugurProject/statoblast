@@ -280,7 +280,7 @@ test('authenticated refresh preserves position controls while disabling transact
 
 test('a pending reduction shows its locked request without an editable form', async () => {
 	const snapshot = capitalSnapshot()
-	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, batch: 1n, targetCommitment: 0n })) })
+	const source = capitalClient({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 0n })) })
 	source.install()
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-queue-totals')).not.toBeNull())
@@ -361,7 +361,7 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 					case 'reportCandidates':
 						if (typeof first !== 'bigint') throw new Error('Expected report ID')
 						readReportIds.push(first)
-						return [first === 11n ? foreignFunder : owner, 1n]
+						return [first === 11n ? foreignFunder : owner, 1n, 0n]
 					case 'tokenHolder':
 						if (failFundingRead) {
 							failedReads++

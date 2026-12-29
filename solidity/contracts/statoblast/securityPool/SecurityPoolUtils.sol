@@ -6,6 +6,13 @@ library SecurityPoolUtils {
 	uint256 constant BPS_DENOMINATOR = 10_000;
 	uint256 constant MINIMUM_SECURITY_MULTIPLIER_BPS = 10_500;
 
+	/// @dev Gate new exposure only. Fork continuations and settlement must survive a supply drop.
+	uint256 constant MINIMUM_THEORETICAL_SUPPLY_ATTO_REP = 100e18;
+
+	function requireMinimumRepSupply(uint256 theoreticalSupplyAttoRep) internal pure {
+		require(theoreticalSupplyAttoRep >= MINIMUM_THEORETICAL_SUPPLY_ATTO_REP, 'REP supply below minimum');
+	}
+
 	/// @dev User limits use native block time, including the deadline second.
 	function checkDeadline(uint256 deadline) internal view {
 		require(block.timestamp <= deadline, 'Execution deadline passed');

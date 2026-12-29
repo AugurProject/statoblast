@@ -275,7 +275,7 @@ function recoverSettledReportPlan(snapshot: EcosystemSnapshot, pool: PoolSnapsho
 		priority: 'urgent',
 		risk: 'low',
 		snapshot,
-		steps: [encodeStep({ abi: sharedPoolPriceFeedAbi, evidence: [eventEvidence(pool.priceFeed, 'PendingReportRecovered(uint256,uint256,uint256,uint256,uint256,uint256)')], functionName: 'recoverSettledPendingReport', id: 'recover-report', label: 'Recover settled pending report', to: pool.coordinator })],
+		steps: [encodeStep({ abi: sharedPoolPriceFeedAbi, evidence: [eventEvidence(pool.priceFeed, 'PendingReportRecovered(uint256,uint256,uint256,uint256)')], args: [BigInt(pool.pendingReportId)], functionName: 'recoverReport', id: 'recover-report', label: 'Recover settled pending report', to: pool.coordinator })],
 	})
 }
 
@@ -302,6 +302,6 @@ export const recoverSettledReport: OperationDefinition = {
 	evaluate: snapshot => eligible(snapshot.pools.some(hasSettledPendingReport) ? undefined : 'No settled pending coordinator report requires recovery'),
 	id: 'statoblast.oracle.recover-report',
 	label: 'Recover settled oracle report',
-	method: 'recoverSettledPendingReport',
+	method: 'recoverReport',
 	risk: 'low',
 }

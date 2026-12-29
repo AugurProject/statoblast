@@ -5,7 +5,7 @@ import { updateProtocolIndex, type UpdateProtocolIndexContext } from './protocol
 export async function updateProtocolIndexWithQuorum(context: Omit<UpdateProtocolIndexContext, 'client'>, readers: readonly { client: UpdateProtocolIndexContext['client']; endpoint: string }[], requirement: RpcQuorumRequirement) {
 	const label = `protocol event index through ${context.anchorBlockNumber.toString()}`
 	const attempts = readers.map(async reader => ({ ...reader, value: await updateProtocolIndex({ ...context, client: reader.client }) }))
-	const available = availableSettledValues(await Promise.allSettled(attempts))
+	const available = availableSettledValues(await Promise.allSettled(attempts), { requirement, endpointOf: observation => observation.endpoint })
 	if (available.length < requirement) return await settledQuorumValue(label, attempts, requirement)
 	const floor = (candidate: (typeof available)[number]) => BigInt(candidate.value.index.availableStartBlock ?? candidate.value.index.startBlock)
 	const ordered = [...available].sort((left, right) => {

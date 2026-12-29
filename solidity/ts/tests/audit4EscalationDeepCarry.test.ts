@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } from '../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, median, NO, NONE, OUTCOMES, YES, type CarryLeaf } from './auditE2EHarness'
+import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, NONE, OUTCOMES, YES, type CarryLeaf } from './auditE2EHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit
@@ -169,7 +169,7 @@ describe('audit4: carried claims three generations deep', () => {
 		const gas: bigint[] = []
 		const settle = async (child: { pool: Address; game: Address; universe: bigint }, outcome: (typeof OUTCOMES)[number], startingBacking: bigint) => {
 			const balances = await e2e.balances(child.game)
-			const binding = median(balances)
+			const binding = secondLargest(balances)
 			const winning = balances[outcome]
 			if (winning === undefined) throw new Error('Missing balance')
 			const supplyBefore = await e2e.supply(child.universe)
