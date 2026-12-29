@@ -1,4 +1,4 @@
-import { auditFuzzSeeds, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -917,7 +917,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		expect(snapshots[0]?.account).toMatchObject({ commitment: INDEX_MINIMUM, rep: 10n })
 	})
 
-	test.each(auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54]))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
+	test.each(auditFuzzSeeds(fuzzDefault([1, 2, 3, 6, 19, 37, 54], [1, 19, 54])))('random index operations keep every aggregate, batch, fee, clock and preview equal to the reference model (seed %i)', async seed => {
 		// The shared fixture reverts to its own snapshot before each test, which consumes ours.
 		baseline = ''
 		const steps = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 260)
@@ -941,7 +941,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 	test('random funding and release schedules pay each stream exactly its linear amount', async () => {
 		baseline = ''
 		const from = client().account.address
-		const seeds = auditFuzzSeeds([1, 2, 3, 6, 19, 37, 54])
+		const seeds = auditFuzzSeeds(fuzzDefault([1, 2, 3, 6, 19, 37, 54], [1, 19, 54]))
 		for (const seed of seeds) {
 			await reset()
 			const random = createRandom(seed)
