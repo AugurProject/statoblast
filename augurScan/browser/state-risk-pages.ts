@@ -126,7 +126,7 @@ export const renderPoolDetailPage = async (deps: StateRiskDeps, poolItem: PoolRe
 					decimals: collateralPriceDecimals(poolCollateral.decimals),
 				},
 			],
-			'Each point shows the feed’s canonical price after a report was accepted. Reports for the same observation time can leave the price unchanged.',
+			'Each point shows the feed’s canonical price after a report was accepted.',
 			{ emptyMessage: 'No collateral / REP coordinator price observations match this view.' },
 		),
 	)

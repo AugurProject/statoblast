@@ -1,3 +1,4 @@
+import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { loadSecurityPoolCapitalSnapshot, securityPoolTakeoverSource } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -33,10 +34,10 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		const account = await who.readContract({ ...capital, functionName: 'ownerAccount', args: [who.account.address] })
 		const index = await who.readContract({ ...capital, functionName: 'commitmentIndex' })
 		const position = await who.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [account.positionId] })
-		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep + position.releasedRep, commitment: position.commitment }
+		return { positionId: account.positionId, rep: account.freeAttoRep + position.rep, commitment: position.commitment }
 	}
 	const cutOwn = (capital: ReturnType<typeof capitalAt>, who: WriteClient, id: bigint) => writeContractAndWait(who, () => who.writeContract({ ...capital, functionName: 'settleFreeCut', args: [id] }))
-	const bounds = (epoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, expectedSourceBatch: 0n })
+	const bounds = (epoch: bigint, liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch })
 
 	test('an exit attempt releases matured demand even before a fresh price report', async () => {
 		const admin = fixture.owner()
@@ -105,7 +106,9 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			const quoted = securityPoolTakeoverSource(snapshot, target)
 			expect(quoted).toMatchObject({ healthy: true, maximumTakeoverReward: 0n })
 			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-			await expect(writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch)] }))).rejects.toThrow('Backing already covers demand')
+			await expect(writeContractAndWait(keeper, async () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))] }))).rejects.toThrow(
+				'Backing already covers demand',
+			)
 			expect(await principalOf(capital, victim)).toEqual(before)
 			const hash = await cutOwn(capital, victim, before.positionId)
 			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ maturedQuestions, cutGas: (await keeper.getTransactionReceipt({ hash })).gasUsed })
@@ -159,7 +162,9 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				const byBid = path.endsWith('auction bid')
 				if (!byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [other.account.address] })
-				const pledged = 3n * (await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' }))[3]
+				const unclaimed = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
+				const pledged = 3n * unclaimed[3]
+				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed[1] : positionId)
 
 				const keeper = e2e.account(2)
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
@@ -167,8 +172,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [60n * unit] }))
 				const epoch = reported ? 0n : await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
 				const data = byBid
-					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
-					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch)] })
+					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
+					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
 				if (reported) {
 					const feed = { abi: feedArtifact.abi, address: context.feed }
 					await approveToken(keeper, context.token, context.feed)
@@ -237,7 +242,9 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			await context.mock.advanceTime(3_601n)
 			const keeper = e2e.account(2)
 			const epoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-			await expect(writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 0n, bounds(epoch)] }))).rejects.toThrow('Backing already covers demand')
+			await expect(writeContractAndWait(keeper, async () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 0n, bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))] }))).rejects.toThrow(
+				'Backing already covers demand',
+			)
 			await cutOwn(capital, owner, before.positionId)
 			const after = await principalOf(capital, owner)
 			expect(after.rep).toBe(before.rep)

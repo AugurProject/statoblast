@@ -46,13 +46,9 @@ export function securityPoolTakeoverSource(
 	position: {
 		rep: bigint
 		commitment: bigint
-		batch: bigint
-		targetCommitment: bigint
 		liquidationTerms?: readonly [bigint, bigint, bigint] | undefined
 		liquidationStarted?: bigint
 		takeoverRewardPaidAttoRep?: bigint
-		/** REP the owner added since the reward clock started. It lowers the shortfall but not the pledge ceiling. */
-		repairDepositsAttoRep?: bigint | undefined
 		liquidationElapsed?: bigint
 		owner?: string
 		reporterBudget?: SecurityPoolReporterBudget | undefined
@@ -66,12 +62,11 @@ export function securityPoolTakeoverSource(
 	const supported = (backing * 10n ** 18n) / conservativePrice
 	const available = snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n
 	const spare = allowance !== undefined && allowance < available ? allowance : available
-	// A cut to the backing would leave a fully covered position below the minimum. Only its queued target or an exit can shrink it.
+	// The pool covers demand, so nobody can take over, but the owner's cut stops at the minimum and leaves the position short.
 	const minimumBlocked = allowance !== undefined && supported < minimum && supported < position.commitment && spare >= position.commitment - supported
-	// The ledger cuts to a queued target that is above the backing. The position stays in liquidation.
-	const targetCut = minimumBlocked && position.targetCommitment > supported && position.targetCommitment < position.commitment ? position.commitment - position.targetCommitment : 0n
 	let removed = 0n
-	if (!minimumBlocked && supported < position.commitment) {
+	if (minimumBlocked) removed = position.commitment > minimum ? position.commitment - minimum : 0n
+	else if (supported < position.commitment) {
 		const reduction = position.commitment - supported
 		removed = reduction < spare ? reduction : spare
 		// What the removal leaves stays the owner's live commitment, so the cut shrinks to leave at least the minimum.
@@ -80,7 +75,6 @@ export function securityPoolTakeoverSource(
 	}
 	if (position.rep !== 0n && removed === position.commitment) removed = 0n
 	const commitment = position.commitment - removed
-	const reductionFulfilled = clearsReduction(removed, commitment, position.targetCommitment)
 	const started = position.liquidationStarted ?? 0n
 	const elapsed = position.liquidationElapsed ?? (started === 0n || snapshot.timestamp === undefined || snapshot.timestamp <= started ? 0n : snapshot.timestamp - started)
 	const takeoverRewardPaidAttoRep = position.takeoverRewardPaidAttoRep ?? 0n
@@ -95,7 +89,7 @@ export function securityPoolTakeoverSource(
 	const budget = position.reporterBudget
 	// An owner who funded the report cannot use the fee to free its own pledge.
 	const ownReport = budget !== undefined && sameParty(budget.reporter, position.owner)
-	const unpaid = securityPoolPayout(position.rep - (position.repairDepositsAttoRep ?? 0n), takeoverRewardPaidAttoRep, elapsed, shortfall, budget === undefined || ownReport ? 0n : budget.attoRep)
+	const unpaid = securityPoolPayout(position.rep, takeoverRewardPaidAttoRep, elapsed, shortfall, budget === undefined || ownReport ? 0n : budget.attoRep)
 	const healthy = commitment <= supported
 	const { payout: maximumPayout, reporterFee: maximumReporterFee } = minimumBlocked || healthy ? { payout: 0n, reporterFee: 0n } : unpaid
 	const receiverIsReporter = budget !== undefined && sameParty(budget.reporter, receiver)
@@ -107,8 +101,6 @@ export function securityPoolTakeoverSource(
 		removed,
 		conservativePrice,
 		securityMultiplierBps: snapshot.securityMultiplierBps,
-		originalBatch: position.batch,
-		originalTargetCommitment: position.targetCommitment,
 		maximumTakeoverCommitment,
 		/** REP the receiver earns, including the reporter fee when it sponsored the report. */
 		maximumTakeoverReward,
@@ -118,21 +110,13 @@ export function securityPoolTakeoverSource(
 		receiverIsReporter,
 		commitment,
 		rep: position.rep,
-		batch: reductionFulfilled ? 0n : position.batch,
-		targetCommitment: reductionFulfilled ? 0n : position.targetCommitment,
 		healthy,
 		minimumBlocked,
-		/** Commitment a free cut removes to reach the queued target when the backing is below the minimum. */
-		targetCut,
 	}
 }
 
 function sameParty(left: string, right: string | undefined) {
 	return right !== undefined && left.toLowerCase() === right.toLowerCase()
-}
-
-function clearsReduction(removed: bigint, commitment: bigint, target: bigint) {
-	return removed !== 0n && target !== 0n && commitment <= target
 }
 
 /** Clamp a requested fill to a legal source remainder and allocate only its share of the current reward and reporter fee. */
@@ -143,10 +127,7 @@ export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolT
 	const payout = share(source.maximumPayout)
 	// Rounding favors the receiver, as in the ledger.
 	const reporterFee = source.receiverIsReporter ? 0n : share(source.maximumReporterFee)
-	// The reduction batch depends on the cut applied before the paid transfer.
 	const removed = source.maximumTakeoverCommitment === 0n ? source.removed : (source.removed * commitment) / source.maximumTakeoverCommitment
-	const beforeTransfer = source.commitment + source.removed - removed
-	const fulfilled = clearsReduction(removed, beforeTransfer, source.originalTargetCommitment)
 	return {
 		commitment,
 		takeoverReward: payout - reporterFee,
@@ -155,9 +136,7 @@ export function securityPoolTakeoverFill(source: ReturnType<typeof securityPoolT
 		/** REP the source gives up, unless the transfer closes it. */
 		payout,
 		removed,
-		batch: fulfilled ? 0n : source.originalBatch,
-		targetCommitment: fulfilled ? 0n : source.originalTargetCommitment,
-		remainingCommitment: beforeTransfer - commitment,
+		remainingCommitment: source.commitment + source.removed - removed - commitment,
 	}
 }
 
