@@ -10,6 +10,8 @@ uint256 constant PRICE_VALID_FOR_SECONDS = 5 minutes;
 uint256 constant SEPOLIA_CHAIN_ID = 11155111;
 uint256 constant SEPOLIA_PRICE_VALID_FOR_SECONDS = 1 hours;
 uint256 constant OPEN_ORACLE_PERCENTAGE_PRECISION = 1e7;
+/// @dev Accepted reports that liquidation starts are checked against. The feed requires them to span the full reward duration.
+uint64 constant PRICE_HISTORY = 32;
 // Settlement gas the shared feed reserves for its own OpenOracle callback.
 uint256 constant FEED_SETTLEMENT_CALLBACK_GAS = 4_000_000;
 // Keep these allowances aligned with the SDK bounty calculations in

@@ -421,7 +421,7 @@ contract SecurityPool is ISecurityPool {
 		capital = SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.create(capitalImplementation, abi.encode(config)));
 		SecurityPoolCommitmentIndex index = SecurityPoolCommitmentIndex(SecurityPoolBoundClones.create(commitmentIndexImplementation, abi.encode(address(capital))));
 		ICapitalFeeStreams streams = ICapitalFeeStreams(SecurityPoolBoundClones.create(feeStreamsImplementation, abi.encode(address(capital), purchaseFeePeriod(), resolutionFeePeriod())));
-		capital.initialize(index, streams);
+		capital.initialize(index, streams, factory.sharedPriceFeedImplementation().targetPriceErrorForDispute());
 		underwriterLedger[universeId] = capital;
 		emit UniversePrepared(universeId, address(capital));
 	}
