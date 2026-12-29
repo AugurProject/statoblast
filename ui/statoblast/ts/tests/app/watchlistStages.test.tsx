@@ -78,4 +78,5 @@ test('saved pools distinguish an open choice, elapsed deadline, selected branch,
 	const rows = [...rendered.container.querySelectorAll('li')]
 	expect(rows.map(row => row.firstElementChild?.textContent)).toEqual(cases.map(([, label]) => label))
 	expect(rendered.container.querySelectorAll('time')).toHaveLength(2)
+	expect(rows[0]?.textContent).toContain('pledged to this pool is lost and your commitment ends. In each child universe, the repair auction sells the REP to replace any missing collateral, and the rest is burned.')
 })
