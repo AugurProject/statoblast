@@ -190,6 +190,28 @@ test('the auction step invites bids without naming a collateral token until the 
 	expect(view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]?.textContent).not.toContain('WETH')
 })
 
+test('the auction step stops inviting bids once the deadline has passed', async () => {
+	const fixture = await setup({ timestamp: 3_000n })
+	fixture.setChosen(true)
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	const step = () => view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]
+	await waitFor(() => expect(view.container.querySelectorAll('.statoblast-fork-workflow > li')[2]?.getAttribute('data-done')).toBe('true'))
+	expect(step()?.textContent).not.toContain('Bid for REP')
+})
+
+test('a started branch without an auction disables the auction step and says why', async () => {
+	const fixture = await setup({ timestamp: 2_500n }, { repairAuctions: zeroAddress })
+	fixture.setChosen(true)
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	const step = () => view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]
+	await waitFor(() => expect(step()?.querySelector('.statoblast-fork-step-row')?.textContent).toContain('This branch has no repair auction.'))
+	expect(step()?.textContent).not.toContain('Bid for REP')
+	const button = step()?.querySelector('button')
+	expect(button?.disabled === true || button?.getAttribute('aria-disabled') === 'true').toBe(true)
+})
+
 test('the choice page states that missing the deadline loses the pledged REP and ends the commitment', async () => {
 	const fixture = await setup()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))

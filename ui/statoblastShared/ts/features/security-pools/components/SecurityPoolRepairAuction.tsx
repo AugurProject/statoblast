@@ -28,7 +28,13 @@ type AuctionModel = ReturnType<typeof useSecurityPoolAuction>
 type Auction = NonNullable<NonNullable<AuctionModel['snapshot']>['auction']>
 type Collateral = Pick<NonNullable<AuctionModel['snapshot']>['collateral'], 'symbol' | 'decimals'>
 
-export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline = false, sharedDeadlineChecking = false, ...parameters }: SecurityPoolAuctionParameters & { onAuctionFinalized?: ((universeId: bigint) => void) | undefined; sharedDeadline?: boolean; sharedDeadlineChecking?: boolean }) {
+export function SecurityPoolRepairAuction({
+	onAuctionFinalized,
+	onAuctionMissing,
+	sharedDeadline = false,
+	sharedDeadlineChecking = false,
+	...parameters
+}: SecurityPoolAuctionParameters & { onAuctionFinalized?: ((universeId: bigint) => void) | undefined; onAuctionMissing?: ((universeId: bigint) => void) | undefined; sharedDeadline?: boolean; sharedDeadlineChecking?: boolean }) {
 	const model = useSecurityPoolAuction(parameters)
 	const snapshot = model.snapshot
 	const actionDataNotice = useOldActionDataNotice(sharedDeadline ? model.displayedAt : undefined)
@@ -38,6 +44,10 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	useEffect(() => {
 		if (childUniverse !== undefined && auction?.finalized) onAuctionFinalized?.(childUniverse)
 	}, [childUniverse, auction?.finalized, onAuctionFinalized])
+	const auctionMissing = snapshot !== undefined && auction === undefined
+	useEffect(() => {
+		if (childUniverse !== undefined && auctionMissing) onAuctionMissing?.(childUniverse)
+	}, [childUniverse, auctionMissing, onAuctionMissing])
 	const disabled = parameters.actions.busy !== undefined
 	const deadline = parameters.fork?.activationDeadline
 	const closesAt = deadline !== undefined && deadline > 0n ? deadline : auction?.closesAt
@@ -70,7 +80,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	if (checking) status = deadlineChecking
 	if (auction?.finalized) status = copy.states.finalized
 	const refreshReason = (disabled ? copy.busy : undefined) ?? (model.loading ? copy.loading : undefined) ?? (parameters.bidder === undefined ? copy.connect : undefined) ?? (parameters.fork?.branch === undefined ? copy.selectBranch : undefined)
-	if (snapshot !== undefined && auction === undefined)
+	if (auctionMissing)
 		return (
 			<WorkflowSubsection title={copy.title}>
 				<UserMessage detail={copy.noAuction} />
@@ -118,7 +128,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 						<MetricField label={copy.collateralPerLot(collateral.symbol)} loading={loadingDetails}>
 							{collateralAmount(auction?.lotRawCollateral)}
 						</MetricField>
-						<MetricField label={copy.lowestAsk} loading={loadingDetails}>
+						<MetricField label={copy.minimumAsk} loading={loadingDetails}>
 							<CurrencyValue value={auction?.minimumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
 						<MetricField label={copy.maximumAsk} loading={loadingDetails}>

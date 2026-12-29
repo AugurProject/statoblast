@@ -7,6 +7,7 @@ import { formatScalarOutcomeLabel, getScalarOutcomeIndex, getScalarOutcomeIndexD
 import { ScalarOutcomePicker } from '@zoltar/ui-core-shared/components/ScalarOutcomePicker.js'
 import type { ComponentChildren } from 'preact'
 import type { MarketDetails, ZoltarChildUniverseSummary } from '@zoltar/ui-core-shared/types/contracts.js'
+import * as auctionCopy from '../../../copy/securityPoolRepairAuction.js'
 import * as pageCopy from '../../../copy/securityPoolForkPage.js'
 import { addToCalendar, deadlineChecking } from '../../../copy/questionPage.js'
 import { buildStatoblastCalendarEvent, downloadStatoblastCalendarEvent, LAST_CALENDAR_START } from '../../reporting/lib/escalationReminder.js'
@@ -88,6 +89,7 @@ export function SecurityPoolSharedFork({
 	}
 	const disabled = parameters.actions.busy !== undefined
 	const [finalizedAuctionBranch, setFinalizedAuctionBranch] = useState<bigint>()
+	const [missingAuctionBranch, setMissingAuctionBranch] = useState<bigint>()
 	const openedPositionKey = display === undefined || branch === undefined ? undefined : `statoblast:opened-branch-position:${display.chainId}:${display.securityPool}:${display.owner}:${branch.universeId}`
 	const rememberOpen = () => {
 		if (openedPositionKey !== undefined && model.openReason === undefined) {
@@ -117,8 +119,12 @@ export function SecurityPoolSharedFork({
 	const walletReason = parameters.bidder === undefined ? connect : undefined
 	let auctionReason = walletReason
 	if (auctionReason === undefined && !migrationStarted) auctionReason = pageCopy.auctionLockedReason
+	const auctionMissing = branch !== undefined && missingAuctionBranch === branch.universeId
+	if (auctionReason === undefined && auctionMissing) auctionReason = auctionCopy.noAuction
 	// An activated branch still pays refunds and claims from the auction it finalized.
 	if (auctionReason === undefined && branch?.ready && !finalized) auctionReason = pageCopy.auctionClosed
+	const latestTime = approximateTime ?? choiceTime
+	const biddingEnded = branch?.ready === true || auctionMissing || (activationAt !== undefined && latestTime !== undefined && latestTime >= activationAt)
 	const [confirmedChoice, setConfirmedChoice] = useState(false)
 	useEffect(() => setConfirmedChoice(false), [model.outcomeInput, model.sourceInput])
 	useEffect(() => {
@@ -132,7 +138,7 @@ export function SecurityPoolSharedFork({
 	const openBranch = <ActionLauncherButton tone='secondary' idleLabel={copy.open} pendingLabel={copy.loading} availability={{ disabled: disabled || model.openReason !== undefined, reason: disabled ? copy.busy : model.openReason }} onClick={rememberOpen} />
 	const auctionPanel = migrationStarted ? (
 		<div ref={auctionSection} tabIndex={-1} className='statoblast-fork-step-body' hidden={auctionReason !== undefined}>
-			<SecurityPoolRepairAuction fork={state} savedBranch={model.savedBranch} actions={parameters.actions} bidder={parameters.bidder} onAuctionFinalized={setFinalizedAuctionBranch} sharedDeadline sharedDeadlineChecking={activationChecking} />
+			<SecurityPoolRepairAuction fork={state} savedBranch={model.savedBranch} actions={parameters.actions} bidder={parameters.bidder} onAuctionFinalized={setFinalizedAuctionBranch} onAuctionMissing={setMissingAuctionBranch} sharedDeadline sharedDeadlineChecking={activationChecking} />
 		</div>
 	) : undefined
 	return (
@@ -197,7 +203,7 @@ export function SecurityPoolSharedFork({
 						title={pageCopy.repairAuction}
 						body={auctionPanel}
 						done={finalized}
-						detail={branch?.ready === true ? undefined : pageCopy.auctionSummary}
+						detail={biddingEnded ? undefined : pageCopy.auctionSummary}
 						action={<ActionLauncherButton tone='secondary' idleLabel={pageCopy.openAuctionStep} pendingLabel={pageCopy.openAuctionStep} availability={{ disabled: auctionReason !== undefined, reason: auctionReason }} onClick={() => openSection(auctionSection.current)} />}
 					/>
 					<ForkStep title={copy.finalize} done={branch?.ready === true} detail={pageCopy.pendingSharedStep} actionDataNotice={actionDataNotice} action={activateBranch} />

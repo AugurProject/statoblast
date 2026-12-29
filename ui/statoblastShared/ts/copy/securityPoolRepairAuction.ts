@@ -21,8 +21,8 @@ export const shortfall = 'Branch collateral shortfall'
 export const lotCount = 'Number of lots'
 export const lotHint = 'Positive whole lots only. Each winning lot becomes a collateral commitment of one lot.'
 export const collateralPerLot = (symbol: string) => `${symbol} per lot`
-export const lowestAsk = 'Lowest ask per lot'
-export const maximumAsk = 'Highest ask per lot'
+export const minimumAsk = 'Minimum ask per lot'
+export const maximumAsk = 'Maximum ask per lot'
 export const lotsInvalid = 'Enter a positive whole number of lots.'
 export const minimumRep = 'REP you want per lot, at least'
 export const priceHint = (grid: bigint | undefined) => (grid === undefined ? 'Checking REP price step.' : `Use multiples of ${formatEther(grid)} REP.`)
