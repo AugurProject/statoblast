@@ -1154,7 +1154,7 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The auction inventory of a branch is all provider REP pledged by owners who did not choose it; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold, leftover and burned REP together equal the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">The auction inventory of a branch is all provider REP pledged by owners who did not choose it; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold plus leftover REP equals the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1911,7 +1911,7 @@
 					<details class="invariant-entry" id="i-net-proceeds">
 						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address. Gross cash, delivered cash and burn must reconcile even with a one-unit shortfall.</div>
+							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address, or stays in the auction if the token refuses that transfer. Gross cash equals delivered cash plus this difference, even with a one-unit shortfall.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

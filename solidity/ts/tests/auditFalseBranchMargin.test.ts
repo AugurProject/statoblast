@@ -302,45 +302,56 @@ describe('the contracts pay what the model says for any set of bids (#2125)', ()
 		})
 })
 
+/** The attacker's gain of a false choice of `size` over a true one, with an honest bidder for every lot. Undefined when nobody honest bids. */
+function gainAgainstHonestBidder(multiplier: number, fall: number, size: number, absentSize: number, ownShare: number) {
+	const rest = 1_000 - size - absentSize
+	const pool = { multiplier, sold: 799, repValue: 1 - fall }
+	const stakes = (choice: 'yes' | 'no'): ModelStake[] => [
+		{ size, choice, ours: true },
+		{ size: rest * ownShare, choice: 'yes', ours: true },
+		{ size: rest * (1 - ownShare), choice: 'yes', ours: false },
+		{ size: absentSize, choice: undefined, ours: false },
+	]
+	const ask = 1 / 0.9 / pool.repValue
+	// Nobody honest bids when even the most REP per lot is worth less than the lot costs.
+	if (falseBranchModel(pool, stakes('no'), []).mostAsk < ask) return undefined
+	const rival: ModelBid = { by: 'rival', ask, share: 1 }
+	/** The attacker's best result over staying out, undercutting or topping the rival, before or after it, with all or some lots. */
+	const best = (choice: 'yes' | 'no') => {
+		const nets = [falseBranchModel(pool, stakes(choice), [rival]).net]
+		for (const own of [0, ask - 0.001, ask, 1 / pool.repValue, 1.5 / pool.repValue, falseBranchModel(pool, stakes(choice), []).mostAsk])
+			for (const share of [0.01, 0.25, 0.5, 0.75, 0.99, 1]) {
+				const bid: ModelBid = { by: 'attacker', ask: own, share }
+				nets.push(falseBranchModel(pool, stakes(choice), [bid, rival]).net, falseBranchModel(pool, stakes(choice), [rival, bid]).net)
+			}
+		return Math.max(...nets)
+	}
+	return best('no') - best('yes')
+}
+
 // The rule the design rests on: an honest bidder that wants the REP is enough to make a false choice worse than a true one.
-describe('while an honest bidder bids for every lot, a false choice beats a true one only once its REP is worth less than the collateral it moves (#2125)', () => {
-	test.each(multipliers)('multiplier %d', multiplierBps => {
-		const multiplier = Number(multiplierBps) / 10_000
+// With absent owners that ends at the falls below, which the documentation states. At 1.3x honest bidders stop before it does.
+describe('against an honest bidder for every lot, a false choice pays only after a deep fall (#2125)', () => {
+	test.each([
+		{ multiplier: 1.3, paysFrom: 0.42 },
+		{ multiplier: 1.5, paysFrom: 0.44 },
+		{ multiplier: 2, paysFrom: 0.58 },
+		{ multiplier: 3, paysFrom: 0.72 },
+	])('multiplier $multiplier, from a fall of $paysFrom', ({ multiplier, paysFrom }) => {
 		let compared = 0
 		for (const size of [50, 150, 300])
-			for (const absentSize of [0, 300, 600])
+			for (const absentSize of [0, 100, 300, 600])
 				for (const ownShare of [0, 0.1, 0.3, 0.6, 1])
-					for (const fall of [0, 0.2, 0.4, 0.55]) {
-						const rest = 1_000 - size - absentSize
-						const pool = { multiplier, sold: 799, repValue: 1 - fall }
-						const stakes = (choice: 'yes' | 'no'): ModelStake[] => [
-							{ size, choice, ours: true },
-							{ size: rest * ownShare, choice: 'yes', ours: true },
-							{ size: rest * (1 - ownShare), choice: 'yes', ours: false },
-							{ size: absentSize, choice: undefined, ours: false },
-						]
-						const ask = 1 / 0.9 / pool.repValue
-						const { mostAsk, falseCollateral } = falseBranchModel(pool, stakes('no'), [])
-						if ((size * multiplier * pool.repValue) / 0.95 < falseCollateral) continue
-						// Nobody honest bids when even the most REP per lot is worth less than the lot costs.
-						if (mostAsk < ask) continue
-						const rival: ModelBid = { by: 'rival', ask, share: 1 }
-						/** The attacker's best result over staying out, undercutting or topping the rival, before or after it, with all or some lots. */
-						const best = (choice: 'yes' | 'no') => {
-							const nets = [falseBranchModel(pool, stakes(choice), [rival]).net]
-							for (const own of [0, ask - 0.001, ask, 1 / pool.repValue, 1.5 / pool.repValue, falseBranchModel(pool, stakes(choice), []).mostAsk])
-								for (const share of [0.01, 0.25, 0.5, 0.75, 0.99, 1])
-									for (const bids of [
-										[{ by: 'attacker' as const, ask: own, share }, rival],
-										[rival, { by: 'attacker' as const, ask: own, share }],
-									])
-										nets.push(falseBranchModel(pool, stakes(choice), bids).net)
-							return Math.max(...nets)
-						}
+					for (const fall of [0, 0.2, 0.3, paysFrom - 0.005]) {
+						const gain = gainAgainstHonestBidder(multiplier, fall, size, absentSize, ownShare)
+						if (gain === undefined) continue
 						// Whole lots make amounts jump by at most one lot.
-						expect(best('no')).toBeLessThan(best('yes') + 1)
+						expect(gain).toBeLessThan(1)
 						compared++
 					}
-		expect(compared).toBeGreaterThan(50)
+		expect(compared).toBeGreaterThan(150)
+		const beyond = gainAgainstHonestBidder(multiplier, paysFrom + 0.01, 300, 300, 0)
+		if (multiplier === 1.3) expect(beyond).toBeUndefined()
+		else expect(beyond).toBeGreaterThan(1)
 	})
 })

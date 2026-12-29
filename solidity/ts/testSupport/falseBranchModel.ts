@@ -56,8 +56,6 @@ export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stak
 	const ourRep = sum(stake => (stake.ours ? pledged(stake) : 0))
 	const share = yesRep === 0 ? 0 : ourYesRep / yesRep
 	return {
-		/** What the false choice moves to its branch, where the attacker's shares collect it. */
-		falseCollateral,
 		/** Change of the attacker's wealth across the fork, with false-branch REP worth nothing. */
 		net: falseCollateral - bought.attacker * lot + repValue * (bought.attacker * price + ourYesRep + leftover * share - ourRep),
 		/** What holders of Yes shares are not paid. */
