@@ -297,29 +297,29 @@ export const fixedWindowTwap = (observations: readonly ExactPriceObservation[], 
 	}
 }
 
-export type AuctionBidLevel = { readonly minimumAttoRepPerLot: unknown; readonly lots: unknown }
+export type AuctionBidLevel = { readonly paymentRawCollateralPerLot: unknown; readonly lots: unknown }
 
-// The uniform-price auction fills bids in ascending minimumAttoRepPerLot order: a
-// lower REP-per-lot limit accepts less REP for the fixed collateral lot and is therefore the
-// better bid. Demand accumulates in that fill order. A lot is `lotRawCollateral` of
-// collateral, known only once RepairAuctionOpened is indexed.
-export const auctionDemandCurve = (bids: readonly AuctionBidLevel[], lotRawCollateral: string | undefined) => {
-	const lotSize = lotRawCollateral === undefined ? undefined : positiveInteger(lotRawCollateral, 'lotRawCollateral')
+// Every winning lot carries the same commitment and REP, so the auction fills bids in descending
+// paymentRawCollateralPerLot order. Demand accumulates in that fill order. Winners pay what they bid.
+export const auctionDemandCurve = (bids: readonly AuctionBidLevel[]) => {
 	const totals = new Map<bigint, bigint>()
 	for (const bid of bids) {
-		const level = positiveInteger(bid.minimumAttoRepPerLot, 'minimumAttoRepPerLot')
+		const level = positiveInteger(bid.paymentRawCollateralPerLot, 'paymentRawCollateralPerLot')
 		totals.set(level, (totals.get(level) ?? 0n) + positiveInteger(bid.lots, 'lots'))
 	}
 	let cumulativeLots = 0n
+	let cumulativeRawCollateral = 0n
 	return [...totals]
-		.sort(([left], [right]) => compareBigint(left, right))
+		.sort(([left], [right]) => compareBigint(right, left))
 		.map(([level, lots]) => {
 			cumulativeLots += lots
+			cumulativeRawCollateral += lots * level
 			return {
-				minimumAttoRepPerLot: level.toString(),
+				paymentRawCollateralPerLot: level.toString(),
 				lots: lots.toString(),
 				cumulativeLots: cumulativeLots.toString(),
-				...(lotSize === undefined ? {} : { amountRawCollateral: (lots * lotSize).toString(), cumulativeDemandRawCollateral: (cumulativeLots * lotSize).toString() }),
+				amountRawCollateral: (lots * level).toString(),
+				cumulativeDemandRawCollateral: cumulativeRawCollateral.toString(),
 			}
 		})
 }

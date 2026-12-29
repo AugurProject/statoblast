@@ -30,8 +30,8 @@ export async function loadPendingSecurityPoolAuctionExposure(client: ReadClient,
 					pendingCommitment += bid.position.commitmentRawCollateral
 				}
 				if (auction.finalized || bid.refundSettled) continue
-				// Uniform clearing can award the entire inventory. Reserve that
-				// ceiling once for the auction, not just a bid's minimum REP.
+				// The closing price sets the REP per lot, and a high one can award the
+				// entire inventory. Reserve that ceiling once for the auction.
 				reservedPrincipal = auction.inventoryAttoRep
 				pendingCommitment += bid.lots * auction.lotRawCollateral
 			}

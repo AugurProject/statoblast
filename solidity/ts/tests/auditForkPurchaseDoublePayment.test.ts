@@ -126,8 +126,8 @@ describe('complete sets bought just before a fork (#2066)', () => {
 
 	test('leave the late buyer at a loss when bids are limited', async () => {
 		const { held, bought, spent } = await run(LATE_PURCHASE, 5n)
-		// Five ETH of bids raise both claims slightly and cannot turn the purchase into a profit.
-		expect(spent - bought).toBeGreaterThan(LATE_PURCHASE / 5n)
+		// Bids for five lots raise both claims slightly and cannot turn the purchase into a profit.
+		expect(spent - bought).toBeGreaterThan((LATE_PURCHASE * 19n) / 100n)
 		expect(held).toBeGreaterThan((HOLDER_PURCHASE * 77n) / 100n)
 	})
 
@@ -197,10 +197,10 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
 		await auction.report(closing)
 		await auction.open()
-		const read = <const Name extends 'targetLots' | 'lotRawCollateral' | 'repGrid'>(functionName: Name) => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
-		const [target, lot, grid] = [await read('targetLots'), await read('lotRawCollateral'), await read('repGrid')]
-		const lots = bids / lot < target ? bids / lot : target
-		if (lots !== 0n) await auction.bid(bidder, lots, grid)
+		const read = (functionName: 'targetLots' | 'minimumPaymentRawCollateralPerLot') => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
+		const [target, payment] = [await read('targetLots'), await read('minimumPaymentRawCollateralPerLot')]
+		const lots = bids / payment < target ? bids / payment : target
+		if (lots !== 0n) await auction.bid(bidder, lots)
 		await auction.closingQuote(closing)
 		await auction.finalize()
 
@@ -229,10 +229,12 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		['half dissents, full auction', {}, { capacity: 240.72, net: 120.36, held: 80, heldWithout: 80 }],
 		// The purchase's safety buffer leaves enough dissenting REP to refill every claim after a 20% fall.
 		['half dissents, REP loses 20%', { closing: (5n * unit) / 4n }, { capacity: 240.72, net: 120.36, held: 80, heldWithout: 80 }],
+		// Bidders pay more than the commitment they take, so fewer lots repair every claim even after REP loses half.
+		['half dissents, REP loses half', { closing: 2n * unit }, { capacity: 240.72, net: 120.36, held: 80, heldWithout: 80 }],
+		['a tenth dissents, REP loses half', { choices: [360n, 40n, 0n], closing: 2n * unit }, { capacity: 240.72, net: 24.07, held: 80, heldWithout: 80 }],
 		// Once REP or bids run out, the purchase dilutes the repair of the earlier holder.
-		['half dissents, REP loses half', { closing: 2n * unit }, { capacity: 240.72, net: 75.22, held: 65, heldWithout: 80 }],
-		['half dissents, 40 ETH of bids', { bids: 40n * unit }, { capacity: 240.72, net: 29.34, held: 49.75, heldWithout: 80 }],
-		['a tenth dissents, REP loses half', { choices: [360n, 40n, 0n], closing: 2n * unit }, { capacity: 240.72, net: 15.04, held: 77, heldWithout: 80 }],
+		['half dissents, REP loses 70%', { closing: (10n * unit) / 3n }, { capacity: 240.72, net: 72.45, held: 64.08, heldWithout: 80 }],
+		['half dissents, 40 ETH of bids', { bids: 40n * unit }, { capacity: 240.72, net: 28.98, held: 49.63, heldWithout: 78.53 }],
 		// Commitment that chooses a branch also carries passive collateral, so a small dissent can take far more than its size.
 		['a tenth dissents, 80% choose nothing, small pool', { choices: [40n, 40n, 320n], late: 20n * unit }, { capacity: 240.72, net: 9.6, held: 80, heldWithout: 80 }],
 		// 25% more REP than the least satisfies the buffer, so the pool sells its whole commitment of 400 again.
@@ -240,7 +242,7 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		// Controls: without auction proceeds or with many providers who choose nothing, the purchase loses money.
 		['half dissents, no bids', { bids: 0n }, { capacity: 240.72, net: 0, held: 40, heldWithout: 40 }],
 		['a tenth dissents, 40% choose nothing, no bids', { choices: [200n, 40n, 160n], bids: 0n }, { capacity: 240.72, net: -24.56, held: 59.87, heldWithout: 66.67 }],
-		['a tenth dissents, 40% choose nothing, REP loses three quarters', { choices: [200n, 40n, 160n], repPer200: REP_FOR_FULL_SALES, closing: 4n * unit }, { capacity: 320, net: -40, held: 60.4, heldWithout: 80 }],
+		['a tenth dissents, 40% choose nothing, REP loses three quarters', { choices: [200n, 40n, 160n], repPer200: REP_FOR_FULL_SALES, closing: 4n * unit }, { capacity: 320, net: -9.98, held: 67.91, heldWithout: 80 }],
 	]
 	const inEth = (value: bigint) => Number(value / 10n ** 12n) / 1e6
 	for (const [name, scenario, expected] of cases) {

@@ -111,9 +111,9 @@ export const auctionSetup = {
 	approveCollateral: 'Approve simulated auction collateral',
 	submitWinningBid: 'Submit the winning bid',
 	winningBidPlaced: 'Owner placed the winning bid',
-	submitExpensiveBid: 'Submit the bid that better demand excludes',
-	expensiveBidPlaced: 'Owner placed a winning and an expensive bid',
+	submitLowBid: 'Submit the bid that better demand excludes',
+	lowBidPlaced: 'Owner placed a winning and a low bid',
 	submitRivalBids: 'Submit rival tied bids',
-	bidNotRefundable: 'Expected the expensive owner bid to be refundable before closing',
+	bidNotRefundable: 'Expected the low owner bid to be refundable before closing',
 	ready: 'Seeded portfolio-auction scenario is ready',
 }

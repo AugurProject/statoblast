@@ -30,28 +30,31 @@ describe('explicit security pool instruction lifecycle', () => {
 		const { pool, state, stop } = await serveMockChainRpc(context.mock, settings, account.address, scope)
 		const terms = await repairAuctionTerms(context)
 		const bidLots = terms.lotCount > 2n ? 2n : 1n
-		const bidCollateral = terms.collateralPerLot * bidLots
+		// The operator's low bid pays the minimum; the bid that must win pays more than the rival that outbids it.
+		const lowCollateral = terms.minimumPayment * bidLots
+		const payment = terms.minimumPayment + 2n
+		const bidCollateral = payment * bidLots
 		const base = { securityPool: fixture.securityPool, universeId: context.child }
-		const bid = { ...base, id: 'one-bid', action: 'auction-bid' as const, lots: bidLots, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumRawCollateral: bidCollateral }
+		const bid = { ...base, id: 'one-bid', action: 'auction-bid' as const, lots: bidLots, paymentRawCollateralPerLot: payment, maximumRawCollateral: bidCollateral }
 		try {
 			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, bid, async () => true)).rejects.toThrow('Insufficient wallet collateral for the bid')
 			expect(state.completedSecurityPoolInstructions?.[bid.id]).toBeUndefined()
 			await wallet.sendTransaction({ to: settings.deployment.weth, value: 10n * unit })
-			const lowBid = { ...bid, id: 'losing-bid', minimumAttoRepPerLot: terms.repPerLot * 2n }
-			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, { ...lowBid, maximumRawCollateral: bidCollateral - 1n }, async () => true)).rejects.toThrow('exceeds collateral or commitment limits')
+			const lowBid = { ...bid, id: 'losing-bid', paymentRawCollateralPerLot: terms.minimumPayment }
+			await expect(executeSecurityPoolInstruction(wallet, settings, state, pool, { ...lowBid, maximumRawCollateral: lowCollateral - 1n }, async () => true)).rejects.toThrow('exceeds collateral or commitment limits')
 			await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, 1n] })
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, lowBid, async () => true)).toBe(true)
 			expect(state.completedSecurityPoolInstructions?.[lowBid.id]).toBeUndefined()
 			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'allowance', args: [account.address, context.auction] })).toBe(0n)
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, lowBid, async () => true)).toBe(true)
 			expect(state.completedSecurityPoolInstructions?.[lowBid.id]).toBeUndefined()
-			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'allowance', args: [account.address, context.auction] })).toBe(bidCollateral)
+			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'allowance', args: [account.address, context.auction] })).toBe(lowCollateral)
 
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, lowBid, async () => true)).toBe(true)
 			const lowAuction = await loadSecurityPoolAuctionSnapshot({ client, securityPool: fixture.securityPool, universeId: context.child, bidder: account.address })
 			const loser = lowAuction.auction?.bids[0]
 			if (loser === undefined) throw new Error('Missing losing bid')
-			await context.bid(context.owner, terms.lotCount, terms.repPerLot)
+			await context.bid(context.owner, terms.lotCount, terms.minimumPayment + 1n)
 			const beforeRefund = await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })
 			const refund = { ...base, id: 'early-refund', action: 'auction-refund' as const, bidId: loser.id }
 			settings.strategy.maximumGasCostAttoEth = 1n
@@ -64,7 +67,7 @@ describe('explicit security pool instruction lifecycle', () => {
 			if (refundHash === undefined) throw new Error('Missing refund transaction')
 			const receipt = await client.getTransactionReceipt({ hash: refundHash })
 			if (receipt.effectiveGasPrice === undefined) throw new Error('Missing refund gas price')
-			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })).toBe(beforeRefund + bidCollateral)
+			expect(await client.readContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })).toBe(beforeRefund + lowCollateral)
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, refund, async () => true)).toBe(false)
 			expect(await executeSecurityPoolInstruction(wallet, settings, state, pool, bid, async () => true)).toBe(true)
 			expect(state.completedSecurityPoolInstructions?.[bid.id]).toBeUndefined()
@@ -175,7 +178,7 @@ describe('explicit security pool instruction lifecycle', () => {
 		settings.securityPoolPolicy.maximumCommitmentRawCollateral = 1000n * unit
 		const terms = await repairAuctionTerms(context)
 		await wallet.sendTransaction({ to: settings.deployment.weth, value: 10n * unit })
-		await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, terms.collateralPerLot] })
+		await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, terms.minimumPayment] })
 		// The child's own fork phases start at its branch activation, so its sale runs to the fixed close.
 		const threshold = await getZoltarForkThreshold(context.owner, context.child)
 		await addRepToMigrationBalance(context.owner, context.source, threshold)
@@ -183,7 +186,7 @@ describe('explicit security pool instruction lifecycle', () => {
 		await forkUniverse(context.owner, context.child, fixture.base.questionId)
 		const blockNumber = await client.getBlockNumber()
 		const observation = await loadSecurityPoolObservation(client, settings, account.address, scope, blockNumber)
-		const bid = { securityPool: fixture.securityPool, universeId: context.child, id: 'forked-universe-bid', action: 'auction-bid' as const, lots: 1n, minimumAttoRepPerLot: terms.minimumRepPerLot, maximumRawCollateral: terms.collateralPerLot }
+		const bid = { securityPool: fixture.securityPool, universeId: context.child, id: 'forked-universe-bid', action: 'auction-bid' as const, lots: 1n, paymentRawCollateralPerLot: terms.minimumPayment, maximumRawCollateral: terms.minimumPayment }
 		const prepared = await buildSecurityPoolInstructionRequest({ client, settings, observation, totalPrincipal: observation.snapshot.ownerPrincipalAttoRep, blockNumber }, bid)
 		if (!('request' in prepared)) throw new Error(`The keeper did not bid: ${prepared.reason}`)
 		expect(decodeFunctionData({ abi: auctionAbi, data: prepared.request.data }).functionName).toBe('submitBid')
@@ -200,11 +203,12 @@ describe('explicit security pool instruction lifecycle', () => {
 		const count = MAX_REPAIR_AUCTION_CLAIM_BATCH + 1
 		const base = { securityPool: fixture.securityPool, universeId: context.child }
 		try {
-			const collateral = BigInt(count) * terms.collateralPerLot
+			const highest = terms.minimumPayment + BigInt(count)
+			const collateral = BigInt(count) * highest
 			await client.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to: settings.deployment.weth, value: collateral }) })
 			await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: settings.deployment.weth, abi: erc20Abi, functionName: 'approve', args: [context.auction, collateral] }) })
-			// Each later bid asks for less REP, so earlier bids never exclude it; the book holds more bids than one claim batch.
-			for (let index = 0; index < count; index++) await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: context.auction, abi: auctionAbi, functionName: 'submitBid', args: [1n, terms.repPerLot - BigInt(index) * terms.grid, terms.collateralPerLot, 2n ** 256n - 1n] }) })
+			// Each later bid pays more, so earlier bids never exclude it; the book holds more bids than one claim batch.
+			for (let index = 0; index < count; index++) await client.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: context.auction, abi: auctionAbi, functionName: 'submitBid', args: [1n, terms.minimumPayment + BigInt(index), highest, 2n ** 256n - 1n] }) })
 			await context.closingQuote()
 			await context.finalize()
 			const bids = (await loadSecurityPoolAuctionSnapshot({ client, securityPool: fixture.securityPool, universeId: context.child, bidder: account.address, bidCount: 64 })).auction?.bids ?? []

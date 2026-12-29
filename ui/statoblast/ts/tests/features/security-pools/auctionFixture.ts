@@ -24,9 +24,10 @@ export async function auctionFixture() {
 		opened: true,
 		finalized: false,
 		unclaimedRepairAuctionBids: 1n,
-		maximumBidAttoRepPerLot: 100n * unit,
-		maximumAdmissibleBidAttoRepPerLot: 100n * unit,
-		depositedRawCollateral: 2n * unit,
+		// A lot is worth 2 at the 2x multiplier, less the largest discount of 0.5.
+		minimumPaymentRawCollateralPerLot: (3n * unit) / 2n,
+		minimumAdmissiblePaymentRawCollateralPerLot: (3n * unit) / 2n,
+		depositedRawCollateral: 6n * unit,
 		securityMultiplierBps: 20_000n,
 		conservativePrice: 2n * unit,
 		liquidationPrice: unit,
@@ -36,9 +37,9 @@ export async function auctionFixture() {
 		earlyRefundRawCollateral: 0n,
 		bidderBidCount: 1n,
 		bidderBidId: 1n,
-		bids: [owner, false, false, 2n, 60n * unit],
-		previewBid: [owner, 1n, unit, 100n * unit, unit],
-		clearing: [100n * unit, 1n, unit, 100n * unit, false],
+		bids: [owner, false, false, 2n, 3n * unit],
+		previewBid: [owner, 1n, 3n * unit, 100n * unit, 3n * unit],
+		clearing: [100n * unit, 1n, 3n * unit, 100n * unit, false],
 		repairAuctionPositions: [[owner, 100n * unit, unit, 0n, false, 7n * unit]],
 	})
 	fixture.set(capital, 'universeId', 42n)

@@ -143,7 +143,8 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const auction = snapshot.auction
 	if (auction === undefined) throw new Error(auctionSetup.auctionMissing)
 	if (auction.targetLots <= 2n) throw new Error(auctionSetup.insufficientBidCapacity)
-	const minimum = auction.minimumCollateralAttoRepPerLot
+	const minimum = auction.minimumPaymentRawCollateralPerLot
+	const winning = minimum + minimum / 20n
 	for (const [account, client] of [
 		[owner, ownerClient],
 		[rival, rivalClient],
@@ -151,14 +152,14 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 		await sendSecurityPoolTransaction(client, { account, to: profile.wethAddress, value: 0n, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [auction.address, (1n << 256n) - 1n] }) }, auctionSetup.approveCollateral)
 	snapshot = await auctionFor(owner)
 
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, minimumAttoRepPerLot: minimum }), auctionSetup.submitWinningBid)
+	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 2n, paymentRawCollateralPerLot: winning }), auctionSetup.submitWinningBid)
 	await reportStep(auctionSetup.winningBidPlaced)
 	snapshot = await auctionFor(owner)
-	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 1n, minimumAttoRepPerLot: 50n * minimum }), auctionSetup.submitExpensiveBid)
-	await reportStep(auctionSetup.expensiveBidPlaced)
-	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, minimumAttoRepPerLot: minimum }), auctionSetup.submitRivalBids)
+	await sendSecurityPoolTransaction(ownerClient, buildSecurityPoolAuctionBidRequest(snapshot, { lots: 1n, paymentRawCollateralPerLot: minimum }), auctionSetup.submitLowBid)
+	await reportStep(auctionSetup.lowBidPlaced)
+	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolAuctionBidRequest(await auctionFor(rival), { lots: auction.targetLots, paymentRawCollateralPerLot: winning }), auctionSetup.submitRivalBids)
 	const final = await auctionFor(owner)
-	const excluded = final.auction?.bids.find(bid => bid.minimumAttoRepPerLot === 50n * minimum)
+	const excluded = final.auction?.bids.find(bid => bid.paymentRawCollateralPerLot === minimum)
 	if (excluded === undefined || excluded.earlyRefundRawCollateral === 0n) throw new Error(auctionSetup.bidNotRefundable)
 	await reportStep(auctionSetup.ready)
 	return seeded

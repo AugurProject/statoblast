@@ -131,23 +131,18 @@ test('computes fixed-window TWAP with explicit coverage', () => {
 })
 
 test('orders auction demand by fill priority and builds exact candles', () => {
-	// The auction fills the lowest REP-per-lot limit first, so the curve ascends by that limit.
+	// The auction fills the highest payment per lot first, and winners pay what they bid.
 	expect(
-		auctionDemandCurve(
-			[
-				{ minimumAttoRepPerLot: '200', lots: '10' },
-				{ minimumAttoRepPerLot: '100', lots: '3' },
-				{ minimumAttoRepPerLot: '200', lots: '5' },
-			],
-			'7',
-		),
+		auctionDemandCurve([
+			{ paymentRawCollateralPerLot: '100', lots: '3' },
+			{ paymentRawCollateralPerLot: '200', lots: '10' },
+			{ paymentRawCollateralPerLot: '200', lots: '5' },
+		]),
 	).toEqual([
-		{ minimumAttoRepPerLot: '100', lots: '3', cumulativeLots: '3', amountRawCollateral: '21', cumulativeDemandRawCollateral: '21' },
-		{ minimumAttoRepPerLot: '200', lots: '15', cumulativeLots: '18', amountRawCollateral: '105', cumulativeDemandRawCollateral: '126' },
+		{ paymentRawCollateralPerLot: '200', lots: '15', cumulativeLots: '15', amountRawCollateral: '3000', cumulativeDemandRawCollateral: '3000' },
+		{ paymentRawCollateralPerLot: '100', lots: '3', cumulativeLots: '18', amountRawCollateral: '300', cumulativeDemandRawCollateral: '3300' },
 	])
-	// Without an indexed RepairAuctionOpened lot size only lot counts are known.
-	expect(auctionDemandCurve([{ minimumAttoRepPerLot: '100', lots: '3' }], undefined)).toEqual([{ minimumAttoRepPerLot: '100', lots: '3', cumulativeLots: '3' }])
-	expect(() => auctionDemandCurve([{ minimumAttoRepPerLot: 'null', lots: '3' }], '7')).toThrow('minimumAttoRepPerLot must be a non-negative integer')
+	expect(() => auctionDemandCurve([{ paymentRawCollateralPerLot: 'null', lots: '3' }])).toThrow('paymentRawCollateralPerLot must be a non-negative integer')
 	expect(
 		candlestickBuckets(
 			[

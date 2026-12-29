@@ -142,8 +142,10 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				const { owner, other } = context
 				await context.report()
 				await context.open()
-				const winner = await context.bid(other, 3n, (35n * unit) / 10n)
-				if (funded) await context.bid(owner, 2n, (35n * unit) / 10n)
+				// Three lots at the minimum payment would already raise the whole shortfall.
+				const lots = funded ? 3n : 2n
+				const winner = await context.bid(other, lots)
+				if (funded) await context.bid(owner, 2n)
 				await context.closingQuote()
 				await context.finalize()
 				const capital = capitalAt(context.capital)
@@ -154,7 +156,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				if (funded) expect(payoutBefore).toBe(await payout(context.source))
 				else expect(payoutBefore).toBeLessThan(await payout(context.source))
 				await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [5n * unit] }))
-				// The winner's REP still backs more than the minimum commitment at this price.
+				// The winner's REP backs only part of its lots at this price.
 				const price = 4n * unit
 				await withdrawSettledReportFunding(owner, await context.report(price))
 				await context.mock.advanceTime(3_601n)
@@ -163,7 +165,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				if (!byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [other.account.address] })
 				const unclaimed = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
-				const pledged = 3n * unclaimed[3]
+				const pledged = lots * unclaimed[3]
 				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed[1] : positionId)
 
 				const keeper = e2e.account(2)
@@ -172,8 +174,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [60n * unit] }))
 				const epoch = reported ? 0n : await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
 				const data = byBid
-					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
-					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
+					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, lots * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
+					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, lots * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
 				if (reported) {
 					const feed = { abi: feedArtifact.abi, address: context.feed }
 					await approveToken(keeper, context.token, context.feed)
@@ -192,12 +194,12 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				if (byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const kept = await principalOf(capital, other)
 				expect(kept.rep).toBe(pledged)
-				expect(kept.commitment).toBeGreaterThanOrEqual(3n * unit)
+				expect(kept.commitment).toBeGreaterThanOrEqual(lots * unit)
 				await cutOwn(capital, other, kept.positionId)
 				const source = await principalOf(capital, other)
 				expect(source.rep).toBe(pledged)
 				expect(source.commitment).toBeGreaterThan(0n)
-				expect(source.commitment).toBeLessThan(3n * unit)
+				expect(source.commitment).toBeLessThan(lots * unit)
 				expect(await principalOf(capital, keeper)).toEqual({ positionId: 0n, rep: 60n * unit, commitment: 0n })
 				expect(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBe(0n)
 				// Reserving the inherited claims keeps their proportional value, whole or impaired.
@@ -220,7 +222,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			if (funded) {
 				const auction = { abi: auctionArtifact.abi, address: context.auction }
 				const [shortfall, lot] = await Promise.all([owner.readContract({ ...auction, functionName: 'shortfallRawCollateral' }), owner.readContract({ ...auction, functionName: 'lotRawCollateral' })])
-				await context.bid(other, (shortfall + lot - 1n) / lot, 11n * unit)
+				await context.bid(other, (shortfall + lot - 1n) / lot)
 			}
 			await context.closingQuote(price)
 			await context.finalize()

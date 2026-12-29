@@ -1,8 +1,9 @@
-import { formatEther, formatUnits } from '@zoltar/core-shared/evm/ethereum'
+import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 export const title = 'Repair auction'
-export const description = 'Lowest REP asks fill first. Every winning lot gets the higher of the highest winning ask and the minimum REP needed to back a lot at closing.'
+export const description = 'The highest payments per lot win. Each winning lot gives your position its commitment and the REP that backs it at the closing price.'
 export const ownership = 'Winning lots normally join this wallet’s position and share its health target, losses and pending reductions. Lots in liquidation can stay separate. Bid from a fresh address to keep them separate.'
-export const fairness = 'Equal asks fill in submission order. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
+export const fairness = 'Winners pay what they bid. Equal payments fill in submission order. Payments beyond the branch shortfall are burned. Unfilled lots are refunded. Bids cannot be cancelled or changed.'
+export const closingPrice = 'The closing price decides how much REP each lot gets, and a bid cannot set a REP minimum. Compare the latest accepted price with the market before you bid.'
 export const connect = 'Connect a wallet to view and fund your auction bids.'
 export const selectBranch = 'Select a fork branch first.'
 export const noAuction = 'Start branch migration with a collateral shortfall and saleable REP first.'
@@ -20,12 +21,15 @@ export const states = { unopened: 'Awaiting opening', bidding: 'Accepting bids',
 export const inventory = 'REP available for sale'
 export const shortfall = 'Branch collateral shortfall'
 export const lotCount = 'Number of lots'
-export const lotHint = 'Positive whole lots only. Each winning lot becomes one commitment at the displayed collateral amount.'
+export const lotHint = 'Positive whole lots only. Each winning lot becomes a commitment of the lot size shown above.'
 export const lotsInvalid = 'Enter a positive whole number of lots.'
-export const minimumRep = 'REP you want per lot, at least'
-export const priceHint = (grid: bigint | undefined) => (grid === undefined ? 'Checking REP price step.' : `Use multiples of ${formatEther(grid)} REP.`)
-export const repInvalid = 'Enter a positive REP amount with up to 18 decimal places.'
-export const clearingRep = 'Clearing REP per winning lot'
+export const payment = (symbol: string) => `${symbol} you pay per lot`
+export const paymentHint = (amount: string) => `Pay at least ${amount} per lot.`
+export const paymentHintLoading = 'Checking the lowest payment.'
+export const paymentHintUnopened = 'The minimum payment is set when the auction opens.'
+export const paymentInvalid = (decimals: number) => `Enter a positive payment with up to ${decimals} decimal places.`
+export const paymentTooLow = 'Raise your payment per lot first.'
+export const clearingRep = 'REP per winning lot'
 export const purchasedPrincipal = 'REP pledged at closing'
 export const bid = 'Submit funded bid'
 export const bidding = 'Submitting funded bid…'
@@ -70,10 +74,12 @@ export const refresh = 'Refresh auction'
 export const refreshing = 'Refreshing auction…'
 export const busy = 'Wait for the current transaction.'
 export const pages = (start: bigint, count: number, total: bigint) => `${start + (count === 0 ? 0n : 1n)}–${start + BigInt(count)} of ${total} bids`
-export const bidReview = (lots: bigint, bidRawCollateral: bigint, minimumAttoRepPerLot: bigint, decimals = 18, symbol = 'collateral') =>
-	`Bid ${formatUnits(bidRawCollateral, decimals)} ${symbol} for ${lots} lots with at least ${formatEther(minimumAttoRepPerLot)} REP per winning lot. At closing, that REP backs the commitment of your winning lots; claim the bid to add them to your position. If your bid is outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
+export const bidReview = ({ lots, bidRawCollateral, paymentRawCollateralPerLot, commitmentRawCollateral }: { lots: bigint; bidRawCollateral: bigint; paymentRawCollateralPerLot: bigint; commitmentRawCollateral: bigint }, decimals = 18, symbol = 'collateral') => {
+	const amount = (value: bigint) => `${formatUnits(value, decimals)} ${symbol}`
+	return `Bid ${amount(bidRawCollateral)} for ${lots} ${lots === 1n ? 'lot' : 'lots'} at ${amount(paymentRawCollateralPerLot)} per lot. If every lot wins, you take on a ${amount(commitmentRawCollateral)} commitment and get the REP that backs it at the closing price, whatever that price is. Claim the bid to add both to your position. If you are outbid, you can get your collateral back early. Otherwise, unused collateral is refundable after closing.`
+}
 
-export const noAdmissibleLimit = 'No admissible new limit'
+export const noAdmissiblePayment = 'This auction cannot accept another bid.'
 
 export const inContention = 'In contention'
 export const outbid = 'Outbid'
@@ -81,24 +87,24 @@ export const winning = 'Winning'
 export const readTimeout = 'Auction read timed out. Try again.'
 export const savedBids = 'Saved auction details'
 export const recapitalizationDeadline = 'Recapitalization deadline'
-export const ask = 'Ask'
+export const paymentColumn = 'Payment'
 export const lotsWonAndBid = 'Lots won / bid'
 export const details = 'Bid details'
-export const yourAsk = 'Your ask'
-export const highestAsk = 'Highest now'
-export const baseAsk = 'Minimum ask'
-export const askScale = 'Your ask, REP per lot'
-export const askAmount = (amount: string) => `${amount} REP per lot`
+export const yourPayment = 'Your payment'
+export const lowestWinningPayment = 'Lowest now'
+export const minimumPayment = 'Auction minimum'
+export const paymentScale = (symbol: string) => `Payment per lot, ${symbol}`
+// Plain spaces let a long exact amount wrap before the unit on narrow screens.
+export const paymentPerLot = (amount: string, symbol: string) => `${amount} ${symbol} per lot`
 export const lotsForShortfall = (lots: bigint, value: string) => `${lots} ${lots === 1n ? 'lot' : 'lots'} of ${value} cover the shortfall`
 export const bidLots = (lots: bigint) => `Your bid · ${lots} ${lots === 1n ? 'lot' : 'lots'}`
 export const lotsAriaLabel = (summary: string, bid: string | undefined) => (bid === undefined ? summary : `${summary}. ${bid}`)
-export const lowerAsksFill = 'Lower asks already fill the auction.'
-export const earlierBidsFill = 'Better asks or earlier bids at the same ask take the available lots.'
+export const higherPaymentsFill = 'Higher payments already fill the auction.'
+export const earlierBidsFill = 'Higher payments or earlier bids at the same payment take the available lots.'
 export const lockedCollateral = (amount: string) => `${amount} locked until closing.`
 export const collateralLocked = 'You lock until the auction closes'
-export const repIfFilled = 'REP you get if fully filled, at least'
-export const currentBacking = 'Each winning lot gets at least, at the latest price'
-export const askRange = (minimum: string, maximum: string) => `Allowed now · ${minimum} to ${maximum} REP`
+export const commitmentIfFilled = 'Commitment you take on if fully filled'
+export const repIfFilled = 'REP you get if fully filled, at the latest price'
 export const approveCollateral = 'Adjust approval amount'
 export const collateralUsed = (symbol: string) => `${symbol} used`
 export const collateralRefundable = (symbol: string) => `${symbol} refundable`

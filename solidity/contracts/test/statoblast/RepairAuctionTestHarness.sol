@@ -21,6 +21,7 @@ contract RepairAuctionTestHarness {
 	uint256 public acceptedExposureLimitRawCollateral;
 	uint256 public acceptedRepExposureLimitAttoRep;
 	uint256 private exposure;
+	uint256 private multiplierUnits;
 
 	constructor(IERC20 token, address auctionImplementation) {
 		collateralToken = token;
@@ -33,6 +34,7 @@ contract RepairAuctionTestHarness {
 	function create(uint256 closesAt, uint256 inventory, uint256 lot, uint256 target, uint256 grid) external returns (SecurityPoolRepairAuction auction) {
 		minimumCommitmentRawCollateral = lot;
 		securityMultiplierBps = grid * 10_000;
+		multiplierUnits = grid;
 		auction = SecurityPoolRepairAuction(SecurityPoolBoundClones.create(implementation, abi.encode(address(this), address(this), UNIVERSE, closesAt, inventory, lot * target, address(this), collateralToken, lot, grid * 10_000, grid)));
 		auction.initialize();
 		conservativePrice = lot < 1e18 ? 1e18 / lot : 1;
@@ -57,6 +59,11 @@ contract RepairAuctionTestHarness {
 
 	function claimBid(SecurityPoolRepairAuction auction, uint256 bidId) external returns (ISecurityPoolRepairAuctionCapital.BidPosition memory) {
 		return auction.claimBid(bidId);
+	}
+
+	/// @dev Values a lot's REP at exactly the lot's commitment, so the least payment is the commitment itself.
+	function lastPrice() external view returns (uint256) {
+		return conservativePrice * multiplierUnits;
 	}
 
 	// Security pool, underwriter ledger and price feed views the auction reads.

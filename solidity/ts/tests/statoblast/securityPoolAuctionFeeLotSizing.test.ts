@@ -31,12 +31,12 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		await context.report(unit, 100n * unit)
 		await context.open()
 		expect(await read({ ...auction, functionName: 'targetLots' })).toBe(lots)
-		const grid = await read({ ...auction, functionName: 'repGrid' })
-		const price = 6n * unit - ((6n * unit) % grid)
+		const floor = await read({ ...auction, functionName: 'minimumCollateralAttoRepPerLot' })
+		const payment = await context.minimumPayment()
 		const ownerLots = lots / 3n
 		const firstOtherLots = lots / 4n
 		const secondOtherLots = lots - ownerLots - firstOtherLots
-		const bids = [await context.bid(context.owner, ownerLots, price), await context.bid(context.other, firstOtherLots, price), await context.bid(context.other, secondOtherLots, price)]
+		const bids = [await context.bid(context.owner, ownerLots), await context.bid(context.other, firstOtherLots), await context.bid(context.other, secondOtherLots)]
 		await context.closingQuote()
 
 		const forksBefore = await collateralBalance(context.owner, fixture.securityPool, context.forks)
@@ -57,10 +57,10 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const preview = await read({ ...auction, functionName: 'previewSettlement' })
 		expect(preview).toMatchObject({
 			quoteEligible: true,
-			gross: { filledLots: lots, raisedRawCollateral: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true },
-			burnedAttoRep: inventory - price * lots,
+			gross: { filledLots: lots, raisedRawCollateral: lots * payment, soldAttoRep: floor * lots, raiseLimitReached: true },
+			burnedAttoRep: inventory - floor * lots,
 			netRawCollateral: shortfall,
-			surplusRawCollateral: lots * lot - shortfall,
+			surplusRawCollateral: lots * payment - shortfall,
 			remainingShortfallRawCollateral: 0n,
 		})
 		await context.finalize()
@@ -69,12 +69,12 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const clearing = await read({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })
 		const [, filledLots, raisedRawCollateral, soldAttoRep] = clearing
 		expect(filledLots).toBe(lots)
-		expect(raisedRawCollateral).toBe(lots * lot)
+		expect(raisedRawCollateral).toBe(lots * payment)
 		const fills = await Promise.all(bids.map(bid => read({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })))
 		expect(fills.map(fill => fill.filledLots)).toEqual([ownerLots, firstOtherLots, secondOtherLots])
 		expect(fills.reduce((sum, fill) => sum + fill.usedRawCollateral, 0n)).toBe(raisedRawCollateral)
 
-		// Collateral: exactly the deficit reaches the child collateral state; the sub-lot surplus is burned.
+		// Collateral: exactly the deficit reaches the child collateral state; everything the winners paid beyond it is burned.
 		const childCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [childCollateralStateId, fixture.base.questionId] }))[1]).toBe(targetCash)
 		expect(await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)

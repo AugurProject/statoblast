@@ -54,12 +54,12 @@ describe('Statoblast: underfunded settlement', () => {
 
 	test('#1247 a shortfall below the minimum commitment sells one minimum lot, burns the excess and fully funds the child', async () => {
 		const context = await startShortChild()
-		const floor = await context.owner.readContract({ ...context.auctionContract, functionName: 'minimumCollateralAttoRepPerLot' })
-		await context.bid(context.owner, 1n, floor)
+		const payment = await context.minimumPayment()
+		await context.bid(context.owner, 1n)
 		await context.closingQuote()
 		const burnedBefore = await context.burned()
 		await context.finalize()
-		expect((await context.burned()) - burnedBefore).toBe(context.minimum - context.shortfall)
+		expect((await context.burned()) - burnedBefore).toBe(payment - context.shortfall)
 		const { collateralStateId, cash, units } = await context.totals()
 		expect(cash).toBe(units)
 		// Purchases reopen at par in the repaired child.

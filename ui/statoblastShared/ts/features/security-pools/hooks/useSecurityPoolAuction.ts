@@ -14,7 +14,6 @@ import {
 	securityPoolAuctionClaimReason,
 	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
-	securityPoolAuctionCurrentBackingPerLot,
 	type SecurityPoolAuctionBid,
 	type SecurityPoolForkSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
@@ -36,7 +35,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const backend = getActiveBackend()
 	const profile = getActiveNetworkProfile()
 	const lotsInput = useSignal('')
-	const repInput = useSignal('')
+	const paymentInput = useSignal('')
 	const pageStart = useSignal(0n)
 	const version = useSignal(0)
 	const loaded = useSignal<{ backend: typeof backend; page: string; key: string; snapshot?: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>> | undefined; readAt?: number | undefined; error?: string } | undefined>(undefined)
@@ -48,7 +47,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		if (previous.current?.backend === backend && previous.current.bidder === bidder && (identity === undefined || previous.current.identity === identity)) return
 		previous.current = { backend, bidder, identity }
 		lotsInput.value = ''
-		repInput.value = ''
+		paymentInput.value = ''
 		pageStart.value = 0n
 	}, [backend, bidder, identity])
 	const shownPool = fork?.branch === undefined ? savedBranch?.securityPool : fork.securityPool
@@ -86,18 +85,23 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const openReason = baseReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionOpeningReason(snapshot))
 	const biddingReason = auctionReason ?? (!auction?.opened ? copy.openFirst : undefined) ?? (auction?.finalized || (snapshot !== undefined && auction !== undefined && snapshot.timestamp >= auction.closesAt) ? copy.closed : undefined)
 	const lots = securityPoolUnsignedId(lotsInput.value)
-	const minimumAttoRepPerLot = securityPoolAmountOrUndefined(repInput.value)
-	const inputReason = (lots === undefined || lots === 0n ? copy.lotsInvalid : undefined) ?? (minimumAttoRepPerLot === undefined || minimumAttoRepPerLot === 0n ? copy.repInvalid : undefined)
+	const collateralDecimals = snapshot?.collateral.decimals ?? 18
+	const paymentRawCollateralPerLot = securityPoolAmountOrUndefined(paymentInput.value, collateralDecimals)
+	const inputReason = (lots === undefined || lots === 0n ? copy.lotsInvalid : undefined) ?? (paymentRawCollateralPerLot === undefined || paymentRawCollateralPerLot === 0n ? copy.paymentInvalid(collateralDecimals) : undefined)
 	let quote: ReturnType<typeof quoteSecurityPoolAuctionBid> | undefined
 	let quoteError: string | undefined
-	if (biddingReason === undefined && inputReason === undefined && snapshot !== undefined && lots !== undefined && minimumAttoRepPerLot !== undefined) {
+	if (biddingReason === undefined && inputReason === undefined && snapshot !== undefined && lots !== undefined && paymentRawCollateralPerLot !== undefined) {
 		try {
-			quote = quoteSecurityPoolAuctionBid(snapshot, { lots, minimumAttoRepPerLot })
+			quote = quoteSecurityPoolAuctionBid(snapshot, { lots, paymentRawCollateralPerLot })
 		} catch (error) {
-			quoteError = getErrorMessage(error, copy.quoteError)
+			// The quote's own sentence is the complete reason; no generic prefix.
+			quoteError = error instanceof Error ? error.message : copy.quoteError
 		}
 	}
-	const fundingReason = biddingReason ?? inputReason ?? quoteError
+	// A payment that cannot win is explained at its own field, so the buttons only point back to it.
+	const lowestPayment = auction?.minimumAdmissiblePaymentRawCollateralPerLot ?? 0n
+	const paymentError = quoteError !== undefined && paymentRawCollateralPerLot !== undefined && paymentRawCollateralPerLot < lowestPayment ? quoteError : undefined
+	const fundingReason = biddingReason ?? inputReason ?? (paymentError === undefined ? quoteError : copy.paymentTooLow)
 	let bidReason = fundingReason
 	if (bidReason === undefined && snapshot !== undefined && quote !== undefined) {
 		try {
@@ -170,7 +174,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 	const verifyQuote = (latest: Awaited<ReturnType<typeof loadSecurityPoolBranchAuction>>) => {
 		if (quote === undefined) throw new Error(copy.quoteError)
 		const fresh = quoteSecurityPoolAuctionBid(latest, quote)
-		if (fresh.bidRawCollateral !== quote.bidRawCollateral || fresh.minimumPrincipalAttoRep !== quote.minimumPrincipalAttoRep) throw new Error(copy.fundingChanged)
+		if (fresh.bidRawCollateral !== quote.bidRawCollateral || fresh.commitmentRawCollateral !== quote.commitmentRawCollateral || fresh.currentBackingAttoRep !== quote.currentBackingAttoRep) throw new Error(copy.fundingChanged)
 		return fresh
 	}
 	return {
@@ -196,21 +200,21 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 		displayedAt: snapshot === undefined ? savedSnapshot?.savedAt : current?.readAt,
 		savedAt: savedSnapshot?.savedAt ?? (loading || current?.error !== undefined || fork?.branch === undefined ? current?.readAt : undefined),
 		quote,
-		currentBackingAttoRepPerLot: snapshot?.auction === undefined ? undefined : securityPoolAuctionCurrentBackingPerLot(snapshot),
 		loading,
 		error: current?.error,
 		lotsInput: lotsInput.value,
-		repInput: repInput.value,
+		paymentInput: paymentInput.value,
 		lots,
-		ask: minimumAttoRepPerLot,
+		payment: paymentRawCollateralPerLot,
 		setLots: (value: string) => {
 			lotsInput.value = value
 		},
-		setRep: (value: string) => {
-			repInput.value = value
+		setPayment: (value: string) => {
+			paymentInput.value = value
 		},
 		openReason,
 		fundingReason,
+		paymentError,
 		bidReason,
 		refundReason,
 		bidClaimReason,
@@ -238,7 +242,7 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 				bidReason,
 				selected => {
 					if (quote === undefined) throw new Error(copy.quoteError)
-					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote.lots, quote.bidRawCollateral, quote.minimumAttoRepPerLot, selected.collateral.decimals, selected.collateral.symbol) }
+					return { ...buildSecurityPoolAuctionBidRequest(selected, quote), reviewDescription: copy.bidReview(quote, selected.collateral.decimals, selected.collateral.symbol) }
 				},
 				latest => {
 					const fresh = verifyQuote(latest)

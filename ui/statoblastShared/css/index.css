@@ -3111,12 +3111,12 @@
 	background: linear-gradient(to right, var(--accent) var(--auction-lot-fill), var(--accent-faint) var(--auction-lot-fill));
 }
 
-.statoblast-auction-ask-scale {
+.statoblast-auction-payment-scale {
 	display: grid;
 	gap: var(--space-2);
 }
 
-.statoblast-auction-ask-track {
+.statoblast-auction-payment-track {
 	position: relative;
 	block-size: 0.25rem;
 	margin-block: var(--space-1);
@@ -3124,14 +3124,14 @@
 	background: var(--border-strong);
 }
 
-.statoblast-auction-ask-range {
+.statoblast-auction-payment-range {
 	position: absolute;
 	inset-block: 0;
 	border-radius: var(--radius-pill);
 	background: var(--accent);
 }
 
-.statoblast-auction-ask-mark {
+.statoblast-auction-payment-mark {
 	position: absolute;
 	inset-block-start: 50%;
 	inline-size: 0.625rem;
@@ -3142,29 +3142,29 @@
 	transform: translate(-50%, -50%);
 }
 
-.statoblast-auction-ask-mark[data-tone="draft"] {
+.statoblast-auction-payment-mark[data-tone="draft"] {
 	z-index: var(--z-content);
 	color: var(--accent);
 	background: var(--accent);
 }
 
-.statoblast-auction-ask-mark[data-tone="max"] {
+.statoblast-auction-payment-mark[data-tone="lowest"] {
 	color: var(--warning);
 }
 
-.statoblast-auction-ask-legend {
+.statoblast-auction-payment-legend {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--space-2) var(--space-5);
 	margin: 0;
 }
 
-.statoblast-auction-ask-legend dt {
+.statoblast-auction-payment-legend dt {
 	color: var(--muted);
 	font-size: var(--font-caption);
 }
 
-.statoblast-auction-ask-legend dd {
+.statoblast-auction-payment-legend dd {
 	margin: 0;
 	font-weight: 600;
 }

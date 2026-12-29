@@ -30,7 +30,7 @@ export type AuctionBidReplay = {
 	bidder: Address
 	bidId: bigint
 	lots: bigint
-	minimumAttoRepPerLot: bigint
+	paymentRawCollateralPerLot: bigint
 	filledLots?: bigint
 	refundRawCollateral?: bigint
 }
@@ -53,7 +53,7 @@ export type AuctionLifecycleReplay = {
 	inventoryAttoRep?: bigint
 	conservativePrice?: bigint
 	minimumCollateralAttoRepPerLot?: bigint
-	maximumBidAttoRepPerLot?: bigint
+	minimumPaymentRawCollateralPerLot?: bigint
 	attoRepPerLot?: bigint
 	filledLots?: bigint
 	raisedRawCollateral?: bigint
@@ -759,7 +759,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 			inventoryAttoRep: requireBigInt(log.args, 'inventoryAttoRep'),
 			conservativePrice: requireBigInt(log.args, 'conservativePrice'),
 			minimumCollateralAttoRepPerLot: requireBigInt(log.args, 'minimumCollateralAttoRepPerLot'),
-			maximumBidAttoRepPerLot: requireBigInt(log.args, 'maximumBidAttoRepPerLot'),
+			minimumPaymentRawCollateralPerLot: requireBigInt(log.args, 'minimumPaymentRawCollateralPerLot'),
 		})
 		return
 	}
@@ -785,7 +785,7 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 			bidder: requireAddress(log.args, 'bidder'),
 			bidId,
 			lots: requireBigInt(log.args, 'lots'),
-			minimumAttoRepPerLot: requireBigInt(log.args, 'minimumAttoRepPerLot'),
+			paymentRawCollateralPerLot: requireBigInt(log.args, 'paymentRawCollateralPerLot'),
 		})
 		return
 	}

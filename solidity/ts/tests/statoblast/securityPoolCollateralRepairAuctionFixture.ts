@@ -69,10 +69,13 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 		return id
 	}
 	const open = () => writeContractAndWait(owner, () => owner.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'open' }))
-	const bid = async (bidder: WriteClient, lots: bigint, price = 6n * unit) => {
+	const minimumPayment = () => owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'minimumPaymentRawCollateralPerLot' })
+	/** Pays `payment` collateral for each lot, by default the least the auction accepts. */
+	const bid = async (bidder: WriteClient, lots: bigint, payment?: bigint) => {
 		const id = (await bidder.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })) + 1n
+		const paid = payment ?? (await minimumPayment())
 		await approveToken(bidder, weth, auction)
-		const hash = await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, price, MAX_UINT256, MAX_UINT256] }))
+		const hash = await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, paid, MAX_UINT256, MAX_UINT256] }))
 		return { id, bidder: bidder.account.address, hash }
 	}
 	const closingQuote = async (price = unit) => {
@@ -84,5 +87,5 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 		return writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
 	}
 	const balance = (recipient: Address, asset = token) => owner.readContract({ abi: tokenArtifact.abi, address: asset, functionName: 'balanceOf', args: [recipient] })
-	return { owner, other, mock, child, forks, auction, capital, index, feed, token, deadline, report, open, bid, closingQuote, finalize, balance }
+	return { owner, other, mock, child, forks, auction, capital, index, feed, token, deadline, report, open, minimumPayment, bid, closingQuote, finalize, balance }
 }

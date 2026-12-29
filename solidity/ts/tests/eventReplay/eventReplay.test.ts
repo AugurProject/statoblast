@@ -103,10 +103,10 @@ describe('event-only replay', () => {
 		const auction = '0x1111111111111111111111111111111111111111'
 		const bidder = '0x2222222222222222222222222222222222222222'
 		const logs = [
-			createReplayLog({ emitter: auction, logIndex: 0, eventName: 'RepairAuctionOpened', args: { closesAt: 20n, lotRawCollateral: 5n, targetLots: 3n, inventoryAttoRep: 60n, conservativePrice: 2n, minimumCollateralAttoRepPerLot: 10n, maximumBidAttoRepPerLot: 60n } }),
-			createReplayLog({ emitter: auction, logIndex: 1, eventName: 'BidSubmitted', args: { bidId: 1n, bidder, lots: 4n, minimumAttoRepPerLot: 20n } }),
-			createReplayLog({ emitter: auction, logIndex: 2, eventName: 'RepairAuctionFinalized', args: { attoRepPerLot: 20n, filledLots: 3n, raisedRawCollateral: 15n, soldAttoRep: 60n } }),
-			createReplayLog({ emitter: auction, logIndex: 3, eventName: 'BidSettled', args: { bidId: 1n, bidder, filledLots: 3n, refundRawCollateral: 5n } }),
+			createReplayLog({ emitter: auction, logIndex: 0, eventName: 'RepairAuctionOpened', args: { closesAt: 20n, lotRawCollateral: 5n, targetLots: 3n, inventoryAttoRep: 60n, conservativePrice: 2n, minimumCollateralAttoRepPerLot: 10n, minimumPaymentRawCollateralPerLot: 7n } }),
+			createReplayLog({ emitter: auction, logIndex: 1, eventName: 'BidSubmitted', args: { bidId: 1n, bidder, lots: 4n, paymentRawCollateralPerLot: 8n } }),
+			createReplayLog({ emitter: auction, logIndex: 2, eventName: 'RepairAuctionFinalized', args: { attoRepPerLot: 20n, filledLots: 3n, raisedRawCollateral: 24n, soldAttoRep: 60n } }),
+			createReplayLog({ emitter: auction, logIndex: 3, eventName: 'BidSettled', args: { bidId: 1n, bidder, filledLots: 3n, refundRawCollateral: 8n } }),
 		]
 		for (const log of logs) {
 			const event = repairAuctionArtifact.abi.find(item => item.type === 'event' && item.name === log.eventName)
@@ -114,8 +114,8 @@ describe('event-only replay', () => {
 			expect(Object.keys(log.args).sort()).toEqual(event.inputs.map(input => input.name).sort())
 		}
 		const replayed = replayZoltarEvents(logs.toReversed())
-		expect(replayed.auctions.get(auction)).toEqual({ closesAt: 20n, lotRawCollateral: 5n, targetLots: 3n, inventoryAttoRep: 60n, conservativePrice: 2n, minimumCollateralAttoRepPerLot: 10n, maximumBidAttoRepPerLot: 60n, attoRepPerLot: 20n, filledLots: 3n, raisedRawCollateral: 15n, soldAttoRep: 60n })
-		expect(replayed.auctionBids.get(auction)?.get('1')).toEqual({ bidder, bidId: 1n, lots: 4n, minimumAttoRepPerLot: 20n, filledLots: 3n, refundRawCollateral: 5n })
+		expect(replayed.auctions.get(auction)).toEqual({ closesAt: 20n, lotRawCollateral: 5n, targetLots: 3n, inventoryAttoRep: 60n, conservativePrice: 2n, minimumCollateralAttoRepPerLot: 10n, minimumPaymentRawCollateralPerLot: 7n, attoRepPerLot: 20n, filledLots: 3n, raisedRawCollateral: 24n, soldAttoRep: 60n })
+		expect(replayed.auctionBids.get(auction)?.get('1')).toEqual({ bidder, bidId: 1n, lots: 4n, paymentRawCollateralPerLot: 8n, filledLots: 3n, refundRawCollateral: 8n })
 		expect(() => replayZoltarEvents(logs.slice(3))).toThrow('BidSettled references unknown bid')
 	})
 
@@ -728,7 +728,7 @@ describe('event-only replay', () => {
 				emitter: auction,
 				eventName: 'RepairAuctionOpened',
 				logIndex: 10,
-				args: { closesAt: 30n, lotRawCollateral: 5n, targetLots: 1n, inventoryAttoRep: 8n, conservativePrice: 1n, minimumCollateralAttoRepPerLot: 8n, maximumBidAttoRepPerLot: 8n },
+				args: { closesAt: 30n, lotRawCollateral: 5n, targetLots: 1n, inventoryAttoRep: 8n, conservativePrice: 1n, minimumCollateralAttoRepPerLot: 8n, minimumPaymentRawCollateralPerLot: 7n },
 			}),
 			createReplayLog({
 				emitter: auction,

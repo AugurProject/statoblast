@@ -60,19 +60,22 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		for (const bidder of [loser, b3, b4, b5]) await wrapWeth(bidder, 20n * unit)
 		const wallets = { loser: loser.account.address, b3: b3.account.address, b4: b4.account.address, b5: b5.account.address }
 		const cashBeforeBids = await cashOf(wallets)
-		// The expensive bid arrives first; the three better bids then exclude it.
-		const losing = await context.bid(loser, 2n, 100n * unit)
-		const best = await context.bid(b3, 4n, 4n * unit)
-		const tieA = await context.bid(b4, 3n, 6n * unit)
-		const tieB = await context.bid(b5, 5n, 6n * unit)
-		expect(await e2e.cash(context.auction)).toBe(14n * unit)
+		// The lowest bid arrives first; the three better bids then exclude it.
+		const minimum = await context.minimumPayment()
+		const tied = minimum + unit / 100n
+		const top = minimum + unit / 10n
+		const losing = await context.bid(loser, 2n)
+		const best = await context.bid(b3, 4n, top)
+		const tieA = await context.bid(b4, 3n, tied)
+		const tieB = await context.bid(b5, 5n, tied)
+		expect(await e2e.cash(context.auction)).toBe(2n * minimum + 4n * top + 8n * tied)
 		// The excluded bid is refundable before the close; no better bid can be displaced by a worse one.
-		expect(await owner.readContract({ ...auction, functionName: 'earlyRefundRawCollateral', args: [losing.id] })).toBe(2n * unit)
+		expect(await owner.readContract({ ...auction, functionName: 'earlyRefundRawCollateral', args: [losing.id] })).toBe(2n * minimum)
 		await writeContractAndWait(loser, () => loser.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [losing.id, loser.account.address] }))
 		expect(await e2e.cash(loser.account.address)).toBe(cashBeforeBids['loser'] ?? 0n)
-		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, 100n * unit, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'submitBid', args: [1n, minimum, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 
-		// The closing report is three times the opening price: the REP floor per lot now exceeds every bid.
+		// The closing report is three times the opening price: each lot now needs three times the REP.
 		await context.closingQuote(3n * unit)
 		const closing = await owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'conservativePrice' })
 		expect(closing).toBeGreaterThan(opening)
@@ -83,22 +86,22 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const grid = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'repGrid' })
 		const required = await owner.readContract({ ...capitalC, functionName: 'requiredRep', args: [unit, 10_000n] })
 		expect(filledLots).toBe(10n)
-		expect(raised).toBe(10n * unit)
+		expect(raised).toBe(4n * top + 6n * tied)
 		expect(repPerLot).toBeGreaterThan(6n * unit)
 		expect(repPerLot).toBeGreaterThanOrEqual(required)
 		expect(repPerLot - required).toBeLessThan(grid)
 		expect(sold).toBe(10n * repPerLot)
 		const fills = await Promise.all([losing, best, tieA, tieB].map(bid => owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] })))
-		// Four lots at the best price; equal limits fill in submission order, so the earlier tied bid fills first.
+		// Four lots at the highest payment; equal payments fill in submission order, so the earlier tied bid fills first.
 		expect(fills.map(fill => fill.filledLots)).toEqual([0n, 4n, 3n, 3n])
-		expect(fills.map(fill => fill.refundRawCollateral)).toEqual([2n * unit, 0n, 0n, 2n * unit])
+		expect(fills.map(fill => fill.refundRawCollateral)).toEqual([2n * minimum, 0n, 0n, 2n * tied])
 		// The early refund was final: the excluded bid cannot be refunded a second time after the close.
 		await expect(loser.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [losing.id, loser.account.address] })).rejects.toThrow('Auction bid has already been settled')
 		for (const fill of fills) expect(fill.principalAttoRep).toBe(fill.filledLots * repPerLot)
 		await expect(b4.simulateContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [tieA.id, b4.account.address] })).rejects.toThrow('Auction bid has no refund')
 		await writeContractAndWait(b5, () => b5.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [tieB.id, b5.account.address] }))
 		const cashAfterAuction = await cashOf(wallets)
-		expect([cashAfterAuction['loser'], cashAfterAuction['b3'], cashAfterAuction['b4'], cashAfterAuction['b5']]).toEqual([cashBeforeBids['loser'], (cashBeforeBids['b3'] ?? 0n) - 4n * unit, (cashBeforeBids['b4'] ?? 0n) - 3n * unit, (cashBeforeBids['b5'] ?? 0n) - 3n * unit])
+		expect([cashAfterAuction['loser'], cashAfterAuction['b3'], cashAfterAuction['b4'], cashAfterAuction['b5']]).toEqual([cashBeforeBids['loser'], (cashBeforeBids['b3'] ?? 0n) - 4n * top, (cashBeforeBids['b4'] ?? 0n) - 3n * tied, (cashBeforeBids['b5'] ?? 0n) - 3n * tied])
 		// Custody after the close: the auction and coordinator are empty, sold REP is in capital, and the full repair burned the rest.
 		expect(await e2e.cash(context.auction)).toBe(0n)
 		expect(await e2e.cash(context.forks)).toBe(0n)
@@ -267,9 +270,9 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		await context.report(unit)
 		await context.open()
 		for (const bidder of [b3, b4]) await wrapWeth(bidder, 20n * unit)
-		// Three of five lots are funded: each buys the marginal price and the unsold rest is burned.
-		const first = await context.bid(b3, 1n, 4n * unit)
-		const second = await context.bid(b4, 2n, 6n * unit)
+		// Three of five lots are funded: each buys exactly its backing and the unsold rest is burned.
+		const first = await context.bid(b3, 1n, 2n * unit)
+		const second = await context.bid(b4, 2n)
 		await context.closingQuote(unit)
 		const supplyBeforeClose = await e2e.supply(C)
 		await context.finalize()

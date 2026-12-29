@@ -269,18 +269,18 @@ Set `securityPoolInstructions` in the operator configuration while paused, then 
       "universeId": "7",
       "action": "auction-bid",
       "lots": "2",
-      "minimumRepPerLot": "5",
+      "paymentPerLot": "0.05",
       "maximumCollateral": "0.1"
     }
   ]
 }
 ```
 
-The example address and terms are placeholders. A bid must satisfy the auction’s actual lot size, REP grid, collateral requirement, independent price checks, wallet reserve and configured principal/commitment caps. Exposure budgeting reserves the entire possible inventory award, not merely the minimum bid REP. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
+The example address and terms are placeholders. `paymentPerLot` is what the signer pays for each winning lot, and the highest payments win. It must reach the auction’s minimum payment, which is usually more than the lot’s commitment, and beat the bids that already fill the auction. The closing price decides how much REP a lot gets, so a bid cannot set a REP minimum. A bid must also pass the independent price checks and stay within the wallet reserve and the configured principal and commitment caps. Exposure budgeting reserves the entire possible inventory award. Pending-bid exposure can therefore make subsequent bids conservatively ineligible.
 
 | Action | Additional fields | Effect |
 | --- | --- | --- |
-| `auction-bid` | `lots`, `minimumRepPerLot`, `maximumCollateral` | Submit one bounded collateral bid |
+| `auction-bid` | `lots`, `paymentPerLot`, `maximumCollateral` | Submit one bounded collateral bid |
 | `auction-claim` | `bidIds` (1–64 decimal strings) | Claim the signer’s listed bids in one transaction: winning lots join its capital account, and losing bids stop counting as unclaimed |
 | `auction-refund` | `bidId` | Claim eligible unused collateral, including credited refunds |
 | `capital-deposit` | `amountRep`, `targetHealthFactorBps` | Approve exact REP to the underwriter ledger, then deposit and set the health target after a fresh check |

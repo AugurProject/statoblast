@@ -95,7 +95,6 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const auction = { abi: auctionArtifact.abi, address: context.auction } as const
 		const inventory = await context.owner.readContract({ ...auction, functionName: 'inventoryAttoRep' })
-		const lot = await context.owner.readContract({ ...auction, functionName: 'lotRawCollateral' })
 		expect(await context.owner.readContract({ ...auction, functionName: 'targetLots' })).toBe(5n)
 		await context.report()
 		await context.open()
@@ -118,7 +117,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(await e2e.rep(context.child, context.auction)).toBe(0n)
 		expect(await e2e.rep(context.child, context.forks)).toBe(0n)
 		const [collateralStateCash] = await e2e.collateralStateTotals(context.child)
-		expect(collateralStateCash).toBe(5n * unit + (ending === 'partly filled' ? 2n * lot : 0n))
+		expect(collateralStateCash).toBe(5n * unit + (filled?.usedRawCollateral ?? 0n))
 		if (bid !== undefined && ending === 'without a closing quote') {
 			// An unfilled bid is refunded in full in the forked child.
 			await writeContractAndWait(context.other, () => context.other.writeContract({ ...auction, functionName: 'refundBid', args: [bid.id, context.other.account.address] }))

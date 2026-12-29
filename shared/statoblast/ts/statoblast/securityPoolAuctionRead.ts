@@ -39,8 +39,8 @@ const abi = parseAbi([
 	'function minimumCollateralAttoRepPerLot() view returns (uint256)',
 	'function opened() view returns (bool)',
 	'function finalized() view returns (bool)',
-	'function maximumBidAttoRepPerLot() view returns (uint256)',
-	'function maximumAdmissibleBidAttoRepPerLot() view returns (uint256)',
+	'function minimumPaymentRawCollateralPerLot() view returns (uint256)',
+	'function minimumAdmissiblePaymentRawCollateralPerLot() view returns (uint256)',
 	'function depositedRawCollateral() view returns (uint256)',
 	'function securityMultiplierBps() view returns (uint256)',
 	'function conservativePrice() view returns (uint256)',
@@ -51,7 +51,7 @@ const abi = parseAbi([
 	'function earlyRefundRawCollateral(uint256 bidId) view returns (uint256)',
 	'function bidderBidCount(address bidder) view returns (uint256)',
 	'function bidderBidId(address bidder,uint256 index) view returns (uint256)',
-	'function bids(uint256 id) view returns (address bidder,bool settled,bool claimed,uint256 lots,uint256 minimumAttoRepPerLot)',
+	'function bids(uint256 id) view returns (address bidder,bool settled,bool claimed,uint256 lots,uint256 paymentRawCollateralPerLot)',
 	'function previewBid(uint256 id) view returns ((address bidder,uint256 filledLots,uint256 usedRawCollateral,uint256 principalAttoRep,uint256 refundRawCollateral) fill)',
 	'function repairAuctionPositions(address ledger,uint256[] bidIds) view returns ((address bidder,uint256 principal,uint256 commitment,uint48 liquidationStarted,bool claimed,uint256 earnedRawCollateral)[] results)',
 	'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
@@ -63,7 +63,8 @@ export type SecurityPoolAuctionBid = {
 	id: bigint
 	bidder: Address
 	lots: bigint
-	minimumAttoRepPerLot: bigint
+	/** Collateral the bid pays for each winning lot. */
+	paymentRawCollateralPerLot: bigint
 	refundSettled: boolean
 	earlyRefundRawCollateral: bigint
 	/** Finalized or excluded and refunded, and able to settle or split. */
@@ -190,9 +191,9 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			throw new Error('Auction identities do not match the selected branch.')
 		const opened = decodeBool(openedValue, 'Invalid auction state.')
 		const finalized = decodeBool(finalizedValue, 'Invalid auction state.')
-		const [maximum, admissible, deposited, count, unclaimed, capitalImporting] = await Promise.all([
-			read(auctionAddress, 'maximumBidAttoRepPerLot'),
-			read(auctionAddress, 'maximumAdmissibleBidAttoRepPerLot'),
+		const [minimumPayment, admissible, deposited, count, unclaimed, capitalImporting] = await Promise.all([
+			read(auctionAddress, 'minimumPaymentRawCollateralPerLot'),
+			read(auctionAddress, 'minimumAdmissiblePaymentRawCollateralPerLot'),
 			read(auctionAddress, 'depositedRawCollateral'),
 			read(auctionAddress, 'bidderBidCount', [bidder]),
 			read(underwriterLedger, 'unclaimedRepairAuctionBids', [bidder]),
@@ -214,8 +215,9 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			openingConservativePrice: decodeUint(openingPrice, 'Opening price'),
 			minimumCollateralAttoRepPerLot: decodeUint(minimumCollateral, 'Minimum collateral per lot'),
 			securityMultiplierBps: decodeUint(multiplier, 'Security multiplier'),
-			maximumBidAttoRepPerLot: decodeUint(maximum, 'Maximum bid REP per lot'),
-			maximumAdmissibleBidAttoRepPerLot: decodeUint(admissible, 'Highest admissible bid REP per lot'),
+			minimumPaymentRawCollateralPerLot: decodeUint(minimumPayment, 'Minimum payment per lot'),
+			/** Lowest payment a new bid can enter with now, or zero while no bid can enter. */
+			minimumAdmissiblePaymentRawCollateralPerLot: decodeUint(admissible, 'Lowest admissible payment per lot'),
 			depositedRawCollateral: decodeUint(deposited, 'Bid collateral'),
 			/** All of the bidder's bids in this universe still to be claimed, on any page. */
 			unclaimedBidCount: decodeUint(unclaimed, 'Unclaimed bids'),
@@ -293,13 +295,13 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 		async function readBid(index: bigint): Promise<Omit<SecurityPoolAuctionBid, 'position'>> {
 			const id = decodeUint(await read(auctionAddress, 'bidderBidId', [bidder, index]), 'Bid ID')
 			if (id === 0n) throw new Error('Auction bid ID is missing.')
-			const values = decodeFields(await read(auctionAddress, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'minimumAttoRepPerLot'], 'Invalid auction response.')
+			const values = decodeFields(await read(auctionAddress, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'paymentRawCollateralPerLot'], 'Invalid auction response.')
 			if (decodeAddress(values[0], 'Bid owner') !== bidder) throw new Error('Auction bid belongs to another wallet.')
 			const bid = {
 				id,
 				bidder,
 				lots: decodeUint(values[3], 'Bid lots'),
-				minimumAttoRepPerLot: decodeUint(values[4], 'Bid REP limit'),
+				paymentRawCollateralPerLot: decodeUint(values[4], 'Bid payment per lot'),
 				refundSettled: decodeBool(values[1], 'Invalid auction state.'),
 				claimed: decodeBool(values[2], 'Invalid auction state.'),
 			}
@@ -309,10 +311,10 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				if (decodeAddress(result[0], 'Fill bidder') !== bidder) throw new Error('Auction fill identity mismatch.')
 				const filledLots = decodeUint(result[1], 'Filled bid lots')
 				fill = { filledLots, usedRawCollateral: decodeUint(result[2], 'Used collateral'), refundRawCollateral: decodeUint(result[4], 'Unused bid collateral'), principalAttoRep: decodeUint(result[3], 'Purchased collateral REP') }
-				if (filledLots > bid.lots || fill.usedRawCollateral !== filledLots * terms.lotRawCollateral || fill.refundRawCollateral !== (bid.lots - filledLots) * terms.lotRawCollateral) throw new Error('Invalid auction fill accounting.')
+				if (filledLots > bid.lots || fill.usedRawCollateral !== filledLots * bid.paymentRawCollateralPerLot || fill.refundRawCollateral !== (bid.lots - filledLots) * bid.paymentRawCollateralPerLot) throw new Error('Invalid auction fill accounting.')
 			}
 			const earlyRefundRawCollateral = !finalized && !bid.refundSettled ? decodeUint(await read(auctionAddress, 'earlyRefundRawCollateral', [id]), 'Early collateral refund') : 0n
-			if (earlyRefundRawCollateral !== 0n && earlyRefundRawCollateral !== bid.lots * terms.lotRawCollateral) throw new Error('Invalid early auction refund accounting.')
+			if (earlyRefundRawCollateral !== 0n && earlyRefundRawCollateral !== bid.lots * bid.paymentRawCollateralPerLot) throw new Error('Invalid early auction refund accounting.')
 			return { ...bid, claimable: finalized || bid.refundSettled, earlyRefundRawCollateral, fill }
 		}
 	}
@@ -368,7 +370,7 @@ export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionRead
 	if (auction.finalized) claimable.push(...ids)
 	else
 		for (let start = 0; start < ids.length; start += 64)
-			claimable.push(...(await Promise.all(ids.slice(start, start + 64).map(async id => (decodeBool(decodeFields(await read(auction.address, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'minimumAttoRepPerLot'], 'Invalid auction response.')[1], 'Invalid auction state.') ? [id] : [])))).flat())
+			claimable.push(...(await Promise.all(ids.slice(start, start + 64).map(async id => (decodeBool(decodeFields(await read(auction.address, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'paymentRawCollateralPerLot'], 'Invalid auction response.')[1], 'Invalid auction state.') ? [id] : [])))).flat())
 	if (claimable.length === 0) return []
 	const lens = decodeAddress(await read(snapshot.underwriterLedger, 'lens'), 'Capital lens')
 	for (let start = 0; start < claimable.length; start += 64) {

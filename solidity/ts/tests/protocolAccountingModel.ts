@@ -167,32 +167,30 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		}
 		locked.set(source, rest)
 	}
-	// Uniform lots, one bid per new provider. Enumerate affordable lots in
-	// stable price order instead of reproducing the on-chain auction tree.
-	const repair = (id: bigint, inventory: bigint, lot: bigint, floor: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
+	// Uniform lots, one bid per new provider, `floor` REP per lot. Enumerate affordable lots in
+	// stable payment order instead of reproducing the on-chain auction tree.
+	const repair = (id: bigint, inventory: bigint, lot: bigint, floor: bigint, bids: { owner: string; lots: bigint; payment: bigint }[]) => {
 		const child = collateralState(id)
 		if (lot <= 0n || locked.has(id)) throw new Error('Invalid repair')
 		const deficit = sum(child.shares.values()) - child.cash
 		const fills = new Map<string, bigint>()
 		let filled = 0n
-		let price = floor
-		for (const bid of [...bids].sort((a, b) => Number(a.limit - b.limit))) {
+		let gross = 0n
+		for (const bid of [...bids].sort((a, b) => Number(b.payment - a.payment))) {
 			if (fills.has(bid.owner) || child.positions.has(bid.owner)) throw new Error('Expected one bid per new provider')
-			const next = bid.limit > price ? bid.limit : price
 			let count = 0n
-			while (count < bid.lots && filled * lot < deficit && (filled + 1n) * next <= inventory) {
+			while (count < bid.lots && filled * lot < deficit && (filled + 1n) * floor <= inventory) {
 				count++
 				filled++
-				price = next
+				gross += bid.payment
 			}
 			fills.set(bid.owner, count)
 		}
-		for (const [owner, count] of fills) if (count > 0n) child.positions.set(owner, { rep: price * count, commitment: lot * count })
-		const gross = filled * lot
+		for (const [owner, count] of fills) if (count > 0n) child.positions.set(owner, { rep: floor * count, commitment: lot * count })
 		const net = gross > deficit ? deficit : gross
 		child.cash += net
 		repairs += net
-		return { fills, gross, surplus: gross - net, sold: filled * price, burned: inventory - filled * price }
+		return { fills, gross, surplus: gross - net, sold: filled * floor, burned: inventory - filled * floor }
 	}
 	const custody = () => {
 		let settlement = holdingFees

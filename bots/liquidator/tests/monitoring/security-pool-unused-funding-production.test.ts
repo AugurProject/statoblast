@@ -20,8 +20,8 @@ describe('security pool abandoned funding integration', () => {
 		await context.report()
 		await context.open()
 		const terms = await repairAuctionTerms(context)
-		await context.bid(context.owner, 1n, terms.repPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.repPerLot)
+		await context.bid(context.owner, 1n)
+		const second = await context.bid(context.other, terms.lotCount - 1n)
 		await context.closingQuote()
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)
@@ -58,8 +58,10 @@ describe('security pool abandoned funding integration', () => {
 				const ledger = { address: context.capital, abi: capitalAbi }
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'deposit', args: [funding] }))
 				const commitment = (terms.lotCount - 1n) * terms.collateralPerLot
+				const [lots] = await readRepairAuctionPositions(reader, context.capital, [second.id])
+				if (lots === undefined) throw new Error('Repair auction position missing')
 				const bounds = {
-					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.repPerLot,
+					maximumOwnerPrincipal: funding + lots.principal,
 					maximumOwnerCommitment: commitment,
 					expectedTargetHealthFactorBps: 10_000n,
 					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),

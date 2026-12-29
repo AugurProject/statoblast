@@ -517,7 +517,7 @@ for (const scenario of productionBrowserScenarios) {
 			throw new Error(`${scenario.name} returned an invalid document state`)
 		}
 		expect(state.html).toContain('<main')
-		expect(state.body).toContain(scenario.workflow ? 'Lower asks already fill the auction' : scenario.expected)
+		expect(state.body).toContain(scenario.workflow ? 'Higher payments already fill the auction' : scenario.expected)
 		const appNames = { zoltar: 'Zoltar', trading: 'Statoblast Trading', statoblast: 'Augur Statoblast', openoracle: 'OpenOracle' }
 		expect(state.body).toContain(appNames[scenario.appId])
 		expect(state.body).toContain('Browser simulation')
@@ -537,10 +537,10 @@ async function checkStatoblastForkAuction(driver: ProductionBrowserDriver) {
 	const yesChoice = `Array.from(document.querySelectorAll('.statoblast-branch-choices label')).find(label => label.textContent.trim() === 'Yes')?.querySelector('input')`
 	await driver.waitForExpression(`Boolean(${yesChoice})`)
 	await driver.evaluate(`${yesChoice}.click()`)
-	await driver.waitForBodyText('Lower asks already fill the auction')
+	await driver.waitForBodyText('Higher payments already fill the auction')
 	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-fork-workflow > li').length`)).toBe(7)
 	expect(await driver.evaluate(`document.querySelectorAll('.statoblast-branch-recapitalization').length`)).toBe(1)
-	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(5) .statoblast-auction-ask-scale'))`)).toBe(true)
+	expect(await driver.evaluate(`Boolean(document.querySelector('.statoblast-fork-workflow > li:nth-child(5) .statoblast-auction-payment-scale'))`)).toBe(true)
 }
 
 async function openSavedStatoblastItem(driver: ProductionBrowserDriver, kind: 'pool' | 'question') {

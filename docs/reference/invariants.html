@@ -267,7 +267,7 @@
 							<td>
 								<a href="#i-branch-auction"><code>I-BRANCH-AUCTION</code></a>
 							</td>
-							<td>Uniform branch auction and automatic owners</td>
+							<td>Branch auction and automatic owners</td>
 							<td>Conservation</td>
 							<td>Reviewed preservation</td>
 						</tr>
@@ -1144,9 +1144,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-branch-auction">
-						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
+						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Winners pay the same grid-rounded REP-per-lot price, and every winning lot receives at least the REP that backs it at the closing conservative price. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Every winning lot receives the same REP: what backs it at the closing conservative price, rounded up to the grid. Each winner pays its own bid per lot, never less than the opening minimum. Accepted payments cover the shortfall first and the auction burns the rest. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1971,7 +1971,7 @@
 					<details class="invariant-entry" id="i-bid-tree">
 						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and claimed lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Every auction bid tree node has stored height <code>1 + max(leftHeight,rightHeight)</code>, children differing by at most one level, and subtree lots equal to left lots plus its own plus right lots. After finalization, its claimed winning lots equal the filled lots of the claimed bids in its subtree. Its traversal is ordered by minimum REP and then bid ID. The height of a valid tree of at most <code>2⁹⁶−1</code> bid IDs is at most 137, with a leaf at height one.</div>
+							<div class="invariant-property">Every auction bid tree node has stored height <code>1 + max(leftHeight,rightHeight)</code>, children differing by at most one level, and subtree lots and subtree payments each equal to the left subtree’s plus its own plus the right subtree’s. After finalization, its claimed winning lots equal the filled lots of the claimed bids in its subtree. Its traversal is ordered by payment per lot, highest first, and then by bid ID. The height of a valid tree of at most <code>2⁹⁶−1</code> bid IDs is at most 137, with a leaf at height one.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

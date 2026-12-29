@@ -421,13 +421,13 @@ export const renderOperationsDetail = (deps: OperationsDetailDeps, response: Ope
 	if (route.kind === 'escalation') {
 		for (const key of ['deposits', 'claims']) addPanel('history', operationsPanel(`Loaded ${key}`, detailEvidenceRows(operationRecords(data[key])), `No ${key} in the loaded event page.`))
 	}
-	if (data['demandCurveTruncated'] === true) addPanel('history', operationsPanel('Demand curve coverage', [element('p', 'data-note', 'Only the 1,000 lowest REP-per-lot minimums are shown. Cumulative demand covers these only.')], ''))
+	if (data['demandCurveTruncated'] === true) addPanel('history', operationsPanel('Demand curve coverage', [element('p', 'data-note', 'Only the 1,000 highest payments per lot are shown. Cumulative demand covers these only.')], ''))
 	const demand = operationRecords(data['demandCurve'])
 	if (demand.length > 0) {
-		// Levels arrive in fill order: the lowest REP-per-lot minimum fills first.
+		// Levels arrive in fill order: the highest payment per lot fills first.
 		const demandLots = (lots: unknown, amount: unknown): string => (typeof amount === 'string' ? `${operationCounted(lots, 'lot')} (${exactUnit(amount, auctionUnit.decimals, auctionUnit.symbol)})` : operationCounted(lots, 'lot'))
 		const demandRows = demand.map(point =>
-			operationRow(`Minimum ${exactUnit(String(point['minimumAttoRepPerLot'] ?? '0'), 18, 'REP')} per lot`, `${demandLots(point['lots'], point['amountRawCollateral'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandRawCollateral'])}`, undefined, undefined),
+			operationRow(`${exactUnit(String(point['paymentRawCollateralPerLot'] ?? '0'), auctionUnit.decimals, auctionUnit.symbol)} per lot`, `${demandLots(point['lots'], point['amountRawCollateral'])} · cumulative ${demandLots(point['cumulativeLots'], point['cumulativeDemandRawCollateral'])}`, undefined, undefined),
 		)
 		addPanel('history', operationsPanel('Demand curve data', demandRows, 'No bids match this view.'))
 	}

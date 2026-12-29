@@ -66,18 +66,16 @@ export async function distressedSecondWinner(context: RepairAuction, keeperOpera
 
 /** Reads current equal-lot terms instead of assuming the historical one-ETH lot. */
 export async function repairAuctionTerms(context: RepairAuction) {
-	const abi = parseAbi(['function lotRawCollateral() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function repGrid() view returns (uint256)', 'function minimumCollateralAttoRepPerLot() view returns (uint256)'])
-	const [collateralPerLot, lotCount, grid, minimumRepPerLot] = await Promise.all([
+	const abi = parseAbi(['function lotRawCollateral() view returns (uint256)', 'function targetLots() view returns (uint256)', 'function minimumPaymentRawCollateralPerLot() view returns (uint256)'])
+	const [collateralPerLot, lotCount, minimumPayment] = await Promise.all([
 		context.owner.readContract({ address: context.auction, abi, functionName: 'lotRawCollateral' }),
 		context.owner.readContract({ address: context.auction, abi, functionName: 'targetLots' }),
-		context.owner.readContract({ address: context.auction, abi, functionName: 'repGrid' }),
-		context.owner.readContract({ address: context.auction, abi, functionName: 'minimumCollateralAttoRepPerLot' }),
+		context.owner.readContract({ address: context.auction, abi, functionName: 'minimumPaymentRawCollateralPerLot' }),
 	])
-	if (typeof collateralPerLot !== 'bigint' || typeof lotCount !== 'bigint' || typeof grid !== 'bigint' || typeof minimumRepPerLot !== 'bigint' || grid === 0n) throw new Error('Auction lot terms are invalid')
-	const repPerLot = (((collateralPerLot * 35n) / 10n + grid - 1n) / grid) * grid
+	if (typeof collateralPerLot !== 'bigint' || typeof lotCount !== 'bigint' || typeof minimumPayment !== 'bigint') throw new Error('Auction lot terms are invalid')
 	expect(lotCount).toBeGreaterThan(1n)
-	expect(repPerLot).toBeGreaterThanOrEqual((minimumRepPerLot * 12n) / 10n)
-	return { collateralPerLot, lotCount, repPerLot, minimumRepPerLot, grid }
+	expect(minimumPayment).toBeGreaterThanOrEqual(collateralPerLot)
+	return { collateralPerLot, lotCount, minimumPayment }
 }
 
 /**

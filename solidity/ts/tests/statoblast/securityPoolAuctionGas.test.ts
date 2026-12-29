@@ -20,9 +20,10 @@ import {
 
 type Measurement = { label: string; gas: bigint; status: 'success' | 'reverted' }
 type Bid = { id: bigint; bidder: WriteClient }
-const bestPrice = 3n * unit
-const tiedPrice = 6n * unit
-const losingPrice = 50n * unit
+// Payments per lot, above the auction's minimum of about 1.605.
+const bestPayment = 3n * unit
+const tiedPayment = 2n * unit
+const losingPayment = (17n * unit) / 10n
 const health = 12_000n
 const bookSizes = [8, 256] as const
 // Branch closing, the first branch choice and branch starting deploy child modules.
@@ -124,12 +125,12 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const capital = { abi: capitalArtifact.abi, address: context.capital } as const
 		const token = { abi: tokenArtifact.abi, address: context.token } as const
 		const forks = { abi: forkArtifact.abi, address: context.forks } as const
-		const bid = async (label: string | undefined, bidder: WriteClient, lots: bigint, price: bigint): Promise<Bid> => {
+		const bid = async (label: string | undefined, bidder: WriteClient, lots: bigint, payment: bigint): Promise<Bid> => {
 			const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
-			await wrapWeth(bidder, lots * unit)
+			await wrapWeth(bidder, lots * payment)
 			await approveToken(bidder, collateral, context.auction)
 			const id = (await bidder.readContract({ ...auction, functionName: 'bidCount' })) + 1n
-			const send = () => bidder.writeContract({ ...auction, functionName: 'submitBid', args: [lots, price, MAX_UINT256, MAX_UINT256], value: 0n })
+			const send = () => bidder.writeContract({ ...auction, functionName: 'submitBid', args: [lots, payment, MAX_UINT256, MAX_UINT256], value: 0n })
 			if (label === undefined) await writeContractAndWait(bidder, send)
 			else await gasOf(label, bidder, send)
 			return { id, bidder }
@@ -150,12 +151,11 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await context.report()
 		await context.open()
 		// The measured winner leads the book; the early loser is admissible until
-		// demand ranked before it covers the five saleable lots. Equal limits fill in
+		// demand ranked before it covers the five saleable lots. Equal payments fill in
 		// submission order, so a deep book needs each filler to outrank the earlier
-		// ones: fillers descend one REP grid step at a time down to the tied price.
-		const winner = await bid('bid: first bid in an empty book', other, 2n, bestPrice)
-		const loser = await bid('bid: later losing bid', other, 1n, losingPrice)
-		const grid = await owner.readContract({ ...auction, functionName: 'repGrid' })
+		// ones: fillers raise the payment one base unit at a time up to the tied payment.
+		const winner = await bid('bid: first bid in an empty book', other, 2n, bestPayment)
+		const loser = await bid('bid: later losing bid', other, 1n, losingPayment)
 		const targetLots = await owner.readContract({ ...auction, functionName: 'targetLots' })
 		expect(targetLots).toBeGreaterThan(2n)
 		const collateral = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
@@ -172,23 +172,23 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 			await mock.impersonateAccount(address)
 			await mock.setBalance(address, 10n ** 24n)
 			const client = createWriteClient(mock, account)
-			await wrapWeth(client, BigInt(cap) * targetLots * unit)
+			await wrapWeth(client, BigInt(cap) * targetLots * tiedPayment)
 			await approveToken(client, collateral, context.auction)
 			fillers[slot] = client
 			return client
 		}
 		const bidderOf = new Map<bigint, WriteClient>()
-		const sendFiller = async (count: number, price: bigint, label?: string) => {
+		const sendFiller = async (count: number, payment: bigint, label?: string) => {
 			const client = await fillerFor(count)
 			const id = (await client.readContract({ ...auction, functionName: 'bidCount' })) + 1n
-			const send = () => client.writeContract({ ...auction, functionName: 'submitBid', args: [targetLots, price, MAX_UINT256, MAX_UINT256], value: 0n })
+			const send = () => client.writeContract({ ...auction, functionName: 'submitBid', args: [targetLots, payment, MAX_UINT256, MAX_UINT256], value: 0n })
 			if (label === undefined) await writeContractAndWait(client, send)
 			else await gasOf(label, client, send)
 			bidderOf.set(id, client)
 			return { id, bidder: client }
 		}
-		for (let count = 1; count < bookSize; count++) await sendFiller(count, tiedPrice + BigInt(bookSize - count) * grid)
-		const lastFiller = await sendFiller(bookSize, tiedPrice, 'bid: last tied bid in the book')
+		for (let count = 1; count < bookSize; count++) await sendFiller(count, tiedPayment - BigInt(bookSize - count))
+		const lastFiller = await sendFiller(bookSize, tiedPayment, 'bid: last tied bid in the book')
 		expect(lastFiller.id).toBe(BigInt(bookSize) + 2n)
 		await revertedGasOf('refund failure: a bid that may still win', winner.bidder, context.auction, encodeFunctionData({ abi: auctionArtifact.abi, functionName: 'refundBid', args: [winner.id, winner.bidder.account.address] }))
 		const earlySnapshot = await snapshot()
@@ -228,15 +228,21 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		expect(await positionIdOf(other.account.address)).not.toBe(0n)
 		await claimBids('claim: repeated claim of the same bid', other, [winner.id])
 		await claimBids('claim: a bid that won nothing', other, [loser.id])
+		// Lots carry exactly their backing, so a higher health target needs REP the winner adds.
+		const addBacking = async () => {
+			await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'transfer', args: [other.account.address, 20n * unit] }))
+			await approveToken(other, context.token, context.capital)
+			await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'deposit', args: [10n * unit] }))
+		}
+		await addBacking()
 		const firstOwnerOperation = await setTarget('owner: first operation after claiming', other)
 		const secondOwnerOperation = await setTarget('owner: second operation', other)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'transfer', args: [other.account.address, 20n * unit] }))
-		await approveToken(other, context.token, context.capital)
 		await gasOf('owner: deposit principal after claiming', other, () => other.writeContract({ ...capital, functionName: 'depositAndSetHealthTarget', args: [unit, health] }))
 		await gasOf('owner: withdraw principal', other, () => other.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [unit, other.account.address] }))
 		await revertedGasOf('owner failure: operation that reverts in the ledger', other, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [1_000n * unit, other.account.address] }))
 		await restore(finalized)
 		await claimBids('keeper: claim a winning bid', keeper, [winner.id])
+		await addBacking()
 		const firstAfterKeeper = await setTarget('owner: first operation after a keeper claim', other)
 		const secondAfterKeeper = await setTarget('owner: second operation after a keeper claim', other)
 		await restore(finalized)

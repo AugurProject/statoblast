@@ -10,24 +10,14 @@ function bidTerms(snapshot: EcosystemSnapshot, options: PlanningOptions, auction
 	if (auction.collateralToken.toLowerCase() !== snapshot.deployments.weth.toLowerCase()) return undefined
 	if (!inputMatches(options, 'auction', auction.address) || options.allowHighRisk !== true || !auction.opened || auction.finalized || !timestampDeadlineHasRequiredSafety(amount(snapshot.anchor.timestamp), amount(auction.endTime), options)) return undefined
 	const lot = amount(auction.lotRawCollateral)
-	const grid = amount(auction.repGrid)
-	if (lot === 0n || grid === 0n) return undefined
+	// Zero means the auction cannot take another bid.
+	const lowest = amount(auction.minimumAdmissiblePaymentRawCollateralPerLot)
+	if (lot === 0n || lowest === 0n) return undefined
 	const lots = inputInteger(options, 'lots', 1n, 1n)
-	// Winning lots arrive at the protocol floor; the owner sets its health target on the ledger afterwards.
-	const required = amount(auction.unroundedCollateralAttoRepPerLot)
-	const minimum = inputInteger(options, 'minimumAttoRepPerLot', ((required + grid - 1n) / grid) * grid, 1n)
-	const value = lots * lot
-	if (
-		minimum < required ||
-		minimum % grid !== 0n ||
-		minimum > amount(auction.maximumBidAttoRepPerLot) ||
-		minimum > amount(auction.maximumAdmissibleBidAttoRepPerLot) ||
-		value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) ||
-		amount(auction.walletCollateral) < value ||
-		amount(snapshot.wallet.ethBalanceAttoEth) < optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n)
-	)
-		return undefined
-	return { lots, minimum, value }
+	const payment = inputInteger(options, 'paymentRawCollateralPerLot', lowest, 1n)
+	const value = lots * payment
+	if (payment < lowest || value > optionAmount(options, 'maxEthSpendAttoEth', 10n ** 16n) || amount(auction.walletCollateral) < value || amount(snapshot.wallet.ethBalanceAttoEth) < optionAmount(options, 'minimumEthReserveAttoEth', 10n ** 16n)) return undefined
+	return { lots, payment, value }
 }
 
 function auctionBidDefinition(): OperationDefinition {
@@ -46,8 +36,8 @@ function auctionBidDefinition(): OperationDefinition {
 		classification: 'selectable',
 		ecosystem: 'statoblast',
 		risk: 'high',
-		description: 'Bids whole WETH lots for uniformly priced REP-backed lots that join the wallet’s own capital account at the protocol floor once the bid is claimed.',
-		discoveryInputs: ['security pool auction', 'collateral lot and REP price grid', 'wallet WETH and ETH gas reserve'],
+		description: 'Bids WETH per lot. Each winning lot adds its commitment and the REP that backs it at the closing price to the wallet’s own capital account once the bid is claimed.',
+		discoveryInputs: ['security pool auction', 'lowest payment that can still win', 'wallet WETH and ETH gas reserve'],
 		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No affordable open auction or high-risk operations disabled'),
 		buildPlan(snapshot, options) {
 			const candidate = choose(candidates(snapshot, options), mixSeed(options.seed, id))
@@ -57,7 +47,7 @@ function auctionBidDefinition(): OperationDefinition {
 				definitionId: id,
 				ecosystem: 'statoblast',
 				label: 'Bid in security pool collateral repair auction',
-				metadata: { auction: auction.address, lots: terms.lots.toString(), minimumAttoRepPerLot: terms.minimum.toString(), collateralToken: auction.collateralToken, collateralSpender: auction.address, collateralBudget: terms.value.toString() },
+				metadata: { auction: auction.address, lots: terms.lots.toString(), paymentRawCollateralPerLot: terms.payment.toString(), collateralToken: auction.collateralToken, collateralSpender: auction.address, collateralBudget: terms.value.toString() },
 				deadlineTimestamp: auction.endTime,
 				postconditions: ['The auction records a funded bid for the wallet'],
 				risk: 'high',
@@ -77,7 +67,7 @@ function auctionBidDefinition(): OperationDefinition {
 								}),
 							]
 						: []),
-					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.minimum, terms.value, amount(auction.endTime)], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
+					encodeStep({ abi: securityPoolRepairAuctionAbi, args: [terms.lots, terms.payment, terms.value, amount(auction.endTime)], functionName: 'submitBid', id: 'bid', label: 'Bid collateral lots', to: auction.address, value: 0n, walletAssetDebits: [erc20WalletDebit(auction.collateralToken, terms.value, 'weth')] }),
 				],
 			})
 		},

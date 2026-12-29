@@ -12,8 +12,8 @@ describe('Statoblast: repair-auction bid positions before finalization', () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		await context.report()
 		await context.open()
-		const loser = await context.bid(context.other, 2n, 100n * unit)
-		const winner = await context.bid(context.owner, 5n, 10n * unit)
+		const loser = await context.bid(context.other, 2n)
+		const winner = await context.bid(context.owner, 5n, 2n * unit)
 		const bidPosition = (bidId: bigint) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'bidPosition', args: [bidId] })
 		// A bid that may still win, and an excluded bid not yet refunded, have no position before closing.
 		await expect(bidPosition(winner.id)).rejects.toThrow('Auction has not been finalized')

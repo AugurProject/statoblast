@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { parseSecurityPoolInstructions, serializeSecurityPoolInstructions } from '#config/security-pool-instructions'
 
 const scope = { id: 'branch-bid-1', securityPool: '0x0000000000000000000000000000000000000011', universeId: '2' }
-const bid = { ...scope, action: 'auction-bid', lots: '3', minimumRepPerLot: '5', maximumCollateral: '0.1' }
+const bid = { ...scope, action: 'auction-bid', lots: '3', paymentPerLot: '0.03', maximumCollateral: '0.1' }
 
 test('explicit bid and branch instructions round trip using decimal token amounts', () => {
 	const input = [
@@ -13,7 +13,7 @@ test('explicit bid and branch instructions round trip using decimal token amount
 		{ ...scope, id: 'set-health', action: 'capital-health', targetHealthFactorBps: '15000' },
 		{ ...scope, id: 'claim-bids', action: 'auction-claim', bidIds: ['4', '7'] },
 	]
-	expect(parseSecurityPoolInstructions(input)[0]).toMatchObject({ minimumAttoRepPerLot: 5000000000000000000n, maximumRawCollateral: 100000000000000000n })
+	expect(parseSecurityPoolInstructions(input)[0]).toMatchObject({ paymentRawCollateralPerLot: 30000000000000000n, maximumRawCollateral: 100000000000000000n })
 	expect(parseSecurityPoolInstructions(input)[1]).toMatchObject({ commitmentRawCollateral: 70n * 10n ** 18n })
 	expect(serializeSecurityPoolInstructions(parseSecurityPoolInstructions(input))).toEqual(input)
 	expect(parseSecurityPoolInstructions(undefined)).toEqual([])

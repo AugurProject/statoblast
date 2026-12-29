@@ -4,7 +4,7 @@ import { getContractOutput, loadContractsJson, normalizeStorageLayout } from './
 import { keccak256, encodeAbiParameters, encodeDeployData, encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
-import { MAX_UINT256, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { BURN_ADDRESS, MAX_UINT256, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as engineArtifact,
@@ -13,7 +13,7 @@ import {
 	test_statoblast_RepairAuctionTestHarness_RepairAuctionTestHarness as harnessArtifact,
 } from '../types/contractArtifact'
 
-// Randomized and exhaustive-small differential test of the repair auction's uniform-price bid book
+// Randomized and exhaustive-small differential test of the repair auction's pay-as-bid book
 // against an independent brute-force model (sections A and B of the audit brief). Real auction clones
 // run against RepairAuctionTestHarness, which stands in for their pool, underwriter ledger, price feed and
 // fork coordinator, so every configuration has exact lots, targets, inventories and REP grids.
@@ -36,6 +36,7 @@ const pick = <T>(values: readonly T[]): T => {
 }
 const maxOf = (a: bigint, b: bigint) => (a > b ? a : b)
 const minOf = (a: bigint, b: bigint) => (a < b ? a : b)
+const burnAddress = addressString(BURN_ADDRESS)
 const CLOSE = 1_000_000_000n
 // Static return data only: every auction view used here returns fixed-size words.
 const wordsOf = (data: Hex, count: number) => {
@@ -49,7 +50,7 @@ const wordAt = (words: readonly bigint[], index: number) => {
 }
 
 type Config = { grid: bigint; lot: bigint; target: bigint; inventory: bigint }
-type ModelBid = { id: bigint; lots: bigint; min: bigint; bidder: Address }
+type ModelBid = { id: bigint; lots: bigint; payment: bigint; bidder: Address }
 type ModelClearing = {
 	attoRepPerLot: bigint
 	filledLots: bigint
@@ -63,81 +64,47 @@ const ascending = (a: bigint, b: bigint) => {
 	if (a < b) return -1
 	return a > b ? 1 : 0
 }
-const priceOrder = (bids: readonly ModelBid[]) => [...bids].sort((a, b) => ascending(a.min, b.min) || ascending(a.id, b.id))
+const paymentOrder = (bids: readonly ModelBid[]) => [...bids].sort((a, b) => ascending(b.payment, a.payment) || ascending(a.id, b.id))
 
-// Brute force: enumerate every prefix length, never a tree, never a binary search.
+// Brute force: enumerate every winning lot, never a tree, never a binary search.
 function modelClearing(config: Config, bids: readonly ModelBid[], maximum: bigint, floor: bigint): ModelClearing {
-	const order = priceOrder(bids)
-	const lotPrice: bigint[] = []
-	for (const bid of order) for (let lot = 0n; lot < bid.lots; lot++) lotPrice.push(bid.min)
-	let filled = 0n
-	let prefixStillFeasible = true
-	for (let length = 1n; length <= maximum && length <= BigInt(lotPrice.length); length++) {
-		const price = lotPrice[Number(length) - 1]
-		if (price === undefined) throw new Error('Model lot missing')
-		const feasible = length * maxOf(price, floor) <= config.inventory
-		if (feasible && !prefixStillFeasible) throw new Error('Model: feasibility is not monotone')
-		if (feasible) filled = length
-		else prefixStillFeasible = false
-	}
 	const fills = new Map<bigint, bigint>()
-	for (const bid of bids) fills.set(bid.id, 0n)
-	if (filled === 0n) return { attoRepPerLot: 0n, filledLots: 0n, raisedRawCollateral: 0n, soldAttoRep: 0n, raiseLimitReached: false, fills }
-	const marginal = lotPrice[Number(filled) - 1]
-	if (marginal === undefined) throw new Error('Model marginal missing')
-	const reached = filled === maximum
-	const unrounded = maxOf(marginal, floor)
-	const attoRepPerLot = unrounded - (unrounded % config.grid)
-	const sold = filled * attoRepPerLot
-	// Price-time priority: equal limits fill in submission (id) order.
-	let cumulative = 0n
-	for (const bid of order) {
-		fills.set(bid.id, minOf(bid.lots, maxOf(filled - cumulative, 0n)))
-		cumulative += bid.lots
+	let filled = 0n
+	let raised = 0n
+	for (const bid of paymentOrder(bids)) {
+		let won = 0n
+		while (won < bid.lots && filled < maximum && (filled + 1n) * floor <= config.inventory) {
+			won++
+			filled++
+			raised += bid.payment
+		}
+		fills.set(bid.id, won)
 	}
-	return { attoRepPerLot, filledLots: filled, raisedRawCollateral: filled * config.lot, soldAttoRep: sold, raiseLimitReached: reached, fills }
+	if (filled === 0n) return { attoRepPerLot: 0n, filledLots: 0n, raisedRawCollateral: 0n, soldAttoRep: 0n, raiseLimitReached: false, fills }
+	return { attoRepPerLot: floor, filledLots: filled, raisedRawCollateral: raised, soldAttoRep: filled * floor, raiseLimitReached: filled === maximum, fills }
 }
 
 // The specification's properties, checked on whatever result is supplied (model or chain).
 function specViolations(config: Config, bids: readonly ModelBid[], maximum: bigint, floor: bigint, result: Omit<ModelClearing, 'fills'>, fills: ReadonlyMap<bigint, bigint>): string[] {
 	const problems: string[] = []
-	const order = priceOrder(bids)
+	const order = paymentOrder(bids)
 	const total = order.reduce((sum, bid) => sum + bid.lots, 0n)
-	// The limit of the last winning lot; bids below it fill fully and bids above it not at all.
-	let marginal = 0n
-	let covered = 0n
-	for (const bid of order) {
-		covered += bid.lots
-		if (covered >= result.filledLots) {
-			marginal = bid.min
-			break
-		}
-	}
 	if (result.filledLots > maximum) problems.push('fills more than the raise limit')
 	if (result.filledLots > total) problems.push('fills more than demand')
-	if (result.attoRepPerLot % config.grid !== 0n) problems.push('clearing REP per lot is off the grid')
-	if (result.filledLots * result.attoRepPerLot > config.inventory) problems.push('principal exceeds inventory')
 	if (result.soldAttoRep > config.inventory) problems.push('sold exceeds inventory')
-	if (result.soldAttoRep !== result.filledLots * result.attoRepPerLot) problems.push('sold != grid-priced principal')
-	if (result.raisedRawCollateral !== result.filledLots * config.lot) problems.push('raised != filled * lot')
+	if (result.soldAttoRep !== result.filledLots * result.attoRepPerLot) problems.push('sold != REP per lot for every lot')
 	if (result.filledLots !== 0n) {
-		if (result.attoRepPerLot < floor) problems.push('clearing REP per lot is below the floor')
+		// Nobody can win more REP than the closing price needs to back its lots.
+		if (result.attoRepPerLot !== floor) problems.push('REP per lot is not the closing requirement')
 		if (result.raiseLimitReached !== (result.filledLots === maximum)) problems.push('raise limit flag wrong')
-	} else if (result.soldAttoRep !== 0n || result.attoRepPerLot !== 0n) problems.push('empty clearing sells REP')
-	// Maximality: one more lot is over the limit, beyond demand, or unaffordable.
+	} else if (result.soldAttoRep !== 0n || result.attoRepPerLot !== 0n || result.raisedRawCollateral !== 0n) problems.push('empty clearing sells REP')
+	// Maximality: one more lot is over the limit, beyond demand, or beyond the inventory.
 	const nextLength = result.filledLots + 1n
-	if (nextLength <= maximum && nextLength <= total) {
-		let seen = 0n
-		for (const bid of order) {
-			seen += bid.lots
-			if (seen >= nextLength) {
-				if (nextLength * maxOf(bid.min, floor) <= config.inventory) problems.push('a longer prefix is feasible')
-				break
-			}
-		}
-	}
+	if (nextLength <= maximum && nextLength <= total && nextLength * floor <= config.inventory) problems.push('another lot could be backed and sold')
 	let sum = 0n
+	let raised = 0n
 	let positionBefore = 0n
+	let previousPaid: bigint | undefined
 	for (const bid of order) {
 		const fill = fills.get(bid.id)
 		if (fill === undefined) {
@@ -145,24 +112,23 @@ function specViolations(config: Config, bids: readonly ModelBid[], maximum: bigi
 			continue
 		}
 		sum += fill
+		raised += fill * bid.payment
+		if (previousPaid !== undefined && bid.payment > previousPaid) problems.push('model order broken')
+		previousPaid = bid.payment
 		if (fill > bid.lots) problems.push(`bid ${bid.id} fills more than it bid`)
-		if (fill > 0n && bid.min > result.attoRepPerLot) problems.push(`winner ${bid.id} receives less than its minimum`)
-		if (bid.min < marginal && fill !== bid.lots && result.filledLots !== 0n) problems.push(`better bid ${bid.id} is not fully filled`)
-		if (bid.min > marginal && fill !== 0n) problems.push(`worse bid ${bid.id} fills`)
-		// Time priority: a tied bid fills exactly the part of its lots inside the winning prefix.
-		if (fill !== minOf(bid.lots, maxOf(result.filledLots - positionBefore, 0n))) problems.push(`tied bid ${bid.id} breaks price-time priority`)
+		// Payment then time priority: a bid fills exactly the part of its lots inside the winning prefix.
+		if (fill !== minOf(bid.lots, maxOf(result.filledLots - positionBefore, 0n))) problems.push(`bid ${bid.id} breaks payment-time priority`)
 		positionBefore += bid.lots
 	}
 	if (sum !== result.filledLots) problems.push('sum of fills != filled lots')
-	if (positionBefore !== total) problems.push('model order broken')
+	if (raised !== result.raisedRawCollateral) problems.push('raised != what the winners bid')
 	return problems
 }
 
-// "Cannot win": behind only the demand that ranks before it (a lower limit, or an equal
-// limit submitted earlier), with the whole target and no floor, the bid still fills nothing.
+// "Cannot win": the demand that ranks before the bid (a higher payment, or an equal payment
+// submitted earlier) already covers the whole target.
 function cannotWin(config: Config, bids: readonly ModelBid[], bid: ModelBid) {
-	const others = bids.filter(other => other.min < bid.min || (other.min === bid.min && other.id < bid.id))
-	return modelClearing(config, [...others, bid], config.target, 0n).fills.get(bid.id) === 0n
+	return bids.filter(other => other.payment > bid.payment || (other.payment === bid.payment && other.id < bid.id)).reduce((sum, other) => sum + other.lots, 0n) >= config.target
 }
 
 async function sendAuctionTransaction(raw: (method: string, params: unknown[]) => Promise<unknown>, from: Address, to: Address | undefined, data: Hex) {
@@ -265,7 +231,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	}
 
 	type Engine = { address: Address; config: Config; bids: ModelBid[]; everRefundable: Set<bigint>; settledEarly: Set<bigint>; refunded: Map<Address, bigint>; floors: bigint[] }
-	const describeEngine = (engine: Engine) => `grid=${engine.config.grid} lot=${engine.config.lot} target=${engine.config.target} inventory=${engine.config.inventory} bids=[${engine.bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] earlySettled=[${[...engine.settledEarly].join(',')}]`
+	const describeEngine = (engine: Engine) => `grid=${engine.config.grid} lot=${engine.config.lot} target=${engine.config.target} inventory=${engine.config.inventory} bids=[${engine.bids.map(bid => `#${bid.id}:${bid.lots}@${bid.payment}`).join(' ')}] earlySettled=[${[...engine.settledEarly].join(',')}]`
 
 	const createEngine = async (config: Config): Promise<Engine> => {
 		// The harness opens the clone at once with an opening floor of one grid unit.
@@ -276,20 +242,19 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		for (const bidder of [controller, ...bidderPool]) await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [address, 2n ** 256n - 1n] }), bidder)
 		const floors: bigint[] = []
 		const steps = config.inventory / config.grid + 2n
-		if (steps <= 44n) for (let step = 0n; step <= steps; step++) floors.push(step * config.grid)
+		if (steps <= 44n) for (let step = 1n; step <= steps; step++) floors.push(step * config.grid)
 		return { address, config, bids: [], everRefundable: new Set(), settledEarly: new Set(), refunded: new Map(), floors }
 	}
 	const floorsFor = (engine: Engine) => {
 		if (engine.floors.length !== 0) return engine.floors
-		const interesting = new Set<bigint>([0n, engine.config.grid])
-		for (const bid of engine.bids) for (const delta of [-1n, 0n, 1n]) if (bid.min + delta * engine.config.grid >= 0n) interesting.add(bid.min + delta * engine.config.grid)
+		const interesting = new Set<bigint>([engine.config.grid])
 		const unit = engine.config.inventory / engine.config.grid
-		for (let sample = 0; sample < 6; sample++) interesting.add(BigInt(below(Number(minOf(unit + 2n, 1_000_000n)))) * engine.config.grid)
+		for (let sample = 0; sample < 6; sample++) interesting.add(BigInt(1 + below(Number(minOf(unit + 2n, 1_000_000n)))) * engine.config.grid)
 		interesting.add((unit + 1n) * engine.config.grid)
 		// Floors at which exactly k lots stop being affordable.
 		for (let lots = 1n; lots <= engine.config.target + 2n; lots++) {
 			const boundary = engine.config.inventory / lots - ((engine.config.inventory / lots) % engine.config.grid)
-			interesting.add(boundary)
+			if (boundary !== 0n) interesting.add(boundary)
 			interesting.add(boundary + engine.config.grid)
 		}
 		return [...interesting]
@@ -328,17 +293,17 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const outcome = results[combos.length + index]
 			if (outcome === undefined || !outcome.success) throw new Error('earlyRefundRawCollateral reverted')
 			const refund = wordAt(wordsOf(outcome.returnData, 1), 0)
-			const expected = !engine.settledEarly.has(bid.id) && cannotWin(config, bids, bid) ? bid.lots * config.lot : 0n
+			const expected = !engine.settledEarly.has(bid.id) && cannotWin(config, bids, bid) ? bid.lots * bid.payment : 0n
 			if (refund !== expected) throw new Error(`earlyRefundRawCollateral(${bid.id}) = ${refund}, model ${expected}: ${describeEngine(engine)}`)
 			if (!engine.settledEarly.has(bid.id) && engine.everRefundable.has(bid.id) && refund === 0n) throw new Error(`early refund of bid ${bid.id} disappeared: ${describeEngine(engine)}`)
 		})
 	}
 
 	// Returns whether the auction accepted the bid, having asserted that it matches the model.
-	const submit = async (engine: Engine, lots: bigint, min: bigint, bidder: Address) => {
-		const candidate: ModelBid = { id: BigInt(engine.bids.length) + 1n, lots, min, bidder }
+	const submit = async (engine: Engine, lots: bigint, payment: bigint, bidder: Address) => {
+		const candidate: ModelBid = { id: BigInt(engine.bids.length) + 1n, lots, payment, bidder }
 		const excluded = cannotWin(engine.config, [...engine.bids, candidate], candidate)
-		const data = encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min, MAX_UINT256, MAX_UINT256] })
+		const data = encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, payment, MAX_UINT256, MAX_UINT256] })
 		if (excluded) {
 			let reason = ''
 			try {
@@ -346,16 +311,18 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			} catch (error) {
 				reason = error instanceof Error ? error.message : String(error)
 			}
-			if (!reason.includes('Better bids already exclude this bid')) throw new Error(`submitBid accepted (or failed differently: "${reason.slice(0, 120)}") a bid the model excludes: ${lots}@${min} after ${describeEngine(engine)}`)
+			if (!reason.includes('Better bids already exclude this bid')) throw new Error(`submitBid accepted (or failed differently: "${reason.slice(0, 120)}") a bid the model excludes: ${lots}@${payment} after ${describeEngine(engine)}`)
 			return false
 		}
 		// Exactly the bid's collateral: the final drain check must reach zero.
-		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, lots * engine.config.lot] }))
+		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, lots * payment] }))
 		const result = await sendRaw(bidder, engine.address, data)
-		if (!result.succeeded) throw new Error(`submitBid rejected a bid that can still win: ${lots}@${min} after ${describeEngine(engine)}`)
+		if (!result.succeeded) throw new Error(`submitBid rejected a bid that can still win: ${lots}@${payment} after ${describeEngine(engine)}`)
 		engine.bids.push(candidate)
-		// The newest bid is last among its ties, so it fills at least one lot right now.
-		if (modelClearing(engine.config, engine.bids, engine.config.target, 0n).fills.get(candidate.id) === 0n) throw new Error(`accepted bid fills nothing at the full target: ${describeEngine(engine)}`)
+		// The newest bid is last among its ties, so it fills at least one lot right now, unless the inventory cannot give
+		// every target lot even one REP grid unit. The closing price is unknown, so only the target excludes a bid.
+		const { config } = engine
+		if (config.inventory >= config.target * config.grid && modelClearing(config, engine.bids, config.target, config.grid).fills.get(candidate.id) === 0n) throw new Error(`accepted bid fills nothing at the full target: ${describeEngine(engine)}`)
 		return true
 	}
 
@@ -380,7 +347,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		return 'no revert'
 	}
 	const settleEarly = async (engine: Engine, bid: ModelBid) => {
-		await refund(engine, bid, bid.lots * engine.config.lot, describeEngine(engine))
+		await refund(engine, bid, bid.lots * bid.payment, describeEngine(engine))
 		engine.settledEarly.add(bid.id)
 	}
 
@@ -392,6 +359,9 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const context = `finalize(max=${maximum}, floor=${floor}) ${describeEngine(engine)}`
 		const expected = modelClearing(config, bids, maximum, floor)
 		const { fills, ...expectedFields } = expected
+		const shortfall = config.target * config.lot
+		const net = minOf(expected.raisedRawCollateral, shortfall)
+		const burnedBefore = await balanceOf(burnAddress)
 		clock = maxOf(clock, CLOSE)
 		const authorityBefore = await balanceOf(harness)
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, floor / config.grid] }))
@@ -401,17 +371,18 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			floorAttoRepPerLot: floor,
 			gross: expectedFields,
 			burnedAttoRep: config.inventory - expected.soldAttoRep,
-			netRawCollateral: expected.raisedRawCollateral,
-			surplusRawCollateral: 0n,
-			remainingShortfallRawCollateral: config.target * config.lot - expected.raisedRawCollateral,
+			netRawCollateral: net,
+			surplusRawCollateral: expected.raisedRawCollateral - net,
+			remainingShortfallRawCollateral: shortfall - net,
 		})
-		// Finalization pays the raised collateral straight to the fork authority.
-		if ((await balanceOf(harness)) - authorityBefore !== expected.raisedRawCollateral) throw new Error(`finalize paid the fork authority a different amount than ${expected.raisedRawCollateral}: ${context}`)
+		// Finalization pays the fork authority up to the shortfall and burns whatever the winners paid beyond it.
+		if ((await balanceOf(harness)) - authorityBefore !== net) throw new Error(`finalize paid the fork authority a different amount than ${net}: ${context}`)
+		if ((await balanceOf(burnAddress)) - burnedBefore !== expected.raisedRawCollateral - net) throw new Error(`finalize burned a different amount than ${expected.raisedRawCollateral - net}: ${context}`)
 		const stored = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'clearing' })
 		const [attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached] = stored
 		expect({ context, attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached }).toEqual({ context, ...expectedFields })
 
-		const order = priceOrder(bids)
+		const order = paymentOrder(bids)
 		const claimed = new Set<bigint>()
 		const expectedNext = (after: bigint) => {
 			const start = after === 0n ? 0 : order.findIndex(bid => bid.id === after) + 1
@@ -444,7 +415,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			if (wordAt(fillWords, 0) !== BigInt(bid.bidder)) throw new Error(`previewBid(${bid.id}) returns another bid's identity: ${context}`)
 			const modelFill = fills.get(bid.id) ?? 0n
 			chainFills.set(bid.id, fill.filledLots)
-			if (fill.filledLots !== modelFill || fill.usedRawCollateral !== modelFill * config.lot || fill.principalAttoRep !== modelFill * expected.attoRepPerLot || fill.refundRawCollateral !== (bid.lots - modelFill) * config.lot)
+			if (fill.filledLots !== modelFill || fill.usedRawCollateral !== modelFill * bid.payment || fill.principalAttoRep !== modelFill * expected.attoRepPerLot || fill.refundRawCollateral !== (bid.lots - modelFill) * bid.payment)
 				throw new Error(`previewBid(${bid.id}) = fill ${fill.filledLots} used ${fill.usedRawCollateral} principal ${fill.principalAttoRep} refund ${fill.refundRawCollateral}; model fill ${modelFill}: ${context}`)
 			if (engine.everRefundable.has(bid.id) && fill.filledLots !== 0n) throw new Error(`EARLY-REFUNDABLE BID FILLS AT FINALIZATION: bid ${bid.id}: ${context}`)
 		})
@@ -466,7 +437,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		}
 		for (const step of steps) {
 			if (step.kind === 'settle') {
-				const owed = (step.bid.lots - (fills.get(step.bid.id) ?? 0n)) * config.lot
+				const owed = (step.bid.lots - (fills.get(step.bid.id) ?? 0n)) * step.bid.payment
 				if (owed !== 0n) await refund(engine, step.bid, owed, context)
 				else {
 					// A fully winning bid has nothing to refund and stays unsettled.
@@ -489,11 +460,11 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		// Refunds equal each bidder's unfilled lots; everything leaves the auction.
 		const bidders = [...new Set(bids.map(bid => bid.bidder))]
 		for (const bidder of bidders) {
-			const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (fills.get(bid.id) ?? 0n)) * config.lot, 0n)
+			const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (fills.get(bid.id) ?? 0n)) * bid.payment, 0n)
 			if ((engine.refunded.get(bidder) ?? 0n) !== owed) throw new Error(`refunds of ${bidder} are ${engine.refunded.get(bidder) ?? 0n}, owed ${owed}: ${context}`)
 		}
 		const deposited = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'depositedRawCollateral' })
-		if (deposited !== bids.reduce((sum, bid) => sum + bid.lots * config.lot, 0n)) throw new Error(`depositedRawCollateral differs from accepted bids: ${context}`)
+		if (deposited !== bids.reduce((sum, bid) => sum + bid.lots * bid.payment, 0n)) throw new Error(`depositedRawCollateral differs from accepted bids: ${context}`)
 		const left = await balanceOf(engine.address)
 		if (left !== 0n) throw new Error(`auction keeps ${left} collateral after every withdrawal: ${context}`)
 	}
@@ -533,7 +504,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	])('closing quote at age $age with collateral $collateral and REP $rep', async ({ age, collateral, rep, eligible }) => {
 		await resetClock()
 		const engine = await createEngine({ grid: 7n, lot: 1000n, target: 3n, inventory: 140n })
-		await submit(engine, 3n, 7n, controller)
+		await submit(engine, 3n, 1000n, controller)
 		const target = { abi: engineArtifact.abi, address: engine.address }
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'setClosingQuote', args: [CLOSE - age, CLOSE, collateral, rep] }))
 		const preview = () => client.readContract({ ...target, functionName: 'previewSettlement' })
@@ -550,7 +521,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		await resetClock()
 		const engine = await createEngine({ grid: 7n, lot: 1000n, target: 3n, inventory: 140n })
 		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [controller, 3000n] }))
-		const bid = (deadline: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [1n, 7n, 1000n, deadline] })
+		const bid = (deadline: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [1n, 1000n, 1000n, deadline] })
 		await send(engine.address, bid(clock + 1n))
 		expect(await engineReason(engine, bid(clock - 1n))).toContain('Execution deadline passed')
 		const saved = await snapshot()
@@ -577,26 +548,28 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			return 'no revert'
 		}
 		const bidder = bidderPool[0] ?? controller
-		const bid = (lots: bigint, min: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, min, MAX_UINT256, MAX_UINT256] })
+		const bid = (lots: bigint, payment: bigint) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'submitBid', args: [lots, payment, MAX_UINT256, MAX_UINT256] })
 		const closeAt = (floorUnits: bigint) => encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address, floorUnits] })
 		const claimOf = (id: bigint) => encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'claimBid', args: [engine.address, id] })
 		const refundOf = (id: bigint, recipient: Address = bidder) => encodeFunctionData({ abi: engineArtifact.abi, functionName: 'refundBid', args: [id, recipient] })
-		expect(await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'maximumBidAttoRepPerLot' })).toBe(140n)
+		expect(await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'minimumPaymentRawCollateralPerLot' })).toBe(1000n)
 		expect(await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'minimumCollateralAttoRepPerLot' })).toBe(7n)
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'initialize' }), harness)).toContain('initialization unavailable')
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'open' }))).toContain('opening unavailable')
 		// The bid pulls exactly its collateral from the bidder.
-		expect(await reasonOf(bid(1n, 14n), bidder)).not.toBe('no revert')
+		expect(await reasonOf(bid(1n, 1000n), bidder)).not.toBe('no revert')
 		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, 999n] }))
-		expect(await reasonOf(bid(1n, 14n), bidder)).not.toBe('no revert')
+		expect(await reasonOf(bid(1n, 1000n), bidder)).not.toBe('no revert')
 		await send(token, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [bidder, 1n] }))
-		expect(await reasonOf(bid(1n, 14n), bidder)).toBe('no revert')
-		expect(await reasonOf(bid(0n, 14n), bidder)).toContain('exact whole lots')
-		expect(await reasonOf(bid(1n, 0n), bidder)).toContain('REP price grid')
-		expect(await reasonOf(bid(1n, 6n), bidder)).toContain('REP price grid')
-		expect(await reasonOf(bid(1n, 15n), bidder)).toContain('REP price grid')
-		expect(await reasonOf(bid(1n, 147n), bidder)).toContain('exceeds the REP inventory per lot')
-		expect(await reasonOf(engineCall.preview(4n, 0n))).toContain('raise limit exceeds its target')
+		expect(await reasonOf(bid(1n, 1000n), bidder)).toBe('no revert')
+		expect(await reasonOf(bid(0n, 1000n), bidder)).toContain('exact whole lots')
+		expect(await reasonOf(bid(1n, 0n), bidder)).toContain('below the minimum payment')
+		expect(await reasonOf(bid(1n, 999n), bidder)).toContain('below the minimum payment')
+		expect(await reasonOf(bid(1n, 1001n), bidder)).not.toBe('no revert')
+		expect(await reasonOf(bid(2n ** 127n, 1000n), bidder)).toContain('exact whole lots')
+		expect(await reasonOf(bid(MAX_UINT256, 1000n), bidder)).toContain('exact whole lots')
+		expect(await reasonOf(engineCall.preview(4n, 7n))).toContain('raise limit exceeds its target')
+		expect(await reasonOf(engineCall.preview(3n, 0n))).toContain('floor must use the REP price grid')
 		expect(await reasonOf(engineCall.preview(3n, 8n))).toContain('floor must use the REP price grid')
 		expect(await reasonOf(closeAt(1n), controller, harness)).toContain('closing unavailable')
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'finalize' }))).toContain('Only collateral repair auction fork authority')
@@ -605,14 +578,14 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		expect(await reasonOf(refundOf(1n), bidder)).toContain('Auction bid belongs to another bidder')
 		expect(await reasonOf(encodeFunctionData({ abi: engineArtifact.abi, functionName: 'claimBid', args: [1n] }), stranger)).toContain('Only auction capital')
 		expect(await reasonOf(claimOf(1n), controller, harness)).toContain('has not been finalized')
-		await send(engine.address, bid(1n, 14n), bidder)
-		engine.bids.push({ id: 1n, lots: 1n, min: 14n, bidder })
+		await send(engine.address, bid(1n, 1000n), bidder)
+		engine.bids.push({ id: 1n, lots: 1n, payment: 1000n, bidder })
 		expect(await reasonOf(claimOf(1n), controller, harness)).toContain('has not been finalized')
 		expect(await reasonOf(refundOf(1n), bidder)).toContain('Bid may still win')
 		expect(await reasonOf(refundOf(1n), stranger)).toContain('Auction bid belongs to another bidder')
 		expect(await reasonOf(refundOf(1n, addressString(0n)), bidder)).toContain('Auction refund recipient is required')
 		await finalizeAndCheck(engine, 7n, false)
-		expect(await reasonOf(bid(1n, 14n), bidder)).toContain('bidding window is closed')
+		expect(await reasonOf(bid(1n, 1000n), bidder)).toContain('bidding window is closed')
 		expect(await reasonOf(closeAt(1n), controller, harness)).toContain('closing unavailable')
 		expect(await reasonOf(engineCall.next(2n))).toContain('cursor does not exist')
 		expect(await reasonOf(engineCall.previewBid(2n))).toContain('bid does not exist')
@@ -627,10 +600,10 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		await resetClock()
 		const started = Date.now()
 		const configurations: { config: Config; levels: bigint[]; lots: bigint[]; depth: number }[] = [
-			{ config: { grid: 1n, lot: 1n, target: 4n, inventory: 12n }, levels: [3n, 4n, 6n], lots: [1n, 2n, 3n], depth: DEPTH },
-			{ config: { grid: 7n, lot: 1000n, target: 5n, inventory: 7n * 13n + 3n }, levels: [14n, 21n, 35n], lots: [1n, 2n, 4n], depth: DEPTH },
-			{ config: { grid: 21n, lot: 10n ** 15n, target: 3n, inventory: 21n * 5n }, levels: [21n, 42n], lots: [1n, 2n], depth: DEPTH + 2 },
-			{ config: { grid: 1n, lot: 3n, target: 8n, inventory: 30n }, levels: [2n, 5n, 9n], lots: [1n, 5n], depth: DEPTH },
+			{ config: { grid: 1n, lot: 1n, target: 4n, inventory: 12n }, levels: [1n, 2n, 4n], lots: [1n, 2n, 3n], depth: DEPTH },
+			{ config: { grid: 7n, lot: 1000n, target: 5n, inventory: 7n * 13n + 3n }, levels: [1000n, 1001n, 3000n], lots: [1n, 2n, 4n], depth: DEPTH },
+			{ config: { grid: 21n, lot: 10n ** 15n, target: 3n, inventory: 21n * 5n }, levels: [10n ** 15n, 10n ** 15n + 1n], lots: [1n, 2n], depth: DEPTH + 2 },
+			{ config: { grid: 1n, lot: 3n, target: 8n, inventory: 30n }, levels: [3n, 4n, 7n], lots: [1n, 5n], depth: DEPTH },
 		]
 		for (const { config, levels, lots, depth } of configurations) {
 			const engine = await createEngine(config)
@@ -676,7 +649,8 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			const engine = await createEngine(config)
 			if (large) engine.floors = []
 			const levelCount = large ? 2 + below(12) : 3 + below(3)
-			const levels = Array.from({ length: levelCount }, () => (huge ? maxOf(1n, units / BigInt(1 + below(Number(target) + 3)) - BigInt(below(3))) : BigInt(1 + below(Number(minOf(units, large ? 60n : 12n))))) * grid)
+			// From the lot's commitment, the least a bid may pay, to five times as much.
+			const levels = Array.from({ length: levelCount }, () => config.lot + (config.lot * BigInt(below(5))) / 4n + BigInt(below(4)))
 			const bidCount = large ? 8 + below(40) : 1 + below(7)
 			for (let index = 0; index < bidCount; index++) {
 				const accepted = await submit(engine, BigInt(1 + below(5)), pick(levels), pick(bidderPool))
@@ -701,15 +675,15 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 	test('early refunds identify all excluded bids, which can be claimed before closing', async () => {
 		await resetClock()
 		const engine = await createEngine({ lot: 3n, target: 13n, inventory: 1000n, grid: 1n })
-		for (const [minimum, lots] of [
-			[11n, 4n],
-			[9n, 2n],
-			[7n, 5n],
+		for (const [payment, lots] of [
+			[3n, 4n],
+			[4n, 2n],
+			[5n, 5n],
 			[6n, 2n],
-			[5n, 6n],
-			[2n, 4n],
+			[7n, 6n],
+			[9n, 4n],
 		] as const)
-			expect(await submit(engine, lots, minimum, controller)).toBe(true)
+			expect(await submit(engine, lots, payment, controller)).toBe(true)
 		const target = { abi: engineArtifact.abi, address: engine.address }
 		const refunds = await Promise.all(engine.bids.map(bid => client.readContract({ ...target, functionName: 'earlyRefundRawCollateral', args: [bid.id] })))
 		// Only an excluded bid that was refunded can be claimed before closing, and it claims no lots.
@@ -725,18 +699,18 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const winners: bigint[] = []
 		for (const [index, bid] of engine.bids.entries()) {
 			const { filledLots } = await client.readContract({ ...target, functionName: 'previewBid', args: [bid.id] })
-			expect(refunds[index]).toBe(filledLots === 0n ? bid.lots * 3n : 0n)
+			expect(refunds[index]).toBe(filledLots === 0n ? bid.lots * bid.payment : 0n)
 			if (filledLots > 0n) winners.push(bid.id)
 		}
 		expect(winners.length).toBe(4)
-		// Every winner sweeps in price order and leaves the sweep once claimed, in any order.
+		// Every winner sweeps in payment order and leaves the sweep once claimed, in any order.
 		const sweep = async () => {
 			const found: bigint[] = []
 			for (let next = await client.readContract({ ...target, functionName: 'nextUnclaimedWinningBid', args: [0n] }); next !== 0n; next = await client.readContract({ ...target, functionName: 'nextUnclaimedWinningBid', args: [next] })) found.push(next)
 			return found
 		}
 		expect(await sweep()).toEqual(
-			priceOrder(engine.bids)
+			paymentOrder(engine.bids)
 				.map(bid => bid.id)
 				.filter(id => winners.includes(id)),
 		)
@@ -751,14 +725,14 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		}
 	})
 
-	test('rotated bid trees preserve node heights, sorted priority and subtree lot ownership', async () => {
+	test('rotated bid trees preserve node heights, sorted priority and subtree lots and payments', async () => {
 		await resetClock()
 		const name = 'SecurityPoolRepairAuction'
 		const layout = normalizeStorageLayout(getContractOutput(loadContractsJson(import.meta.dir), 'contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', name))
 		const root = layout.find(entry => entry.label === 'root')
 		const nodes = layout.find(entry => entry.label === 'nodes')
 		if (!root || !nodes) throw new Error('Missing auction tree storage layout')
-		for (const prices of [
+		for (const payments of [
 			[1, 2, 3, 4, 5, 6, 7, 8],
 			[8, 7, 6, 5, 4, 3, 2, 1],
 			[5, 3, 4, 7, 6, 5, 5, 8],
@@ -769,30 +743,33 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 				if (typeof result !== 'string') throw new Error('Missing auction storage word')
 				return BigInt(result)
 			}
-			for (const [i, price] of prices.entries()) {
-				expect(await submit(engine, BigInt(1 + (i % 3)), BigInt(price), controller)).toBe(true)
+			for (const [i, payment] of payments.entries()) {
+				expect(await submit(engine, BigInt(1 + (i % 3)), BigInt(payment), controller)).toBe(true)
 				const order: bigint[] = [],
 					seen = new Set<bigint>()
-				const visit = async (id: bigint): Promise<readonly [number, bigint]> => {
-					if (id === 0n) return [0, 0n]
+				const visit = async (id: bigint): Promise<readonly [number, bigint, bigint]> => {
+					if (id === 0n) return [0, 0n, 0n]
 					expect(seen.has(id)).toBe(false)
 					seen.add(id)
 					const bid = engine.bids[Number(id) - 1]
 					if (!bid) throw new Error('Unregistered bid in tree')
 					const slot = BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [id, BigInt(nodes.slot)])))
 					const packed = await word(slot)
-					const [lh, ll] = await visit(BigInt.asUintN(96, packed))
+					const [lh, ll, lp] = await visit(BigInt.asUintN(96, packed))
 					order.push(id)
-					const [rh, rl] = await visit(BigInt.asUintN(96, packed >> 96n))
+					const [rh, rl, rp] = await visit(BigInt.asUintN(96, packed >> 96n))
 					const height = 1 + Math.max(lh, rh),
-						lots = bid.lots + ll + rl
+						lots = bid.lots + ll + rl,
+						paid = bid.lots * bid.payment + lp + rp
 					expect(Math.abs(lh - rh)).toBeLessThanOrEqual(1)
 					expect(Number(BigInt.asUintN(8, packed >> 192n))).toBe(height)
 					expect(BigInt.asUintN(128, await word(slot + 1n))).toBe(lots)
-					return [height, lots]
+					// The payment prefix sums that price a partial fill share the tree with the lots.
+					expect(BigInt.asUintN(128, await word(slot + 2n))).toBe(paid)
+					return [height, lots, paid]
 				}
 				await visit(BigInt.asUintN(96, (await word(BigInt(root.slot))) >> BigInt(8 * root.offset)))
-				expect(order).toEqual(priceOrder(engine.bids).map(bid => bid.id))
+				expect(order).toEqual(paymentOrder(engine.bids).map(bid => bid.id))
 			}
 		}
 	})

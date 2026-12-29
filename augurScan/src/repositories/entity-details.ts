@@ -99,21 +99,18 @@ export const eventEntityRows = async (sql: SQL, query: { readonly snapshotBlock:
 		: await sql`SELECT event.*, block.timestamp AS block_timestamp FROM escalation_game_events event JOIN blocks block ON block.chain_id = event.chain_id AND block.hash = event.block_hash AND block.canonical WHERE event.chain_id = ${chainId} AND event.game_address = ${address} AND event.canonical AND event.block_number <= ${snapshotBlock} AND (event.block_number, event.log_index, event.tx_hash) < (${page.block}::bigint, ${page.log}::integer, ${page.tx}) ORDER BY event.block_number DESC, event.log_index DESC, event.tx_hash DESC LIMIT ${page.limit}`
 }
 
-// Bids fill in ascending minimumAttoRepPerLot order, so the first 1,000 levels are the ones that fill first.
+// Bids fill in descending paymentRawCollateralPerLot order, so the first 1,000 levels are the ones that fill first.
 export const auctionDetailData = async (sql: SQL, chainId: number, address: string, snapshotBlock: string) => {
-	const [bids, starts, finalizations] = await Promise.all([
-		sql`SELECT event_data->>'minimumAttoRepPerLot' AS minimum_atto_rep_per_lot, sum((event_data->>'lots')::numeric)::text AS lots
+	const [bids, finalizations] = await Promise.all([
+		sql`SELECT event_data->>'paymentRawCollateralPerLot' AS payment_raw_collateral_per_lot, sum((event_data->>'lots')::numeric)::text AS lots
 			FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
 				AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'BidSubmitted'
-				AND event_data->>'minimumAttoRepPerLot' ~ '^[0-9]+$' AND event_data->>'lots' ~ '^[0-9]+$'
-			GROUP BY event_data->>'minimumAttoRepPerLot' ORDER BY (event_data->>'minimumAttoRepPerLot')::numeric ASC LIMIT 1001`,
-		sql`SELECT event_data->>'lotRawCollateral' AS lot_raw_collateral FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
-			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionOpened' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+				AND event_data->>'paymentRawCollateralPerLot' ~ '^[0-9]+$' AND event_data->>'lots' ~ '^[0-9]+$'
+			GROUP BY event_data->>'paymentRawCollateralPerLot' ORDER BY (event_data->>'paymentRawCollateralPerLot')::numeric DESC LIMIT 1001`,
 		sql`SELECT * FROM collateral_repair_auction_events WHERE chain_id = ${chainId} AND auction_address = ${address}
 			AND canonical AND block_number <= ${snapshotBlock} AND event_name = 'RepairAuctionFinalized' ORDER BY block_number DESC, log_index DESC LIMIT 1`,
 	])
-	const lotRawCollateral: unknown = starts[0]?.['lot_raw_collateral']
-	return { bids, lotRawCollateral: typeof lotRawCollateral === 'string' && /^\d+$/.test(lotRawCollateral) ? lotRawCollateral : undefined, finalization: finalizations[0] }
+	return { bids, finalization: finalizations[0] }
 }
 
 // Security pool fork events name the forked universe (ForkFrozen, BranchChosen, ReporterForkFrozen,

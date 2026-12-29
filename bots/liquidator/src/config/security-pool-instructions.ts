@@ -4,7 +4,7 @@ import { record, nonemptyString, formatDecimalAmount, parseDecimalAmount } from 
 type Scope = { id: string; securityPool: Address; universeId: bigint }
 export type SecurityPoolInstruction = Scope &
 	(
-		| { action: 'auction-bid'; lots: bigint; minimumAttoRepPerLot: bigint; maximumRawCollateral: bigint }
+		| { action: 'auction-bid'; lots: bigint; paymentRawCollateralPerLot: bigint; maximumRawCollateral: bigint }
 		| { action: 'auction-claim'; bidIds: readonly bigint[] }
 		| { action: 'auction-refund'; bidId: bigint }
 		| { action: 'capital-earnings' }
@@ -47,10 +47,10 @@ export function parseSecurityPoolInstructions(value: unknown): SecurityPoolInstr
 		if (action === 'fork-choice') return { ...base, action, outcome: uint('outcome') }
 		if (action === 'auction-bid') {
 			const lots = uint('lots', 128)
-			const minimumAttoRepPerLot = tokenAmount('minimumRepPerLot')
+			const paymentRawCollateralPerLot = tokenAmount('paymentPerLot', 128)
 			const maximumRawCollateral = tokenAmount('maximumCollateral', 128)
-			if (lots === 0n || minimumAttoRepPerLot === 0n || maximumRawCollateral === 0n) throw new Error('Auction bid limits must be positive')
-			return { ...base, action, lots, minimumAttoRepPerLot, maximumRawCollateral }
+			if (lots === 0n || paymentRawCollateralPerLot === 0n || maximumRawCollateral === 0n) throw new Error('Auction bid limits must be positive')
+			return { ...base, action, lots, paymentRawCollateralPerLot, maximumRawCollateral }
 		}
 		if (action === 'auction-claim') {
 			const raw = data['bidIds']
@@ -85,7 +85,7 @@ function serializeValue(value: unknown): unknown {
 }
 
 export function serializeSecurityPoolInstructions(instructions: readonly SecurityPoolInstruction[]) {
-	const amounts: Readonly<Record<string, string>> = { amountAttoRep: 'amountRep', minimumAttoRepPerLot: 'minimumRepPerLot', commitmentRawCollateral: 'targetCommitmentCollateral', maximumRawCollateral: 'maximumCollateral' }
+	const amounts: Readonly<Record<string, string>> = { amountAttoRep: 'amountRep', paymentRawCollateralPerLot: 'paymentPerLot', commitmentRawCollateral: 'targetCommitmentCollateral', maximumRawCollateral: 'maximumCollateral' }
 	return instructions.map(instruction =>
 		Object.fromEntries(
 			Object.entries(instruction).map(([key, value]) => {

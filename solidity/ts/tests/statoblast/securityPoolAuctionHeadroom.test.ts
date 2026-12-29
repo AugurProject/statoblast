@@ -12,7 +12,7 @@ describe('auction cumulative collateral headroom', () => {
 	beforeAll(async () => {
 		await setupTestAccounts(node.getAnvilWindowEthereum())
 	})
-	test('#1652 exhausted deposit capacity closes the admission quote even for a better price', async () => {
+	test('#1652 exhausted deposit capacity closes the admission quote even for a higher payment', async () => {
 		const client = createWriteClient(node.getAnvilWindowEthereum(), TEST_ADDRESSES[0])
 		const token = await deployContract(client, encodeDeployData({ abi: tokenArtifact.abi, bytecode: `0x${tokenArtifact.evm.bytecode.object}`, args: [18] }))
 		const implementation = await deployContract(client, `0x${auctionArtifact.evm.bytecode.object}`)
@@ -26,11 +26,12 @@ describe('auction cumulative collateral headroom', () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args }))
 		const target = { abi: auctionArtifact.abi, address: auction }
 		expect(await client.readContract({ ...target, functionName: 'minimumCollateralAttoRepPerLot' })).toBe(floor)
-		expect(await client.readContract({ ...target, functionName: 'maximumAdmissibleBidAttoRepPerLot' })).toBe(2n * floor)
+		expect(await client.readContract({ ...target, functionName: 'minimumAdmissiblePaymentRawCollateralPerLot' })).toBe(maximum)
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'mint', args: [client.account.address, maximum] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [auction, maximum] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'submitBid', args: [1n, 2n * floor, MAX_UINT256, MAX_UINT256] }))
-		expect(await client.readContract({ ...target, functionName: 'maximumAdmissibleBidAttoRepPerLot' })).toBe(0n)
-		await expect(client.simulateContract({ ...target, functionName: 'submitBid', args: [1n, floor, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Auction deposits exceed the supported range')
+		await writeContractAndWait(client, () => client.writeContract({ ...target, functionName: 'submitBid', args: [1n, maximum, MAX_UINT256, MAX_UINT256] }))
+		expect(await client.readContract({ ...target, functionName: 'minimumAdmissiblePaymentRawCollateralPerLot' })).toBe(0n)
+		await expect(client.simulateContract({ ...target, functionName: 'submitBid', args: [1n, maximum, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Auction deposits exceed the supported range')
+		await expect(client.simulateContract({ ...target, functionName: 'submitBid', args: [1n, maximum + 1n, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Auction bid must fund exact whole lots')
 	})
 })

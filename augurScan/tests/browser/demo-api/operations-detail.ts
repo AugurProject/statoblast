@@ -128,7 +128,7 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 	}
 	if (domain === 'auctions') {
 		const auctionCollateral = { address: demoAddress('c0'), symbol: 'USDC', decimals: 6 }
-		const bid = evidence('BidSubmitted', { bidId: '1', bidder: '0xc9b36e44643fc5d882654ffd9791ae7171b0e9db', lots: '3', minimumAttoRepPerLot: (4n * 10n ** 18n).toString() })
+		const bid = evidence('BidSubmitted', { bidId: '1', bidder: '0xc9b36e44643fc5d882654ffd9791ae7171b0e9db', lots: '3', paymentRawCollateralPerLot: 1_600_000n.toString() })
 		return {
 			chainId,
 			asOf: operations.asOf,
@@ -151,13 +151,13 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 									lotRawCollateral: (10n ** 6n).toString(),
 									targetLots: '3',
 									bidCount: '1',
-									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
+									clearing: { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: 4_800_000n.toString(), soldAttoRep: (12n * 10n ** 18n).toString() },
 								},
 							},
 				collateral: auctionCollateral,
-				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: (3n * 10n ** 6n).toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
+				finalization: evidence('RepairAuctionFinalized', { attoRepPerLot: (4n * 10n ** 18n).toString(), filledLots: '3', raisedRawCollateral: 4_800_000n.toString(), soldAttoRep: (12n * 10n ** 18n).toString() }),
 				demandCurveTruncated: context.pageUrl.searchParams.get('demandTruncated') === '1',
-				demandCurve: [{ minimumAttoRepPerLot: (4n * 10n ** 18n).toString(), lots: '3', cumulativeLots: '3', amountRawCollateral: (3n * 10n ** 6n).toString(), cumulativeDemandRawCollateral: (3n * 10n ** 6n).toString() }],
+				demandCurve: [{ paymentRawCollateralPerLot: 1_600_000n.toString(), lots: '3', cumulativeLots: '3', amountRawCollateral: 4_800_000n.toString(), cumulativeDemandRawCollateral: 4_800_000n.toString() }],
 				events: evidencePage(bid),
 			},
 		}

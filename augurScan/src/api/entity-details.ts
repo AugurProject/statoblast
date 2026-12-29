@@ -214,11 +214,8 @@ export const eventEntityDetailResponse = async (sql: SQL, parts: readonly string
 	}
 	if (domain === 'auction') {
 		// The latest snapshot can be a failed read; the immutable collateral token comes from the latest successful one.
-		const [{ bids, lotRawCollateral, finalization }, collateral] = await Promise.all([auctionDetailData(sql, chainId, address, snapshotBlock), auctionCollateral(sql, chainId, snapshotBlock, address)])
-		result['demandCurve'] = auctionDemandCurve(
-			bids.slice(0, 1000).map((row: Record<string, unknown>) => ({ minimumAttoRepPerLot: row['minimum_atto_rep_per_lot'], lots: row['lots'] })),
-			lotRawCollateral,
-		)
+		const [{ bids, finalization }, collateral] = await Promise.all([auctionDetailData(sql, chainId, address, snapshotBlock), auctionCollateral(sql, chainId, snapshotBlock, address)])
+		result['demandCurve'] = auctionDemandCurve(bids.slice(0, 1000).map((row: Record<string, unknown>) => ({ paymentRawCollateralPerLot: row['payment_raw_collateral_per_lot'], lots: row['lots'] })))
 		result['demandCurveTruncated'] = bids.length > 1000
 		result['finalization'] = finalization
 		result['collateral'] = collateral ?? null

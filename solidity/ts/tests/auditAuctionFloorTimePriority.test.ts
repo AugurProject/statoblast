@@ -11,13 +11,14 @@ const LOT = 10n ** 15n
 const TARGET = 100n
 const GRID = 10n ** 12n
 const FLOOR = 10n ** 16n
+// The harness values a lot's REP at the lot, so the least payment is the lot itself.
+const PAYMENT = LOT
 const honestAccount = 0xb001n
 const attackerAccount = 0xb002n
 
-// #1256: bids at the health floor cannot be outranked. Under pro-rata sharing a last-block
-// bid many times the target took almost the whole fill. Equal limits now fill in
-// submission order, so earlier floor bids keep their lots.
-describe('audit: collateral repair auction equal-limit bids fill in submission order', () => {
+// #1256: under pro-rata sharing a last-block bid many times the target took almost the whole
+// fill from equal bids. Equal payments fill in submission order, so earlier bids keep their lots.
+describe('audit: collateral repair auction equal bids fill in submission order', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
 	let honest: WriteClient
@@ -46,12 +47,12 @@ describe('audit: collateral repair auction equal-limit bids fill in submission o
 		const { result: auction } = await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args })
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args }))
 		const fund = async (bidder: WriteClient, lots: bigint) => {
-			await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'mint', args: [bidder.account.address, lots * LOT] }))
-			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [auction, lots * LOT] }))
+			await writeContractAndWait(client, () => client.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'mint', args: [bidder.account.address, lots * PAYMENT] }))
+			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [auction, lots * PAYMENT] }))
 		}
 		const bid = async (bidder: WriteClient, lots: bigint) => {
 			await fund(bidder, lots)
-			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, FLOOR, MAX_UINT256, MAX_UINT256] }))
+			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, PAYMENT, MAX_UINT256, MAX_UINT256] }))
 			return await client.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })
 		}
 		const finalize = async () => {
@@ -62,7 +63,7 @@ describe('audit: collateral repair auction equal-limit bids fill in submission o
 		return { auction, fund, bid, finalize, filled }
 	}
 
-	test('a late oversized floor bid fills only what earlier floor bids leave', async () => {
+	test('a late oversized bid at the minimum fills only what earlier equal bids leave', async () => {
 		const { bid, finalize, filled } = await startAuction()
 		const first = await bid(honest, 60n)
 		const late = await bid(attacker, 10_000n)
@@ -71,15 +72,15 @@ describe('audit: collateral repair auction equal-limit bids fill in submission o
 		expect(await filled(late)).toBe(TARGET - 60n)
 	})
 
-	test('a floor bid after equal demand that already covers the target is refused', async () => {
+	test('a bid after equal demand that already covers the target is refused', async () => {
 		const { auction, fund, bid, finalize, filled } = await startAuction()
 		const first = await bid(honest, TARGET)
 		await fund(attacker, 10_000n)
-		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, FLOOR, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, PAYMENT, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 		await finalize()
 		expect(await filled(first)).toBe(TARGET)
 	})
-	test('#1331 an undersubscribed bid buys only its clearing-price REP', async () => {
+	test('#1331 an undersubscribed bid buys only the REP that backs its lot', async () => {
 		const { auction, bid, finalize } = await startAuction()
 		await bid(honest, 1n)
 		await finalize()

@@ -29,7 +29,7 @@ for (const viewport of qaViewports) {
 		async () => {
 			await withBrowserPage(`${origin}/operations/auction/${auction}?demo=1&chainId=1&tab=history`, viewport, async ({ evaluate, waitFor }) => {
 				await waitFor(`${panel('Demand curve data')} !== undefined`)
-				expect(await evaluate(`${panel('Demand curve data')}.textContent`)).toContain('3 lots (3 USDC) · cumulative 3 lots (3 USDC)')
+				expect(await evaluate(`${panel('Demand curve data')}.textContent`)).toContain('3 lots (4.8 USDC) · cumulative 3 lots (4.8 USDC)')
 				expect(await evaluate(noOverflow)).toBe(true)
 			})
 		},
@@ -42,7 +42,7 @@ for (const viewport of qaViewports) {
 				await waitFor(`${panel('Current-state snapshot')} !== undefined`)
 				const snapshot = await evaluate(`${panel('Current-state snapshot')}.textContent`)
 				expect(snapshot).toContain('Lot1 USDC')
-				expect(snapshot).toContain('Raised: 3 USDC')
+				expect(snapshot).toContain('Raised: 4.8 USDC')
 				expect(await evaluate(noOverflow)).toBe(true)
 			})
 		},
@@ -53,7 +53,7 @@ for (const viewport of qaViewports) {
 		async () => {
 			await withBrowserPage(`${origin}/operations/auction/${auction}?demo=1&chainId=1&tab=evidence`, viewport, async ({ evaluate, waitFor }) => {
 				await waitFor(`${panel('Auction finalization')} !== undefined`)
-				expect(await evaluate(`${panel('Auction finalization')}.textContent`)).toContain('Raised: 3 USDC')
+				expect(await evaluate(`${panel('Auction finalization')}.textContent`)).toContain('Raised: 4.8 USDC')
 			})
 		},
 		120_000,
@@ -63,7 +63,7 @@ for (const viewport of qaViewports) {
 		async () => {
 			await withBrowserPage(`${origin}/operations/auction/${auction}?demo=1&chainId=1&auctionSnapshot=failed&tab=history`, viewport, async ({ evaluate, waitFor }) => {
 				await waitFor(`${panel('Demand curve data')} !== undefined`)
-				expect(await evaluate(`${panel('Demand curve data')}.textContent`)).toContain('3 lots (3 USDC) · cumulative 3 lots (3 USDC)')
+				expect(await evaluate(`${panel('Demand curve data')}.textContent`)).toContain('3 lots (4.8 USDC) · cumulative 3 lots (4.8 USDC)')
 			})
 		},
 		120_000,
@@ -73,7 +73,7 @@ for (const viewport of qaViewports) {
 		async () => {
 			await withBrowserPage(`${origin}/operations/auction/${auction}?demo=1&chainId=1&auctionSnapshot=failed&tab=evidence`, viewport, async ({ evaluate, waitFor }) => {
 				await waitFor(`${panel('Auction finalization')} !== undefined`)
-				expect(await evaluate(`${panel('Auction finalization')}.textContent`)).toContain('Raised: 3 USDC')
+				expect(await evaluate(`${panel('Auction finalization')}.textContent`)).toContain('Raised: 4.8 USDC')
 				expect(await evaluate(noOverflow)).toBe(true)
 			})
 		},

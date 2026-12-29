@@ -70,6 +70,9 @@ contract RepairAuctionLotSizingHarness is UnderwriterLedgerHarness {
 	function underwriterLedger(uint256) external view returns (SecurityPoolUnderwriterLedger) {
 		return ledger;
 	}
+	function lastPrice() external view returns (uint256) {
+		return conservativePrice;
+	}
 	function oracleExposure(uint256) external pure returns (uint256) {
 		return 0;
 	}

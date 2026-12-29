@@ -125,14 +125,14 @@ async function auctionInstructionRequest(context: Context, instruction: AuctionI
 		const auction = auctionSnapshot.auction
 		if (auction !== undefined && (auction.finalized || auctionSnapshot.timestamp >= auction.closesAt)) return { disposition: 'skip', reason: 'The auction can no longer accept bids' }
 		if (auction === undefined || !auction.opened) return { disposition: 'retry', reason: 'The auction is not open yet' }
-		if (auction.maximumAdmissibleBidAttoRepPerLot < auction.repGrid || instruction.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot) return { disposition: 'retry', reason: 'Better funded bids currently exclude these terms' }
+		if (auction.minimumAdmissiblePaymentRawCollateralPerLot === 0n || instruction.paymentRawCollateralPerLot < auction.minimumAdmissiblePaymentRawCollateralPerLot) return { disposition: 'retry', reason: 'The payment per lot is below the auction minimum or better bids' }
 		const quote = quoteSecurityPoolAuctionBid(auctionSnapshot, instruction)
 		// Reserve the full possible award once per auction, including additional bids.
 		const reserved = observation.pendingAuction?.address === auction.address ? observation.pendingAuction.principal : 0n
 		const incrementalPrincipal = auction.inventoryAttoRep > reserved ? auction.inventoryAttoRep - reserved : 0n
 		if (totalPrincipal === undefined || totalPrincipal + incrementalPrincipal > settings.securityPoolPolicy.maximumTotalPrincipalAttoRep || (observation.managedPrincipalAttoRep ?? snapshot.ownerPrincipalAttoRep) + incrementalPrincipal > settings.securityPoolPolicy.maximumPrincipalAttoRep)
 			return { disposition: 'retry', reason: 'Auction award could exceed managed REP exposure limits' }
-		if (quote.bidRawCollateral > instruction.maximumRawCollateral || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.bidRawCollateral > settings.securityPoolPolicy.maximumCommitmentRawCollateral)
+		if (quote.bidRawCollateral > instruction.maximumRawCollateral || (observation.managedCommitmentRawCollateral ?? snapshot.ownerCommitmentRawCollateral) + quote.commitmentRawCollateral > settings.securityPoolPolicy.maximumCommitmentRawCollateral)
 			return { disposition: 'retry', reason: 'Auction bid exceeds collateral or commitment limits' }
 		if (auctionSnapshot.walletCollateral < quote.bidRawCollateral) return { disposition: 'retry', reason: 'Insufficient wallet collateral for the bid' }
 		if (auctionSnapshot.collateralAllowance < quote.bidRawCollateral)

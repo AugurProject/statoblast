@@ -575,13 +575,10 @@ function refundBackfillClient(_walletVaultRegistered = false, overrides: RefundB
 					return 10n ** 18n
 				case 'closesAt':
 					return 2000n
-				case 'repGrid':
 				case 'lotRawCollateral':
-				case 'minimumCollateralAttoRepPerLot':
 					return 1n
 				case 'acceptedExposureLimitRawCollateral':
-				case 'maximumBidAttoRepPerLot':
-				case 'maximumAdmissibleBidAttoRepPerLot':
+				case 'minimumAdmissiblePaymentRawCollateralPerLot':
 					return 1000n
 				case 'originUniverseId':
 				case 'annualFeeBps':
@@ -727,7 +724,7 @@ describe('anchored ecosystem discovery', () => {
 			client: fixture.client,
 			deployments: snapshotFixture().deployments,
 			wallet: address(1),
-			indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
+			indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', paymentRawCollateralPerLot: 100n.toString(), settled: false }] },
 		})
 		expect(snapshot.auctions[0]).toMatchObject({ finalized: true, refundableBidIds: ['1'], capital: address(91), claimableBidIds: ['1'], unclaimedBidIds: ['1'] })
 		expect(urgentOperationPlans(snapshot, { seed: 1, maximumBlockIntervalSeconds: 15 }).filter(plan => plan.definitionId === 'statoblast.auction.settle-bids')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ bidId: '1' }) })])
@@ -1550,7 +1547,7 @@ test('#1701 fully filled bids do not schedule a zero-value standalone refund', a
 		client: fixture.client,
 		deployments: snapshotFixture().deployments,
 		wallet: address(1),
-		indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', minimumAttoRepPerLot: 100n.toString(), settled: false }] },
+		indexedAuctionBids: { [address(23).toLowerCase()]: [{ bidId: '1', lots: '1', paymentRawCollateralPerLot: 100n.toString(), settled: false }] },
 	})
 	expect(snapshot.auctions[0]?.refundableBidIds).toEqual([])
 	expect(urgentOperationPlans(snapshot, { seed: 1, maximumBlockIntervalSeconds: 15 }).filter(plan => plan.definitionId === 'statoblast.auction.settle-bids')).toEqual([])

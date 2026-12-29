@@ -330,7 +330,7 @@ describe('state projections', () => {
 			entityIdentity: `${pool.toLowerCase()}:42`,
 			semanticEventKind: 'ReportSubmitted',
 		})
-		const auction = projectionsFrom(log('BidSubmitted', { bidId: '1', bidder: vault, lots: '2', minimumAttoRepPerLot: atomic(10n) })).at(-1)
+		const auction = projectionsFrom(log('BidSubmitted', { bidId: '1', bidder: vault, lots: '2', paymentRawCollateralPerLot: atomic(10n) })).at(-1)
 		expect(auction).toMatchObject({ type: 'domainEvent', domain: 'auction', semanticEventKind: 'BidSubmitted' })
 		// Refund accounting reads these auction events, so each must reach the auction projection.
 		for (const [name, data] of [
@@ -344,7 +344,7 @@ describe('state projections', () => {
 		const cases = [
 			['ReportOperationAttempted', { reportId: '7', sponsor: vault, operationIndex: '0', success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
 			['SecurityPoolDeployed', { securityPool: vault, creator: pool }, 'risk', 'security-pool', vault.toLowerCase()],
-			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), conservativePrice: '1', minimumCollateralAttoRepPerLot: atomic(2n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
+			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), conservativePrice: '1', minimumCollateralAttoRepPerLot: atomic(2n), minimumPaymentRawCollateralPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
 		] as const
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})

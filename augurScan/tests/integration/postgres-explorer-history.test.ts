@@ -164,7 +164,7 @@ postgresTest('entity detail continuations reject a conflicting historical block'
 	await withExplorerTables(['collateral_repair_auction_events', 'escalation_game_events', 'entity_state_snapshots', 'fork_migration_events', 'universe_events'], async connection => {
 		for (const number of [1, 2, 3]) {
 			await connection`INSERT INTO collateral_repair_auction_events (chain_id, block_hash, tx_hash, log_index, block_number, auction_address, event_name, event_data, canonical)
-				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, 0, ${number}, ${auction}, 'BidSubmitted', ${JSON.stringify({ bidId: String(number), minimumAttoRepPerLot: '1', lots: '1' })}::text::jsonb, true)`
+				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, 0, ${number}, ${auction}, 'BidSubmitted', ${JSON.stringify({ bidId: String(number), paymentRawCollateralPerLot: '1', lots: '1' })}::text::jsonb, true)`
 			await connection`INSERT INTO escalation_game_events (chain_id, block_hash, tx_hash, log_index, block_number, game_address, event_name, event_data, canonical)
 				VALUES (${chainId}, ${blockHash(number)}, ${txHash(number)}, 0, ${number}, ${game}, 'DepositOnOutcome', ${JSON.stringify({ outcome: '1', amountAttoRep: '1' })}::text::jsonb, true)`
 			await connection`INSERT INTO fork_migration_events (chain_id, block_hash, tx_hash, log_index, block_number, universe_identity, event_name, event_data, canonical)

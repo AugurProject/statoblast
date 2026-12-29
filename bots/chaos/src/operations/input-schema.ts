@@ -71,7 +71,7 @@ const schemas: Record<string, InputField[]> = {
 	'open-oracle.withdraw': [token, amountField(['args', 1])],
 	'open-oracle.withdraw-to': [token, amountField(['args', 1]), { key: 'recipient', label: 'Recipient address', kind: 'address', path: ['args', 2] }],
 	'open-oracle.push-or-credit': [token, amountField(['args', 2])],
-	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'WETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'minimumAttoRepPerLot'], 'Minimum REP per lot', 'minimumAttoRepPerLot')],
+	'statoblast.auction.bid': [selection('auctions', 'Auction', ['metadata', 'auction']), integer('lots', 'WETH lots', ['metadata', 'lots'], '1'), amountField(['metadata', 'paymentRawCollateralPerLot'], 'WETH paid per lot', 'paymentRawCollateralPerLot')],
 	'trading.pair.initialize-shares': [pair, sharesField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
 	'trading.liquidity.add-shares': [pair, sharesField(['metadata', 'shareAmount'], 'Shares per outcome'), amountField(['metadata', 'minimumLiquidity'], 'Minimum LP tokens', 'minimumLiquidity')],
 	'trading.swap.exact-input': [pair, swapDirection, sharesField(['metadata', 'inputAmount'], 'Input shares'), sharesField(['metadata', 'minimumOutput'], 'Minimum output shares', 'minimumOutput')],

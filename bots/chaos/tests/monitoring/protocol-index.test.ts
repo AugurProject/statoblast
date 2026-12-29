@@ -538,7 +538,7 @@ describe('durable protocol index', () => {
 
 	test('keeps the durable shape JSON-safe', () => {
 		const index = protocolIndexFixture({
-			auctionBids: { [address(20)]: [{ bidId: '1', lots: '10', minimumAttoRepPerLot: 1n.toString(), settled: false }] },
+			auctionBids: { [address(20)]: [{ bidId: '1', lots: '10', paymentRawCollateralPerLot: 1n.toString(), settled: false }] },
 			chainId: 1,
 			escalationDeposits: [{ amountAttoRep: 9n.toString(), claimed: false, depositIndex: '2', escalationGame: address(21), outcome: 1, depositId: '2', pool: address(22), vault: address(1) }],
 		})
@@ -621,7 +621,7 @@ describe('durable protocol index', () => {
 
 	test('prunes terminal bids and escalation deposits even when the cursor is already current', async () => {
 		const terminalIndex = protocolIndexFixture({
-			auctionBids: { [address(20)]: [{ bidId: '1', lots: '10', minimumAttoRepPerLot: 1n.toString(), settled: true }] },
+			auctionBids: { [address(20)]: [{ bidId: '1', lots: '10', paymentRawCollateralPerLot: 1n.toString(), settled: true }] },
 			escalationDeposits: [{ amountAttoRep: 9n.toString(), claimed: true, depositIndex: '2', escalationGame: address(21), outcome: 1, depositId: '2', pool: address(22), vault: address(1) }],
 		})
 		const implementation = {
@@ -729,7 +729,7 @@ test('native security pool auction replay tracks bid IDs and refund generations 
 	const client = eventIndexClient([submitted, settled, withdrawal])
 	const context = indexContext(client, { auctionAddresses: [address(20)] })
 	const initial = await updateProtocolIndex(context)
-	expect(initial.index.auctionBids[address(20).toLowerCase()]).toEqual([{ bidId: '1', lots: '2', minimumAttoRepPerLot: 15n.toString(), settled: false }])
+	expect(initial.index.auctionBids[address(20).toLowerCase()]).toEqual([{ bidId: '1', lots: '2', paymentRawCollateralPerLot: 15n.toString(), settled: false }])
 	const credited = await updateProtocolIndex({ ...context, anchorBlockNumber: 11n, previous: initial.index })
 	expect(credited.index.auctionBids[address(20).toLowerCase()]).toBeUndefined()
 	expect(credited.index.auctionRefunds[address(20).toLowerCase()]).toEqual({ generation: refundGeneration(settled), pendingAttoEth: 2000n.toString() })

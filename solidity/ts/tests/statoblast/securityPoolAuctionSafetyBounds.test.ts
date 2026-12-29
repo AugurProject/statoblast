@@ -35,7 +35,7 @@ describe('collateral repair auction safety bounds', () => {
 })
 
 describe('collateral repair auction REP precision', () => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentRawCollateral: 1n }, 10_500n)
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentRawCollateral: 1n }, 13_000n)
 	test('#1634 opening rechecks the observation against final rounded exposure', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * 10n ** 18n + 1n)
 		await context.report()

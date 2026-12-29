@@ -125,7 +125,7 @@ test(
 			const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
 			const binding = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 			if (excluded === undefined || binding === undefined) throw new Error('Missing excluded or binding demand')
-			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
+			expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * excluded.paymentRawCollateralPerLot)
 			expect(() => quoteSecurityPoolAuctionRefund(snapshot, binding.id)).toThrow('may still win')
 		} finally {
 			resetActiveEnvironmentForTesting()

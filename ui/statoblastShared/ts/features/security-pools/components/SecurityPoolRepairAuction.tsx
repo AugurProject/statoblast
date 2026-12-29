@@ -15,6 +15,7 @@ import { SecurityPoolButton, SecurityPoolInput } from './SecurityPoolControls.js
 import { useSecurityPoolAuction, type SecurityPoolAuctionParameters } from '../hooks/useSecurityPoolAuction.js'
 import { useSecurityPoolDeadline } from '../hooks/useSecurityPoolDeadline.js'
 import { useEffect } from 'preact/hooks'
+import { formatUnits } from '@zoltar/core-shared/evm/ethereum'
 import type { SecurityPoolAuctionBid } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import * as copy from '../../../copy/securityPoolRepairAuction.js'
 import { deadlineChecking } from '../../../copy/questionPage.js'
@@ -57,11 +58,14 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	if (checking) deadlineReason = deadlineChecking
 	const isOpen = !checking && !closed && auction?.opened === true && !auction.finalized && snapshot !== undefined
 	const noSale = auction?.finalized === true && auction.shortfallRawCollateral > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
-	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.repGrid ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
-	let askHint = copy.priceHint(auction?.repGrid)
-	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.repGrid), formatCurrencyBalance(highest))
+	const lowest = isOpen && auction.minimumAdmissiblePaymentRawCollateralPerLot > 0n ? auction.minimumAdmissiblePaymentRawCollateralPerLot : undefined
 	const collateral = snapshot?.collateral ?? { symbol: collateralCopy.fallback, decimals: 18 }
 	const collateralAmount = (amount: bigint | undefined) => <CurrencyValue value={amount} suffix={collateral.symbol} units={collateral.decimals} />
+	// An open auction that accepts no more bids says so under the payment scale.
+	let paymentHint: string | undefined
+	if (lowest !== undefined) paymentHint = copy.paymentHint(`${formatUnits(lowest, collateral.decimals)} ${collateral.symbol}`)
+	else if (loadingDetails) paymentHint = copy.paymentHintLoading
+	else if (auction?.opened === false) paymentHint = copy.paymentHintUnopened
 	let status = copy.states.unopened
 	if (auction?.opened) status = copy.states.bidding
 	if (closed) status = copy.states.waiting
@@ -108,20 +112,17 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 				<>
 					<MetricGrid>
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
-						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
+						<SecurityPoolInput label={copy.payment(collateral.symbol)} hint={paymentHint} error={model.paymentError} value={model.paymentInput} onChange={model.setPayment} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale floor={auction.repGrid} ask={model.ask} highest={highest} />}
+					{isOpen && <AuctionPaymentScale minimum={auction.minimumPaymentRawCollateralPerLot} payment={model.payment} lowest={lowest} collateral={collateral} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
+						<MetricField label={copy.commitmentIfFilled}>{collateralAmount(model.quote?.commitmentRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
-							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} exactWhenRoundedToZero />
+							<CurrencyValue value={model.quote?.currentBackingAttoRep} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
-						{isOpen && model.currentBackingAttoRepPerLot !== undefined && (
-							<MetricField label={copy.currentBacking}>
-								<CurrencyValue value={model.currentBackingAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
-							</MetricField>
-						)}
 					</MetricGrid>
+					<UserMessage tone='warning' detail={copy.closingPrice} />
 					<UserMessage tone='warning' detail={copy.ownership} />
 					<UserMessage detail={copy.fairness} />
 					<TokenApprovalControl
@@ -152,7 +153,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 				<table className='statoblast-auction-bid-table' role='table'>
 					<thead>
 						<tr>
-							<th scope='col'>{copy.ask}</th>
+							<th scope='col'>{copy.paymentColumn}</th>
 							<th scope='col'>{copy.lotsWonAndBid}</th>
 							<th scope='col'>{copy.collateralUsed(collateral.symbol)}</th>
 							<th scope='col'>{copy.collateralRefundable(collateral.symbol)}</th>
@@ -212,36 +213,35 @@ function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bi
 	)
 }
 
-function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint | undefined; highest: bigint | undefined }) {
+function AuctionPaymentScale({ minimum, payment, lowest, collateral }: { minimum: bigint; payment: bigint | undefined; lowest: bigint | undefined; collateral: Collateral }) {
 	const marks = [
-		{ label: copy.baseAsk, value: floor, color: 'base' },
-		{ label: copy.yourAsk, value: ask, color: 'draft' },
-		{ label: copy.highestAsk, value: highest, color: 'max' },
+		{ label: copy.minimumPayment, value: minimum, tone: 'base' },
+		{ label: copy.lowestWinningPayment, value: lowest, tone: 'lowest' },
+		{ label: copy.yourPayment, value: payment, tone: 'draft' },
 	].flatMap(mark => (mark.value === undefined ? [] : [{ ...mark, value: mark.value }]))
-	const min = marks.reduce((minimum, mark) => (mark.value < minimum ? mark.value : minimum), floor)
-	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), floor)
-	const position = (value: bigint) => (min === max ? 50 : 4 + Number(((value - min) * 9_200n) / (max - min)) / 100)
-	const range = highest !== undefined && highest >= floor ? { left: position(floor), width: position(highest) - position(floor) } : undefined
+	const from = marks.reduce((smallest, mark) => (mark.value < smallest ? mark.value : smallest), minimum)
+	const to = marks.reduce((largest, mark) => (mark.value > largest ? mark.value : largest), minimum)
+	const position = (value: bigint) => (from === to ? 50 : 4 + Number(((value - from) * 9_200n) / (to - from)) / 100)
 	return (
-		<div className='statoblast-auction-ask-scale'>
-			<strong>{copy.askScale}</strong>
-			<div className='statoblast-auction-ask-track' aria-hidden='true'>
-				{range !== undefined && <span className='statoblast-auction-ask-range' style={{ insetInlineStart: `${range.left}%`, inlineSize: `${range.width}%` }} />}
+		<div className='statoblast-auction-payment-scale'>
+			<strong>{copy.paymentScale(collateral.symbol)}</strong>
+			<div className='statoblast-auction-payment-track' aria-hidden='true'>
+				{lowest !== undefined && <span className='statoblast-auction-payment-range' style={{ insetInlineStart: `${position(lowest)}%`, inlineSize: `${100 - position(lowest)}%` }} />}
 				{marks.map(mark => (
-					<span key={mark.label} className='statoblast-auction-ask-mark' data-tone={mark.color} style={{ insetInlineStart: `${position(mark.value)}%` }} />
+					<span key={mark.label} className='statoblast-auction-payment-mark' data-tone={mark.tone} style={{ insetInlineStart: `${position(mark.value)}%` }} />
 				))}
 			</div>
-			<dl className='statoblast-auction-ask-legend'>
+			<dl className='statoblast-auction-payment-legend'>
 				{marks.map(mark => (
-					<div key={mark.label} data-tone={mark.color}>
+					<div key={mark.label} data-tone={mark.tone}>
 						<dt>{mark.label}</dt>
 						<dd>
-							<CurrencyValue value={mark.value} exactWhenRoundedToZero />
+							<CurrencyValue value={mark.value} units={collateral.decimals} exactWhenRoundedToZero />
 						</dd>
 					</div>
 				))}
 			</dl>
-			{highest === undefined && <UserMessage detail={copy.noAdmissibleLimit} />}
+			{lowest === undefined && <UserMessage detail={copy.noAdmissiblePayment} />}
 		</div>
 	)
 }
@@ -254,12 +254,12 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 	if (winning) standing = copy.winning
 	else if (loses) standing = copy.outbid
 	if (bid.fill?.filledLots === 0n && auction.clearing?.attoRepPerLot === 0n) standing = copy.noFill
-	const escrow = bid.lots * auction.lotRawCollateral
+	const escrow = bid.lots * bid.paymentRawCollateralPerLot
 	const shownLots = bid.fill?.filledLots ?? (excluded ? 0n : undefined)
 	let bidStatus: string | undefined = copy.lockedCollateral(formatCurrencyBalanceWithUnit(escrow, collateral.symbol, collateral.decimals))
 	if (winning) bidStatus = copy.funded
 	else if (bid.fill !== undefined) bidStatus = standing === copy.noFill ? undefined : copy.noFill
-	else if (isOpen && excluded && bid.minimumAttoRepPerLot > auction.maximumAdmissibleBidAttoRepPerLot + auction.repGrid) bidStatus = copy.lowerAsksFill
+	else if (isOpen && excluded && bid.paymentRawCollateralPerLot + 1n < auction.minimumAdmissiblePaymentRawCollateralPerLot) bidStatus = copy.higherPaymentsFill
 	else if (excluded) bidStatus = copy.earlierBidsFill
 	const refundStatus = bid.refundSettled ? copy.refunded : undefined
 	let refund: bigint | undefined
@@ -273,8 +273,8 @@ function AuctionBid({ auction, bid, model, parameters, collateral, isOpen }: { a
 	return (
 		<tbody>
 			<tr>
-				<td data-label={copy.ask}>
-					<strong>{copy.askAmount(formatCurrencyBalance(bid.minimumAttoRepPerLot))}</strong>
+				<td data-label={copy.paymentColumn}>
+					<strong>{copy.paymentPerLot(formatCurrencyBalance(bid.paymentRawCollateralPerLot, collateral.decimals), collateral.symbol)}</strong>
 					<small>{copy.bidLabel(bid.id)}</small>
 				</td>
 				<td data-label={copy.lotsWonAndBid}>

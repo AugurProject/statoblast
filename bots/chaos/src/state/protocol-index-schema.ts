@@ -131,12 +131,12 @@ export function parseOracleGame(value: unknown, label: string, expectedOpenOracl
 
 function parseAuctionBid(value: unknown, label: string): AuctionBidSnapshot {
 	const bid = requiredRecord(value, label)
-	assertExactKeys(bid, ['bidId', 'lots', 'minimumAttoRepPerLot', 'settled'], [], label)
+	assertExactKeys(bid, ['bidId', 'lots', 'paymentRawCollateralPerLot', 'settled'], [], label)
 	if (typeof bid['settled'] !== 'boolean') throw new Error(`${label}.settled must be a boolean`)
 	return {
 		bidId: boundedUnsignedString(bid['bidId'], `${label}.bidId`, 96),
 		lots: boundedUnsignedString(bid['lots'], `${label}.lots`, 256),
-		minimumAttoRepPerLot: boundedUnsignedString(bid['minimumAttoRepPerLot'], `${label}.minimumAttoRepPerLot`, 256),
+		paymentRawCollateralPerLot: boundedUnsignedString(bid['paymentRawCollateralPerLot'], `${label}.paymentRawCollateralPerLot`, 256),
 		settled: bid['settled'],
 	}
 }

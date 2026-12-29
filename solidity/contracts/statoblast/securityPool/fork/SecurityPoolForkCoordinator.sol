@@ -33,8 +33,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	uint256 private constant FORK_RECAPITALIZATION_TIME = 1 weeks;
 	/// @notice Commitment that chose a branch carries unchosen commitment's collateral only while all the collateral it
 	/// carries stays within this share of the REP the security multiplier requires behind it.
-	/// @dev Choosing a false branch forfeits that REP to move the collateral, so this share leaves a 40% fall in the
-	/// REP price before it pays. It never reduces the commitment's own share of the collateral.
+	/// @dev A false choice forfeits that REP to move the collateral. The remaining 40% is not the price fall at which a
+	/// false choice starts to pay. The chooser may buy the REP back in the true branch's repair auction, which caps the
+	/// discount but does not remove it, and collect the collateral with false-outcome shares. This limit also never
+	/// reduces the commitment's own share.
 	uint256 public constant CARRIED_COLLATERAL_LIMIT_BPS = 6_000;
 
 	/// @dev Each coordinator clone binds its security pool, Zoltar and the origin universe as ABI words.

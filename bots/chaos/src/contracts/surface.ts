@@ -207,6 +207,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPool', 'registerReporterGame', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolRepairAuction', 'claimBid', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolRepairAuction', 'initialize', 'role-restricted', undefined, 'Only the bound fork coordinator initializes the auction lots, atomically with clone creation.'),
+	entry('SecurityPoolRepairAuction', 'burnSurplus', 'role-restricted', undefined, 'Only the auction itself can call this while the fork coordinator finalizes it.'),
 	entry('SecurityPoolRepairAuction', 'finalize', 'excluded-dangerous', undefined, 'Use the fork coordinator finalization route, which also activates the branch capital and fee clock.'),
 	entry('SecurityPoolRepairAuction', 'open', 'lifecycle-obligation', 'statoblast.auction.start'),
 	entry('SecurityPoolRepairAuction', 'refundBid', 'lifecycle-obligation', 'statoblast.auction.settle-bids'),

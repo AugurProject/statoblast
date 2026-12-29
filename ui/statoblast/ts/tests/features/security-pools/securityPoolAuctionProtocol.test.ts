@@ -28,14 +28,14 @@ function fixture() {
 		repGrid: 1n,
 		openingConservativePrice: unit,
 		minimumCollateralAttoRepPerLot: 2n * unit,
-		maximumBidAttoRepPerLot: 10n * unit,
-		maximumAdmissibleBidAttoRepPerLot: 10n * unit,
-		depositedRawCollateral: unit,
+		minimumPaymentRawCollateralPerLot: (3n * unit) / 2n,
+		minimumAdmissiblePaymentRawCollateralPerLot: (3n * unit) / 2n,
+		depositedRawCollateral: 3n * unit,
 		bidderBidCount: 0n,
 		bids: [owner, false, false, 1n, 3n * unit],
-		previewBid: { bidder: owner, filledLots: 1n, usedRawCollateral: unit, principalAttoRep: 10n * unit, refundRawCollateral: 0n },
+		previewBid: { bidder: owner, filledLots: 1n, usedRawCollateral: 3n * unit, principalAttoRep: 10n * unit, refundRawCollateral: 0n },
 		repairAuctionPositions: [{ bidder: owner, principal: 10n * unit, commitment: unit, liquidationStarted: 0n, claimed: false, earnedRawCollateral: 7n }],
-		clearing: [10n * unit, 1n, unit, 10n * unit, false],
+		clearing: [10n * unit, 1n, 3n * unit, 10n * unit, false],
 	}
 	const scoped = new Map<string, unknown>()
 	const reads: { functionName: string; address: Address; blockNumber?: bigint | undefined }[] = []
@@ -53,7 +53,7 @@ function fixture() {
 
 test('a remaining losing bid cannot authorize a previously reviewed mixed claim batch', async () => {
 	const source = fixture()
-	Object.assign(source.values, { bidderBidCount: 1n, bidderBidId: 3n, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n, previewBid: [owner, 0n, 0n, 0n, unit], repairAuctionPositions: [[owner, 0n, 0n, 0n, false, 0n]] })
+	Object.assign(source.values, { bidderBidCount: 1n, bidderBidId: 3n, isPriceValid: false, ownerAccount: [0n, 0n, 12_000n, 1n], liquidationStarted: 30n, previewBid: [owner, 0n, 0n, 0n, 3n * unit], repairAuctionPositions: [[owner, 0n, 0n, 0n, false, 0n]] })
 	const latest = await loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)
 	expect(latest.claimableBidIds).toEqual([3n])
 	expect(() => validateAuctionClaimBatch(latest, [2n, 3n])).toThrow('liquidation ends')

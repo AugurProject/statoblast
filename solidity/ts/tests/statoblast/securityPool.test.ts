@@ -86,7 +86,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const securityPoolCount = () => fixture.owner().readContract({ ...factory, functionName: 'securityPoolCount' })
 		const before = await securityPoolCount()
 		await expect(deploy(securityPoolEconomics, 0n)).rejects.toThrow('Initial priority fee zero')
-		for (const multiplier of [10_002n, 10_499n]) await expect(deploy(securityPoolEconomics, 10_000_000_000n, multiplier)).rejects.toThrow('Multiplier must be at least 10500 BPS')
+		for (const multiplier of [10_500n, 12_999n]) await expect(deploy(securityPoolEconomics, 10_000_000_000n, multiplier)).rejects.toThrow('Multiplier must be at least 13000 BPS')
 		for (const minimumOutcomeRate of [0n, 10n ** 15n - 1n, unit + 1n]) await expect(deploy({ ...securityPoolEconomics, minimumOutcomeRate })).rejects.toThrow('Invalid minimum exchange rate')
 		await expect(deploy({ ...securityPoolEconomics, annualFeeBps: 10_001n })).rejects.toThrow('Invalid security pool economics')
 		// Each fee period is both the holding time a fee charges for and its vesting duration:

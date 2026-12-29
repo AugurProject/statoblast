@@ -2,12 +2,13 @@ import { deployCommitmentIndexHarness } from './statoblast/securityPoolCommitmen
 import { describe, expect, test } from 'bun:test'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
-import { collateralBalance } from './statoblast/burnEvidence'
+import { burnedCollateralBalance, collateralBalance } from './statoblast/burnEvidence'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { addRepToMigrationBalance, splitMigrationRep } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	test_statoblast_CommitmentIndexHarness_CommitmentIndexHarness as mathArtifact,
@@ -28,39 +29,29 @@ const random = () => {
 	return ((value ^ (value >>> 14)) >>> 0) / 4294967296
 }
 const below = (limit: number) => Math.floor(random() * limit)
-const maxOf = (a: bigint, b: bigint) => (a > b ? a : b)
-const minOf = (a: bigint, b: bigint) => (a < b ? a : b)
 
-type ModelBid = { id: bigint; lots: bigint; min: bigint; bidder: WriteClient }
+type ModelBid = { id: bigint; lots: bigint; payment: bigint; bidder: WriteClient }
 
-function modelClearing(inventory: bigint, grid: bigint, bids: readonly ModelBid[], maximum: bigint, floor: bigint) {
+// Brute force: every winning lot gets `floor` REP; the highest payments win, equal ones in submission order.
+function modelClearing(inventory: bigint, bids: readonly ModelBid[], maximum: bigint, floor: bigint) {
 	const ascending = (a: bigint, b: bigint) => {
 		if (a < b) return -1
 		return a > b ? 1 : 0
 	}
-	const order = [...bids].sort((a, b) => ascending(a.min, b.min) || ascending(a.id, b.id))
-	const lotPrice: bigint[] = []
-	for (const bid of order) for (let lot = 0n; lot < bid.lots; lot++) lotPrice.push(bid.min)
-	let filled = 0n
-	for (let length = 1n; length <= maximum && length <= BigInt(lotPrice.length); length++) {
-		const price = lotPrice[Number(length) - 1]
-		if (price !== undefined && length * maxOf(price, floor) <= inventory) filled = length
-	}
+	const order = [...bids].sort((a, b) => ascending(b.payment, a.payment) || ascending(a.id, b.id))
 	const fills = new Map<bigint, bigint>()
-	for (const bid of bids) fills.set(bid.id, 0n)
-	if (filled === 0n) return { filled, attoRepPerLot: 0n, sold: 0n, fills }
-	const marginal = lotPrice[Number(filled) - 1]
-	if (marginal === undefined) throw new Error('Model marginal missing')
-	const unrounded = maxOf(marginal, floor)
-	const attoRepPerLot = unrounded - (unrounded % grid)
-	const sold = filled * attoRepPerLot
-	// Price-time priority: equal limits fill in submission (id) order.
-	let cumulative = 0n
+	let filled = 0n
+	let raised = 0n
 	for (const bid of order) {
-		fills.set(bid.id, minOf(bid.lots, maxOf(filled - cumulative, 0n)))
-		cumulative += bid.lots
+		let won = 0n
+		while (won < bid.lots && filled < maximum && (filled + 1n) * floor <= inventory) {
+			won++
+			filled++
+			raised += bid.payment
+		}
+		fills.set(bid.id, won)
 	}
-	return { filled, attoRepPerLot, sold, fills }
+	return { filled, attoRepPerLot: filled === 0n ? 0n : floor, raised, sold: filled * floor, fills }
 }
 
 describe('audit fuzz: collateral repair auction closing-price floor on the full stack', () => {
@@ -73,35 +64,35 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 			await context.report(unit)
 			await context.open()
 			const read = { abi: auctionArtifact.abi, address: context.auction } as const
-			const [grid, lot, targetLots, inventory, openingMinimum, opening] = await Promise.all([
+			const [grid, lot, targetLots, inventory, minimumPayment, opening, shortfall] = await Promise.all([
 				context.owner.readContract({ ...read, functionName: 'repGrid' }),
 				context.owner.readContract({ ...read, functionName: 'lotRawCollateral' }),
 				context.owner.readContract({ ...read, functionName: 'targetLots' }),
 				context.owner.readContract({ ...read, functionName: 'inventoryAttoRep' }),
-				context.owner.readContract({ ...read, functionName: 'minimumCollateralAttoRepPerLot' }),
+				context.owner.readContract({ ...read, functionName: 'minimumPaymentRawCollateralPerLot' }),
 				context.owner.readContract({ ...read, functionName: 'openingConservativePrice' }),
+				context.owner.readContract({ ...read, functionName: 'shortfallRawCollateral' }),
 			])
 			const multiplier = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'securityMultiplierBps' })
 			const { harness: math } = await deployCommitmentIndexHarness(context.owner)
 			const requiredAt = (price: bigint, health: bigint) => context.owner.readContract({ abi: mathArtifact.abi, address: math, functionName: 'requiredRep', args: [lot, price, multiplier, health] })
 			const onGrid = (value: bigint) => ((value + grid - 1n) / grid) * grid
-			// Random bids with ties around a few price levels, including asks below the opening requirement.
-			const levels = [grid, onGrid(await requiredAt(opening, 12_000n)), onGrid(await requiredAt(opening, 15_000n)), 6n * unit - ((6n * unit) % grid), 40n * unit - ((40n * unit) % grid)]
+			// Random bids with ties around a few payments, from the minimum to more than the lot's REP is worth.
+			const levels = [minimumPayment, minimumPayment + 1n, (17n * unit) / 10n, 2n * unit, 3n * unit]
 			const bids: ModelBid[] = []
 			const bidCount = 3 + below(4)
 			for (let index = 0; index < bidCount; index++) {
 				const bidder = index % 2 === 0 ? context.other : context.owner
-				const min = levels[below(levels.length)] ?? openingMinimum
+				const payment = levels[below(levels.length)] ?? minimumPayment
 				const lots = BigInt(1 + below(3))
-				// A new bid ranks after every existing bid at its limit.
-				const rankedBefore = bids.filter(bid => bid.min <= min).reduce((sum, bid) => sum + bid.lots, 0n)
-				const capacity = targetLots < inventory / min ? targetLots : inventory / min
-				if (rankedBefore >= capacity) {
-					await expect(context.bid(bidder, lots, min)).rejects.toThrow('Better bids already exclude this bid')
+				// A new bid ranks after every existing bid that pays as much.
+				const rankedBefore = bids.filter(bid => bid.payment >= payment).reduce((sum, bid) => sum + bid.lots, 0n)
+				if (rankedBefore >= targetLots) {
+					await expect(context.bid(bidder, lots, payment)).rejects.toThrow('Better bids already exclude this bid')
 					continue
 				}
-				const submitted = await context.bid(bidder, lots, min)
-				bids.push({ id: submitted.id, lots, min, bidder })
+				const submitted = await context.bid(bidder, lots, payment)
+				bids.push({ id: submitted.id, lots, payment, bidder })
 			}
 			// A valid quote shortly before the fixed close, funded with the smallest budget the feed accepts for that price.
 			const closingPrice = (unit * closingPercent) / 100n
@@ -116,23 +107,28 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 			await context.report(closingPrice, budget)
 			const closing = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'conservativePrice' })
 			const floor = onGrid(await requiredAt(closing, 10_000n))
-			const expected = modelClearing(inventory, grid, bids, targetLots, floor)
-			const label = `closing=${closing} opening=${opening} floor=${floor} grid=${grid} lot=${lot} target=${targetLots} inventory=${inventory} bids=[${bids.map(bid => `#${bid.id}:${bid.lots}@${bid.min}`).join(' ')}] model filled=${expected.filled} repPerLot=${expected.attoRepPerLot}`
+			const expected = modelClearing(inventory, bids, targetLots, floor)
+			const label = `closing=${closing} opening=${opening} floor=${floor} grid=${grid} lot=${lot} target=${targetLots} inventory=${inventory} bids=[${bids.map(bid => `#${bid.id}:${bid.lots}@${bid.payment}`).join(' ')}] model filled=${expected.filled} repPerLot=${expected.attoRepPerLot}`
 			const capitalRepBefore = await context.balance(context.capital)
 			const supply = () => context.owner.readContract({ abi: repArtifact.abi, address: context.token, functionName: 'totalSupply' })
 			const supplyBefore = await supply()
+			const settlement = await context.owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+			const settlementBefore = await collateralBalance(context.owner, fixture.securityPool, settlement)
+			const burnedBefore = await burnedCollateralBalance(context.owner, fixture.securityPool)
 			await context.finalize()
 			const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization', args: [targetLots, floor] })
-			expect({ label, filled: clearing.filledLots, attoRepPerLot: clearing.attoRepPerLot, sold: clearing.soldAttoRep }).toEqual({ label, filled: expected.filled, attoRepPerLot: expected.attoRepPerLot, sold: expected.sold })
-			// Every winning lot is backed at the closing conservative price, and at its own minimum.
-			if (clearing.filledLots !== 0n) expect(clearing.attoRepPerLot).toBeGreaterThanOrEqual(floor)
+			expect({ label, filled: clearing.filledLots, attoRepPerLot: clearing.attoRepPerLot, sold: clearing.soldAttoRep, raised: clearing.raisedRawCollateral }).toEqual({ label, filled: expected.filled, attoRepPerLot: expected.attoRepPerLot, sold: expected.sold, raised: expected.raised })
+			// ETH conservation: the child gets the raised collateral up to its shortfall and the rest is burned.
+			const net = expected.raised < shortfall ? expected.raised : shortfall
+			expect((await burnedCollateralBalance(context.owner, fixture.securityPool)) - burnedBefore).toBe(expected.raised - net)
+			expect((await collateralBalance(context.owner, fixture.securityPool, settlement)) - settlementBefore).toBe(net)
 			// Custody: the fork coordinator moves sold REP to the ledger and burns the rest; the auction never holds REP.
 			expect(await context.balance(context.auction)).toBe(0n)
 			expect((await context.balance(context.capital)) - capitalRepBefore).toBe(expected.sold)
 			// REP conservation: the sold and burned inventory together are exactly the inventory.
 			expect(expected.sold + (supplyBefore - (await supply()))).toBe(inventory)
 			expect(await context.balance(context.forks)).toBe(0n)
-			const refunds = bids.reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * lot, 0n)
+			const refunds = bids.reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * bid.payment, 0n)
 			expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(refunds)
 			const auctionPosition = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedAuctionPosition' })
 			expect(auctionPosition[2]).toBe(expected.filled)
@@ -201,7 +197,7 @@ describe('audit fuzz: collateral repair auction closing-price floor on the full 
 			}
 			expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'unclaimedAuctionPosition' }))[2]).toBe(0n)
 			for (const bidder of [context.owner, context.other]) {
-				const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * lot, 0n)
+				const owed = bids.filter(bid => bid.bidder === bidder).reduce((sum, bid) => sum + (bid.lots - (expected.fills.get(bid.id) ?? 0n)) * bid.payment, 0n)
 				const before = await collateralBalance(context.owner, fixture.securityPool, bidder.account.address)
 				for (const bid of bids.filter(candidate => candidate.bidder === bidder && candidate.lots !== (expected.fills.get(candidate.id) ?? 0n)))
 					await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [bid.id, bidder.account.address] }))

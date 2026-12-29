@@ -212,7 +212,7 @@ describe('canonical scan policy', () => {
 	test('projects indexed identities and wallet funding inventory', () => {
 		const base = snapshot()
 		const index: ChaosProtocolIndex = {
-			auctionBids: { [auction.toLowerCase()]: [{ bidId: '2', lots: '4', minimumAttoRepPerLot: 1n.toString(), settled: false }] },
+			auctionBids: { [auction.toLowerCase()]: [{ bidId: '2', lots: '4', paymentRawCollateralPerLot: 1n.toString(), settled: false }] },
 			auctionRefunds: {},
 			chainId: 11155111,
 			cursor: { blockHash: zeroHash, blockNumber: '10' },

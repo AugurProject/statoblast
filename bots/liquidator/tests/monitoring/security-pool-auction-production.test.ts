@@ -28,8 +28,8 @@ describe('security pool operator funded auction capital integration', () => {
 		const terms = await repairAuctionTerms(context)
 		// Divide the actual target between two winners; both must remain virtual
 		// and the second must retain enough commitment for a partial repair.
-		const first = await context.bid(context.owner, 1n, terms.repPerLot)
-		const second = await context.bid(context.other, terms.lotCount - 1n, terms.repPerLot)
+		const first = await context.bid(context.owner, 1n)
+		const second = await context.bid(context.other, terms.lotCount - 1n)
 		await context.closingQuote()
 		await context.finalize()
 		const keeperOperator = repairAuctionKeeper(fixture, context)

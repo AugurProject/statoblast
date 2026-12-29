@@ -46,7 +46,7 @@ void describe('security pool branch auction simulation scenario', () => {
 		const excluded = auction.bids.find(bid => bid.earlyRefundRawCollateral > 0n)
 		const winning = auction.bids.find(bid => bid.earlyRefundRawCollateral === 0n)
 		if (excluded === undefined || winning === undefined) throw new Error('Expected one excluded and one still-binding owner bid')
-		expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * auction.lotRawCollateral)
+		expect(quoteSecurityPoolAuctionRefund(snapshot, excluded.id)).toBe(excluded.lots * excluded.paymentRawCollateralPerLot)
 		expect(() => quoteSecurityPoolAuctionRefund(snapshot, winning.id)).toThrow('may still win')
 		// Every bid counts as unclaimed in the ledger; none can be claimed while bidding is open and unsettled.
 		expect(auction.unclaimedBidCount).toBe(2n)

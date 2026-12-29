@@ -162,19 +162,19 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			const lot = unit + 1n
 			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotRawCollateral' })).toBe(lot)
 			const bids = []
-			for (const [sender, lots, limit] of [
-				[bidder, 3n + draw(3n), 10n * unit],
-				[late, seed % 2n === 0n ? 8n : 2n, 12n * unit],
+			for (const [sender, lots, payment] of [
+				[bidder, 3n + draw(3n), 2n * unit],
+				[late, seed % 2n === 0n ? 8n : 2n, (19n * unit) / 10n],
 			] as const) {
 				await wrapWeth(sender, 20n * unit)
 				const before = await chain.cash(sender.account.address)
-				const { id } = await controls.bid(sender, lots, limit)
-				bids.push({ sender, owner: sender.account.address, id, lots, limit, before })
+				const { id } = await controls.bid(sender, lots, payment)
+				bids.push({ sender, owner: sender.account.address, id, lots, payment, before })
 			}
-			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * lot, 0n))
+			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * bid.payment, 0n))
 			await controls.closingQuote()
-			// Both asks exceed the conservative floor for the unit quote.
-			const result = model.repair(child, inventory, lot, 0n, bids)
+			const floor = await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'minimumCollateralAttoRepPerLot' })
+			const result = model.repair(child, inventory, lot, floor, bids)
 			const beforeClose = await chain.cash(burnAddress)
 			await controls.finalize()
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
@@ -184,7 +184,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			for (const bid of bids) {
 				const filled = result.fills.get(bid.owner) ?? 0n
 				if (filled < bid.lots) await writeContractAndWait(bid.sender, () => bid.sender.writeContract({ abi: auction.abi, address: controls.auction, functionName: 'refundBid', args: [bid.id, bid.owner] }))
-				expect(await chain.cash(bid.owner)).toBe(bid.before - filled * lot)
+				expect(await chain.cash(bid.owner)).toBe(bid.before - filled * bid.payment)
 			}
 			expect(await chain.cash(controls.auction)).toBe(0n)
 			await migrate(root, [YES])

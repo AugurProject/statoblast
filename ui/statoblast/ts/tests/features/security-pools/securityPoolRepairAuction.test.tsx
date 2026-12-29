@@ -29,20 +29,19 @@ function metric(container: HTMLElement, text: string) {
 		?.parentElement?.querySelector('.metric-field-value')?.textContent
 }
 
-test('the auction shows its recapitalization deadline, lot layout, and the current ask range', async () => {
+test('the auction shows its recapitalization deadline, lot layout, and the current payment range', async () => {
 	const fixture = await auctionFixture()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={{ ...fixture.fork, activationDeadline: 3_600n }} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
 	expect(view.container.querySelector('time')?.dateTime).toBe('1970-01-01T01:00:00.000Z')
 	expect(view.container.querySelector('[role="img"][aria-label*="10 lots"]')).not.toBeNull()
-	const scale = view.container.querySelector('.statoblast-auction-ask-scale')
-	expect(scale?.textContent).toContain('Minimum ask')
-	expect(scale?.textContent).toContain('0.000000000000000002')
-	expect(scale?.textContent).not.toContain('Your lowest')
-	expect(scale?.textContent).toContain('Highest now')
-	// One lot at 2 REP and a 200% multiplier.
-	expect(metric(view.container, 'Each winning lot gets at least, at the latest price')).toContain('4.00')
-	expect(metric(view.container, 'REP you get if fully filled, at least')).toBeDefined()
+	const scale = view.container.querySelector('.statoblast-auction-payment-scale')
+	expect(scale?.textContent).toContain('Auction minimum')
+	expect(scale?.textContent).toContain('1.50')
+	expect(scale?.textContent).not.toContain('Your payment')
+	expect(scale?.textContent).toContain('Lowest now')
+	expect(view.container.textContent).toContain('Pay at least 1.5 WETH per lot.')
+	expect(view.container.textContent).toContain('a bid cannot set a REP minimum')
 })
 
 test('an unaffordable default lot disables opening even when smaller lots would fit the inventory', async () => {
@@ -67,6 +66,8 @@ test('an unaffordable default lot disables opening even when smaller lots would 
 	const open = button(view.container, 'Open repair auction')
 	expect(open.disabled).toBe(true)
 	expect(open.getAttribute('aria-describedby')).toBeTruthy()
+	expect(view.container.textContent).toContain('The minimum payment is set when the auction opens.')
+	expect(view.container.textContent).not.toContain('Checking the lowest payment.')
 })
 
 test('an auction deadline stops live bidding and rechecks the last observed block', async () => {
@@ -80,7 +81,7 @@ test('an auction deadline stops live bidding and rechecks the last observed bloc
 	fixture.source.setSnapshot({ ...nearDeadline, timestamp: 3_000n })
 	try {
 		await waitFor(() => expect(metric(view.container, 'Auction state')).toBe('Ended · checking…'), { timeout: 3_000 })
-		expect(view.container.querySelector('.statoblast-auction-ask-scale')).toBeNull()
+		expect(view.container.querySelector('.statoblast-auction-payment-scale')).toBeNull()
 		expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
 	} finally {
 		fixture.values['repGrid'] = 2n
@@ -91,15 +92,16 @@ test('an auction deadline stops live bidding and rechecks the last observed bloc
 	expect(view.container.querySelectorAll('input')).toHaveLength(0)
 })
 
-test('an open bid shows the lower-ask reason only when the verified limit proves strictly better bids', async () => {
+test('an open bid shows the higher-payment reason only when the verified limit proves strictly better bids', async () => {
 	const fixture = await auctionFixture()
-	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 50n * unit
+	fixture.values['minimumAdmissiblePaymentRawCollateralPerLot'] = 4n * unit
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
+	expect(view.container.textContent).toContain('Checking the lowest payment.')
 	await waitFor(() => expect(view.container.textContent).toContain('In contention'))
-	expect(view.container.textContent).not.toContain('Lower asks already fill the auction')
-	fixture.values['earlyRefundRawCollateral'] = 2n * unit
+	expect(view.container.textContent).not.toContain('Higher payments already fill the auction')
+	fixture.values['earlyRefundRawCollateral'] = 6n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
-	await waitFor(() => expect(view.container.textContent).toContain('Lower asks already fill the auction'))
+	await waitFor(() => expect(view.container.textContent).toContain('Higher payments already fill the auction'))
 	expect(view.container.textContent).toContain('Outbid')
 })
 
@@ -107,7 +109,7 @@ test('a finalized auction with no fills explains the remaining shortfall and mak
 	const fixture = await auctionFixture()
 	fixture.values['finalized'] = true
 	fixture.values['clearing'] = [0n, 0n, 0n, 0n, false]
-	fixture.values['previewBid'] = [owner, 0n, 0n, 0n, 2n * unit]
+	fixture.values['previewBid'] = [owner, 0n, 0n, 0n, 6n * unit]
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('Bid collateral is refundable. The branch activates with its collateral shortfall.'))
 	expect(button(view.container, 'Withdraw this bid’s refund').disabled).toBe(false)
@@ -117,20 +119,20 @@ test('a finalized auction with no fills explains the remaining shortfall and mak
 test('a fully filled bid in a finalized auction offers no refund, because the engine never settles it', async () => {
 	const fixture = await auctionFixture()
 	fixture.values['finalized'] = true
-	fixture.values['previewBid'] = [owner, 2n, 2n * unit, 200n * unit, 0n]
+	fixture.values['previewBid'] = [owner, 2n, 6n * unit, 200n * unit, 0n]
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(button(view.container, 'Claim bid').disabled).toBe(false))
 	expect([...view.container.querySelectorAll('button')].some(candidate => candidate.textContent === 'Withdraw this bid’s refund')).toBe(false)
 })
 
-test('#1371 a full book with no admissible grid point reports no available limit', async () => {
+test('#1371 a book that cannot take another bid says so', async () => {
 	const fixture = await auctionFixture()
-	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = 0n
+	fixture.values['minimumAdmissiblePaymentRawCollateralPerLot'] = 0n
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
-	expect(view.container.textContent).toContain('No admissible new limit')
+	expect(view.container.textContent).toContain('This auction cannot accept another bid.')
 })
 
 test('auction funding controls and bid rows stay in place through reload and failure', async () => {
@@ -144,7 +146,7 @@ test('auction funding controls and bid rows stay in place through reload and fai
 	await act(() => {
 		for (const [name, value] of [
 			['Number of lots', '2'],
-			['REP you want per lot, at least', '5'],
+			['WETH you pay per lot', '2'],
 		] as const) {
 			const input = field(view.container, name)
 			input.value = value
@@ -160,7 +162,10 @@ test('auction funding controls and bid rows stay in place through reload and fai
 	expect(view.container.textContent).not.toContain('Approve REP')
 	expect(view.container.textContent).not.toContain('REP top-up')
 	expect(view.container.textContent).not.toContain('Execution reserve')
-	expect(metric(view.container, 'You lock until the auction closes')).toContain('2.00')
+	expect(metric(view.container, 'You lock until the auction closes')).toContain('4.00')
+	expect(metric(view.container, 'Commitment you take on if fully filled')).toContain('2.00')
+	// Two lots at a price of 2 REP and a 200% multiplier.
+	expect(metric(view.container, 'REP you get if fully filled, at the latest price')).toContain('8.00')
 	expect(view.container.textContent).not.toContain('Credited collateral refund')
 	const pending = createDeferred<bigint>()
 	fixture.values['repGrid'] = pending.promise
@@ -196,14 +201,14 @@ test('funded winners show live fees until their bid is claimed, then the claim s
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(metric(view.container, 'REP pledged by this bid')).toContain('100.00'))
 	expect(view.container.querySelector('.statoblast-auction-bid-table')?.textContent).toContain('Winning lots')
-	expect(metric(view.container, 'Clearing REP per winning lot')).toContain('100.00')
+	expect(metric(view.container, 'REP per winning lot')).toContain('100.00')
 	expect(metric(view.container, 'REP pledged at closing')).toContain('100.00')
 	expect(metric(view.container, 'Unclaimed collateral fees')).toContain('7.00')
 	expect(view.container.textContent).toContain('including bids that won nothing')
 	const claim = button(view.container, 'Claim bid')
 	expect(claim.disabled).toBe(false)
 	expect(button(view.container, 'Claim all bids').disabled).toBe(false)
-	fixture.values['bids'] = [owner, false, true, 2n, 60n * unit]
+	fixture.values['bids'] = [owner, false, true, 2n, 3n * unit]
 	fixture.values['repairAuctionPositions'] = [[owner, 100n * unit, unit, 0n, true, 0n]]
 	fixture.values['unclaimedRepairAuctionBids'] = 0n
 	await act(() => button(view.container, 'Refresh auction').click())
@@ -226,7 +231,7 @@ test('every closed bid, winning or not, gets its own claim and one claim-all act
 	await bidding.cleanup()
 	const lost = await auctionFixture()
 	lost.values['finalized'] = true
-	lost.values['previewBid'] = [owner, 0n, 0n, 0n, 2n * unit]
+	lost.values['previewBid'] = [owner, 0n, 0n, 0n, 6n * unit]
 	lost.values['repairAuctionPositions'] = [[owner, 0n, 0n, 0n, false, 0n]]
 	const losing = await renderIntoDocument(<SecurityPoolRepairAuction fork={lost.fork} bidder={owner} actions={actions} />)
 	// The open auction's saved page shows first; wait for the finalized read.
@@ -257,7 +262,7 @@ test('a bidder with many bids can still submit another bid', async () => {
 	await act(() => {
 		for (const [name, value] of [
 			['Number of lots', '2'],
-			['REP you want per lot, at least', '5'],
+			['WETH you pay per lot', '2'],
 		] as const) {
 			const input = field(view.container, name)
 			input.value = value
@@ -276,34 +281,34 @@ test('an early refund becomes available once better bids exclude the bid and clo
 	const refund = button(view.container, 'Withdraw this bid’s refund')
 	expect(refund.disabled).toBe(true)
 	expect(view.container.textContent).toContain('This bid may still win')
-	fixture.values['earlyRefundRawCollateral'] = 2n * unit
+	fixture.values['earlyRefundRawCollateral'] = 6n * unit
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(refund.disabled).toBe(false))
-	expect(view.container.textContent).toContain('Better asks or earlier bids at the same ask take the available lots')
-	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).toContain('2.00')
+	expect(view.container.textContent).toContain('Higher payments or earlier bids at the same payment take the available lots')
+	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).toContain('6.00')
 	fixture.values['earlyRefundRawCollateral'] = 0n
-	fixture.values['bids'] = [owner, true, false, 2n, 60n * unit]
+	fixture.values['bids'] = [owner, true, false, 2n, 3n * unit]
 	await act(() => button(view.container, 'Refresh auction').click())
 	await waitFor(() => expect(view.container.textContent).toContain('This bid’s unused collateral was refunded.'))
 	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).toContain('0')
-	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).not.toContain('2.00')
+	expect(view.container.querySelector('[data-label="WETH refundable"]')?.textContent).not.toContain('6.00')
 	expect([...view.container.querySelectorAll('button')].some(candidate => candidate.textContent === 'Withdraw this bid’s refund')).toBe(false)
 	expect(view.container.textContent).not.toContain('Credited collateral refund')
 })
 
 test.each([
-	{ maximumAcceptableBid: (49n * unit) / 10n, reason: 'Better funded bids exclude this limit' },
-	{ maximumAcceptableBid: 0n, reason: 'Better funded bids leave no admissible new limit' },
-])('#1371 excluded bids show $reason without an allowance-read failure', async ({ maximumAcceptableBid, reason }) => {
+	{ lowest: 2n * unit + 1n, reason: 'Better bids already fill the auction' },
+	{ lowest: 0n, reason: 'This auction cannot accept another bid' },
+])('#1371 excluded bids show $reason without an allowance-read failure', async ({ lowest, reason }) => {
 	const fixture = await auctionFixture()
-	fixture.values['maximumAdmissibleBidAttoRepPerLot'] = maximumAcceptableBid
+	fixture.values['minimumAdmissiblePaymentRawCollateralPerLot'] = lowest
 	const view = await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />)
 	lifecycle.trackRendered(view)
 	await waitFor(() => expect(view.container.textContent).toContain('Bid 1'))
 	await act(() => {
 		for (const [name, value] of [
 			['Number of lots', '2'],
-			['REP you want per lot, at least', '5'],
+			['WETH you pay per lot', '2'],
 		] as const) {
 			const input = field(view.container, name)
 			input.value = value
@@ -311,6 +316,10 @@ test.each([
 		}
 	})
 	await waitFor(() => expect(view.container.textContent).toContain(reason))
+	// A payment that is too low is explained at its own field; a full auction is not that field's fault.
+	expect(field(view.container, 'WETH you pay per lot').getAttribute('aria-invalid') === 'true').toBe(lowest > 0n)
+	expect(view.container.textContent).not.toContain('Invalid auction bid funding')
+	expect(view.container.textContent).not.toContain('Checking the lowest payment.')
 	expect(button(view.container, 'Approve WETH').disabled).toBe(true)
 	expect(button(view.container, 'Submit funded bid').disabled).toBe(true)
 	expect(view.container.textContent).not.toContain('Unable to verify WETH approval')

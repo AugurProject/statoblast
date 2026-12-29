@@ -185,7 +185,7 @@ export interface MigrationRepSplitProgressSnapshot {
 export interface AuctionBidSnapshot {
 	bidId: string
 	lots: CanonicalUintString
-	minimumAttoRepPerLot: CanonicalUintString
+	paymentRawCollateralPerLot: CanonicalUintString
 	settled: boolean
 }
 
@@ -207,10 +207,8 @@ export interface AuctionSnapshot {
 	opened: boolean
 	finalized: boolean
 	lotRawCollateral: CanonicalUintString
-	repGrid: CanonicalUintString
-	unroundedCollateralAttoRepPerLot: CanonicalUintString
-	maximumBidAttoRepPerLot: CanonicalUintString
-	maximumAdmissibleBidAttoRepPerLot: CanonicalUintString
+	/** Lowest payment per lot a new bid can enter with, or zero when the auction cannot take one. */
+	minimumAdmissiblePaymentRawCollateralPerLot: CanonicalUintString
 	bids: AuctionBidSnapshot[]
 	/** The wallet's bids whose unused collateral it can take back at the anchor block. */
 	refundableBidIds: string[]

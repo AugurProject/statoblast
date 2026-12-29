@@ -462,7 +462,7 @@ async function scanProtocolIndex(context: UpdateProtocolIndexContext): Promise<P
 				const existing = bids.find(bid => bid.bidId === bidId)
 				if (submitted) {
 					if (existing !== undefined) throw new Error('Duplicate auction bid identity')
-					bids.push({ bidId, lots: readUnsigned(data, 0, 32).toString(), minimumAttoRepPerLot: readUnsigned(data, 32, 32).toString(), settled: false })
+					bids.push({ bidId, lots: readUnsigned(data, 0, 32).toString(), paymentRawCollateralPerLot: readUnsigned(data, 32, 32).toString(), settled: false })
 				} else {
 					if (existing === undefined && !partialHistory) throw new Error('Auction settlement has no indexed bid')
 					if (existing?.settled) throw new Error('Auction bid settled twice')
