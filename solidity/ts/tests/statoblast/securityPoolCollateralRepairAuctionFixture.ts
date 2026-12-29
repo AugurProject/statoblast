@@ -38,16 +38,10 @@ export async function prepareSecurityPoolCollateralRepairAuction(fixture: Return
 	return { source, ...(await repairAuctionControls(fixture, { forks, parent: source, outcome: 1, deadline: forkTime + 63n * DAY })) }
 }
 
-/** Drives the repair auction of the started branch `outcome` of `parent`, which closes at `deadline`. Bidding is open from the start. The branch accepts price reports once `finalize` activated it; the owner funds them with 200 branch REP migrated from `parent`. */
-export async function repairAuctionControls(fixture: ReturnType<typeof useSecurityPoolFixture>, { forks, parent, outcome, deadline }: { forks: Address; parent: bigint; outcome: number; deadline: bigint }) {
+/** Reports prices to an activated branch `outcome` of `parent`. The owner funds the reports with 200 branch REP migrated from `parent`. */
+export async function branchPriceReports(fixture: ReturnType<typeof useSecurityPoolFixture>, parent: bigint, outcome: number) {
 	const owner = fixture.owner()
-	const other = fixture.other()
-	const mock = fixture.base.mockWindow
 	const child = getChildUniverseId(parent, outcome)
-	const auction = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'repairAuctions', args: [child] })
-	if (auction === zeroAddress) throw new Error('Collateral repair auction was not created')
-	const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
-	const index = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'commitmentIndex' })
 	await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
 	const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
 	await addRepToMigrationBalance(owner, parent, 200n * unit)
@@ -63,11 +57,25 @@ export async function repairAuctionControls(fixture: ReturnType<typeof useSecuri
 		const bounty = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'getRequestPriceCostAttoEth' })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: feedArtifact.abi, address: feed, functionName: 'requestSecurityPoolPrice', args: [price, funding, bounty, MAX_UINT256], value: bounty }))
 		const id = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'pendingReportId' })
-		await mock.advanceTime(481n)
+		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, id)
-		if ((await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [id] })) !== 1n) throw new Error('Collateral repair auction price report was not accepted')
+		if ((await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [id] })) !== 1n) throw new Error('Branch price report was not accepted')
 		return id
 	}
+	return { feed, token, weth, report }
+}
+
+/** Drives the repair auction of the started branch `outcome` of `parent`, which closes at `deadline`. Bidding is open from the start. The branch accepts price reports once `finalize` activated it. */
+export async function repairAuctionControls(fixture: ReturnType<typeof useSecurityPoolFixture>, { forks, parent, outcome, deadline }: { forks: Address; parent: bigint; outcome: number; deadline: bigint }) {
+	const owner = fixture.owner()
+	const other = fixture.other()
+	const mock = fixture.base.mockWindow
+	const child = getChildUniverseId(parent, outcome)
+	const auction = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'repairAuctions', args: [child] })
+	if (auction === zeroAddress) throw new Error('Collateral repair auction was not created')
+	const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
+	const index = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'commitmentIndex' })
+	const { feed, token, weth, report } = await branchPriceReports(fixture, parent, outcome)
 	const bid = async (bidder: WriteClient, lots: bigint, price = 6n * unit) => {
 		const id = (await bidder.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })) + 1n
 		await approveToken(bidder, weth, auction)
