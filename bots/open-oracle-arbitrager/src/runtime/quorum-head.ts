@@ -23,7 +23,7 @@ export async function selectQuorumHead<TClient>(readClients: readonly TClient[],
 			}
 		}),
 	)
-	const availableHeads = availableSettledValues(settledHeads)
+	const availableHeads = availableSettledValues(settledHeads, { requirement: quorumRequirement, endpointOf: observation => observation.endpoint })
 	if (availableHeads.length < quorumRequirement) {
 		const failures = settledHeads.flatMap(result => (result.status === 'rejected' ? [errorMessage(result.reason)] : []))
 		throw new ConnectivityDegradedError(`Canonical head does not satisfy the configured RPC quorum requirement: ${failures.join('; ')}`)
@@ -48,7 +48,7 @@ export async function selectQuorumHead<TClient>(readClients: readonly TClient[],
 				return { block, endpoint: observation.endpoint, index: observation.index }
 			}),
 	)
-	const availableBlocks = availableSettledValues(settledBlocks)
+	const availableBlocks = availableSettledValues(settledBlocks, { requirement: quorumRequirement, endpointOf: observation => observation.endpoint })
 	if (availableBlocks.length < quorumRequirement) {
 		const failures = settledBlocks.flatMap(result => (result.status === 'rejected' ? [errorMessage(result.reason)] : []))
 		throw new ConnectivityDegradedError(`Canonical head does not satisfy the configured RPC quorum requirement: ${failures.join('; ')}`)

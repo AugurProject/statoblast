@@ -101,6 +101,8 @@ export function createSnapshotView({ state, elements, controls, applyInitialFrag
 		setText('notice-title', presentation.noticeTitle)
 		setText('notice-copy', presentation.noticeCopy)
 		elements.notice.dataset['tone'] = presentation.noticeTone
+		// A restart could undo an unsaved pause, so no other notice may take its place.
+		elements.pauseNotSavedNotice.hidden = snapshot.pauseNotSaved !== true
 	}
 
 	function renderExecutorRecovery(recovery: PublicOperatorSnapshot['executorDeploymentRecovery']) {
