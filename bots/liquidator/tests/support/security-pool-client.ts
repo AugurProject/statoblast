@@ -188,20 +188,29 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		get(target, property) {
 			if (property === 'multicall')
 				return async (parameters: { contracts: readonly { address: string; functionName: string }[]; blockNumber: bigint; allowFailure: boolean; timestampOverride?: bigint }) => {
-					// Reserving final questions after a checkpoint. `maturedDemand` gives the demand that leaves at a block.
-					if (parameters.contracts.some(call => call.functionName === 'tryExecuteReduction')) {
-						const matured = values['maturedDemand']
+					// `maturedDemand` gives the demand of final questions that a reserving checkpoint releases at a block.
+					const matured = values['maturedDemand']
+					const released = typeof matured === 'function' ? matured(parameters.blockNumber) : 0n
+					if (parameters.blockNumber !== snapshot.blockNumber && parameters.contracts.some(call => call.functionName === 'tryExecuteReduction')) {
 						const stored = 10n ** 30n
-						return [undefined, stored, undefined, stored - (typeof matured === 'function' ? matured(parameters.blockNumber) : 0n)]
+						return [undefined, stored, undefined, stored - released]
 					}
 					if (parameters.allowFailure || parameters.blockNumber !== snapshot.blockNumber) throw new Error('Expected pinned required multicall')
 					let checkpointed = false
+					let reserved = false
 					return parameters.contracts.map(call => {
 						reads.push({ ...call, blockNumber: parameters.blockNumber })
 						if (call.functionName === 'checkpoint') {
 							checkpointed = true
 							return undefined
 						}
+						if (call.functionName === 'tryExecuteReduction') {
+							if (values['getForkTime'] !== 0n) throw new Error('Capital universe inactive')
+							checkpointed = true
+							reserved = true
+							return undefined
+						}
+						if (reserved && released > 0n && call.functionName === 'liquidationTerms') return values['reserved:liquidationTerms'] ?? values['liquidationTerms']
 						if (parameters.timestampOverride !== undefined && values['scheduledDemand'] instanceof Map) {
 							if (call.functionName === 'getCurrentBlockTimestamp') return parameters.timestampOverride
 							if (call.functionName === 'demandRawCollateral' && checkpointed) return values['scheduledDemand'].get(parameters.timestampOverride)
@@ -210,7 +219,8 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 							const projected = values['projected:feeTimestamp']
 							return Array.isArray(projected) ? projected[checkpointed ? 1 : 0] : snapshot.timestamp
 						}
-						return values[`projected:${call.functionName}`] ?? values[call.functionName]
+						const value = values[`projected:${call.functionName}`] ?? values[call.functionName]
+						return reserved && call.functionName === 'demandRawCollateral' && typeof value === 'bigint' ? value - released : value
 					})
 				}
 			if (property === 'simulateContract')

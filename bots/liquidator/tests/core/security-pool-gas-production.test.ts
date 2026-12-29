@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createWalletClient, createRpcEndpointPool, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { custom } from '@zoltar/bot-shared/ethereum/rpc-transport'
 import { DEFAULT_TRANSACTION_VALIDITY_BLOCKS, paddedTransactionGas } from '@zoltar/bot-shared/execution/transaction-submission'
-import { securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
+import { erc20Abi, securityPoolUnderwriterLedgerAbi } from '@zoltar/bot-shared/contracts/abi'
 import { mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { capitalUnit as E, useCapitalTestFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolCapitalTestFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
@@ -17,6 +17,9 @@ import { submitCall } from '../../src/execution/submit-call.ts'
 import { initialRuntimeState } from '../../src/state/operator-state.ts'
 import { securityPoolObservation, securityPoolSettings } from '../support/security-pool-observation.ts'
 import { useSecurityPoolFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
+import { createE2E, YES } from '../../../../solidity/ts/tests/auditE2EHarness'
+import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
+import { DAY } from '../../../../solidity/ts/testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/deployStatoblast'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
 
@@ -389,6 +392,70 @@ for (const annualFeeBps of [100n, 1_000n])
 			expect(settled.positions.find(position => position.id === target.id)?.commitment).toBe(target.commitment - plan.commitment - removed)
 		})
 	})
+
+describe('takeover planning when a question becomes final after the last accepted price (#2116)', () => {
+	const fixture = useSecurityPoolFixture()
+	const e2e = createE2E(fixture)
+
+	test.each([
+		{ finalCash: 100n * E, liveCash: 48n * E, outcome: 'covers the pool' },
+		{ finalCash: 20n * E, liveCash: 165n * E, outcome: 'leaves the pool short' },
+	])('releasing its claims $outcome', async ({ finalCash, liveCash, outcome }) => {
+		const universe = fixture.base.genesisUniverse
+		const [admin, victim, buyer, reporter] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3)]
+		for (const to of [victim, buyer]) await writeContractAndWait(admin, () => admin.writeContract({ abi: erc20Abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 2_000n * E] }))
+		await fixture.prepare(2_000n * E, 100n * E)
+		await fixture.deposit(await admin.readContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'requiredRep', args: [100n * E, 20_000n] }), victim)
+		await fixture.authorize(100n * E, victim)
+		await fixture.deposit(1_500n * E, buyer)
+		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger, functionName: 'setHealthTarget', args: [15_000n] }))
+		await fixture.mint(finalCash, fixture.base.questionId)
+		await fixture.mint(liveCash, fixture.secondQuestionId)
+		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+		await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * E)
+		await fixture.refreshPrice(fixture.secondQuestionId, 8n * E)
+		await fixture.base.mockWindow.advanceTime(60n * DAY)
+
+		const settings = securityPoolSettings()
+		const { securityPoolFactory, zoltar } = getInfraContractAddresses()
+		settings.deployment = { ...settings.deployment, securityPoolFactory, zoltar }
+		settings.securityPoolPolicy = { ...settings.securityPoolPolicy, takeoverIncomeHorizonSeconds: 0, maximumPrincipalAttoRep: 10_000n * E, maximumTotalPrincipalAttoRep: 10_000n * E }
+		const scope = { address: fixture.securityPool, universeId: universe, nextPositionId: 1n, sweepEnd: 0n }
+		settings.selectedSecurityPools = [scope]
+		settings.approvedUniverses = [universe]
+		const ledger = { abi: securityPoolUnderwriterLedgerAbi, address: fixture.underwriterLedger } as const
+		const { positionId } = await victim.readContract({ ...ledger, functionName: 'ownerAccount', args: [victim.account.address] })
+		const block = await buyer.getBlock()
+		if (block.number === undefined) throw new Error('Missing test block')
+		const observation = await loadSecurityPoolObservation(buyer, settings, buyer.account.address, scope, block.number, [positionId])
+		// The ledger still stores the final question's demand.
+		expect(observation.snapshot.demandRawCollateral).toBeLessThan((await buyer.readContract({ ...ledger, functionName: 'demandRawCollateral' })) - finalCash / 2n)
+		const target = observation.positions[0]
+		if (target === undefined) throw new Error('Missing keeper target')
+		const { plan, reason } = securityPoolTakeoverPlan(observation, target, settings, observation.managedPrincipalAttoRep ?? 0n, true)
+		if (outcome === 'covers the pool') {
+			expect(plan).toBeUndefined()
+			expect(reason).toContain('Removing unbacked commitment restores target health')
+			return
+		}
+		if (plan === undefined) throw new Error(`Keeper could not quote the distressed position: ${reason}`)
+		await writeContractAndWait(buyer, () =>
+			buyer.writeContract({
+				...ledger,
+				functionName: 'takeOverWithBounds',
+				args: [
+					positionId,
+					plan.requestedCommitment ?? plan.commitment,
+					plan.minimumTakeoverReward,
+					plan.maximumOwnAttoRep,
+					{ maximumOwnerPrincipal: plan.maximumOwnerPrincipal, maximumOwnerCommitment: plan.maximumOwnerCommitment, expectedTargetHealthFactorBps: 15_000n, expectedAcceptedPriceEpoch: observation.acceptedPriceEpoch, liquidationEpoch: plan.liquidationEpoch },
+				],
+			}),
+		)
+		const { positionId: received } = await buyer.readContract({ ...ledger, functionName: 'ownerAccount', args: [buyer.account.address] })
+		expect(received).toBeGreaterThan(0n)
+	})
+})
 
 describe('partial takeover that restores conservative backing in a zero-fee security pool', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })

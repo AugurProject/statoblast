@@ -34,16 +34,17 @@ export type TakeoverSnapshot = Pick<
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
-/** Takeovers checkpoint fees before computing the allowance. Simulate both in one call. */
+/**
+ * Takeovers and free cuts checkpoint fees and reserve final claims before they compute the allowance. Simulate all of it in one call.
+ * Position 0 does not exist, so the reduction attempt only runs that checkpoint. It reverts in an inactive universe, where a plain
+ * checkpoint still lets the target load.
+ */
 export async function readTakeoverTerms(client: Parameters<typeof readRequiredMulticall>[0], snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
 	const ledger = { address: snapshot.underwriterLedger, abi: capital.abi }
+	const active = snapshot.forkTime === 0n && !snapshot.importing
 	const [, demandRawCollateral, liquidationTerms] = await readRequiredMulticall(
 		client,
-		[
-			{ ...ledger, functionName: 'checkpoint' },
-			{ ...ledger, functionName: 'demandRawCollateral' },
-			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] },
-		],
+		[active ? { ...ledger, functionName: 'tryExecuteReduction', args: [0n] } : { ...ledger, functionName: 'checkpoint' }, { ...ledger, functionName: 'demandRawCollateral' }, { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] }],
 		blockNumber,
 	)
 	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch] = liquidationTerms
