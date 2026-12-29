@@ -194,6 +194,7 @@ export function SecurityPoolForkDiagram({
 					{hasPositionOwner && (
 						<div className='statoblast-fork-diagram-amounts'>
 							<CurrencyValue value={feesRawCollateral} units={snapshot.collateral.decimals} suffix={snapshot.collateral.symbol} />
+							{snapshot.claimableEarnings === undefined && <small>{copy.creditedOnly}</small>}
 						</div>
 					)}
 					{unpledgedRep > 0n && (

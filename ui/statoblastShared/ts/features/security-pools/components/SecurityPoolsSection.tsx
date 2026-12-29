@@ -96,13 +96,13 @@ export function SecurityPoolsSection({
 	return (
 		<div className='security-pool-flow'>
 			{deploying && <SecurityPoolDeployment actions={actions} model={model} />}
-			{!deploying && page !== undefined && <StatoblastPoolHead page={page} model={model} wallet={readingWallet} priceChecking={priceDeadline.status !== undefined} fundsRemain={fundedPriceReports.walletFunds ?? false} />}
-			{fundedPriceReports.failed && (
+			{!deploying && page !== undefined && <StatoblastPoolHead page={page} model={model} wallet={readingWallet} priceChecking={priceDeadline.status !== undefined} fundsRemain={fundedPriceReports.walletFunds} />}
+			{fundedPriceReports.unavailable && (
 				<UserMessage
 					placement='section'
 					tone='warning'
 					announcement='polite'
-					detail={pageCopy.fundsUnavailable}
+					detail={pageCopy.refundReadFailed}
 					actions={
 						<button type='button' className='secondary' onClick={() => void refreshPage()}>
 							{pageCopy.tryAgain}

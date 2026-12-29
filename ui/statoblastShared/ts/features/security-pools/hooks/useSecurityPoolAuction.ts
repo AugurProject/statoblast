@@ -117,12 +117,13 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 			return error instanceof Error ? error.message : copy.quoteError
 		}
 	}
-	// Each bid is claimed on its own; the claim-all action covers every page in one transaction.
+	// Batch claims span all pages and leave distressed repeat claims for individual review.
 	const bidClaimReason = (bid: SecurityPoolAuctionBid) => auctionReason ?? (snapshot === undefined ? copy.loading : securityPoolAuctionClaimReason(snapshot, bid.id))
 	const claimableBidIds = snapshot?.claimableBidIds ?? []
 	const partialBatch = auction?.finalized === true && claimableBidIds.length > 0 && BigInt(claimableBidIds.length) < auction.unclaimedBidCount
 	const claimLabel = partialBatch ? copy.claimAvailableBids : copy.claimAllBids
-	let claimAllReason = auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? auction?.bids.find(bid => bid.claimBlocked !== undefined)?.claimBlocked ?? copy.claimAfterClose) : undefined)
+	let claimAllReason =
+		auctionReason ?? (auction?.unclaimedBidCount === 0n ? copy.allBidsClaimed : undefined) ?? (claimableBidIds.length === 0 ? (snapshot?.auction?.mergeReason ?? auction?.bids.find(bid => bid.claimBlocked !== undefined)?.claimBlocked ?? (auction?.finalized ? copy.claimIndividually : copy.claimAfterClose)) : undefined)
 	if (claimAllReason === undefined && snapshot !== undefined) {
 		try {
 			buildSecurityPoolAuctionClaimAllRequest(snapshot, claimableBidIds)
@@ -265,9 +266,10 @@ export function useSecurityPoolAuction({ fork, savedBranch, bidder, actions }: S
 				`claimSecurityPoolAuctionBid${bid.id}`,
 				copy.claimBid,
 				bidClaimReason(bid),
-				selected => ({ ...buildSecurityPoolAuctionMaterializeRequest(selected, [bid.id]), reviewDescription: copy.claimBidReview(bid.id, (bid.fill?.filledLots ?? 0n) > 0n) }),
+				selected => ({ ...buildSecurityPoolAuctionMaterializeRequest(selected, [bid.id]), reviewDescription: copy.claimBidReview(bid.id, (bid.fill?.filledLots ?? 0n) > 0n, bid.repeatClaim) }),
 				latest => {
 					buildSecurityPoolAuctionMaterializeRequest(latest, [bid.id])
+					if (latest.auction?.bids.find(candidate => candidate.id === bid.id)?.repeatClaim !== bid.repeatClaim) throw new Error(copy.contextChanged)
 				},
 			),
 		claimAllBids: () =>

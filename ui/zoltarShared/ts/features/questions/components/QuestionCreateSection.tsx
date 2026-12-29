@@ -390,6 +390,7 @@ export function QuestionCreateSection({
 							})()}
 						</QuestionDraftPreview>
 						<div className='question-create-submit'>
+							{existingQuestionCheck?.status === 'unavailable' && <UserMessage tone='warning' announcement='polite' detail={marketCopy.duplicateCheckUnavailable} />}
 							<div className='actions'>
 								<TransactionActionButton idleLabel={submitAction.idleLabel} pendingLabel={submitAction.pendingLabel} onClick={() => undefined} pending={submitAction.pending} type='submit' availability={submitAction.availability} />
 							</div>

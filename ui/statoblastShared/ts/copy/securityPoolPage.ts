@@ -139,4 +139,4 @@ export const limitedCapital = 'Limited'
 export const forkActionRequired = 'Action'
 export const poolTabWithStatus = (tab: string, status: string) => `${tab} · ${status}`
 
-export const fundsUnavailable = 'Could not check funds to return for this wallet.'
+export const refundReadFailed = 'Couldn’t check for funds to return. Refresh before leaving this pool.'

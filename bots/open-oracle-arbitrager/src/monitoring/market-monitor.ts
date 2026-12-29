@@ -162,12 +162,23 @@ function metadataCalls(address: Address) {
 	] satisfies BatchCall[]
 }
 
+const MAX_TOKEN_TEXT_CHARACTERS = 64
+
+/**
+ * Anyone can deploy an observed token, and its text is repeated in every price sample and dashboard answer, so it is
+ * stripped of control, formatting and line-separator characters and truncated instead of trusted or rejected.
+ */
+function boundedTokenText(text: string) {
+	const printable = [...text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').trim()].slice(0, MAX_TOKEN_TEXT_CHARACTERS).join('')
+	return printable === '' ? 'Unknown' : printable
+}
+
 function decodeMetadata(results: readonly BatchResult[], token: Address): TokenMetadata {
 	const name = batchValue(results[0], `Token ${token} name`)
 	const symbol = batchValue(results[1], `Token ${token} symbol`)
 	const decimals = batchValue(results[2], `Token ${token} decimals`)
 	if (typeof name !== 'string' || typeof symbol !== 'string') throw new Error(`Token ${token} metadata is not valid`)
-	return { decimals: bigintToSafeNumber(requiredBigint(decimals, `Token ${token} decimals`), 'Token decimals'), name, symbol }
+	return { decimals: bigintToSafeNumber(requiredBigint(decimals, `Token ${token} decimals`), 'Token decimals'), name: boundedTokenText(name), symbol: boundedTokenText(symbol) }
 }
 
 export function formatTokenAmount(value: bigint, decimals: number) {
@@ -461,7 +472,7 @@ function parsePriceHistoryPoint(value: unknown): MarketPricePoint | undefined {
 		pool: getAddress(value.pool),
 		priceWeth: value.priceWeth,
 		sampledAt: value.sampledAt,
-		symbol: value.symbol,
+		symbol: boundedTokenText(value.symbol),
 		token: getAddress(value.token),
 		venue: value.venue,
 	}

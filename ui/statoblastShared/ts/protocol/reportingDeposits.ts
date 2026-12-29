@@ -50,14 +50,33 @@ export function reportingDepositStore(profile: NetworkProfile) {
 	const key = `zoltar-ui:statoblast:located-deposits:v1:${network}`
 	const read = () => {
 		try {
-			const text = storage?.getItem(key)
-			if (text === undefined || text === null) return []
-			const values = parseStoredValue(text)
-			if (!Array.isArray(values)) return []
-			return values.flatMap(value => {
+			if (storage === undefined) return []
+			const merged = new Map<string, LocatedDeposit>()
+			const include = (value: unknown) => {
 				const deposit = readLocatedDeposit(value)
-				return deposit === undefined ? [] : [deposit]
-			})
+				if (deposit === undefined) return
+				const id = locatedDepositKey(deposit)
+				if (merged.get(id)?.originalAttoRep === undefined) merged.set(id, deposit)
+			}
+			// Existing browser installations may still have the original network-wide list.
+			const load = (name: string) => {
+				try {
+					const raw = storage.getItem(name)
+					if (raw !== null) {
+						const parsed = parseStoredValue(raw)
+						if (name === key && Array.isArray(parsed)) parsed.forEach(include)
+						else include(parsed)
+					}
+				} catch (error) {
+					if (!(error instanceof SyntaxError)) throw error
+				}
+			}
+			load(key)
+			for (let index = 0; index < storage.length; index++) {
+				const name = storage.key(index)
+				if (name?.startsWith(key + ':')) load(name)
+			}
+			return [...merged.values()]
 		} catch (error) {
 			if (error instanceof SyntaxError || error instanceof DOMException) return []
 			throw error
@@ -66,14 +85,13 @@ export function reportingDepositStore(profile: NetworkProfile) {
 	return {
 		read,
 		add: (deposits: readonly LocatedDeposit[]) => {
-			if (deposits.length === 0) return
-			const merged = new Map(read().map(deposit => [locatedDepositKey(deposit), deposit]))
+			// Different indexes never replace one another. Keep partial observations
+			// separate so a late import cannot erase a known original principal.
 			for (const deposit of deposits) {
-				const depositKey = locatedDepositKey(deposit)
-				if (!merged.has(depositKey) || (merged.get(depositKey)?.originalAttoRep === undefined && deposit.originalAttoRep !== undefined)) merged.set(depositKey, deposit)
+				const suffix = deposit.originalAttoRep === undefined ? 'partial' : 'full'
+				if (storage === undefined) throw new Error(watchlistIncomplete)
+				storage.setItem(key + ':' + locatedDepositKey(deposit) + ':' + suffix, serializeStoredValue(deposit))
 			}
-			if (storage === undefined) throw new Error(watchlistIncomplete)
-			storage.setItem(key, serializeStoredValue([...merged.values()]))
 		},
 	}
 }
@@ -97,7 +115,7 @@ function decodeReportingDepositReceipt(receipt: Pick<TransactionReceipt, 'logs'>
 
 /** Derive the trusted game and deposit identity from chain state at the user's confirmed report. */
 export async function captureReportingDeposits(client: Pick<WriteClient, 'account' | 'readContract'>, profile: NetworkProfile, ledger: Address, universeId: bigint, receipt: Pick<TransactionReceipt, 'blockNumber' | 'logs'>) {
-	if (typeof window === 'undefined' || !receipt.logs?.some(log => log.topics[0] === depositEventSelector)) return
+	if (typeof window === 'undefined' || !receipt.logs?.some(log => log.topics[0] === depositEventSelector)) return false
 	const blockNumber = receipt.blockNumber
 	const ledgerRead = { abi: ledgerArtifact.abi, address: ledger, blockNumber }
 	const [game, questionId, pool] = await Promise.all([
@@ -105,8 +123,13 @@ export async function captureReportingDeposits(client: Pick<WriteClient, 'accoun
 		client.readContract({ ...ledgerRead, functionName: 'questionId' }),
 		client.readContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses(profile).securityPoolFactory, functionName: 'securityPoolOf', args: [ledger], blockNumber }),
 	])
-	if (sameAddress(game, zeroAddress) || sameAddress(pool, zeroAddress)) return
+	if (sameAddress(game, zeroAddress) || sameAddress(pool, zeroAddress)) return false
 	const depositor = getAddress(client.account.address)
 	const deposits = decodeReportingDepositReceipt(receipt, game, depositor)
-	reportingDepositStore(profile).add(deposits.map(deposit => ({ ...deposit, pool, questionId, universeId, depositor })))
+	if (deposits.length === 0) return false
+	const store = reportingDepositStore(profile)
+	const expected = deposits.map(deposit => ({ ...deposit, pool, questionId, universeId, depositor }))
+	store.add(expected)
+	const saved = new Set(store.read().map(locatedDepositKey))
+	return expected.every(deposit => saved.has(locatedDepositKey(deposit)))
 }

@@ -1,3 +1,6 @@
+import { useFlowWarnings, dismissFlowWarning } from '../../lib/flowAlerts.js'
+import { flowWarnings, dismissNotice } from '../../copy/app.js'
+import { UserMessage } from '../../components/UserMessage.js'
 import { UniverseIdentity } from '../../components/UniverseIdentity.js'
 import type { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
@@ -10,6 +13,16 @@ import { GlobalTransactionPresentationProvider } from '../../components/GlobalTr
 import { TransactionActionButtonLockProvider } from '../../components/TransactionActionButton.js'
 import { GlobalTransactionDialog } from './GlobalTransactionDialog.js'
 import { WalletActionsProvider, type WalletActions } from '../../components/WalletActionFix.js'
+
+function FlowWarnings() {
+	return (
+		<>
+			{useFlowWarnings().map(code => (
+				<UserMessage key={code} placement='page' tone='warning' announcement='assertive' detail={flowWarnings[code]} dismiss={{ label: dismissNotice, onDismiss: () => dismissFlowWarning(code) }} />
+			))}
+		</>
+	)
+}
 
 export function ProtocolAppFrame({
 	accountAddress,
@@ -63,6 +76,7 @@ export function ProtocolAppFrame({
 					<main>
 						{/* Notices follow the header, so one appearing or clearing never moves the brand, navigation, or account controls. */}
 						{notices}
+						<FlowWarnings />
 						<WalletActionsProvider walletActions={walletActions}>
 							<GlobalTransactionPresentationProvider transaction={activeTransaction}>
 								<div id='app-content' tabIndex={-1}>

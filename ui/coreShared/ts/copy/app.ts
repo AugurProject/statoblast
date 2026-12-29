@@ -103,7 +103,9 @@ export const mainnetDisabledTitle = 'Ethereum mainnet is disabled'
 export const mainnetDisabled = 'Ethereum mainnet is disabled.'
 export const mainnetDisabledDetail = 'Switch your wallet to Sepolia or use browser simulation.'
 
-export const favoritesUnsaved = 'Some favorites or labels could not be saved. They may disappear after you reload. Check browser storage and save them again.'
-export const activityUnsaved = 'Transaction history could not be saved on this device. Check your wallet for transaction updates after reloading.'
-export const deviceStorage = 'Device storage'
-export const dismissStorageNotice = 'Dismiss storage warning'
+export const flowWarnings = {
+	favorites_unsaved: 'Some favorites or labels could not be saved. They may disappear after you reload. Check browser storage and save them again.',
+	confirmed_report_missing_deposit: 'Report confirmed. This device couldn’t verify the deposit record. Use Locate deposits to find it.',
+	transaction_tracking_persistence_failed: 'Transaction history may be incomplete. Check your wallet before resubmitting.',
+	trade_settings_persistence_mismatch: 'Saved trade settings may differ from this session. Check slippage and expiry before trading.',
+}

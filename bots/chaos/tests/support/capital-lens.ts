@@ -12,7 +12,6 @@ export function refundCapitalState(functionName: 'poolState' | 'ownerState') {
 		acceptedPrice: 10n ** 18n,
 		conservativePrice: 10n ** 18n,
 		liquidationPrice: 10n ** 18n,
-		ownerConservativePrice: 10n ** 18n,
 		priceValidUntil: 0n,
 		isPriceValid: true,
 		demandRawCollateral: 0n,

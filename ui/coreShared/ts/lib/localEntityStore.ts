@@ -1,5 +1,5 @@
-import { favoritesUnsaved } from '../copy/app.js'
-import { dismissStorageWarning, getBrowserStorage, warnAboutStorage } from './browserStorage.js'
+import { dismissFlowWarning, showFlowWarning } from './flowAlerts.js'
+import { getBrowserStorage } from './browserStorage.js'
 import { isStoredRecord } from './storedValueReader.js'
 import type { NetworkProfile } from '../wallet/networkProfile.js'
 
@@ -272,10 +272,10 @@ function saveFavoriteEntries(scope: LocalEntityScope, entries: FavoriteEntry[]) 
 	const persisted = writeStorageItem(scope, key, entries)
 	if (persisted) {
 		unsavedFavorites.delete(key)
-		if (unsavedFavorites.size === 0) dismissStorageWarning(favoritesUnsaved)
+		if (unsavedFavorites.size === 0) dismissFlowWarning('favorites_unsaved')
 	} else {
 		unsavedFavorites.add(key)
-		warnAboutStorage(favoritesUnsaved)
+		showFlowWarning('favorites_unsaved')
 	}
 	notifyListeners()
 	return persisted

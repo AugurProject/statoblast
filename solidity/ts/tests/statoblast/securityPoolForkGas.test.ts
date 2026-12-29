@@ -3,9 +3,7 @@ import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Hash } from '@zoltar/core-shared/evm/ethereum'
-import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import {
 	statoblast_questions_QuestionLedger_QuestionLedger as ledger,
@@ -31,13 +29,8 @@ describe('Security pool fork and exit gas', () => {
 		const parent = fixture.poolFor(base.questionId)
 		await fixture.prepare()
 		await fixture.mint(3n * unit)
-		for (let i = 1; i < questions; i++) {
-			const question = { ...base.questionData, title: `Funded sibling ${i}` }
-			await createQuestion(owner, question, base.outcomes)
-			const id = getQuestionId(question, base.outcomes)
-			await fixture.register(id)
-			await fixture.mint(unit, id)
-		}
+		const siblings = await fixture.registerNewQuestions(Array.from({ length: questions - 1 }, (_, index) => ({ ...base.questionData, title: `Funded sibling ${index + 1}` })))
+		await fixture.mintEach(unit, siblings)
 		const gas = async (hash: Promise<Hash>) => (await owner.getTransactionReceipt({ hash: await hash })).gasUsed
 		const samples = []
 		let source = base.genesisUniverse

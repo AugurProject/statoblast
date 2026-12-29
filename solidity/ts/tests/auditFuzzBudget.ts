@@ -1,3 +1,11 @@
+/**
+ * Picks the default amount of random testing. CI and release reports run everything; local runs take the quick amount.
+ * Set `ZOLTAR_FULL_FUZZ=1` for the full amount locally.
+ */
+export function fuzzDefault<T>(full: T, quick: T) {
+	return process.env['CI'] === 'true' || process.env['ZOLTAR_FULL_FUZZ'] === '1' ? full : quick
+}
+
 export function positiveFuzzInteger(name: string, fallback: number) {
 	const value = Number(process.env[name] ?? fallback)
 	if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a positive safe integer`)

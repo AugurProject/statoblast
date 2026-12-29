@@ -4,7 +4,7 @@ import { ChaosProtocolIndexReorgError } from '../../src/monitoring/protocol-inde
 import { describe, expect, test } from 'bun:test'
 import { bytesToHex, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
 import { escalationGameAbi } from '@zoltar/bot-shared/contracts/abi'
-import { encodeAbiParameters, keccak256, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, keccak256, RpcError, toHex, type Address, type Hash, type Hex } from '@zoltar/bot-shared/ethereum'
 import { escalationDepositId } from '../../src/operations/carry-types.ts'
 import { deriveChildUniverseId } from '../support/universe.ts'
 import { OPEN_ORACLE_SETTLEMENT_STEP_GAS_LIMIT, trustedOpenOracleReportPredicate, updateProtocolIndex, type ChaosProtocolIndex } from '../../src/monitoring/protocol-index.ts'
@@ -19,17 +19,12 @@ test('deduplicates shared question report aliases while rejecting inconsistent r
 	first.priceFeed = address(80)
 	first.pendingReportId = '42'
 	first.reportCallback = address(79)
-	first.reportSponsors = { '41': address(86), '42': address(84) }
 	const second = { ...first, address: address(81), coordinator: address(82) }
 	const routes = canonicalPoolReportRoutes([first, second])
-	expect(routes).toEqual([
-		{ callback: address(79), coordinator: address(80), pendingReportId: '41', repToken: first.repToken },
-		{ callback: address(79), coordinator: address(80), pendingReportId: '42', repToken: first.repToken },
-	])
+	expect(routes).toEqual([{ callback: address(79), coordinator: address(80), pendingReportId: '42', repToken: first.repToken }])
 	const trust = { ...indexTrust, ...indexDeployments, coordinatorReports: routes, wallet: address(1) }
 	expect(() => trustedOpenOracleReportPredicate(trust)).not.toThrow()
 	second.priceFeed = address(83)
-	second.reportSponsors = { '42': address(85) }
 	expect(() => trustedOpenOracleReportPredicate({ ...trust, coordinatorReports: canonicalPoolReportRoutes([first, second]) })).toThrow('assigned to multiple coordinators')
 })
 
@@ -268,6 +263,8 @@ describe('durable protocol index', () => {
 		const resumed = await updateProtocolIndexWithQuorum({ ...context, maxBlockSpan: 10n, previous: partial.index }, [archive, prunedReader], 2)
 		expect(resumed.index.availableStartBlock).toBe('60')
 		expect(resumed.toBlock).toBe('100')
+		const refusing = { endpoint: 'refusing', client: eventIndexClient([], [], undefined, undefined, () => new RpcError('project disabled', { code: -32001 })) }
+		expect((await updateProtocolIndexWithQuorum(context, [refusing, ...readers], 2)).index.availableStartBlock).toBe('60')
 	})
 
 	test('continues to reject disagreements between providers serving the same suffix', async () => {

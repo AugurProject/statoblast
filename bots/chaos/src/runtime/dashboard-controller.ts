@@ -452,9 +452,10 @@ export function createChaosDashboardController(options: DashboardControllerOptio
 			const candidate = pausedCandidate(options.configuration.settings, value)
 			try {
 				await update(async () => {
-					expectedRevision(candidate.revision, options.configuration.revision)
+					// An earlier save may have changed the revision; a pause then applies to the settings that save left behind.
+					const revision = candidate.settings.paused ? options.configuration.revision : expectedRevision(candidate.revision, options.configuration.revision)
 					if (!candidate.settings.paused && candidate.settings.runtime.execute) assertLiveExecutionReadiness(options.state, candidate.settings)
-					await apply(candidate.settings, candidate.revision, options.configuration.rememberSigner, (state, baseline) => {
+					await apply(candidate.settings, revision, options.configuration.rememberSigner, (state, baseline) => {
 						const priorSafetyPause = baseline.safetyPaused
 						if (!candidate.settings.paused) {
 							state.safetyPaused = false

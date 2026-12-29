@@ -29,8 +29,8 @@ var presetDefinitions = {
       values: { days: "7", depositOutcome: "yes", invalid: "1", no: "2", yes: "4" }
     },
     {
-      id: "median-increase",
-      label: "Median increases",
+      id: "binding-capital-increase",
+      label: "Binding capital increases",
       values: { days: "7", depositOutcome: "no", invalid: "1", no: "2", yes: "4" }
     },
     {

@@ -1,6 +1,6 @@
 import type { Account, Address, Chain, ExtendableClient, PublicClient, Transport, WalletClient } from '../types.js'
 
-import { buildPublicClientActions, buildRpcTransactionRequest, isAlreadyKnownTransactionError, rpcBalanceOverride, withDefaultAccount } from './actions.js'
+import { buildPublicClientActions, buildRpcTransactionRequest, isAlreadyKnownTransactionError, rpcCallOverrides, withDefaultAccount } from './actions.js'
 
 import { getAddress, keccak256, normalizeHash, normalizeRpcHex, normalizeBlockTag } from '../encoding.js'
 
@@ -72,7 +72,7 @@ export function createWalletClient<TTransport extends Transport = Transport, TCh
 							value: parameters.value,
 						}),
 						normalizeBlockTag(parameters.blockNumber),
-						...rpcBalanceOverride({ account, balanceOverride: parameters.balanceOverride }),
+						...rpcCallOverrides({ account, balanceOverride: parameters.balanceOverride, timestampOverride: parameters.timestampOverride }),
 					],
 				}),
 			)

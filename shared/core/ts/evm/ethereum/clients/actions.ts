@@ -66,6 +66,12 @@ export function rpcBalanceOverride(parameters: { account?: Account | Address | u
 	return [{ [account]: { balance: hexQuantity(parameters.balanceOverride) } }]
 }
 
+/** Trailing eth_call parameters. Block overrides follow state overrides, so a lone timestamp needs an empty state override. */
+export function rpcCallOverrides({ timestampOverride, ...parameters }: Parameters<typeof rpcBalanceOverride>[0] & { timestampOverride?: bigint | undefined }) {
+	const state = rpcBalanceOverride(parameters)
+	return timestampOverride === undefined ? state : [state[0] ?? {}, { time: hexQuantity(timestampOverride) }]
+}
+
 function normalizeAccountAddress(account: Account | Address | undefined) {
 	if (account === undefined) return undefined
 	return typeof account === 'string' ? getAddress(account) : account.address
@@ -84,7 +90,7 @@ function resolveBlockTag(parameters: { blockNumber?: bigint | undefined; blockTa
 	return selector
 }
 
-async function readContractRaw<TAbi extends Abi, TFunctionName extends string>(transport: Transport, parameters: ContractReadParameters<TAbi, TFunctionName>) {
+async function readContractRaw<TAbi extends Abi, TFunctionName extends string>(transport: Transport, parameters: ContractReadParameters<TAbi, TFunctionName>, timestampOverride?: bigint) {
 	const blockSelector = resolveBlockSelector(parameters)
 	const abiItem = getNamedFunctionAbi(parameters.abi, parameters.functionName, parameters.args)
 	const method = getContractMethod(abiItem)
@@ -105,6 +111,7 @@ async function readContractRaw<TAbi extends Abi, TFunctionName extends string>(t
 					value: parameters.value,
 				}),
 				blockSelector,
+				...rpcCallOverrides({ timestampOverride }),
 			],
 		})
 	} catch (cause) {
@@ -296,7 +303,7 @@ export function buildPublicClientActions<TTransport extends Transport, TChain ex
 			requireMatchingTransactionHash(requestedHash, receipt.transactionHash, 'transaction receipt')
 			return receipt
 		},
-		multicall: async <TContracts extends readonly ContractFunctionParameters[], TAllowFailure extends boolean>(parameters: { allowFailure: TAllowFailure; blockNumber?: bigint | undefined; contracts: TContracts; multicallAddress: Address }) => {
+		multicall: async <TContracts extends readonly ContractFunctionParameters[], TAllowFailure extends boolean>(parameters: { allowFailure: TAllowFailure; blockNumber?: bigint | undefined; contracts: TContracts; multicallAddress: Address; timestampOverride?: bigint | undefined }) => {
 			const calls: { allowFailure: boolean; callData: Hex; target: Address }[] = []
 			for (const contract of parameters.contracts) {
 				calls.push({
@@ -309,13 +316,17 @@ export function buildPublicClientActions<TTransport extends Transport, TChain ex
 					target: contract.address,
 				})
 			}
-			const rawResult = (await readContractRaw(transport, {
-				abi: MULTICALL3_ABI,
-				address: parameters.multicallAddress,
-				args: [calls] as never,
-				blockNumber: parameters.blockNumber,
-				functionName: 'aggregate3',
-			})) as {
+			const rawResult = (await readContractRaw(
+				transport,
+				{
+					abi: MULTICALL3_ABI,
+					address: parameters.multicallAddress,
+					args: [calls] as never,
+					blockNumber: parameters.blockNumber,
+					functionName: 'aggregate3',
+				},
+				parameters.timestampOverride,
+			)) as {
 				abiItem: AbiParameter
 				data: Hex
 			}

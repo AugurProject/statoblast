@@ -52,11 +52,16 @@ describe('security pool operator funded auction capital integration', () => {
 		expect(virtual.map(position => position.owner)).toEqual([first.bidder, second.bidder])
 		expect(virtual[0]?.rep).toBeGreaterThanOrEqual(firstLots.principal)
 		expect(virtual[0]?.commitment).toBeGreaterThanOrEqual(firstLots.commitment)
+		const beforeDistress = await context.mock.anvilSnapshot()
 		await context.report(3n * unit)
 		const observation = await loadSecurityPoolObservation(reader, settings, account.address, scope, await reader.getBlockNumber())
 		const target = observation.positions.find(position => position.auctionTarget?.bidId === first.id)
 		if (target === undefined) throw new Error('Missing authenticated auction target')
 		expect(target.maxHealthyPrice).toBeLessThan(observation.snapshot.liquidationPrice)
+		// Once the adverse report lands, no later exit can spend the winner’s
+		// allocation. Start the paid case with the exit before that report.
+		expect(target.liquidationTerms?.[2]).toBeGreaterThan(0n)
+		await context.mock.anvilRevert(beforeDistress)
 		const estimates: bigint[] = []
 		settings.securityPoolPolicy.minimumNetRewardAttoEth = 0n
 		const { pool, state, stop } = await serveMockChainRpc(context.mock, settings, account.address, scope, (method, result) => {

@@ -1,3 +1,4 @@
+import { serializeWritesToPath } from '@zoltar/bot-shared/config/durable-file'
 import type { ReportWorkCursor } from '#monitoring/report-work'
 import type { ReportIndexCursor } from '#monitoring/report-index'
 import type { Configuration } from '#config/configuration'
@@ -165,22 +166,37 @@ export function clearReportCaches(runtime: OperatorRuntime, context: Pick<Operat
 	runtime.catalogForScan = createScanTokenCatalog(() => runtime.client, context.config)
 }
 
-export async function persistPosition(runtime: OperatorRuntime, context: Pick<OperatorContext, 'config' | 'state'>, position: PositionRecord) {
-	const { config, state } = context
-	const nextPositions = upsertPositionJournalRecord(runtime.positions, position)
-	runtime.positionJournal = await savePositionJournalState(config.positionFile, { archived: runtime.positionJournal.archived, positions: nextPositions }, config.network.chain.id)
-	runtime.positions = runtime.positionJournal.positions
-	state.positions = runtime.positions
-	state.positionArchive = runtime.positionJournal.archived
+type JournalRuntime = Pick<OperatorRuntime, 'positions' | 'positionJournal'>
+type JournalContext = {
+	config: { positionFile: string; network: { chain: { id: number } } }
+	state: Pick<OperatorState, 'positions' | 'positionArchive'>
 }
 
-export async function flushHistoryOutboxes(runtime: OperatorRuntime, context: Pick<OperatorContext, 'config' | 'persistPosition' | 'state'>) {
+// Queue the read, transformation, durable replacement and publication together.
+// The process lock already excludes other operators using the same journal.
+export async function commitPositions(runtime: JournalRuntime, { config, state }: JournalContext, update: (positions: PositionRecord[]) => PositionRecord[]) {
+	const path = config.positionFile
+	const chainId = config.network.chain.id
+	await serializeWritesToPath(path, async () => {
+		const positions = update(runtime.positions)
+		runtime.positionJournal = await savePositionJournalState(path, { archived: runtime.positionJournal.archived, positions }, chainId)
+		runtime.positions = runtime.positionJournal.positions
+		state.positions = runtime.positions
+		state.positionArchive = runtime.positionJournal.archived
+	})
+}
+
+export function persistPosition(runtime: JournalRuntime, context: JournalContext, position: PositionRecord) {
+	return commitPositions(runtime, context, positions => upsertPositionJournalRecord(positions, position))
+}
+
+export async function flushHistoryOutboxes(runtime: OperatorRuntime, context: Pick<OperatorContext, 'config' | 'state'>) {
 	const { config, state } = context
 	for (const position of runtime.positions.filter(candidate => candidate.historyOutbox !== undefined)) {
 		const record = position.historyOutbox
 		if (record === undefined) continue
 		if (!state.executionHistory.some(existing => existing.transactionHash.toLowerCase() === record.transactionHash.toLowerCase())) state.executionHistory.unshift(record)
 		await appendExecutionHistoryIfMissing(config.historyFile, record, config.network.chain.id)
-		await context.persistPosition({ ...position, historyOutbox: undefined })
+		await commitPositions(runtime, context, positions => positions.map(current => (current.historyOutbox === record ? { ...current, historyOutbox: undefined } : current)))
 	}
 }

@@ -1,6 +1,10 @@
+import { dashboardMutationRevision } from '@zoltar/bot-shared/dashboard/polling'
+const mutationRevision = dashboardMutationRevision()
+
 /** Sends a dashboard API request and returns the decoded JSON body, surfacing the bot's error message on failure. */
 export async function api(path: string, init?: RequestInit) {
-	const response = await fetch(path, init)
+	const response = await fetch(path, mutationRevision.prepare(path, init))
+	mutationRevision.observe(path, init, response)
 	let value: unknown
 	try {
 		value = await response.json()

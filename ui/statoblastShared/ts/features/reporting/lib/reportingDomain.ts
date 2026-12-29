@@ -291,7 +291,7 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 export const REPORT_REPLY_DAY = 86_400n
 
 /** Once this side leads, the strongest other side sets the deadline. A later
- * overtake makes our entire side the median, regardless of the challenger's size. */
+ * overtake makes our entire side the binding capital, regardless of the challenger's size. */
 export function reportingReplyWindow(details: ReportingDetails | undefined, outcome: ReportingOutcomeKey | undefined) {
 	if (details === undefined || outcome === undefined) return undefined
 	const { startBondAttoRep: bond, nonDecisionThresholdAttoRep: threshold } = details
@@ -314,13 +314,18 @@ export function reportingReplyWindow(details: ReportingDetails | undefined, outc
 		// At the threshold an opponent can only force non-decision, never overtake.
 		return balance + amount < threshold ? amount : undefined
 	}
+	const replySeconds = (stake: bigint) => {
+		const duration = computeEscalationFinalityElapsed(bond, threshold, stake) - elapsed
+		return duration > 0n ? duration : 0n
+	}
 	const preview = (amount: bigint) => {
 		const accepted = previewReportingContribution(details, outcome, amount).actualDepositAmount
 		if (accepted === undefined || amount < minimum || balance + accepted >= threshold) return undefined
-		const duration = computeEscalationFinalityElapsed(bond, threshold, balance + accepted) - elapsed
-		return { seconds: duration > 0n ? duration : 0n, extra: accepted - minimum }
+		return { seconds: replySeconds(balance + accepted), extra: accepted - minimum }
 	}
-	return { minimum, day: contribution(REPORT_REPLY_DAY), twoDays: contribution(2n * REPORT_REPLY_DAY), preview }
+	/** Reply time of a side that already leads, before any new report. */
+	const currentSeconds = minimum === 0n ? replySeconds(balance) : undefined
+	return { minimum, currentSeconds, day: contribution(REPORT_REPLY_DAY), twoDays: contribution(2n * REPORT_REPLY_DAY), preview }
 }
 
 function knownReportingReturn(details: ActiveReportingDetails, leader: ReportingOutcomeKey | undefined) {

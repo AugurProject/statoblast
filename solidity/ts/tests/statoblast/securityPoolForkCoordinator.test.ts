@@ -74,7 +74,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: sharesArtifact.abi, address: shares, functionName: 'registerQuestionLedger', args: [0n, pool] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'registerQuestion', args: [0n, 1n, pool] }))
 		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [0n, E, Number(now + 100n * 24n * 60n * 60n)] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'setPrice', args: [0n, (3n * E) / 5n, Number(now + 100n * 24n * 60n * 60n)] }))
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [0n] })
 		for (const client of [alice, bob]) {
 			await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'mint', args: [0n, client.account.address, 150n * E] }))

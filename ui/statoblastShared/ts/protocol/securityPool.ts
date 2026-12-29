@@ -43,6 +43,7 @@ export type SecurityPoolTransaction = {
 	data: Hex
 	value?: bigint
 	gas?: bigint
+	gasPrice?: bigint
 	nonce?: bigint
 	reviewDescription?: string
 	readReviewRows?: (() => readonly { label: string; value: string }[]) | undefined
@@ -296,7 +297,7 @@ export async function sendSecurityPoolTransaction(client: WriteClient, request: 
 		},
 	])
 	client.onTransactionPrepared?.({ ...review, args: undefined, chainName: client.chain.name, account: client.account })
-	const hash = await client.sendTransaction({ to: captured.to, data: captured.data, value: captured.value, nonce: captured.nonce, ...gas })
+	const hash = await client.sendTransaction({ to: captured.to, data: captured.data, value: captured.value, nonce: captured.nonce, ...(captured.gasPrice === undefined ? {} : { gasPrice: captured.gasPrice }), ...gas })
 	const result = await waitForSubmittedTransactionReceipt(client, hash, receiptOptions)
 	return { hash: result.hash, receipt: result.receipt }
 }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from '../contractArtifactHelpers'
 import { loadSecurityPoolPriceSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, parseAbiItem, toEventSelector, getAddress, zeroAddress, encodeFunctionData, isHex, createPublicClient, custom, type Hash, keccak256, encodeAbiParameters, parseAbiParameters, toHex } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, getAddress, zeroAddress, createPublicClient, custom, keccak256, encodeAbiParameters, encodeFunctionData, parseAbiParameters, toHex } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
@@ -17,53 +17,33 @@ import {
 	statoblast_openOracle_OpenOracle_OpenOracle as oracleArtifact,
 } from '../../types/contractArtifact'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { sendInSharedBlocks, type SetupTransaction } from '../../testSupport/simulator/utils/sharedBlocks'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { fundCoordinatorInitialReport, getOpenOracleReportMeta, getOpenOracleReportStatus, getPendingReportId, getRequestPriceCostAttoEth, loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
-const priceCandidateAccepted = parseAbiItem('event PriceCandidateAccepted(uint256 indexed reportId, uint256 candidatePrice, uint256 canonicalPrice, uint256 observationTimestamp, bool canonicalUpdated)')
-
 describe('Statoblast: central capital shared price feed', () => {
 	const fixture = useSecurityPoolFixture()
 	const feed = () => fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
 
-	test('observation and proof reads agree with enforcement at the exposure and expiry boundaries', async () => {
+	test('the canonical observation reports the accepted price, exposure limits and expiry', async () => {
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
 		const current = () => owner.readContract({ ...target, functionName: 'canonicalObservation' })
-		const preview = (id: bigint, exposure: bigint) => owner.readContract({ ...target, functionName: 'previewReportAuthorization', args: [id, exposure] })
-		const authorize = (id: bigint, exposure: bigint) => owner.readContract({ ...target, functionName: 'reportAuthorization', args: [id, exposure] })
 		const [empty, initialEpoch] = await current()
 		expect(initialEpoch).toBe(0n)
 		expect(empty).toMatchObject({ price: 0n, timestamp: 0n, validUntil: 0n })
-		expect((await preview(0n, 0n)).status).toBe(0n)
-		await expect(authorize(0n, 0n)).rejects.toThrow('Unknown report candidate')
 		await fixture.deposit(1000n * unit)
 		await requestPriceWithValue(owner, target.address, await getRequestPriceCostAttoEth(owner, target.address), unit, 10n * unit)
-		const id = await getPendingReportId(owner, target.address)
-		expect(await preview(id, 0n)).toMatchObject({ status: 1n, observation: empty })
-		await expect(authorize(id, 0n)).rejects.toThrow('Report candidate not accepted')
+		expect([...(await current())]).toEqual([empty, 0n])
 		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, id)
+		await openOracleSettle(owner, await getPendingReportId(owner, target.address))
 		const [observation, epoch] = await current()
 		expect(epoch).toBe(1n)
-		const limit = observation.exposureLimitRawCollateral
-		expect(limit).toBe(999n * unit)
-		expect(observation.repExposureLimitAttoRep).toBe(1000n * unit)
-		expect(observation.validUntil).toBe(observation.timestamp + 780n)
-		expect(await preview(id, limit)).toMatchObject({ status: 6n, canonicalEpoch: epoch, observation })
-		expect([...(await authorize(id, limit))]).toEqual([observation.conservativePrice, epoch])
-		expect((await preview(id, limit + 1n)).status).toBe(5n)
-		await expect(authorize(id, limit + 1n)).rejects.toThrow('Report exposure insufficient')
-		// Demand is zero. Growth must still fit the proof before checking the owner's REP.
-		await expect(owner.simulateContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'setCommitmentWithReport', args: [id, limit + 1n] })).rejects.toThrow('Report exposure insufficient')
-		await fixture.base.mockWindow.setTime(observation.validUntil - 1n)
-		expect((await preview(id, limit)).status).toBe(6n)
+		expect(observation).toMatchObject({ price: unit, exposureLimitRawCollateral: 999n * unit, repExposureLimitAttoRep: 1000n * unit, validUntil: observation.timestamp + 780n })
 		await fixture.base.mockWindow.setTime(observation.validUntil)
-		expect(await preview(id, limit)).toMatchObject({ status: 4n, observation })
-		await expect(authorize(id, limit)).rejects.toThrow('Report candidate stale')
 		expect([...(await current())]).toEqual([observation, epoch])
 	})
 
@@ -165,89 +145,6 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(authoritative).toBe(15_804_573n * (7n + priority) + 101n)
 	})
 
-	test.each([
-		{ reverse: false, recover: false },
-		{ reverse: true, recover: false },
-		{ reverse: false, recover: true },
-		{ reverse: true, recover: true },
-	])('#1553 preserves first same-time price (reverse: $reverse, recovery: $recover)', async ({ reverse, recover }) => {
-		// Both price orders must leave enough backing for the requested health increase.
-		await fixture.prepare(3_000n * unit, 200n * unit)
-		const owner = fixture.owner()
-		const other = fixture.other()
-		const target = { abi: feedArtifact.abi, address: await feed() }
-		const bounty = 3n * (await owner.readContract({ ...target, functionName: 'getRequestPriceCostAttoEth' }))
-		const deadline = (await owner.getBlock()).timestamp + 5_000n
-		const token = await owner.readContract({ ...target, functionName: 'weth' })
-		const rep = await owner.readContract({ ...target, functionName: 'reputationToken' })
-		for (const sponsor of [owner, other]) {
-			await wrapWeth(sponsor, 200n * unit)
-			await approveToken(sponsor, token, target.address)
-			await approveToken(sponsor, rep, target.address)
-		}
-		const prices = [unit, 2n * unit]
-		let index = 0
-		const hashes: Hash[] = []
-		await fixture.base.mockWindow.requestRaw({ method: 'evm_setAutomine', params: [false] })
-		try {
-			for (const sponsor of [owner, other]) {
-				const price = prices[index++]
-				if (price === undefined) throw new Error('Missing report price')
-				const data = encodeFunctionData({
-					...target,
-					functionName: 'requestSecurityPoolPriceWithOperations',
-					args: [price, 100n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: 2n * unit, deadline, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
-				})
-				const hash = await fixture.base.mockWindow.requestRaw({ method: 'eth_sendTransaction', params: [{ from: sponsor.account.address, to: target.address, data, value: `0x${bounty.toString(16)}`, gas: '0x7a1200' }] })
-				if (typeof hash !== 'string' || !isHex(hash) || hash.length !== 66) throw new Error('Missing report transaction hash')
-				hashes.push(`0x${hash.slice(2)}`)
-			}
-			await fixture.base.mockWindow.requestRaw({ method: 'evm_mine', params: [] })
-		} finally {
-			await fixture.base.mockWindow.requestRaw({ method: 'evm_setAutomine', params: [true] })
-		}
-		for (const hash of hashes) expect((await owner.getTransactionReceipt({ hash })).status).toBe('success')
-		const second = await owner.readContract({ ...target, functionName: 'pendingReportId' })
-		await fixture.base.mockWindow.advanceTime(481n)
-		const first = reverse ? second : second - 1n
-		const firstSettlement = await openOracleSettle(owner, first)
-		const firstPrice = await owner.readContract({ ...target, functionName: 'lastPrice' })
-		const observationTimestamp = await owner.readContract({ ...target, functionName: 'lastSettlementTimestamp' })
-		const acceptedCandidate = async (hash: Hash) => {
-			const receipt = await owner.getTransactionReceipt({ hash })
-			const log = receipt.logs.find(log => getAddress(log.address) === getAddress(target.address) && log.topics[0] === toEventSelector(priceCandidateAccepted))
-			return log === undefined ? undefined : decodeEventLog({ abi: [priceCandidateAccepted], data: log.data, topics: log.topics }).args
-		}
-		expect(await acceptedCandidate(firstSettlement)).toEqual({ reportId: first, candidatePrice: firstPrice, canonicalPrice: firstPrice, observationTimestamp, canonicalUpdated: true })
-		const epoch = await owner.readContract({ ...target, functionName: 'acceptedEpoch' })
-		const limits = await owner.readContract({ ...target, functionName: 'acceptedRepExposureLimitAttoRep' })
-		const later = reverse ? second - 1n : second
-		let completion: Hash
-		if (recover) {
-			const [, ceiling] = await owner.readContract({ ...target, functionName: 'reportCandidates', args: [later] })
-			await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${(ceiling + 1n).toString(16)}`] })
-			await openOracleSettleWithGasPrice(owner, later, ceiling + 1n)
-			expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [later] })).toBe(0n)
-			await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: ['0x0'] })
-			completion = await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'recoverReport', args: [later], gasPrice: ceiling }))
-		} else completion = await openOracleSettle(owner, later)
-		const [canonical, currentEpoch] = await owner.readContract({ ...target, functionName: 'canonicalObservation' })
-		expect(currentEpoch).toBe(epoch)
-		expect(canonical).toMatchObject({ price: firstPrice, timestamp: observationTimestamp, repExposureLimitAttoRep: limits })
-		const proof = await owner.readContract({ ...target, functionName: 'previewReportAuthorization', args: [later, 0n] })
-		expect(proof).toMatchObject({ status: 6n, canonicalEpoch: epoch, observation: { price: reverse ? unit : 2n * unit, timestamp: observationTimestamp } })
-		const receipt = await owner.getTransactionReceipt({ hash: completion })
-		const events = receipt.logs.filter(log => log.address.toLowerCase() === target.address.toLowerCase()).map(log => decodeEventLog({ abi: feedArtifact.abi, data: log.data, topics: log.topics }))
-		expect(events.some(event => event.eventName === 'PriceReported' && event.args.reportId === later && event.args.price === firstPrice)).toBe(true)
-		expect(await acceptedCandidate(completion)).toEqual({ reportId: later, candidatePrice: reverse ? unit : 2n * unit, canonicalPrice: firstPrice, observationTimestamp, canonicalUpdated: false })
-		expect(await owner.readContract({ ...target, functionName: 'lastPrice' })).toBe(firstPrice)
-		expect(await owner.readContract({ ...target, functionName: 'acceptedEpoch' })).toBe(epoch)
-		expect(await owner.readContract({ ...target, functionName: 'acceptedRepExposureLimitAttoRep' })).toBe(limits)
-		for (const sponsor of [owner, other]) expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'ownerAccount', args: [sponsor.account.address] })).targetHealthFactorBps).toBe(15_000n)
-		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [second] })).toBe(1n)
-		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [second - 1n] })).toBe(1n)
-	})
-
 	test('a question coordinator respects the sponsor’s signed collateral budget (#1351)', async () => {
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		const owner = fixture.owner()
@@ -264,8 +161,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect((await loadOpenOracleEventState(owner, reportId)).latest.game.currentAmount1).toBe(minimum)
 	})
 
-	test('only accepted prices change purchase capacity across questions', async () => {
-		await fixture.prepare(300n * unit, 100n * unit)
+	test('pending reports leave capacity unchanged and accepted prices share the recent high across questions', async () => {
+		await fixture.prepare(400n * unit, 100n * unit)
 		const owner = fixture.owner()
 		const coordinator = await feed()
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
@@ -277,55 +174,43 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await capacity()).toBe(100n * unit)
 		await fixture.mint(unit, fixture.secondQuestionId)
 		expect(await capacity()).toBe(99n * unit)
-		await requestPriceWithValue(owner, coordinator, bounty, unit, 10n * unit)
-		const normal = await getPendingReportId(owner, coordinator)
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, adverse)
-		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		// The 2x multiplier leaves 200 REP of backing units.
+		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
+		const adversePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const afterAdverse = await capacity()
+		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
+		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit, 10n * unit)
+		const normal = await getPendingReportId(owner, coordinator)
+		// The pending recovery cannot restore capacity.
+		expect(await capacity()).toBeLessThanOrEqual(afterAdverse)
+		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, normal)
-		expect(await capacity()).toBeGreaterThanOrEqual(99n * unit)
-		expect(await capacity()).toBeLessThan(100n * unit)
+		// The latest accepted report restores capacity immediately.
+		expect(await capacity()).toBe(100n * unit - (await demand()))
+		await fixture.base.mockWindow.advanceTime(4n * 3_600n)
+		// Expiry leaves capacity at the last accepted price.
+		expect(await capacity()).toBe(100n * unit - (await demand()))
+		await fixture.refreshPrice()
+		expect(await capacity()).toBe(100n * unit - (await demand()))
 	})
 
-	test('more than 64 pending reports leave purchase capacity and its gas cost unchanged', async () => {
+	test('a pending report leaves purchase capacity and its gas cost unchanged', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const target = { abi: feedArtifact.abi, address: await feed() }
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const quote = { abi: settlementArtifact.abi, address: settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] } as const
 		const before = await owner.estimateContractGas(quote)
-		const bounty = await getRequestPriceCostAttoEth(owner, target.address)
-		const funding = 10n * unit
-		await fundCoordinatorInitialReport(owner, target.address, unit, 65n * funding)
-		for (let i = 0; i < 65; i++) {
-			await writeContractAndWait(owner, () => owner.writeContract({ ...target, functionName: 'requestSecurityPoolPrice', args: [unit, funding, bounty, MAX_UINT256], value: bounty }))
-		}
+		await requestPriceWithValue(owner, target.address, await getRequestPriceCostAttoEth(owner, target.address), unit, 10n * unit)
 		expect(await owner.estimateContractGas(quote)).toBe(before)
 		expect(await owner.readContract(quote)).toBe(200n * unit)
 		await fixture.mint(unit)
 		expect(await owner.readContract(quote)).toBe(199n * unit)
-	})
-
-	test('an accurate small report cannot veto an independently funded growth report', async () => {
-		await fixture.deposit(1_000n * unit)
-		await fixture.refreshPrice(fixture.base.questionId, unit, fixture.securityPool, 2n * unit)
-		await fixture.authorize(100n * unit)
-		const owner = fixture.owner()
-		const coordinator = fixture.poolFor(fixture.base.questionId).priceFeed
-		const otherCoordinator = fixture.poolFor(fixture.secondQuestionId).priceFeed
-		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit)
-		const smallReport = await getPendingReportId(owner, coordinator)
-		await requestPriceWithValue(owner, otherCoordinator, await getRequestPriceCostAttoEth(owner, otherCoordinator), unit, 10n * unit)
-		const growthReport = await getPendingReportId(owner, otherCoordinator)
-		expect(growthReport).not.toBe(smallReport)
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, growthReport)
-		await fixture.authorize(300n * unit)
-		await openOracleSettle(owner, smallReport)
-		expect(await owner.readContract({ abi: feedArtifact.abi, address: await feed(), functionName: 'reportOutcome', args: [growthReport] })).toBe(1n)
-		expect(await owner.readContract({ abi: feedArtifact.abi, address: await feed(), functionName: 'reportOutcome', args: [smallReport] })).toBe(2n)
-		expect(await owner.readContract({ abi: feedArtifact.abi, address: await feed(), functionName: 'previewReportAuthorization', args: [smallReport, 0n] })).toMatchObject({ status: 2n, observation: { price: 0n } })
 	})
 
 	test('settled report funding is withdrawable only by its sponsor (#1409)', async () => {
@@ -360,84 +245,40 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await credit(owner.account.address, game.token2)).toBe(creditBefore[1])
 	})
 
-	test('concurrent sponsors cannot collect another candidate refund, including disputed funding', async () => {
+	test('a dispute refunds the displaced sponsor at once and neither party can collect the other’s funding', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const other = fixture.other()
-		const firstCoordinator = fixture.poolFor(fixture.base.questionId).priceFeed
-		const secondCoordinator = fixture.poolFor(fixture.secondQuestionId).priceFeed
 		const target = { abi: feedArtifact.abi, address: await feed() }
-		await requestPriceWithValue(owner, firstCoordinator, await getRequestPriceCostAttoEth(owner, firstCoordinator), 2n * unit)
-		const firstId = await getPendingReportId(owner, firstCoordinator)
-		const first = (await loadOpenOracleEventState(owner, firstId)).latest
-		const [firstSponsor] = await owner.readContract({ ...target, functionName: 'reportCandidates', args: [firstId] })
-		expect(firstSponsor).toBe(owner.account.address)
-		await requestPriceWithValue(other, secondCoordinator, await getRequestPriceCostAttoEth(other, secondCoordinator), unit)
-		const secondId = await getPendingReportId(other, secondCoordinator)
-		const second = (await loadOpenOracleEventState(other, secondId)).latest
-		const [secondSponsor] = await owner.readContract({ ...target, functionName: 'reportCandidates', args: [secondId] })
-		expect(secondSponsor).toBe(other.account.address)
+		await requestPriceWithValue(owner, target.address, await getRequestPriceCostAttoEth(owner, target.address), 2n * unit)
+		const id = await getPendingReportId(owner, target.address)
+		const { game, helper } = (await loadOpenOracleEventState(owner, id)).latest
 		const oracle = getInfraContractAddresses().openOracle
-		const credit = (holder: `0x${string}`) => owner.readContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'tokenHolder', args: [holder, first.game.token1] })
+		const credit = (holder: `0x${string}`) => owner.readContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'tokenHolder', args: [holder, game.token1] })
+		const balance = (holder: `0x${string}`) => owner.readContract({ abi: tokenArtifact.abi, address: game.token1, functionName: 'balanceOf', args: [holder] })
+		const withdraw = (client: typeof owner, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'withdraw', args: [game.token1, amount] }))
+		await wrapWeth(other, game.currentAmount1 * 3n)
+		await approveToken(other, game.token1, oracle)
+		await approveToken(other, game.token2, oracle)
 		const ownerCreditBefore = await credit(owner.account.address)
-		await wrapWeth(other, first.game.currentAmount1 * 3n)
-		await approveToken(other, first.game.token1, oracle)
-		await approveToken(other, first.game.token2, oracle)
-		const nextAmount1 = (first.game.currentAmount1 * first.game.multiplier) / 100n
+		const nextAmount1 = (game.currentAmount1 * game.multiplier) / 100n
 		await fixture.base.mockWindow.advanceTime(100n)
-		await writeContractAndWait(other, () => other.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'dispute', args: [firstId, nextAmount1, nextAmount1, other.account.address, false, false, getOpenOracleGameTuple(first.game), getOpenOracleHelperTuple(first.helper), [0n, 0n, 0n, 0n]] }))
-		// The dispute credits the displaced first sponsor directly, before its game settles.
-		const firstCredit = (await credit(owner.account.address)) - ownerCreditBefore
-		expect(firstCredit).toBeGreaterThan(0n)
+		await writeContractAndWait(other, () => other.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'dispute', args: [id, nextAmount1, nextAmount1, other.account.address, false, false, getOpenOracleGameTuple(game), getOpenOracleHelperTuple(helper), [0n, 0n, 0n, 0n]] }))
+		// The dispute credits the displaced sponsor directly, before the game settles.
+		const ownerCredit = (await credit(owner.account.address)) - ownerCreditBefore
+		expect(ownerCredit).toBeGreaterThan(0n)
 		const otherCreditBefore = await credit(other.account.address)
-		const otherWeth = await other.readContract({ abi: tokenArtifact.abi, address: second.game.token1, functionName: 'balanceOf', args: [other.account.address] })
-		await fixture.base.mockWindow.advanceTime(381n)
-		await openOracleSettle(other, secondId)
-		expect(await credit(owner.account.address)).toBe(ownerCreditBefore + firstCredit)
-		expect(await credit(other.account.address)).toBe(otherCreditBefore + second.game.currentAmount1)
-		expect(await other.readContract({ abi: tokenArtifact.abi, address: second.game.token1, functionName: 'balanceOf', args: [other.account.address] })).toBe(otherWeth)
-		// Neither sponsor can draw on the other's credit; each withdraws exactly its own.
-		await writeContractAndWait(other, () => other.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'withdraw', args: [second.game.token1, second.game.currentAmount1] }))
-		expect(await other.readContract({ abi: tokenArtifact.abi, address: second.game.token1, functionName: 'balanceOf', args: [other.account.address] })).toBe(otherWeth + second.game.currentAmount1)
-		expect(await credit(owner.account.address)).toBe(ownerCreditBefore + firstCredit)
-		const ownerWeth = await owner.readContract({ abi: tokenArtifact.abi, address: first.game.token1, functionName: 'balanceOf', args: [owner.account.address] })
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: oracleArtifact.abi, address: oracle, functionName: 'withdraw', args: [first.game.token1, firstCredit] }))
-		expect(await owner.readContract({ abi: tokenArtifact.abi, address: first.game.token1, functionName: 'balanceOf', args: [owner.account.address] })).toBe(ownerWeth + firstCredit)
-		expect(await credit(other.account.address)).toBe(otherCreditBefore)
-		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [firstId] })).toBe(0n)
-	})
-
-	test('a newer report funds pledged REP while the growth proof keeps its owner collateral floor', async () => {
-		await fixture.deposit(1_000n * unit)
-		const owner = fixture.owner()
-		const coordinator = fixture.poolFor(fixture.base.questionId).priceFeed
-		const otherCoordinator = fixture.poolFor(fixture.secondQuestionId).priceFeed
-		const target = { abi: feedArtifact.abi, address: await feed() }
-		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
-		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), 2n * unit, 100n * unit)
-		const largeReport = await getPendingReportId(owner, coordinator)
-		await fixture.base.mockWindow.advanceTime(1n)
-		// The candidate must fund all pledged REP, including principal now exposed to liquidation penalties.
-		await requestPriceWithValue(owner, otherCoordinator, await getRequestPriceCostAttoEth(owner, otherCoordinator), unit, 10n * unit)
-		const smallReport = await getPendingReportId(owner, otherCoordinator)
+		const ownerWeth = await balance(owner.account.address)
+		await withdraw(owner, ownerCredit)
+		expect(await balance(owner.account.address)).toBe(ownerWeth + ownerCredit)
+		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [id] })).toBe(0n)
 		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, largeReport)
-		await fixture.authorize(100n * unit)
-		await openOracleSettle(owner, smallReport)
-		expect(await owner.readContract({ ...target, functionName: 'reportOutcome', args: [smallReport] })).toBe(1n)
-		expect(await owner.readContract({ ...target, functionName: 'acceptedExposureLimitRawCollateral' })).toBe(999n * unit)
-		const proof = await owner.readContract({ ...target, functionName: 'previewReportAuthorization', args: [largeReport, 200n * unit] })
-		const [protectedPrice, protectedEpoch] = await owner.readContract({ ...target, functionName: 'reportAuthorization', args: [largeReport, 200n * unit] })
-		expect(proof).toMatchObject({ status: 6n, canonicalEpoch: protectedEpoch, observation: { price: 2n * unit, conservativePrice: protectedPrice, exposureLimitRawCollateral: 9999n * unit } })
-		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'setCommitmentWithReport', args: [largeReport, 200n * unit] }))
-		expect(await owner.readContract({ ...capital, functionName: 'ownerConservativePrice', args: [owner.account.address] })).toBe(protectedPrice)
-		// The growth proof records its conservative quote as the owner's funding floor for the accepted epoch, so withdrawals are checked at that price.
-		expect(protectedEpoch).toBe(await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' }))
-		await expect(owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [200n * unit, owner.account.address] })).rejects.toThrow('Owner collateral too low')
-		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [100n * unit, owner.account.address] }))
-		await fixture.refreshPrice()
-		expect(await owner.readContract({ ...capital, functionName: 'ownerConservativePrice', args: [owner.account.address] })).toBeLessThan(protectedPrice)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [200n * unit, owner.account.address] }))
+		await openOracleSettle(owner, id)
+		expect(await credit(owner.account.address)).toBe(ownerCreditBefore)
+		expect(await credit(other.account.address)).toBe(otherCreditBefore + nextAmount1)
+		const otherWeth = await balance(other.account.address)
+		await withdraw(other, nextAmount1)
+		expect(await balance(other.account.address)).toBe(otherWeth + nextAmount1)
 	})
 
 	test('report exposure follows direct capital authorizations without a question synchronization transaction', async () => {
@@ -542,7 +383,6 @@ describe('Statoblast: central capital shared price feed', () => {
 		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit + 1n)
 		const reportId = await getPendingReportId(owner, coordinator)
 		await expect(openOracleSettle(owner, reportId)).rejects.toThrow()
-		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit)
 		const challenger = fixture.other()
 		const oracle = getInfraContractAddresses().openOracle
 		const state = (await loadOpenOracleEventState(owner, reportId)).latest
@@ -568,6 +408,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await owner.readContract({ ...target, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
+		// Purchases continue at the last accepted price, but a new commitment needs a fresh one.
 		await fixture.mint(unit)
 		await expect(fixture.authorize(300n * unit)).rejects.toThrow('Capital price stale')
 	})
@@ -706,7 +547,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await approveToken(root, collateral, fixture.underwriterLedger)
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'beginForkImport' }))
 		let backing = 0n
-		let positionSetupGas = 0n
+		const imports: SetupTransaction[] = []
 		for (let i = 0; i < 768; i++) {
 			const rep = 2n * (unit + BigInt(i))
 			const holder =
@@ -717,15 +558,16 @@ describe('Statoblast: central capital shared price feed', () => {
 								.toString(16)
 								.padStart(40, '0')}`,
 						)
-			const position = { rep, commitment: unit, batch: BigInt(i % 3), targetCommitment: 0n, reductionOrder: 0n }
-			const hash = await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'importChoice', args: [holder, position, 10_000n] }))
-			positionSetupGas += (await root.waitForTransactionReceipt({ hash })).gasUsed
+			const position = { rep, commitment: unit, targetCommitment: 0n, reductionOrder: i % 3 === 0 ? 0n : BigInt(i) }
+			imports.push({ from: fixture.securityPool, to: fixture.underwriterLedger, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [holder, position, 10_000n] }) })
 			backing += rep
 		}
+		const positionSetupGas = await sendInSharedBlocks(mock, imports)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [fixture.underwriterLedger, backing] }))
-		const claimLedgerAuthority = createWriteClient(mock, BigInt(settlement))
 		await mock.impersonateAccount(settlement)
 		await mock.setBalance(settlement, unit)
+		const fundedQuestions: SetupTransaction[] = []
+		const claims: SetupTransaction[] = []
 		for (let i = 0; i < 128; i++) {
 			const pool = getAddress(
 				`0x${BigInt(100_000 + i)
@@ -733,16 +575,19 @@ describe('Statoblast: central capital shared price feed', () => {
 					.padStart(40, '0')}`,
 			)
 			const questionId = 1n << BigInt(i * 2)
-			await writeContractAndWait(root, () => root.writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'registerQuestion', args: [pool, universe, questionId] }))
-			// Services funds custody before minting; the authority mirrors that order here.
-			await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [settlement, unit] }))
-			await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }))
-			if (i % 3 === 0) {
-				await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'scheduleFinality', args: [collateralStateId, questionId, now + 500n + (1n << BigInt(i % 47)), now, 0n] }))
-			} else {
-				await writeContractAndWait(claimLedgerAuthority, () => claimLedgerAuthority.writeContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'replaceFeeStream', args: [collateralStateId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, now + 500n + (1n << BigInt(i % 47)), now] }))
-			}
+			fundedQuestions.push({ from: fixture.securityPool, to: settlement, data: encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'registerQuestion', args: [pool, universe, questionId] }) })
+			fundedQuestions.push({ from: fixture.securityPool, to: collateral, data: encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'transfer', args: [settlement, unit] }) })
+			claims.push({ from: settlement, to: claimLedger, data: encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }) })
+			const end = now + 500n + (1n << BigInt(i % 47))
+			const schedule =
+				i % 3 === 0
+					? encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'scheduleFinality', args: [collateralStateId, questionId, end, now, 0n] })
+					: encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'replaceFeeStream', args: [collateralStateId, questionId, (1_000n + BigInt(i)) * 1_000_000_000n, end, now] })
+			claims.push({ from: settlement, to: claimLedger, data: schedule })
 		}
+		// Services funds custody before minting; the authority mirrors that order here.
+		await sendInSharedBlocks(mock, fundedQuestions)
+		await sendInSharedBlocks(mock, claims)
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'finishForkImport', args: [128n * unit] }))
 		const validUntil = Number((await owner.getBlock()).timestamp + 1_000n)
 		// Leave an older whole-tree observation above newer partial-range stamps.
@@ -753,7 +598,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		await mock.setBalance(canonicalFeed, unit)
 		const epoch = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'acceptedEpoch' })
 		const uncertainty = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'targetPriceErrorForDispute' })
-		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty] }))
+		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty, zeroAddress, 0n] }))
 		// A purchase pays its fee to the underwriter ledger before services asks the ledger to vest it.
 		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [fixture.underwriterLedger, unit] }))
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })

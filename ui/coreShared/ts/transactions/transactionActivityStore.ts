@@ -1,9 +1,9 @@
+import { showFlowWarning, emitFlowAlert } from '../lib/flowAlerts.js'
 import { signal } from '@preact/signals'
 import type { Address, Hash, ReplacementReason } from '@zoltar/core-shared/evm/ethereum'
 import { useEffect } from 'preact/hooks'
 import { createActiveEnvironmentGuard, getActiveBackend, getActiveNetworkProfile } from '../lib/activeEnvironment.js'
-import { activityUnsaved } from '../copy/app.js'
-import { getBrowserStorage, warnAboutStorage } from '../lib/browserStorage.js'
+import { getBrowserStorage } from '../lib/browserStorage.js'
 import { invalidateAppData } from '../lib/dataRefresh.js'
 import { createConnectedReadClient } from '../wallet/clients.js'
 import { transactionReceiptOutcome, type TransactionFailureKind } from './transactionLifecycle.js'
@@ -85,33 +85,42 @@ function createActivityWatch() {
 	return { isCurrent: () => environment.isCurrent() && transactionActivity.peek().ownerKey === ownerKey }
 }
 
+function warnActivity() {
+	showFlowWarning('transaction_tracking_persistence_failed')
+	emitFlowAlert('transaction_tracking_persistence_failed')
+}
+
 function persist(state: TransactionActivityState) {
 	const key = state.storageKey
 	if (key === undefined) return
-	const write = () => {
-		const storage = getBrowserStorage('localStorage')
-		if (storage === undefined) return warnAboutStorage(activityUnsaved)
+	const commit = () => {
 		try {
+			const storage = getBrowserStorage('localStorage')
+			if (!storage) return warnActivity()
 			const entries = mergeStoredTransactionActivity(state.entries, readStored(key))
 			storage.setItem(key, serializeTransactionActivity(entries))
 		} catch (error) {
+			// A full or blocked storage keeps the in-memory list; the next successful write stores it.
 			if (!(error instanceof DOMException)) throw error
-			warnAboutStorage(activityUnsaved)
+			warnActivity()
 		}
 	}
-	// A lock covers the reread and write across same-origin tabs. Older browsers retain best-effort merging.
-	if (typeof navigator === 'undefined' || !navigator.locks) write()
-	else void navigator.locks.request(key, write).catch(() => warnAboutStorage(activityUnsaved))
+	// Keep the synchronous in-memory state. Re-read under the origin-wide writer
+	// lock so a concurrent receipt, replacement or submission survives reload.
+	if (typeof navigator === 'undefined' || navigator.locks == null) commit()
+	else void navigator.locks.request(key, commit).catch(warnActivity)
 }
 
 function readStored(storageKey: string | undefined) {
+	if (storageKey === undefined) return []
 	try {
-		return storageKey === undefined ? [] : parseStoredTransactionActivity(getBrowserStorage('localStorage')?.getItem(storageKey))
+		const storage = getBrowserStorage('localStorage')
+		if (storage) return parseStoredTransactionActivity(storage.getItem(storageKey), warnActivity)
 	} catch (error) {
 		if (!(error instanceof DOMException)) throw error
-		warnAboutStorage(activityUnsaved)
-		return []
 	}
+	warnActivity()
+	return []
 }
 
 function update(change: (entries: readonly TransactionActivityEntry[]) => readonly TransactionActivityEntry[]) {

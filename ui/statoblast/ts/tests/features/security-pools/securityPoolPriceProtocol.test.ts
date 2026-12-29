@@ -55,13 +55,16 @@ test('the wallet has funds to return while a report it funded locks funds or its
 	const funds = (wallet = owner) => loadSecurityPoolPriceFunds(client, MAINNET_NETWORK_PROFILE, snapshot, wallet)
 	fixture.reads.length = 0
 	expect(await funds()).toEqual({ reports: [], walletFunds: true })
-	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args?.[0])).toEqual([owner, owner])
+	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args?.[0])).toEqual([owner, owner, owner])
 	settled.delete(9n)
 	fixture.setHoldings(1n, 1n)
 	expect(await funds()).toEqual({ reports: [{ reportId: 9n, funder: owner }], walletFunds: true })
 	settled.add(9n)
 	expect(await funds()).toEqual({ reports: [], walletFunds: false })
 	fixture.setHoldings(1n, 2n)
+	expect(await funds()).toEqual({ reports: [], walletFunds: true })
+	// A refunded bounty alone is money to return.
+	fixture.setHoldings(1n, 1n, 2n)
 	expect(await funds()).toEqual({ reports: [], walletFunds: true })
 	// Without a wallet, only locked reports are listed.
 	expect(await loadSecurityPoolPriceFunds(client, MAINNET_NETWORK_PROFILE, snapshot)).toEqual({ reports: [], walletFunds: false })
@@ -81,13 +84,14 @@ test('the wallet’s OpenOracle balance subtracts the credit sentinels', async (
 	const fixture = priceFixture()
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
 	fixture.reads.length = 0
-	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 2n * unit, rep: 4n * unit })
+	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 2n * unit, rep: 4n * unit, eth: 0n })
 	expect(fixture.reads.filter(request => request.functionName === 'tokenHolder').map(request => request.args)).toEqual([
 		[owner, priceWeth],
 		[owner, token],
+		[owner, zeroAddress],
 	])
 	fixture.set(priceOracle, 'tokenHolder', 1n)
-	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 0n, rep: 0n })
+	expect(await loadSecurityPoolPriceBalance(fixture.client, snapshot)).toEqual({ collateral: 0n, rep: 0n, eth: 0n })
 })
 test('the wallet withdraws each token from its OpenOracle balance to itself or a chosen recipient', async () => {
 	const fixture = priceFixture()
@@ -98,13 +102,14 @@ test('the wallet withdraws each token from its OpenOracle balance to itself or a
 	expect(rep).toMatchObject({ account: owner, to: priceOracle, value: 0n })
 	expect(decodeFunctionData({ abi, data: rep.data })).toEqual({ functionName: 'withdrawTo', args: [token, maxUint256, owner] })
 	expect(decodeFunctionData({ abi, data: collateral.data })).toEqual({ functionName: 'withdrawTo', args: [priceWeth, maxUint256, securityPool] })
+	expect(decodeFunctionData({ abi, data: buildSecurityPoolPriceTokenWithdrawal(snapshot, 'eth', owner).data })).toEqual({ functionName: 'withdrawTo', args: [zeroAddress, maxUint256, owner] })
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', priceOracle)).toThrow(priceCopy.invalidWithdrawalRecipient)
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', zeroAddress)).toThrow(priceCopy.invalidWithdrawalRecipient)
 })
 test.each(['funder', 'token', 'callback', 'feed as callback', 'relay', 'stored flags', 'time flag', 'state hash', 'block hash'])('report authentication rejects mismatched %s', async mismatch => {
 	const fixture = priceFixture()
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
-	if (mismatch === 'funder') fixture.set(priceFeed, 'reportCandidates', [zeroAddress, 1n])
+	if (mismatch === 'funder') fixture.set(priceFeed, 'reportCandidates', [zeroAddress, 1n, 0n])
 	if (mismatch === 'token') fixture.game.token2 = priceWeth
 	if (mismatch === 'callback') fixture.game.callbackContract = token
 	if (mismatch === 'feed as callback') fixture.game.callbackContract = priceFeed
@@ -128,27 +133,22 @@ test('receipt captures an indexed report ID while ignoring unrelated feed logs',
 	expect(submittedSecurityPoolPriceReport(receipt, token)).toBeUndefined()
 })
 
-test('an accepted report ID requires the verified ledger’s canonical price checkpoint in the same receipt', () => {
-	const abi = parseAbi(['event CapitalPriceAccepted(uint256 price,uint48 validUntil)', 'event PriceReported(uint256 indexed reportId,uint256 price,uint256 lastSettlementTimestamp)'])
-	const base = { blockHash: zeroHash, blockNumber: 10n, transactionHash: zeroHash, transactionIndex: 0n, logIndex: 0n, removed: false }
-	const checkpoint = {
-		...base,
-		address: capital,
-		topics: encodeEventTopics({ abi, eventName: 'CapitalPriceAccepted' }).filter(topic => topic !== null),
-		data: encodeAbiParameters(parseAbiParameters('uint256,uint48'), [unit, 1_700]),
-	}
+test('an accepted report ID comes from the verified feed’s receipt log', () => {
+	const abi = parseAbi(['event PriceReported(uint256 indexed reportId,uint256 price,uint256 lastSettlementTimestamp)'])
 	const reported = {
-		...base,
+		blockHash: zeroHash,
+		blockNumber: 10n,
+		transactionHash: zeroHash,
+		transactionIndex: 0n,
+		logIndex: 0n,
+		removed: false,
 		address: priceFeed,
-		logIndex: 1n,
 		topics: encodeEventTopics({ abi, eventName: 'PriceReported', args: { reportId: 9n } }).filter(topic => topic !== null),
 		data: encodeAbiParameters(parseAbiParameters('uint256,uint256'), [unit, 1_100n]),
 	}
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, priceFeed, capital, 600n)).toEqual({ reportId: 9n, price: unit, observedAt: 1_100n })
-	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, priceFeed, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [{ ...checkpoint, address: token }, reported] }, priceFeed, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, token, capital, 600n)).toBeUndefined()
-	expect(acceptedSecurityPoolPriceReport({ logs: [checkpoint, reported] }, priceFeed, capital, 599n)).toBeUndefined()
+	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, priceFeed)).toEqual({ reportId: 9n, price: unit, observedAt: 1_100n })
+	expect(acceptedSecurityPoolPriceReport({ logs: [reported] }, token)).toBeUndefined()
+	expect(acceptedSecurityPoolPriceReport({ logs: [{ ...reported, removed: true }] }, priceFeed)).toBeUndefined()
 })
 test('security pool sender preserves explicit callback gas for simulation, review and sending', async () => {
 	const observed: (bigint | undefined)[] = []
@@ -237,4 +237,15 @@ test('#1252 the UI security pool adapter preserves the base fee for bounty quote
 	fixture.setBaseFee(7n)
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
 	expect(snapshot.observation?.bounty).toBe(15_804_573n * (10_000_000_000n + 7n) + 101n)
+})
+
+test('a reviewed batch forwards its bounded gas and gas price to the wallet together', async () => {
+	const sent = mock(() => undefined)
+	const client = createReviewedClient({ ...asWriteClient(createMockWriteClient(sent)), account: { address: owner, type: 'json-rpc' }, chain: MAINNET_NETWORK_PROFILE.chain, call: async () => ({ data: undefined }) }, undefined, undefined, undefined, true)
+	const sending = sendSecurityPoolTransaction(client, { account: owner, to: capital, data: '0x1234', gas: 1_210_000n, gasPrice: 1_000_000_000n }, 'Review batch')
+	await waitFor(() => expect(transactionSteps.value).toBeDefined())
+	await waitFor(() => expect(transactionSteps.value?.reviewCheck).toBeUndefined())
+	transactionSteps.value?.confirmStep(0)
+	await sending
+	expect(sent).toHaveBeenCalledWith(expect.objectContaining({ gas: 1_210_000n, gasPrice: 1_000_000_000n }))
 })

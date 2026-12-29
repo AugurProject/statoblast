@@ -1,5 +1,4 @@
 import { Window } from 'happy-dom'
-import { storageWarnings } from '../../lib/browserStorage.js'
 
 type InstalledDomEnvironment = {
 	cleanup: () => void
@@ -75,7 +74,6 @@ export function installDomEnvironment(url = 'http://localhost/#/open-oracle'): I
 
 	return {
 		cleanup: () => {
-			storageWarnings.value = []
 			window.close()
 			for (const key of [...GLOBAL_KEYS].reverse()) {
 				const descriptor = previousDescriptors.get(key)

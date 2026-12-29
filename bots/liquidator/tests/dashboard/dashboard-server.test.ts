@@ -1,6 +1,7 @@
 import { decodeSnapshot } from '../../src/dashboard/api-validation.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { startDashboardServer } from '../../src/dashboard/dashboard-server.ts'
+import { initialRuntimeState, recordActivity } from '../../src/state/operator-state.ts'
 import { EndpointCheckFailure } from '@zoltar/bot-shared/monitoring/connectivity'
 
 const servers: ReturnType<typeof startDashboardServer>[] = []
@@ -30,10 +31,10 @@ function startServer(overrides: Partial<DashboardControls> = {}) {
 }
 
 /** Sends a same-origin JSON mutation to the dashboard. */
-function putJson(server: ReturnType<typeof startDashboardServer>, pathname: string, body: unknown) {
+async function putJson(server: ReturnType<typeof startDashboardServer>, pathname: string, body: unknown) {
 	const encoded = JSON.stringify(body)
 	if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
-	return fetch(new URL(pathname, server.url), { body: encoded, headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
+	return fetch(new URL(pathname, server.url), { body: encoded, headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) }, method: 'PUT' })
 }
 
 describe('liquidator dashboard server', () => {
@@ -245,6 +246,31 @@ describe('liquidator dashboard server', () => {
 		expect(mutationResponse.status).toBe(400)
 		expect(mutationBody).not.toContain('operator-secret')
 		expect(mutationBody).not.toContain('rpc.example')
+	})
+
+	test('cleans a long alert even when only its removed end marks it as sensitive', async () => {
+		const server = startServer({ getState: () => ({ alerts: [{ message: `rpc rejected https://rpc.example/v3/url-key ${'word '.repeat(400)}password=hidden`, severity: 'warning' }] }) })
+		const body = await (await fetch(new URL('/api/state', server.url))).text()
+		expect(body).toContain('rpc rejected https://rpc.example')
+		expect(body).not.toContain('url-key')
+	})
+
+	test('answers state requests quickly while an endpoint error and the activity log hold long repetitive text', async () => {
+		const flood = `rpc rate limited ${'='.repeat(10_000)}`
+		const state = initialRuntimeState(false, undefined, 1)
+		for (let scan = 0; scan < 500; scan += 1) recordActivity(state, { details: flood, kind: 'error', message: 'Scan failed', status: 'failed' })
+		// The alert repeats the scan error; this run is slow for the check that looks for credentials in alerts.
+		const alert = `rpc rate limited ${'https://a:'.repeat(20_000)}`
+		const server = startServer({ getState: () => ({ activities: state.activities, alerts: [{ message: alert, severity: 'warning' }], error: flood, rpcEndpointHealth: [{ error: flood, status: 'offline', target: 'https://rpc.example' }] }) })
+		const startedAt = performance.now()
+		const response = await fetch(new URL('/api/state', server.url))
+		const body = await response.text()
+		// Unbounded cleaning needed several seconds here.
+		expect(performance.now() - startedAt).toBeLessThan(1_000)
+		expect(response.status).toBe(200)
+		expect(body).toContain('rpc rate limited')
+		expect(body).not.toContain('====')
+		expect(body).not.toContain('https://a:')
 	})
 
 	test('serves the dashboard and protects configuration mutations by origin', async () => {
@@ -465,7 +491,7 @@ describe('liquidator dashboard server', () => {
 			if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
 			return await fetch(new URL(pathname, server.url), {
 				body: encoded,
-				headers: { 'content-type': 'application/json', origin: server.url.origin },
+				headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) },
 				method: 'PUT',
 			})
 		}
@@ -509,7 +535,7 @@ describe('liquidator dashboard server', () => {
 			},
 		})
 		const request = async (endpoint = '/api/execution') => {
-			const response = await fetch(new URL(endpoint, server.url), { body: JSON.stringify({ execute: true }), headers: { 'content-type': 'application/json', origin: server.url.origin }, method: 'PUT' })
+			const response = await fetch(new URL(endpoint, server.url), { body: JSON.stringify({ execute: true }), headers: { 'content-type': 'application/json', origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url) }, method: 'PUT' })
 			expect(response.status).toBe(400)
 			return Reflect.get(Object(await response.json()), 'error')
 		}
@@ -582,7 +608,7 @@ test('bounds factory browsing, gates network setup, sanitizes failures, and prot
 	const mutation = new URL('/api/supported-security-pool', server.url)
 	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: 'https://foreign.example', 'content-type': 'application/json' } })).status).toBe(403)
 	expect(selections).toEqual([])
-	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: server.url.origin, 'content-type': 'application/json' } })).status).toBe(200)
+	expect((await fetch(mutation, { method: 'PUT', body: JSON.stringify(request), headers: { origin: server.url.origin, 'x-operator-revision': await operatorRevision(server.url), 'content-type': 'application/json' } })).status).toBe(200)
 	expect(selections).toEqual([request])
 })
 
@@ -636,3 +662,7 @@ test('publishes wallet REP separately for each token and filters arbitrary map e
 	expect(body).not.toContain(secretMarker)
 	expect(body).not.toContain('"walletRep":"5"')
 })
+
+async function operatorRevision(url: URL) {
+	return (await fetch(new URL('/api/state', url))).headers.get('x-operator-revision') ?? ''
+}
