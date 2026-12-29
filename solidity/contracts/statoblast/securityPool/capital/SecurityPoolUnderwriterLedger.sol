@@ -17,6 +17,7 @@ import { DelegateCall } from '../../libraries/DelegateCall.sol';
 import { IERC20 } from '../../../IERC20.sol';
 import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
 import { Constants } from '../../../Constants.sol';
+import { CheckedCast } from '../../../CheckedCast.sol';
 
 /// @notice Exact REP custody and individually authorized underwriting.
 /// @dev Each owner controls one primary position. Distressed auction bids
@@ -30,6 +31,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
 	event ReductionExecuted(uint256 releasedAttoRep, uint256 commitmentReductionRawCollateral);
 	event UnassignedFeesBurned(uint256 amountRawCollateral);
+	event LeftoverRepShared(uint256 amountAttoRep, uint256 chosenAttoRep);
 
 	function underwriterOperationsDelegate() public view returns (SecurityPoolUnderwriterOperationsDelegate) {
 		return SecurityPoolUnderwriterOperationsDelegate(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.UNDERWRITER_OPERATIONS_DELEGATE, SecurityPoolCapitalBindings.WORDS));
@@ -89,9 +91,15 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @notice Healthy commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
+	/// @dev `rep` includes leftover REP that its owners have not collected. `healthy` counts that REP only once it is collected.
 	function totals() external view returns (uint256 rep, uint256 commitment, uint256 healthy) {
-		(rep, commitment) = commitmentIndex.totals();
+		(rep, commitment) = _pledgedTotals();
 		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
+	}
+
+	function _pledgedTotals() private view returns (uint256 rep, uint256 commitment) {
+		(rep, commitment) = commitmentIndex.totals();
+		rep += leftoverRep.uncollectedAttoRep;
 	}
 
 	/// @notice Active commitment that can still be sold while leaving the safety buffer, at the last accepted conservative price even after it expires.
@@ -152,6 +160,13 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		}
 		repToken().safeTransferFrom(owner, address(this), amount);
 		emit PrincipalDeposited(owner, amount);
+	}
+
+	/// @notice Add an owner's share of the branch's leftover REP to its pledge. The owner's own operations and a takeover of its position do this first.
+	/// @dev Anyone may call, so a keeper can make the pool's healthy commitment current without waiting for the owner.
+	function collectLeftoverRep(address owner) external nonReentrant {
+		_checkpoint(MaturedClaims.KeepPending);
+		_collectLeftoverRep(owner);
 	}
 
 	function withdrawPrincipal(uint256 amount, address recipient) external nonReentrant {
@@ -250,6 +265,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @dev The caller has required an unforked universe.
 	function _tryExecuteReduction(uint96 id) private {
 		if (id == 0 || !isPriceValid()) return;
+		_collectLeftoverRep(commitmentIndex.accountOf(id).owner);
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 reducedMaxPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.targetCommitment, securityMultiplierBps());
 		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id, reducedMaxPrice);
@@ -301,6 +317,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	function settleFreeCut(uint96 id) external nonReentrant {
 		_prepareOpenOperation();
 		require(msg.sender == commitmentIndex.accountOf(id).owner, 'Only the owner can cut commitment');
+		_collectLeftoverRep(msg.sender);
 		_settleFreeCut(id, 0);
 	}
 
@@ -487,7 +504,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
 		_checkpoint(MaturedClaims.KeepPending);
-		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
+		(backingAttoRep, commitmentRawCollateral) = _pledgedTotals();
 		frozen = true;
 	}
 
@@ -521,10 +538,14 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		require(position.commitment != 0 && position.rep != 0, 'Empty fork choice');
 		uint96 id = commitmentIndex.importPosition(owner, position.rep, position.commitment, CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, securityMultiplierBps()), position.targetCommitment, position.reductionOrder);
 		account.positionId = id;
+		owners[owner].leftoverWeightAttoRep = CheckedCast.toUint128(position.rep);
 	}
 
-	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
-		(uint256 pledged, ) = commitmentIndex.totals();
+	/// @dev The fork coordinator transferred `leftoverAttoRep`, which the imported owners share by the `chosenAttoRep` they pledged.
+	function finishForkImport(uint256 fundedDemand, uint256 leftoverAttoRep, uint256 chosenAttoRep) external onlyForkAuthority {
+		leftoverRep = LeftoverRep({ amountAttoRep: leftoverAttoRep, chosenAttoRep: chosenAttoRep, uncollectedAttoRep: leftoverAttoRep });
+		if (leftoverAttoRep != 0) emit LeftoverRepShared(leftoverAttoRep, chosenAttoRep);
+		(uint256 pledged, ) = _pledgedTotals();
 		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep, 'Fork principal unfunded');
 		commitmentIndex.sealImports(unclaimedAuctionPosition.positionId, unclaimedAuctionPosition.commitmentPerLot);
 		importing = false;

@@ -41,7 +41,7 @@
 					<li>The settlement module and claim ledger track question demand, collateral, fee streams, minimum backing floors and collateral locked by forks.</li>
 					<li>A <code>QuestionLedger</code> is a question adapter. Its <code>ShareToken</code> records outcome balances across that question's universe lineage; its <code>EscalationGame</code> resolves reports. Reporter REP has separate custody.</li>
 					<li>The shared OpenOracle feed handles one price report at a time, which anyone can fund. Question ledgers read the accepted price directly.</li>
-					<li>The security pool fork coordinator records branch choices and prepares shared branch accounting. The uniform auction sells unchosen provider REP for security pool collateral when a branch needs repair.</li>
+					<li>The security pool fork coordinator records branch choices and prepares shared branch accounting. The repair auction sells unchosen provider REP for security pool collateral when a branch needs repair.</li>
 				</ul>
 			</section>
 			<section id="overview">
@@ -51,7 +51,7 @@
 			<section id="edges">
 				<h2>Fork boundaries</h2>
 				<p>Owners choose once per security pool and universe. Shared roots and branch balances avoid a migration transaction per owner per question. A question adapter and reporter continuation are materialized only when used. Token holders still migrate their own claims through each intervening universe.</p>
-				<p>See <a href="./statoblast.html#security-pool-shared-forks">the fork lifecycle</a>, <a href="./collateral-repair-auctions.html#security-pool-auctions">uniform auctions</a>, and <a href="../reference/contracts/securitypoolfactory.html#module-authority">the pool module reference</a> for module interfaces and limits.</p>
+				<p>See <a href="./statoblast.html#security-pool-shared-forks">the fork lifecycle</a>, <a href="./collateral-repair-auctions.html#security-pool-auctions">repair auctions</a>, and <a href="../reference/contracts/securitypoolfactory.html#module-authority">the pool module reference</a> for module interfaces and limits.</p>
 			</section>
 		</main>
 		<script src="../assets/js/responsiveDocs.js"></script>

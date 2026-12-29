@@ -521,9 +521,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-closing-quote"><code>I-CLOSING-QUOTE</code></a>
+								<a href="#i-auction-price-independence"><code>I-AUCTION-PRICE-INDEPENDENCE</code></a>
 							</td>
-							<td>Closing observation</td>
+							<td>Auction price independence</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1146,7 +1146,7 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Winners pay the same grid-rounded REP-per-lot price, and every winning lot receives at least the REP that backs it at the closing conservative price. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">Only unchosen provider REP is auction inventory, less the share burned at branch start; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning limit, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1185,7 +1185,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol"><code>SecurityPoolRepairAuction.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionSafetyBounds.test.ts"><code>securityPoolAuctionSafetyBounds.test.ts</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionTimePriority.test.ts"><code>auditAuctionTimePriority.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1900,10 +1900,10 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-closing-quote">
-						<summary><code>I-CLOSING-QUOTE</code><span class="invariant-title">Closing observation</span></summary>
+					<details class="invariant-entry" id="i-auction-price-independence">
+						<summary><code>I-AUCTION-PRICE-INDEPENDENCE</code><span class="invariant-title">Auction price independence</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Closing eligibility uses the close instant. A native fork of the child, before or after that instant, does not cancel the sale: bidding and preparation price reports continue to the fixed close, and winning lots join the child's own fork, whose choice window starts at branch activation. A final-day observation can qualify even if its short ordinary price window has expired by the time finalization runs.</div>
+							<div class="invariant-property">A collateral repair auction’s inventory, lots, bid limits, clearing and fills depend only on the recorded branch choices, pledged REP, commitments, collateral and bids. No price report can change them. A branch accepts no report before activation, and none once it has forked natively. A native fork of the child does not cancel the sale: bidding continues to the fixed close, and winning lots join the child’s own fork, whose choice window starts at branch activation.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1916,7 +1916,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts"><code>securityPoolCollateralRepairAuction.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionPriceIndependence.test.ts"><code>auditAuctionPriceIndependence.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -2644,7 +2644,7 @@
 					<dt>Clearing</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts"><code>auditAuctionEngineFuzz.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionClosingPriceTick.test.ts"><code>auditAuctionClosingPriceTick.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionPriceIndependence.test.ts"><code>auditAuctionPriceIndependence.test.ts</code></a>
 					</dd>
 					<dt>Closing</dt>
 					<dd>

@@ -160,6 +160,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	function takeOver(address receiverOwner, bool allowUnspecifiedEpoch, uint96 id, TakeoverRequest calldata request) external onlyDelegateCall returns (uint96 receiverId) {
 		uint256 multiplier = securityMultiplierBps();
 		uint256 minimumCommitment = minimumCommitmentRawCollateral();
+		// The source's own leftover REP protects it even if nobody collected it yet.
+		_collectLeftoverRep(commitmentIndex.accountOf(id).owner);
 		TakeoverPlan memory plan = _prepareTakeover(id, receiverOwner, request, minimumCommitment, multiplier);
 		_creditOwner(receiverOwner);
 		Owner storage receiver = owners[receiverOwner].account;

@@ -17,7 +17,7 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// No limit may exceed a lot's equal share of the REP for sale, so a buyer of few lots never gets more than their share.
 /// No limit may be below the REP that backed the same commitment before the fork, while the REP for sale covers that.
 /// If REP lost so much value that a lot's share is worth less than the lot costs, honest bidders stay away and the
-/// shortfall remains. The coordinator holds the REP and burns what is not sold.
+/// shortfall remains. The coordinator holds the REP. What the auction does not sell goes to the owners who chose the branch.
 /// @dev The bid AVL tree freezes at closing and tracks claimed winning lots.
 contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// @dev The bidder's own address receives any winning lots in the capital
@@ -42,7 +42,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// @dev Gross clearing is the bid book result. Net collateral is the amount the child receives.
 	struct Settlement {
 		Clearing gross;
-		uint256 burnedAttoRep;
+		uint256 unsoldAttoRep;
 		uint256 netRawCollateral;
 		uint256 surplusRawCollateral;
 		uint256 remainingShortfallRawCollateral;
@@ -187,7 +187,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// @notice The settlement the current book gives. After finalization the recorded outcome is immutable.
 	function previewSettlement() public view returns (Settlement memory sale) {
 		sale.gross = previewFinalization();
-		sale.burnedAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
+		sale.unsoldAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
 		uint256 shortfall = shortfallRawCollateral();
 		sale.netRawCollateral = Math.min(sale.gross.raisedRawCollateral, shortfall);
 		sale.surplusRawCollateral = sale.gross.raisedRawCollateral - sale.netRawCollateral;
@@ -197,7 +197,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// @notice Closing never requires a bidder transaction. Even a native child fork cannot
 	/// cancel the sale, as that fork's own phases start at branch activation.
 	/// The event and stored clearing are gross. The coordinator receives the net result,
-	/// transfers sold REP to child capital and burns the remaining inventory.
+	/// transfers sold REP to child capital and shares the remaining inventory among the owners who chose the branch.
 	function finalize() external nonReentrant returns (Clearing memory result) {
 		address authority = forkAuthority();
 		require(msg.sender == authority, 'Only collateral repair auction fork authority');

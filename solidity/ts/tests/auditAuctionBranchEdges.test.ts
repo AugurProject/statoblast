@@ -66,8 +66,8 @@ describe('audit: repair auctions of tiny amounts', () => {
 	const price = unit / 4n
 
 	test('less REP than one price step is burned without an auction, and the branch still activates', async () => {
-		// 90% of two raw REP units rounds down to one, half a step of the REP grid.
-		const context = await forkWith([chooser, { pledged: 2n, commitment: 1n, choice: NO }], 10n * unit, price)
+		// The chosen 100 ETH of commitment may carry 120 ETH. The absent owner's REP for the one raw unit left rounds down to nothing.
+		const context = await forkWith([{ ...chooser, commitment: 100n * unit }, { pledged: 60n * unit, commitment: 100n * unit }], 120n * unit + 1n, price)
 		await e2e.startBranch(context.genesis, YES)
 		expect(await context.auctionOf()).toBe(zeroAddress)
 		expect(await e2e.rep(context.child, context.coordinator.address)).toBe(0n)
@@ -80,8 +80,8 @@ describe('audit: repair auctions of tiny amounts', () => {
 	})
 
 	test.each([
-		{ name: 'one raw unit', pledged: 100n, commitment: 1n, shortfall: 1n, forSale: 90n },
-		{ name: 'a few raw units', pledged: 100n, commitment: 40n, shortfall: 2n, forSale: 90n },
+		{ name: 'one raw unit', pledged: 100n, commitment: 1n, shortfall: 1n, forSale: 100n },
+		{ name: 'a few raw units', pledged: 100n, commitment: 40n, shortfall: 2n, forSale: 100n },
 	])('a shortfall of $name is sold in one lot when less than 100 price steps are for sale', async ({ pledged, commitment, shortfall, forSale }) => {
 		const context = await forkWith([chooser, { pledged, commitment, choice: NO }], 10n * unit, price)
 		await e2e.startBranch(context.genesis, YES)
@@ -123,7 +123,7 @@ describe('audit: REP for sale with uneven and commitment-less pledges', () => {
 			const locked = minted - carried(decided)
 			const absent = total(undefined, 'commitment')
 			const unchosen = total('any', 'pledged') - total(YES, 'pledged')
-			const forSale = (total(NO, 'pledged') * 9n) / 10n + (absent === 0n ? 0n : (total(undefined, 'pledged') * minimumOf(absent, locked)) / absent)
+			const forSale = total(NO, 'pledged') + (absent === 0n ? 0n : (total(undefined, 'pledged') * minimumOf(absent, locked)) / absent)
 
 			const before = await context.supply()
 			await e2e.startBranch(context.genesis, YES)
@@ -157,7 +157,7 @@ describe('audit: branches started around the activation deadline', () => {
 		await fixture.base.mockWindow.setTime(context.deadline - 100n)
 		await e2e.startBranch(context.genesis, YES)
 		const terms = await termsOf(await context.auctionOf())
-		expect(terms).toMatchObject({ lots: 5n, closesAt: context.deadline, forSale: 900n * unit, most: 180n * unit })
+		expect(terms).toMatchObject({ lots: 5n, closesAt: context.deadline, forSale: 1_000n * unit, most: 200n * unit })
 		const auction = await repairAuctionControls(fixture, { forks: context.coordinator.address, parent: context.genesis, outcome: YES, deadline: context.deadline })
 		const buyer = e2e.account(1)
 		const cash = await e2e.cash(buyer.account.address)
@@ -166,7 +166,7 @@ describe('audit: branches started around the activation deadline', () => {
 		await auction.finalize()
 		expect(cash - (await e2e.cash(buyer.account.address))).toBe(terms.lot)
 		// One of five lots sells a fifth of the REP. The other four fifths are burned.
-		expect(await e2e.rep(context.child, auction.capital)).toBe(1_000n * unit + 180n * unit)
+		expect(await e2e.rep(context.child, auction.capital)).toBe(1_000n * unit + 200n * unit)
 	})
 
 	test.each([
@@ -187,7 +187,7 @@ describe('audit: branches started around the activation deadline', () => {
 		expect((await owner.getBlock({ blockNumber })).timestamp).toBe(context.deadline + offset)
 		const address = await context.auctionOf()
 		expect((await termsOf(address)).closesAt).toBe(context.deadline)
-		if (offset >= 0n) await expect(owner.simulateContract({ abi: auctionArtifact.abi, address, functionName: 'submitBid', args: [1n, 180n * unit, unit, 2n ** 64n] })).rejects.toThrow('Auction bidding window is closed')
+		if (offset >= 0n) await expect(owner.simulateContract({ abi: auctionArtifact.abi, address, functionName: 'submitBid', args: [1n, 200n * unit, unit, 2n ** 64n] })).rejects.toThrow('Auction bidding window is closed')
 		await e2e.activateBranch(genesis, YES)
 		expect(await context.isActive()).toBe(true)
 		expect(before - (await context.supply())).toBe(1_000n * unit)

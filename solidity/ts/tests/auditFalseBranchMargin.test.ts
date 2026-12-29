@@ -163,7 +163,7 @@ function terms(multiplier: number, { attacker, others, sold: soldUnits }: Scenar
 	const locked = sold - falseCollateral - trueCollateral
 	const absent = commitment - chosen
 	const absentRep = sum(stake => (stake.choice === undefined ? stake.rep : 0))
-	const forSale = 0.9 * sum(stake => (stake.choice === NO ? stake.rep : 0)) + (absent === 0 ? 0 : (absentRep * Math.min(absent, locked)) / absent)
+	const forSale = sum(stake => (stake.choice === NO ? stake.rep : 0)) + (absent === 0 ? 0 : (absentRep * Math.min(absent, locked)) / absent)
 	const forfeited = attacker.reduce((total, { commitment: size, choice, pledgeBps = 10_000n }) => total + (choice === YES ? 0 : (Number(size) * multiplier * Number(pledgeBps)) / 9_500), 0)
 	return { falseCollateral, shortfall: sold - trueCollateral, forSale, forfeited }
 }
@@ -281,11 +281,11 @@ describe('no set of bids makes a false choice pay more than the rules allow (#21
 						expect(net).toBeLessThan(most + 0.5)
 						// A bidder that the attacker works with does not lift them above that limit together.
 						expect(net + rival).toBeLessThan(most + 0.5)
-						// The same bidder does better in the true branch, unless REP fell so far that the forfeited REP is worth less than the collateral.
+						// The same bidder does at least as well in the true branch, unless REP fell so far that the forfeited REP is worth less than the collateral.
 						if (abstains === 0n) {
 							const { falseCollateral, forfeited } = terms(multiplier, scenario)
 							const honest = mostAttackerCanGain(multiplier, { ...scenario, attacker: [{ commitment: 300n, choice: YES, pledgeBps: attackerPledgeBps }] })
-							if (forfeited * (1 - Number(fallBps) / 10_000) > falseCollateral) expect(most).toBeLessThan(honest)
+							if (forfeited * (1 - Number(fallBps) / 10_000) > falseCollateral) expect(most).toBeLessThan(honest + 0.001)
 						}
 						if (sale !== undefined && sale.filled !== 0n) {
 							expect(sale.repPerLot).toBeGreaterThanOrEqual(sale.least)

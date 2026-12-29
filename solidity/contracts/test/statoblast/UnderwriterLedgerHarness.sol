@@ -207,7 +207,7 @@ contract UnderwriterLedgerHarness {
 		ledger.importChoice(owner, position, target);
 	}
 	function finishImport(uint256 demand) external {
-		ledger.finishForkImport(demand);
+		ledger.finishForkImport(demand, 0, 0);
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

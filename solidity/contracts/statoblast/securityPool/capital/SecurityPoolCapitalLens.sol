@@ -113,10 +113,18 @@ contract SecurityPoolCapitalLens {
 		result.account = host.ownerAccount(holder);
 		SecurityPoolCommitmentIndex index = host.commitmentIndex();
 		result.position = index.accountOf(result.account.positionId);
+		uint256 leftoverRep = host.leftoverRepOf(holder);
 		if (result.account.positionId != 0) (, , , result.liquidationElapsed, result.takeoverRewardPaidAttoRep, , , , result.liquidationStarted) = index.liquidationTerms(result.account.positionId);
 		SecurityPoolCapitalState.Owner memory owner = result.account;
 		SecurityPoolCommitmentIndex.Account memory position = result.position;
 		if (position.queued && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
+		// The owner's next operation, or a takeover of its position, first adds its share of the leftover REP to the pledge.
+		if (leftoverRep != 0) {
+			position.rep += leftoverRep;
+			position.maxHealthyPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.commitment, host.securityMultiplierBps());
+			if (result.reduction.commitmentReduction != 0 && position.targetCommitment == 0) result.reduction.releasedRep = position.rep;
+			if (position.maxHealthyPrice >= host.conservativePrice()) (result.liquidationStarted, result.liquidationElapsed, result.takeoverRewardPaidAttoRep) = (0, 0, 0);
+		}
 		result.withdrawable = owner.freeAttoRep;
 		result.principal = result.withdrawable + position.rep;
 		result.commitment = position.commitment;

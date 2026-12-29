@@ -47,8 +47,8 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const targetLots = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'targetLots' })
 		const inventory = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		expect(targetLots).toBe(10n)
-		// The other provider's 1,000 REP chose No; 90% of it is for sale here.
-		expect(inventory).toBe(900n * unit)
+		// The other provider's 1,000 REP chose No, and all of it is for sale here.
+		expect(inventory).toBe(1_000n * unit)
 		// The fork coordinator keeps the inventory; the auction only records its amount.
 		expect(await e2e.rep(C, context.forks)).toBe(inventory)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
