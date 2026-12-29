@@ -1,3 +1,4 @@
+import { boundedErrorText } from '../infrastructure/bounded-error-text.ts'
 import { integer } from '../infrastructure/json-validation.ts'
 import { errorMessage } from '@zoltar/core-shared/errors/errorMessage'
 import { historyUnavailableError } from '../monitoring/block-sync.ts'
@@ -146,7 +147,7 @@ export function createRpcEndpointPool(urls: readonly string[], options: RpcEndpo
 			if (method === 'eth_getLogs' && permanentHistoricalLogError(error)) throw error
 			const failedAt = now()
 			endpoint.consecutiveFailures += 1
-			endpoint.error = safeErrorMessage(error, endpoint.url, endpoint.target)
+			endpoint.error = boundedErrorText(safeErrorMessage(error, endpoint.url, endpoint.target))
 			endpoint.lastFailureAt = new Date(failedAt).toISOString()
 			endpoint.latencyMilliseconds = Math.max(0, failedAt - startedAt)
 			const exponent = Math.min(endpoint.consecutiveFailures - 1, 20)
