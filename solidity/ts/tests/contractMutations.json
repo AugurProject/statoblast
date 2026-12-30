@@ -1,0 +1,10 @@
+[
+	{
+		"name": "REP can leave a commitment while the price is stale",
+		"file": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol",
+		"from": "\t\t\t_requireOpen();\n\t\t\trequire(isPriceValid(), 'Capital price stale');",
+		"to": "\t\t\t_requireOpen();\n\t\t\t",
+		"test": "solidity/ts/tests/statoblast/securityPool.test.ts",
+		"testName": "price expiry preserves purchase capacity and blocks pledged withdrawals while idle owners can exit"
+	}
+]

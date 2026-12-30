@@ -314,6 +314,10 @@ ${command}`,
 		const jobs = workflowJobs(workflow)
 		expect(requireRecord(jobs['coverage'], 'policy coverage')['if']).toBe("github.event_name == 'workflow_dispatch'")
 		expect(requireRecord(jobs['coverage-baseline'], 'coverage baselines')['if']).toBe("github.event_name == 'schedule'")
+		const scheduledPolicy = requireRecord(jobs['coverage-policy'], 'scheduled coverage policy')
+		expect(scheduledPolicy['if']).toBe("github.event_name == 'schedule'")
+		expect(scheduledPolicy['needs']).toBe('coverage-baseline')
+		expect(workflowSteps(scheduledPolicy).flatMap(step => (typeof step['run'] === 'string' && step['run'].startsWith('bun run ') ? [step['run']] : []))).toEqual(['bun run coverage:source-maps', 'bun run coverage:check'])
 		const steps = workflowSteps(jobs['coverage'])
 		expect(steps.some(step => step['run'] === 'bun run coverage')).toBe(false)
 		expect(steps.some(step => step['run'] === 'bun run coverage:full')).toBe(true)
@@ -360,6 +364,10 @@ ${command}`,
 
 		const stabilityWorkflow = await readWorkflow(testStabilityWorkflowPath)
 		expect(requireRecord(stabilityWorkflow['on'], 'test-stability triggers')).toHaveProperty('workflow_dispatch')
+		const fuzzJob = requireRecord(workflowJobs(stabilityWorkflow)['extended-fuzz'], 'extended fuzz job')
+		const fuzzMatrix = requireRecord(requireRecord(fuzzJob['strategy'], 'extended fuzz strategy')['matrix'], 'extended fuzz matrix')
+		const fuzzFiles = await Array.fromAsync(new Bun.Glob('*Fuzz.test.ts').scan(join(repositoryRoot, 'solidity', 'ts', 'tests')))
+		expect(fuzzMatrix['suite']).toEqual(fuzzFiles.map(file => file.replace('.test.ts', '')).sort())
 		const stabilitySteps = Object.values(workflowJobs(stabilityWorkflow)).flatMap(workflowSteps)
 		const stabilityTestPaths = workflowTestPaths(stabilityWorkflow).sort()
 		expect(stabilityTestPaths).toEqual(['augurScan/tests/api/live.test.ts', 'augurScan/tests/replay/indexer-lifecycle.test.ts', 'tooling/docs/documentation-tools-runtime.test.ts', 'tooling/ui/chromiumPath.test.ts', 'ui/statoblast/ts/tests/features/open-oracle/useRepPrices.test.tsx'].sort())
@@ -437,7 +445,7 @@ ${command}`,
 		const domainJobs = workflowJobs(await readWorkflow(testDomainsWorkflowPath))
 		const domainGate = requireRecord(domainJobs['required'], 'domain gate')
 		expect(domainGate['if']).toBe('always()')
-		expect(domainGate['needs']).toEqual(['prepare', 'application-tests', 'solidity-tests', 'timing-history', 'mutation-smoke', 'solidity-trace-smoke'])
+		expect(domainGate['needs']).toEqual(['prepare', 'application-tests', 'solidity-tests', 'timing-history', 'mutation-smoke', 'solidity-trace-smoke', 'arithmetic-proofs'])
 		const domainStep = workflowSteps(domainGate)[0]
 		expect(requireRecord(domainStep?.['env'], 'domain gate environment')['APPLICATION_SELECTED']).toBe('${{ inputs.application }}')
 		const domainCommand = domainStep?.['run']
@@ -454,6 +462,7 @@ ${command}`,
 						MUTATION_RESULT: application ? 'success' : 'skipped',
 						SOLIDITY_RESULT: solidity ? 'success' : 'skipped',
 						TRACE_RESULT: solidity ? 'success' : 'skipped',
+						PROOFS_RESULT: solidity ? 'success' : 'skipped',
 						TIMING_RESULT: 'success',
 					}
 					const success = spawnSync('bash', ['-e', '-c', domainCommand], { env }).status
@@ -462,7 +471,7 @@ ${command}`,
 						continue
 					}
 					expect(success).toBe(0)
-					for (const key of ['SOLIDITY_RESULT', 'TRACE_RESULT', 'TIMING_RESULT', 'PREPARE_RESULT', 'APPLICATION_RESULT', 'MUTATION_RESULT']) {
+					for (const key of ['SOLIDITY_RESULT', 'TRACE_RESULT', 'PROOFS_RESULT', 'TIMING_RESULT', 'PREPARE_RESULT', 'APPLICATION_RESULT', 'MUTATION_RESULT']) {
 						for (const result of ['failure', 'cancelled']) expect(spawnSync('bash', ['-e', '-c', domainCommand], { env: { ...env, [key]: result } }).status).not.toBe(0)
 					}
 					for (const [key, expected] of Object.entries(env).filter(([key]) => key.endsWith('_RESULT'))) expect(spawnSync('bash', ['-e', '-c', domainCommand], { env: { ...env, [key]: expected === 'success' ? 'skipped' : 'success' } }).status).not.toBe(0)
@@ -574,14 +583,17 @@ ${command}`,
 		expect(cache).not.toHaveProperty('restore-keys')
 		expect(requireRecord(contractCache?.['with'], 'contract cache')['key']).toBe('${{ runner.os }}-generated-contracts-${{ env.BUN_VERSION }}-${{ steps.projects.outputs.contract_cache_key }}')
 		expect(setup.find(step => step['name'] === 'Generate and verify generated artifacts')?.['if']).toContain("inputs.profile == 'full' && steps.contract-cache.outputs.cache-hit != 'true'")
-		// Native solc is installed by the step that compiles, so it is used exactly when artifacts are generated.
-		const generation = setup.find(step => step['name'] === 'Generate and verify generated artifacts')
-		const generationScript = String(generation?.['run'])
-		expect(generationScript.indexOf('sha256sum --check --strict')).toBeGreaterThan(-1)
-		expect(generationScript.indexOf('export ZOLTAR_SOLC_NATIVE_PATH=')).toBeGreaterThan(generationScript.indexOf('sha256sum --check --strict'))
-		expect(generationScript.indexOf('export ZOLTAR_SOLC_NATIVE_PATH=')).toBeLessThan(generationScript.indexOf('ensure-contract-artifacts.mts --headless'))
-		expect(requireRecord(generation?.['env'], 'generation env')['SOLC_SHA256']).toMatch(/^[0-9a-f]{64}$/)
-		expect(setup.some(step => String(step['run']).includes('ZOLTAR_SOLC_NATIVE_PATH') && step !== generation)).toBe(false)
+		// Native solc is installed right before the step that compiles, and exactly when that step runs.
+		const generationIndex = setup.findIndex(step => step['name'] === 'Generate and verify generated artifacts')
+		const nativeSolc = setup[generationIndex - 1]
+		expect(nativeSolc?.['uses']).toBe('./.github/actions/setup-native-solc')
+		expect(nativeSolc?.['if']).toBe(setup[generationIndex]?.['if'])
+		const nativeSolcAction = await readWorkflow(join(repositoryRoot, '.github', 'actions/setup-native-solc/action.yml'))
+		const install = workflowSteps(nativeSolcAction['runs'])[0]
+		expect(requireRecord(install?.['env'], 'native solc env')['SOLC_SHA256']).toMatch(/^[0-9a-f]{64}$/)
+		const installScript = String(install?.['run'])
+		expect(installScript.indexOf('sha256sum --check --strict')).toBeGreaterThan(-1)
+		expect(installScript.indexOf('ZOLTAR_SOLC_NATIVE_PATH=')).toBeGreaterThan(installScript.indexOf('sha256sum --check --strict'))
 		const verification = String(setup.find(step => step['name'] === 'Verify transferred build inputs')?.['run'])
 		expect(verification).toContain('ensure-contract-artifacts.mts --headless')
 		expect(verification).toContain('check-generated-artifacts.mts')
