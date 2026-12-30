@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { decodeFunctionData, getAddress, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createBlockWithTimestamp, createMulticallStub, createReadContractStub, createMockReadClient, createMockWriteClient, asWriteClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { loadMaximumTradingMintAmount, loadTradingCollateral, quoteTradingCollateral, createCompleteSetInQuestionLedger, redeemCompleteSetInQuestionLedger, redeemSharesInQuestionLedger, migrateSharesFromUniverse, requireCanonicalSecurityPoolOf } from '@zoltar/ui-statoblast-shared/protocol/trading.js'
+import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { approveErc20 } from '@zoltar/ui-zoltar-shared/protocol/tokenActions.js'
 import type { TransactionPlanStep, TransactionRequestPreview } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 
@@ -14,13 +15,14 @@ function mintShareQuote(shares: () => bigint, fee = () => 0n, capacity = 10n ** 
 	return createMulticallStub(({ contracts, blockNumber }) => {
 		expect(blockNumber).toBe(1n)
 		expect(contracts.map(contract => [contract.address, contract.functionName])).toEqual([
+			[getMulticall3Address(), 'aggregate3'],
 			[pool, 'refreshSecurityPoolFees'],
 			[securityPool, 'purchasePreview'],
 			[pool, 'rawCollateralToAttoShares'],
 			[securityPool, 'availableMintCapacity'],
 		])
-		if (expectedArgs !== undefined) expect(contracts[1]?.args).toEqual(expectedArgs)
-		return [undefined, [fee(), 0n, true], shares(), capacity]
+		if (expectedArgs !== undefined) expect(contracts[2]?.args).toEqual(expectedArgs)
+		return [undefined, undefined, [fee(), 0n, true], shares(), capacity]
 	})
 }
 
@@ -30,7 +32,7 @@ function mintClient(send: Parameters<typeof createMockWriteClient>[0], currentTi
 		...asWriteClient(
 			createMockWriteClient(send, async request => {
 				if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-				if (request.functionName === 'collateralCustody') return securityPool
+				if (request.functionName === 'collateralCustody' || request.functionName === 'underwriterLedger') return securityPool
 				if (request.functionName === 'balanceOf' || request.functionName === 'allowance') return 10n ** 21n
 				if (request.functionName === 'escalationGame') return zeroAddress
 				if (request.functionName === 'shareToken') return pool
@@ -230,7 +232,7 @@ for (const mode of ['purchase', 'insufficient backing', 'child pool'] as const) 
 			...asWriteClient(
 				createMockWriteClient(send, async request => {
 					if (request.functionName === 'collateralToken') return getActiveNetworkProfile().wethAddress
-					if (request.functionName === 'collateralCustody') return securityPool
+					if (request.functionName === 'collateralCustody' || request.functionName === 'underwriterLedger') return securityPool
 					if (request.functionName === 'balanceOf') return walletBalance
 					if (request.functionName === 'allowance') return 10n ** 21n
 					reads.push(request.functionName)
@@ -436,11 +438,11 @@ test('Max, quote and submission use capacity reopened by holding fees at one blo
 			expect(blockNumber).toBe(1n)
 			const names = contracts.map(contract => contract.functionName)
 			if (!names.includes('refreshSecurityPoolFees')) return [10n ** 18n, 0n]
-			expect(names[0]).toBe('refreshSecurityPoolFees')
-			if (names.includes('balanceOf')) return [undefined, 10n ** 18n, capacity]
-			if (allowFailure) return [undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
-			expect(names).toEqual(['refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
-			return [undefined, [fee, 0n, true], shares, capacity]
+			expect(names.slice(0, 2)).toEqual(['aggregate3', 'refreshSecurityPoolFees'])
+			if (names.includes('balanceOf')) return [undefined, undefined, 10n ** 18n, capacity]
+			if (allowFailure) return [undefined, undefined, [fee, 0n, true], capacity].map(result => ({ status: 'success', result }))
+			expect(names).toEqual(['aggregate3', 'refreshSecurityPoolFees', 'purchasePreview', 'rawCollateralToAttoShares', 'availableMintCapacity'])
+			return [undefined, undefined, [fee, 0n, true], shares, capacity]
 		}),
 	}
 	const funding = await loadTradingCollateral(client, pool, pool)

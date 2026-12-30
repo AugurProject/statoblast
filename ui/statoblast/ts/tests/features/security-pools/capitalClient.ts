@@ -102,27 +102,30 @@ export function capitalClient(initial = capitalSnapshot()) {
 	const client = createPublicClient({ transport: http('https://example.test') }).extend(() => ({
 		getChainId: async () => snapshot.chainId,
 		multicall: createMulticallStub(async request =>
-			request.contracts.map(contract => {
-				const name = getContractFunctionName(contract)
-				if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
-					const inactive = snapshot.forkTime !== 0n || snapshot.importing
-					if (getContractFunctionName(request.contracts[0]) !== (inactive ? 'checkpoint' : 'tryExecuteReduction')) throw new Error('Expected takeover terms after the checkpoint a takeover runs')
-					if (name === 'checkpoint' || name === 'tryExecuteReduction') return undefined
-					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
-					if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
-					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
-					if (name === 'liquidationTerms') {
-						const terms = overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
-						// The ledger reports the same start as the last of the index's terms.
-						return Array.isArray(terms) ? [...terms.slice(0, 8), scopedOverrides.get(`${capital}:liquidationStarted`) ?? terms[8]] : terms
+			Promise.all(
+				request.contracts.map(async contract => {
+					const name = getContractFunctionName(contract)
+					if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
+						const inactive = snapshot.forkTime !== 0n || snapshot.importing
+						if (getContractFunctionName(request.contracts[0]) !== (inactive ? 'checkpoint' : 'tryExecuteReduction')) throw new Error('Expected takeover terms after the checkpoint a takeover runs')
+						if (name === 'checkpoint' || name === 'tryExecuteReduction') return undefined
+						const scoped = scopedOverrides.get(`${contract.address}:${name}`)
+						if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
+						if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
+						if (name === 'liquidationTerms') {
+							const terms = overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+							// The ledger reports the same start as the last of the index's terms.
+							return Array.isArray(terms) ? [...terms.slice(0, 8), scopedOverrides.get(`${capital}:liquidationStarted`) ?? terms[8]] : terms
+						}
 					}
-				}
-				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
-				multicallBlocks.push(request.blockNumber)
-				// With failures allowed, the client reports each call the node ran as its own success or failure entry.
-				if (request.allowFailure !== true) return overrides[name]
-				return failingMulticallAddresses.has(getAddress(contract.address)) ? { status: 'failure', error: new Error('execution reverted') } : { status: 'success', result: overrides[name] }
-			}),
+					if (request.allowFailure === true && getContractFunctionName(request.contracts[0]) === 'tryExecuteReduction') return { status: 'success', result: name === 'tryExecuteReduction' ? undefined : await client.readContract({ ...contract, functionName: name, blockNumber: request.blockNumber }) }
+					if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
+					multicallBlocks.push(request.blockNumber)
+					// With failures allowed, the client reports each call the node ran as its own success or failure entry.
+					if (request.allowFailure !== true) return overrides[name]
+					return failingMulticallAddresses.has(getAddress(contract.address)) ? { status: 'failure', error: new Error('execution reverted') } : { status: 'success', result: overrides[name] }
+				}),
+			),
 		),
 		getCode: async ({ address }: { address: Address }) => codes.get(address) ?? moduleCode(address),
 		getBalance: async () => snapshot.walletAttoEth,

@@ -343,10 +343,12 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 	let walletCredit = 20n
 	let failFundingRead = false
 	let failedReads = 0
+	const poolMulticall = fixture.client.multicall
 	const readReportIds: bigint[] = []
 	const client = fixture.client.extend(() => ({
-		multicall: createMulticallStub(async request =>
-			request.contracts.map(contract => {
+		multicall: createMulticallStub(async request => {
+			if (getContractFunctionName(request.contracts[0]) === 'tryExecuteReduction') return await poolMulticall(request)
+			return request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
 				const args: unknown = Reflect.get(contract, 'args')
 				const first: unknown = Array.isArray(args) ? args[0] : undefined
@@ -375,8 +377,8 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 					default:
 						throw new Error(`Unexpected multicall ${name}`)
 				}
-			}),
-		),
+			})
+		}),
 	}))
 	installActiveEnvironmentForTesting({ ...fixture.backend, createReadClient: () => client })
 	const savedBlock = { number: 9n, timestamp: 1100n }

@@ -14,6 +14,7 @@ import {
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -210,6 +211,15 @@ describe('Statoblast: demand excludes matured claims', () => {
 			const backing = async () => (await admin.readContract({ ...capital, functionName: 'totals' }))[2]
 			await fixture.base.mockWindow.setTime(finalAfter + 2n)
 			expect(await admin.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(true)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			// The app reads the pool as the next transaction will see it. Stored state still counts the question.
+			const load = (reserve: boolean) => loadSecurityPoolCapitalSnapshot({ client: admin, securityPool: fixture.securityPool, owner: admin.account.address, ...(reserve ? { reserveFinalClaims: { multicall: admin.multicall, multicallAddress: getInfraContractAddresses().multicall3 } } : {}) })
+			expect(await load(false)).toMatchObject({ availableMintCapacityRawCollateral: 0n, withdrawableAttoRep: 0n })
+			const next = await load(true)
+			expect(next.demandRawCollateral).toBeLessThan(await backing())
+			expect(next.availableMintCapacityRawCollateral).toBeGreaterThan(unit)
+			expect(next.withdrawableAttoRep).toBeGreaterThan(unit)
 			expect(await demand()).toBeGreaterThan(await backing())
 
 			if (path === 'withdrawal') {
