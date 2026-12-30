@@ -153,6 +153,9 @@ contract CommitmentIndexHarness {
 		index.importPosition(owner, rep, commitment, price, targetCommitment, order);
 	}
 
+	function shareLeftoverRep(uint256 amountAttoRep) external {
+		index.shareLeftoverRep(amountAttoRep);
+	}
 	function sealImports() external {
 		index.sealImports(0, 0);
 	}

@@ -1076,6 +1076,23 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await validate()
 	})
 
+	test('fees reach every position that shared leftover REP backs, before anyone touches the tree', async () => {
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
+		// Eight positions of 1,000 with healthy prices from 100,000 to 170,000. Leftover REP then adds 100,000 to each.
+		const rep = (price: bigint) => (price * 1_000n * 10_500n) / 10_000n
+		for (let id = 1n; id <= 8n; id++) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(Number(id)), rep(90_000n + id * 10_000n), 1_000n, (90_000n + id * 10_000n) * 10n ** 18n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'shareLeftoverRep', args: [8n * rep(100_000n)] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
+		const expected = Array.from({ length: 8 }, () => 0n)
+		for (let short = 1; short <= 7; short++) {
+			await observe((195_000n + BigInt(short) * 10_000n) * 10n ** 18n)
+			await credit(BigInt(8 - short) * 10n)
+			for (let index = short; index < 8; index++) expected[index] = (expected[index] ?? 0n) + 10n
+			expect(await Promise.all(expected.map(async (_, index) => (await account(BigInt(index + 1))).feesRawCollateral))).toEqual(expected)
+		}
+		expect((await account(1n)).rep).toBe(rep(200_000n))
+	})
+
 	test('fork imports retain partial residual goals and their order without accepting active reduction intent', async () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
 		const importPartial = (order: bigint, remaining: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPartial', args: [owner(Number(order)), 100n, 10n, 20n, remaining, order] }))
