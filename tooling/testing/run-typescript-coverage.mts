@@ -154,4 +154,4 @@ async function main() {
 	}
 }
 
-if (import.meta.main) process.exitCode = process.argv.includes('--source-maps-only') ? await prepareCoverageSourceMaps() : await main()
+if (import.meta.main) process.exitCode = await main()

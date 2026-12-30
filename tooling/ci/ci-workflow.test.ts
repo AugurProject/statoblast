@@ -288,19 +288,19 @@ test('cache keys reference existing files or intentional globs', async () => {
 	}
 })
 
-test('only the coverage baseline and stability workflows run on a schedule', async () => {
+test('only the stability workflow runs on a schedule', async () => {
 	const scheduled = []
 	for (const name of await workflowNames()) {
 		const triggers = requireRecord((await readWorkflow(workflowDefinitionPath(name)))['on'], `${name} triggers`)
 		if ('schedule' in triggers) scheduled.push(name)
 	}
-	expect(scheduled.sort()).toEqual(['coverage.yml', 'test-stability.yml'])
+	expect(scheduled).toEqual(['test-stability.yml'])
 })
 
-test('manual coverage retains the canonical policy and scheduled coverage publishes separate reports', async () => {
+test('coverage runs only on request and applies the canonical policy', async () => {
 	const workflow = await readWorkflow(coverageWorkflowPath)
 	const triggers = requireRecord(workflow['on'], 'coverage triggers')
-	expect(Object.keys(triggers)).toEqual(['workflow_dispatch', 'schedule'])
+	expect(Object.keys(triggers)).toEqual(['workflow_dispatch'])
 	const ciJobs = workflowJobs(await readWorkflow(ciWorkflowPath))
 	expect(ciJobs).not.toHaveProperty('coverage')
 	const required = requireRecord(ciJobs['required'], 'required CI gate')
@@ -309,12 +309,6 @@ test('manual coverage retains the canonical policy and scheduled coverage publis
 	expect(requireRecord(gate?.['env'], 'required CI gate environment')).not.toHaveProperty('COVERAGE_RESULT')
 	expect(gate?.['run']).not.toContain('COVERAGE_RESULT')
 	const jobs = workflowJobs(workflow)
-	expect(requireRecord(jobs['coverage'], 'policy coverage')['if']).toBe("github.event_name == 'workflow_dispatch'")
-	expect(requireRecord(jobs['coverage-baseline'], 'coverage baselines')['if']).toBe("github.event_name == 'schedule'")
-	const scheduledPolicy = requireRecord(jobs['coverage-policy'], 'scheduled coverage policy')
-	expect(scheduledPolicy['if']).toBe("github.event_name == 'schedule'")
-	expect(scheduledPolicy['needs']).toBe('coverage-baseline')
-	expect(workflowSteps(scheduledPolicy).flatMap(step => (typeof step['run'] === 'string' && step['run'].startsWith('bun run ') ? [step['run']] : []))).toEqual(['bun run coverage:source-maps', 'bun run coverage:check'])
 	const steps = workflowSteps(jobs['coverage'])
 	expect(steps.some(step => step['run'] === 'bun run coverage')).toBe(false)
 	expect(steps.some(step => step['run'] === 'bun run coverage:full')).toBe(true)

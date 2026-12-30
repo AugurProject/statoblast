@@ -125,7 +125,6 @@
 		"coverage:ui": "bun run ensure-contract-artifacts && bun ./tooling/ui/vendor.mts trading && bun ./tooling/testing/bun-test.mts --preload ./bun-test-setup-ui.ts --isolate --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage/ui ui/coreShared/ts/tests ui/zoltar/ts/tests ui/statoblast/ts/tests ui/trading/ts/tests ui/openoracle/ts/tests",
 		"coverage:contracts:bytecode": "bun run ensure-contract-artifacts && bun ./tooling/testing/run-solidity-bytecode-coverage.mts",
 		"coverage:typescript": "bun run ensure-contract-artifacts && bun ./tooling/ui/vendor.mts trading && bun ./tooling/testing/run-typescript-coverage.mts",
-		"coverage:source-maps": "bun ./tooling/testing/run-typescript-coverage.mts --source-maps-only",
 		"coverage:check": "bun ./tooling/testing/coverage-report.mts --check",
 		"coverage:full": "bun run coverage:typescript && bun run coverage:contracts:bytecode && bun run coverage:check",
 		"coverage": "bun run coverage:typescript && bun ./tooling/testing/coverage-report.mts --typescript-only --check",
