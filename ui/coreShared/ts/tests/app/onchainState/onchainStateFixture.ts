@@ -12,7 +12,7 @@ import { testDouble } from '../../testUtils/testDouble.js'
 
 const FAKE_WETH_ADDRESS = '0x0000000000000000000000000000000000000ee1' as const
 
-export function getDeploymentSteps() {
+function getDeploymentSteps() {
 	return [{ address: '0x00000000000000000000000000000000000000d1', dependencies: [], deploy: async () => '0x00000000000000000000000000000000000000000000000000000000000000d1', id: 'zoltar', label: 'Zoltar' }] as const satisfies ReadonlyArray<DeploymentStep>
 }
 
