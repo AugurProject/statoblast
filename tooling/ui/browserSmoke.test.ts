@@ -297,6 +297,14 @@ test('default DevTools port polling continues beyond the former 300-attempt limi
 	expect(probes).toBe(301)
 })
 
+test.skipIf(process.platform === 'win32')('a DevToolsActivePort file that Chromium has created but not yet filled is not read as port 0', async () => {
+	await withFakeDevToolsBrowser('zoltar-browser-empty-port-file-', 0, async ({ executablePath, fixtureRoot, server }) => {
+		await writeFile(executablePath, `#!/bin/sh\nfor argument in "$@"; do\n  case "$argument" in\n    --user-data-dir=*) profile="${'${argument#*=}'}" ;;\n  esac\ndone\n: > "$profile/DevToolsActivePort"\nsleep 0.3\nprintf '${server.port.toString()}\\n' > "$profile/DevToolsActivePort"\nexec sleep 60\n`)
+		const session = await createDevToolsSession(executablePath, 'http://127.0.0.1', viewport, { initializationTimeoutMilliseconds: 3_000, pollMilliseconds: 1, profileParentPath: fixtureRoot })
+		await session.close()
+	})
+})
+
 test.skipIf(process.platform === 'win32')('default initialization waits beyond the former page target retry limit', async () => {
 	await withFakeDevToolsBrowser('zoltar-browser-delayed-target-', 0, async ({ executablePath, server }) => {
 		let targetListRequests = 0
