@@ -110,7 +110,6 @@ contract SecurityPool is ISecurityPool {
 	ISecurityPoolForkCoordinator public forkController;
 	mapping(uint256 => SecurityPoolUnderwriterLedger) public underwriterLedger;
 	uint256[] private questions;
-	bool public purchaseActive;
 
 	event QuestionRegistered(uint256 indexed questionId, IQuestionLedger indexed questionLedger);
 	event CompleteSetsFunded(uint256 indexed universeId, uint256 indexed questionId, address indexed recipient, uint256 cashRawCollateral, uint256 shares, uint256 purchaseFeeRawCollateral);
@@ -258,13 +257,6 @@ contract SecurityPool is ISecurityPool {
 		}
 	}
 
-	modifier nonReentrant() {
-		require(!purchaseActive, 'Security pool operation active');
-		purchaseActive = true;
-		_;
-		purchaseActive = false;
-	}
-
 	modifier onlyForkController() {
 		require(msg.sender == address(forkController), 'Only fork coordinator');
 		_;
@@ -353,10 +345,9 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	/// @notice Spend `mintRawCollateral` raw collateral units plus at most `maximumFee`.
-	/// @dev Hold the purchase lock across admission, registration and delivery.
-	/// A redemption cannot enter during preparation, or vice versa.
-	function createCompleteSet(uint256 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external nonReentrant returns (uint256) {
-		require(!collateralCustody.operationEntered(), 'Settlement operation active');
+	/// @dev Preparation only opens the branch and admits the question. Settlement then prices and
+	/// delivers the purchase under its own lock, which excludes redemptions and other purchases.
+	function createCompleteSet(uint256 universeId, uint256 questionId, uint256 mintRawCollateral, address recipient, uint256 minimumShares, uint256 maximumFee) external returns (uint256) {
 		require(mintRawCollateral != 0, 'Purchase amount zero');
 		IQuestionLedger ledger = _prepareCompleteSetMint(universeId, questionId);
 		(uint256 minted, uint256 fee) = collateralCustody.mintCompleteSets(msg.sender, ledger, mintRawCollateral, recipient, minimumShares, maximumFee);

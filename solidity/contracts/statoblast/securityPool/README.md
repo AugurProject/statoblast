@@ -4,7 +4,7 @@ Start at [Settlement](settlement/SecurityPoolCollateralCustody.sol) for token tr
 
 ## Trace a purchase
 
-The pool locks purchases, checks that settlement is idle, prepares the branch and admits the question. Settlement looks up the registered ledger’s universe and question. It checkpoints income at the old weights, collects cash and fees, reserves capacity, records the mint and refreshes the stream. The [policy](settlement/SecurityPoolSettlementPolicy.sol) supplies read-only calculations. Only settlement can reserve demand. Delivery comes last so a receiver sees the final question snapshot and funded fees.
+The pool prepares the branch and admits the question. Settlement then locks purchases and redemptions and looks up the registered ledger’s universe and question. It checkpoints income at the old weights, collects cash and fees, reserves capacity, records the mint and refreshes the stream. The [policy](settlement/SecurityPoolSettlementPolicy.sol) supplies read-only calculations. Only settlement can reserve demand. Delivery comes last so a receiver sees the final question snapshot and funded fees.
 
 ## Trace a redemption
 
@@ -38,7 +38,7 @@ QuestionLedger.redeemCompleteSet
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
 
-Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the claim ledger's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. Pass the same pool time for both arguments when fees run through redemption.
+Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** passes the current pool time to the claim ledger's `previewRedemption`, which decides maturity and charges fees through that time, as a redemption does.
 
 ## Reconcile one universe’s collateral
 

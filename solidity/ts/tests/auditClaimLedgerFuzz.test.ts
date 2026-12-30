@@ -39,10 +39,9 @@ type Op =
 	| { k: 'sched'; b: number; q: number; finalAfter: number; ts: number }
 	| { k: 'freeze'; b: number; ts: number }
 	| { k: 'enable'; b: number; on: boolean; ts: number }
-	| { k: 'clock'; b: number; native: number }
 	| { k: 'collect'; b: number; amount: bigint }
 	| { k: 'seal'; b: number; ts: number }
-	| { k: 'child'; b: number; cash: bigint }
+	| { k: 'child'; b: number; cash: bigint; native: number }
 	| { k: 'finalize'; b: number; q: number; ts: number }
 const show = (value: unknown) => JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? `${item}n` : item))
 
@@ -359,13 +358,6 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 			collateralState.enabled = op.on
 			return { ok: true, touched, frozenTouched }
 		}
-		case 'clock': {
-			if (collateralState.isSealed) return reject('Collateral state sealed')
-			if (collateralState.enabled) return reject('Pause fees before clock change')
-			if (op.native < collateralState.ts + collateralState.offset) return reject('Fee clock cannot go backwards')
-			collateralState.offset = op.native - collateralState.ts
-			return { ok: true, touched, frozenTouched }
-		}
 		case 'collect': {
 			if (op.amount > collateralState.feeCash) return reject('Fee escrow insufficient')
 			collateralState.feeCash -= op.amount
@@ -391,7 +383,8 @@ const apply = (model: Model, op: Op, blockTime: number): Outcome => {
 				units: collateralState.units,
 				feeCash: 0n,
 				ts: collateralState.ts,
-				offset: collateralState.offset,
+				// The fee clock moves forward to the native fee start and never backwards.
+				offset: Math.max(collateralState.offset, op.native - collateralState.ts),
 				isSealed: false,
 				// Child collateral states start with fee accrual disabled.
 				enabled: false,
@@ -461,7 +454,9 @@ const generate = (model: Model, random: XorshiftRandom, blockStart: number, inde
 		const cash = random.pick([0n, limit, limit, limit, limit, limit, random.big(limit), limit + 1n])
 		// Former recovery REP draws, still consumed so each seed keeps its operation stream.
 		if (source.units !== 0n && random.int(4) === 0) random.pick([1n, 3n, 10n ** 6n, random.big(10n ** 18n), 0n])
-		return [{ k: 'child', b, cash }]
+		const inherited = source.ts + source.offset
+		const native = random.int(15) === 0 ? blockStart + 5_000_000 : random.pick([0, Math.max(0, inherited - 2), inherited, inherited + 1, inherited + 7, inherited + 3_000, inherited + 400_000])
+		return [{ k: 'child', b, cash, native }]
 	}
 	const b = open.length !== 0 && random.int(5) !== 0 ? random.pick(open) : random.pick(ids)
 	const collateralState = model.collateralStates.get(b)
@@ -522,13 +517,7 @@ const generate = (model: Model, random: XorshiftRandom, blockStart: number, inde
 	if (choice < 80) return [{ k: 'freeze', b, ts }]
 	if (choice < 86) return [{ k: 'enable', b, on: collateralState.enabled ? random.int(3) !== 0 : random.int(5) !== 0, ts }]
 	if (choice < 90) {
-		const native = random.int(15) === 0 ? blockStart + 5_000_000 : collateralState.ts + collateralState.offset + random.pick([0, 1, 7, 3_000, 400_000])
-		if (collateralState.enabled && random.int(5) !== 0)
-			return [
-				{ k: 'enable', b, on: false, ts },
-				{ k: 'clock', b, native: Math.max(native, clock) },
-			]
-		return [{ k: 'clock', b, native: random.int(10) === 0 ? Math.max(0, native - 2) : native }]
+		return [{ k: 'enable', b, on: false, ts }]
 	}
 	if (choice < 94) return [{ k: 'collect', b, amount: random.pick([collateralState.feeCash, random.big(collateralState.feeCash), collateralState.feeCash + 1n]) }]
 	if (collateralState.depth <= 3 && model.collateralStates.size + 2 <= MAX_COLLATERAL_STATES && index >= 20 * (collateralState.depth + 1)) return [{ k: 'seal', b, ts }]
@@ -620,9 +609,6 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					case 'enable':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'setFeeAccrualEnabled', args: [b, op.on, op.ts] }))
 						return { reverted: undefined }
-					case 'clock':
-						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'setFeeClock', args: [b, op.native] }))
-						return { reverted: undefined }
 					case 'collect':
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'collectFees', args: [b, op.amount] }))
 						return { reverted: undefined }
@@ -630,7 +616,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'sealForFork', args: [b, op.ts] }))
 						return { reverted: undefined }
 					case 'child':
-						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'createChildCollateralState', args: [b, op.cash] }))
+						await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'createChildCollateralState', args: [b, op.cash, op.native] }))
 						return { reverted: undefined }
 					default:
 						throw new Error('Unknown operation')
@@ -696,7 +682,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					if (localSupply !== wantLocalSupply || localCash !== wantCash) return `${label}: local question claim (${localSupply}, ${localCash}) != model (${wantLocalSupply}, ${wantCash})`
 					// At the checkpoint the quotes agree except for sealed active claims.
 					// Frozen reserves belonging to this source remain payable after sealing.
-					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(collateralStateId), BigInt(id), want.supply, expected.ts, expected.ts] })
+					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemption', args: [BigInt(collateralStateId), BigInt(id), want.supply, expected.ts] })
 					const blocked = expected.isSealed && frozen === undefined
 					if (payableCash !== (blocked ? 0n : wantCash) || payableUnits !== (blocked ? 0n : ceilDiv(wantUnits, UNIT_SCALE))) return `${label}: payable quote (${payableCash}, ${payableUnits}) disagrees with source reserve ownership`
 				}
@@ -756,19 +742,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			// Compare the projected fee and finality clocks with the actual redeem path
 			// before the transaction changes the collateral state. A failed preview must never count
 			// as an expected redemption revert.
-			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, op.ts] }) : undefined
-			// Simulate an explicit fee pause partway through the interval. Independently
-			// simulate pausing there and then burning at the original finality time.
-			if (outcome.ok && op.k === 'redeem' && collateralState !== undefined && !collateralState.isSealed && op.ts > collateralState.ts) {
-				const cutoff = collateralState.ts + Math.floor((op.ts - collateralState.ts) / 2)
-				const paused = cloneModel(model)
-				const pause = apply(paused, { k: 'enable', b: op.b, on: false, ts: cutoff }, blockTime)
-				if (!pause.ok) return `unexpected model pause failure: ${pause.why}${context()}`
-				const burn = apply(paused, op, blockTime)
-				if (!burn.ok) return `unexpected paused model burn failure: ${burn.why}${context()}`
-				const [cash, units] = await client.readContract({ ...target, functionName: 'previewRedemptionWithFeeCutoff', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts, cutoff] })
-				if (cash !== burn.paid || units !== burn.wholeUnitsBurned) return `capped quote (${cash}, ${units}) != paused model (${burn.paid}, ${burn.wholeUnitsBurned}) at ${cutoff}${context()}`
-			}
+			const preview = outcome.ok && op.k === 'redeem' ? await client.readContract({ ...target, functionName: 'previewRedemption', args: [BigInt(op.b), BigInt(op.q), op.shares, op.ts] }) : undefined
 			const result = await send(op)
 			if (outcome.ok && result.reverted !== undefined) return `UNEXPECTED REVERT (model: must succeed) at ${show(op)}: ${result.reverted}${context()}`
 			if (!outcome.ok && result.reverted === undefined) return `UNEXPECTED SUCCESS (model: must revert, ${outcome.why}) at ${show(op)}${context()}`
@@ -896,8 +870,8 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			{ k: 'mint', b: 1, q: 1, cash: 881n, ts: 605_847 },
 			{ k: 'fee', b: 1, q: 1, rate: 17_600n, end: 610_856, ts: 605_850 },
 			{ k: 'seal', b: 1, ts: 606_955 },
-			{ k: 'child', b: 1, cash: 1_839n },
-			{ k: 'child', b: 1, cash: 1_839n },
+			{ k: 'child', b: 1, cash: 1_839n, native: 0 },
+			{ k: 'child', b: 1, cash: 1_839n, native: 0 },
 			{ k: 'enable', b: 3, on: true, ts: 606_986 },
 			{ k: 'mint', b: 3, q: 5, cash: 1_000_000_000_000_000_477n, ts: 866_216 },
 		]

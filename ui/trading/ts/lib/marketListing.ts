@@ -69,7 +69,7 @@ type LifecycleInputs = Parameters<typeof marketAcceptsNewRisk>[0]
 
 function marketIsResolved(market: LifecycleInputs) {
 	if (market.loadError !== undefined) return false
-	return market.questionOutcome !== 3 || market.tradingStatus === 4
+	return market.questionOutcome !== 3
 }
 
 function marketMatchesFilter(market: LifecycleInputs, filter: MarketFilter, nowSeconds: bigint) {

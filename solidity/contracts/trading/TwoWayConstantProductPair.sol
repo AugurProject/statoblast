@@ -2,8 +2,7 @@
 pragma solidity 0.8.39;
 
 import { BinaryOutcomes } from '../statoblast/libraries/BinaryOutcomes.sol';
-import { IQuestionLedger, SystemState } from '../statoblast/interfaces/IQuestionLedger.sol';
-import { IQuestionForker } from '../statoblast/interfaces/IQuestionForker.sol';
+import { IQuestionLedger } from '../statoblast/interfaces/IQuestionLedger.sol';
 import { IERC165 } from '../statoblast/interfaces/IERC165.sol';
 import { IERC1155Receiver } from '../statoblast/interfaces/IERC1155Receiver.sol';
 import { Math } from '../statoblast/openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -114,10 +113,8 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 	function _lifecycleStatus() private view returns (ITwoWayConstantProductPair.TradingStatus) {
 		if (block.timestamp >= questionLedger.questionData().getQuestionEndDate(questionId)) return ITwoWayConstantProductPair.TradingStatus.QuestionEnded;
 		if (questionLedger.zoltar().getForkTime(universeId) != 0) return ITwoWayConstantProductPair.TradingStatus.UniverseForked;
-		// The forker installs a fork child's continuation game in the transaction that activates it,
-		// so an inactive ledger in an unforked universe is never mid-continuation.
-		if (questionLedger.systemState() != SystemState.Operational) return ITwoWayConstantProductPair.TradingStatus.PoolInactive;
-		if (IQuestionForker(questionLedger.questionForker()).getQuestionOutcome(questionLedger) != BinaryOutcomes.BinaryOutcome.None) return ITwoWayConstantProductPair.TradingStatus.QuestionResolved;
+		// An outcome needs an ended question, and a ledger is inactive only in a forked universe
+		// or inside the transaction that activates it. So neither needs a check here.
 		return ITwoWayConstantProductPair.TradingStatus.Open;
 	}
 
@@ -261,8 +258,6 @@ contract TwoWayConstantProductPair is ERC20, IERC1155Receiver {
 		ITwoWayConstantProductPair.TradingStatus status = _lifecycleStatus();
 		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionEnded, 'Question ended');
 		require(status != ITwoWayConstantProductPair.TradingStatus.UniverseForked, 'Universe forked');
-		require(status != ITwoWayConstantProductPair.TradingStatus.PoolInactive, 'Pool inactive');
-		require(status != ITwoWayConstantProductPair.TradingStatus.QuestionResolved, 'Question resolved');
 	}
 
 	function _checkReserves(uint256 minimumYes, uint256 minimumNo) private returns (uint256 yesBalance, uint256 noBalance) {

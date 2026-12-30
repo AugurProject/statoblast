@@ -1,17 +1,9 @@
 [
 	{
-		"name": "custody redemption during a purchase",
-		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
-		"from": "require(!securityPool().purchaseActive(), 'Settlement operation active');",
-		"to": "require(true || !securityPool().purchaseActive(), 'Settlement operation active');",
-		"test": "solidity/ts/tests/statoblast/scriptedCounterpartyGuards.test.ts",
-		"testName": "settlement custody refuses a redemption while the security pool is executing a purchase"
-	},
-	{
 		"name": "purchase during a settlement operation",
-		"file": "solidity/contracts/statoblast/securityPool/SecurityPool.sol",
-		"from": "require(!collateralCustody.operationEntered(), 'Settlement operation active');",
-		"to": "require(true || !collateralCustody.operationEntered(), 'Settlement operation active');",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "require(!operationEntered, 'Settlement operation active');",
+		"to": "require(true || !operationEntered, 'Settlement operation active');",
 		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
 		"testName": "a purchase cannot enter from the collateral transfer of a redemption"
 	},

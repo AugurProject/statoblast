@@ -538,9 +538,10 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	// The outstanding gap is already net of the work done by previous fills.
 	const unpaidTakeoverReward = min((2n * shortfall * weight) / scale, max(0n, vestedPledge - takeoverRewardPaidAttoRep))
 	const supported = ((((source.rep - unpaidTakeoverReward) * BPS) / MULTIPLIER) * WAD) / m.cons
-	let fullK = quoted - min(quoted, supported)
+	// The ledger relies on this: every accepted takeover has a gap that its principal does not back.
+	if (quoted <= supported) throw new Error('Accepted takeover has no gap')
+	let fullK = quoted - supported
 	if (quoted - fullK < MINC) fullK = quoted
-	requireModel(fullK !== 0n, 'Position does not need takeover')
 	k = min(k, fullK)
 	if (quoted - k !== 0n && quoted - k < MINC) k = quoted - min(quoted, MINC)
 	requireModel(k !== 0n, 'Takeover commitment below minimum')
@@ -592,8 +593,8 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 const materialize = (m: Model, bidId: bigint, caller: number) => {
 	requireModel(!m.importing, 'Auction capital unavailable')
 	const bid = m.bids[bidId.toString()]
-	// The adapter reports no bidder for an unknown bid, including bid zero.
-	if (bid === undefined) return fail('Auction bid missing')
+	// The auction rejects an unknown bid, including bid zero.
+	if (bid === undefined) return fail('Auction bid does not exist')
 	const owner = ownerOf(m, bid.owner)
 	// Lots wait in their own position while the owner's position or the lots are short (#2087). After a fork only the bidder may merge them (#2256).
 	const guarded = m.forkTime === 0n || caller !== bid.owner
