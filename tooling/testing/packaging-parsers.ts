@@ -77,6 +77,30 @@ export const batchCommands = (source: string): readonly string[] =>
 		.map(line => line.trim().replaceAll(/\s+/gu, ' '))
 		.filter(line => line !== '' && !line.startsWith('::') && !/^rem(?:\s|$)/iu.test(line) && line.toLowerCase() !== '@echo off')
 
+const SIGNER_LOCK_VOLUME = 'zoltar-bot-signer-locks'
+
+/**
+ * Asserts the complete Windows launcher shared by every plain Compose project: it runs from its own directory, creates the
+ * external resources Compose does not create, rebuilds before starting, and keeps the window open with the first failure's exit code.
+ */
+export async function expectComposeLauncher(launcherPath: string, options: { readonly compose?: string; readonly service?: string; readonly signerLockVolume?: boolean } = {}) {
+	const compose = options.compose ?? 'docker compose'
+	const service = options.service === undefined ? '' : ` ${options.service}`
+	expect(batchCommands(await Bun.file(launcherPath).text())).toEqual([
+		'pushd "%~dp0" || exit /b 1',
+		'docker network inspect zoltar >nul 2>&1 || docker network create zoltar || exit /b 1',
+		...(options.signerLockVolume === true ? [`docker volume create ${SIGNER_LOCK_VOLUME} >nul || goto finish`] : []),
+		`${compose} stop${service} || goto finish`,
+		`${compose} build${service} || goto finish`,
+		`${compose} up --no-build --force-recreate${service}`,
+		':finish',
+		'set "exit_code=%errorlevel%"',
+		'popd',
+		'pause',
+		'exit /b %exit_code%',
+	])
+}
+
 type BotComposeService = {
 	readonly environment?: Record<string, unknown>
 	readonly healthcheck?: { readonly test?: readonly unknown[] }
@@ -84,8 +108,7 @@ type BotComposeService = {
 	readonly volumes?: readonly unknown[]
 }
 
-function botComposeService(source: string, service: string): BotComposeService {
-	const compose: unknown = Bun.YAML.parse(source)
+function botComposeService(compose: unknown, service: string): BotComposeService {
 	const services = isPlainRecord(compose) ? compose['services'] : undefined
 	const parsed = isPlainRecord(services) ? services[service] : undefined
 	if (!isPlainRecord(parsed)) throw new Error(`Missing Compose service: ${service}`)
@@ -106,8 +129,8 @@ function botComposeService(source: string, service: string): BotComposeService {
 
 /**
  * Asserts the packaging contract shared by every bot image: a shared-package builder stage, a production install filtered to
- * the bot package, the shared UI assets and deployment manifests, a loopback-only passwordless dashboard, and the bot's own
- * scripts and entrypoint. Returns the parsed sources so a bot test can assert what is specific to that bot.
+ * the bot package, the shared UI assets and deployment manifests, a loopback-only passwordless dashboard, the host-wide
+ * signer-lock volume, and the bot's own scripts and entrypoint. Returns the parsed sources so a bot test can assert what is specific to that bot.
  */
 export async function assertBotDockerPackaging(parameters: { readonly botDirectory: string; readonly composeService: string; readonly copiedScripts: readonly string[]; readonly entrypointSource: string; readonly packageName: string; readonly port: number; readonly runtimeChecks: readonly string[] }) {
 	const bot = parameters.botDirectory.split(/[\\/]/u).findLast(segment => segment !== '')
@@ -146,7 +169,12 @@ export async function assertBotDockerPackaging(parameters: { readonly botDirecto
 	}
 	for (const script of parameters.runtimeChecks) expect(runtimeRuns).toContain(`bun ./scripts/${script}`)
 
-	const service = botComposeService(await Bun.file(join(parameters.botDirectory, 'compose.yaml')).text(), parameters.composeService)
+	const compose: unknown = Bun.YAML.parse(await Bun.file(join(parameters.botDirectory, 'compose.yaml')).text())
+	const service = botComposeService(compose, parameters.composeService)
+	// One external volume serializes signer use across every bot container on the host.
+	expect(service.environment?.['ZOLTAR_BOT_SIGNER_LOCK_ROOT']).toBe('.state/process-locks')
+	expect(service.volumes).toContain(`signer-locks:/app/bots/${bot}/.state/process-locks`)
+	expect(compose).toMatchObject({ volumes: { 'signer-locks': { name: SIGNER_LOCK_VOLUME, external: true } } })
 	expect(service.environment?.['ZOLTAR_BOT_DASHBOARD_LOOPBACK_PUBLISHED']).toBe('true')
 	expect(service.environment).not.toHaveProperty('ZOLTAR_BOT_DASHBOARD_PASSWORD')
 	expect(service.ports).toEqual([`127.0.0.1:${port}:${port}`])

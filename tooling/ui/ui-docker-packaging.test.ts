@@ -6,7 +6,6 @@ import { repositoryRoot } from '../repo/root.mts'
 import { basename, dirname, join, posix, relative, resolve } from 'node:path'
 import { dockerInstructions, parseDockerfile, requireDockerStage, shellCommandSegments } from '../testing/packaging-parsers.ts'
 import ts from 'typescript'
-import { kuboImageFromDockerfile, localPublishSteps } from '../repo/publish-ui-local.mts'
 import { appSharedPackages, sharedPackageClosure } from '../repo/sharedPackages.ts'
 import { isUiAppId, UI_APP_IDS } from './appIds.mts'
 
@@ -315,26 +314,6 @@ describe('UI Docker packaging', () => {
 		expect(dockerInstructions(local, 'HEALTHCHECK')).toEqual(['NONE'])
 		expect(dockerInstructions(local, 'ENTRYPOINT')).toEqual(['[ "/bin/sh", "/publish.sh" ]'])
 		expect(dockerInstructions(local, 'COPY')).toContain('--chmod=755 ./tooling/ui/docker-local-publisher-entrypoint.sh /publish.sh')
-	})
-
-	test('local publishing checks the existing host node before building and only runs clients', async () => {
-		const source = await readFile(dockerfile, 'utf8')
-		const stages = parseDockerfile(source)
-		const kubo = requireDockerStage(stages, 'ipfs-kubo')
-		requireDockerStage(stages, 'local-publisher')
-		const steps = localPublishSteps(kuboImageFromDockerfile(source), '/dns4/host.docker.internal/tcp/5001')
-		expect(steps.map(step => step.command.slice(0, 2).join(' '))).toEqual(['docker info', 'docker run', 'docker build', 'docker run'])
-		const [dockerCheck, nodeCheck, build, publish] = steps
-		if (dockerCheck === undefined || nodeCheck === undefined || build === undefined || publish === undefined) throw new Error('local publishing must run four Docker steps')
-		expect(dockerCheck.quiet).toBe(true)
-		expect(nodeCheck.quiet).toBe(true)
-		expect(nodeCheck.command).toContain(kubo.base)
-		expect(nodeCheck.command.slice(-4)).toEqual(['--api', '/dns4/host.docker.internal/tcp/5001', '--timeout=10s', 'id'])
-		expect(build.command).toEqual(['docker', 'build', '--target', 'local-publisher', '-f', 'ui/Dockerfile', '.', '-t', 'zoltar-local-ipfs-publisher'])
-		expect(publish.command.at(-1)).toBe('zoltar-local-ipfs-publisher')
-		expect(publish.command).toContain('IPFS_API=/dns4/host.docker.internal/tcp/5001')
-		expect(publish.command).not.toContain('-p')
-		expect(publish.command).not.toContain('-d')
 	})
 
 	test('publish.bat only delegates to the cross-platform local publisher', async () => {

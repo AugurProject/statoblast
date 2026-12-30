@@ -6,7 +6,6 @@ import { parseSettings, serializedSettings } from '../src/config/settings.ts'
 import { assertBotDockerPackaging, batchCommands } from '../../../tooling/testing/packaging-parsers.ts'
 
 const botDirectory = join(import.meta.dir, '..')
-const composeFile = join(botDirectory, 'compose.yaml')
 const entrypoint = join(botDirectory, 'scripts', 'docker-entrypoint.sh')
 const example = join(botDirectory, 'config', 'operator.example.json')
 const windowsLauncher = join(botDirectory, 'start.bat')
@@ -151,11 +150,8 @@ describe('chaos Docker packaging', () => {
 		expect(entrypointSource).toContain('[ "$1" = \'bun\' ] && [ "$2" = \'run\' ] && [ "$3" = \'run\' ]')
 		expect(entrypointSource).toContain('bun "$script_directory/../src/cli/doctor.ts" --if-live-capable')
 		expect(entrypointSource.indexOf('--if-live-capable')).toBeLessThan(entrypointSource.indexOf('exec "$@"'))
-		expect(service.environment?.['ZOLTAR_BOT_SIGNER_LOCK_ROOT']).toBe('.state/process-locks')
-		expect(service.volumes).toEqual(expect.arrayContaining(['chaos-state:/app/bots/chaos/.state', 'signer-locks:/app/bots/chaos/.state/process-locks']))
+		expect(service.volumes).toEqual(expect.arrayContaining(['chaos-state:/app/bots/chaos/.state']))
 		expect(service.healthcheck?.test?.map(String).join(' ') ?? '').not.toContain('/readyz')
-		const compose: unknown = Bun.YAML.parse(await readFile(composeFile, 'utf8'))
-		expect(compose).toMatchObject({ volumes: { 'signer-locks': { name: 'zoltar-bot-signer-locks', external: true } } })
 	})
 
 	test('creates a private paused dry-run operator configuration on first start', async () => {
