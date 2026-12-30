@@ -99,7 +99,7 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		await base.mockWindow.setTime(endA + 3n * DAY)
 		expect(await read(childA.game, 'getFinalQuestionResolution')).toBe(NONE)
 		expect(await read(childA.game, 'requiredSupportAttoRep')).toBe(costA)
-		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow()
+		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow('Forked')
 		await e2e.choose(owner, A, YES)
 		const AA = await e2e.startAndActivateBranch(A, YES)
 		const anchorAA = await resumedAt(AA)
@@ -164,8 +164,8 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 			await base.mockWindow.setTime(endAB + 1n)
 		} else {
 			expect(finalAB).toBe(BigInt(YES))
-			await expect(r5.simulateContract({ abi: poolArtifact.abi, address: childAB.pool, functionName: 'depositWalletRepToEscalationGame', args: [NO, 25n * K] })).rejects.toThrow()
 		}
+		await expect(r5.simulateContract({ abi: poolArtifact.abi, address: childAB.pool, functionName: 'depositWalletRepToEscalationGame', args: [NO, 25n * K] })).rejects.toThrow('Invalid deposit preview')
 		expect(await read(childAB.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
 		await accrue(r6, childAB.pool)
 		const leavesYes = await e2e.lineageLeaves(lineage, YES)

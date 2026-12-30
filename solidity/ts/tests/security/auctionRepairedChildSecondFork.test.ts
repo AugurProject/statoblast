@@ -155,7 +155,7 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		await chooseAs(b4, YES)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [C, BigInt(NO)], gas: BRANCH_GAS }))
 		await chooseAs(b3, NO)
-		await expect(chooseAs(b3, YES)).rejects.toThrow()
+		await expect(chooseAs(b3, YES)).rejects.toThrow('Fork choice already recorded')
 		const G1 = getChildUniverseId(C, YES)
 		const G2 = getChildUniverseId(C, NO)
 		const branch = async (universe: bigint) => {
@@ -248,7 +248,7 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		expect((await position(tieB.id)).claimed).toBe(true)
 		const idle = await collateralOf(context.capital, b5.account.address)
 		expect(idle.slice(0, 2)).toEqual([3n * repPerLot, 3n * unit])
-		await expect(b5.simulateContract({ ...capitalC, functionName: 'withdrawPrincipal', args: [1n, b5.account.address] })).rejects.toThrow()
+		await expect(b5.simulateContract({ ...capitalC, functionName: 'withdrawPrincipal', args: [1n, b5.account.address] })).rejects.toThrow('Capital universe inactive')
 		expect(await e2e.rep(C, context.capital)).toBe(0n)
 	})
 

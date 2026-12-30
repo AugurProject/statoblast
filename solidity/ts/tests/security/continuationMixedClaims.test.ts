@@ -92,14 +92,14 @@ describe('continuation games mix inherited and local claims across generations',
 		expect(await owner.readContract({ ...gA, functionName: 'getFinalQuestionResolution' })).toBe(NONE)
 		await base.mockWindow.setTime(end + 1n)
 		expect(await owner.readContract({ ...gA, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(YES))
-		await expect(r5.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [NO, 150n * K] })).rejects.toThrow()
+		await expect(r5.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [NO, 150n * K] })).rejects.toThrow('Invalid deposit preview')
 
 		const inherited = { [INVALID]: await e2e.lineageLeaves([game0], INVALID), [YES]: await e2e.lineageLeaves([game0], YES), [NO]: await e2e.lineageLeaves([game0], NO) }
 		const local = { [INVALID]: await e2e.localLeaves(childA.game, INVALID), [YES]: await e2e.localLeaves(childA.game, YES), [NO]: await e2e.localLeaves(childA.game, NO) }
 		expect(inherited[YES].length).toBe(2)
 		expect(local[YES].length).toBe(3)
 		// Nothing was ever payable in the forked origin.
-		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
+		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
 		// Losers: an inherited losing claim is rejected.
 		const losingLeaf = inherited[NO][0]
 		if (losingLeaf === undefined) throw new Error('Missing inherited No leaf')
@@ -183,7 +183,7 @@ describe('continuation games mix inherited and local claims across generations',
 		await expect(e2e.simulateInheritedClaim(owner, childA.pool, YES, originYes)).rejects.toThrow('Question not final')
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
 		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
-		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow()
+		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow('Forked')
 		expect(snapshot[YES].map(leaf => leaf.amount)).toEqual([30n * K, 40n * K, 20n * K, 40n * K])
 		expect(snapshot[NO].map(leaf => leaf.amount)).toEqual([25n * K, 25n * K, 30n * K])
 

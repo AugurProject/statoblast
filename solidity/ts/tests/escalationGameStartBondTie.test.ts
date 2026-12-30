@@ -60,6 +60,6 @@ describe('escalation game: reports after the first', () => {
 		const balances = await e2e.balances(game.address)
 		expect(balances[YES]).toBe(bond - 1n)
 		expect(balances[NO]).toBe(2n * bond + 1n)
-		await expect(deposit(second, YES, 0n)).rejects.toThrow()
+		await expect(deposit(second, YES, 0n)).rejects.toThrow('Invalid deposit preview')
 	})
 })

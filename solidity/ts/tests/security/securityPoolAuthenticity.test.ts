@@ -84,7 +84,7 @@ describe('only security pools the factory deployed are canonical', () => {
 		expect(await isOriginReady(outsider)).toBe(false)
 		// Its implementation trusts the account that deployed it as its factory, never the canonical factory, so it cannot register a question.
 		expect(getAddress(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: outsider, functionName: 'factory' }))).toBe(getAddress(fixture.owner().account.address))
-		await expect(fixture.register(base.questionId, outsider)).rejects.toThrow()
+		await expect(fixture.register(base.questionId, outsider)).rejects.toThrow('execution reverted')
 		const asOutsider = await impersonate(outsider)
 		await expect(asOutsider.writeContract({ ...factory(), functionName: 'ensurePriceFeed', args: [outsider, base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
 		await expect(asOutsider.writeContract({ ...factory(), functionName: 'deploySecurityPoolQuestionLedger', args: [base.genesisUniverse, fixture.secondQuestionId] })).rejects.toThrow('Security pool is not canonical')
@@ -94,7 +94,7 @@ describe('only security pools the factory deployed are canonical', () => {
 		const withChosenModule = await deployOutsideFactory({ ...getTestSecurityPoolModules(), capital: chosenCapital })
 		expect(await isSecurityPool(withChosenModule)).toBe(false)
 		await expect(initializeFrom(withChosenModule)).rejects.toThrow('Only security pool factory')
-		await expect(fixture.register(base.questionId, withChosenModule)).rejects.toThrow()
+		await expect(fixture.register(base.questionId, withChosenModule)).rejects.toThrow('execution reverted')
 
 		expect(await securityPoolCount()).toBe(securityPoolsBefore)
 		expect(await poolCount()).toBe(poolsBefore)
@@ -113,7 +113,7 @@ describe('only security pools the factory deployed are canonical', () => {
 		await expect(deploy('0x')).rejects.toThrow('Security pool configuration length invalid')
 		// A word outside its type fails decoding in `initialize`, so no getter ever truncates it.
 		const dirtyUniverse: Hex = `0x${configuration().slice(2, 2 + 64 * 2)}${'ff'.repeat(32)}${configuration().slice(2 + 64 * 3)}`
-		await expect(deploy(dirtyUniverse)).rejects.toThrow()
+		await expect(deploy(dirtyUniverse)).rejects.toThrow('Universe REP token missing')
 		expect(await securityPoolCount()).toBe(before)
 		// The shared implementation binds nothing, so it can never be initialized or used.
 		const implementation = await owner.readContract({ ...factory(), functionName: 'securityPoolImplementation' })

@@ -161,8 +161,8 @@ describe('carried claims three generations deep', () => {
 		}
 		// Nothing is payable in any interrupted ancestor.
 		for (const pool of [source, childA.pool, childAA.pool]) {
-			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
-			await expect(simulate(pool, YES, [origin])).rejects.toThrow()
+			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
+			await expect(simulate(pool, YES, [origin])).rejects.toThrow('Question not final')
 		}
 
 		// ---- settle AAA: nine carried claims, one local claim, exact conservation ----

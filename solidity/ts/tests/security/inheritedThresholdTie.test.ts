@@ -113,8 +113,12 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		expect(await e2e.gameBalance(childB.game)).toBe(live)
 		expect(await owner.readContract({ ...e2e.game(childB.game), functionName: 'canTriggerOwnFork' })).toBe(true)
 		// Neither the origin nor the forked child pays anything.
-		for (const pool of [source, childA.pool]) await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow()
-		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow()
+		for (const [pool, reason] of [
+			[source, 'Question not final'],
+			[childA.pool, 'Pool inactive'],
+		] as const)
+			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow(reason)
+		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
 
 		await e2e.choose(owner, A, YES)
 		const grandchildren = []

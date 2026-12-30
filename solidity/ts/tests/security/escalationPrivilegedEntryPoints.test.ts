@@ -158,11 +158,11 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 		// Removed checkpoint mutations reject both real and invented claim coordinates.
 		const checkpoint = (game: Address, amount: bigint, cumulative: bigint, leafIndex: bigint) => writeContractAndWait(r6, () => r6.writeContract({ abi: claimDelegateArtifact.abi, address: game, functionName: 'processClaimCheckpoint', args: [YES, amount, cumulative, leafIndex, 8n, zeroHash, []], gas: BRANCH_GAS }))
 		const beforeCheckpoint = await state(child.game)
-		for (const leaf of leaves) await expect(checkpoint(child.game, leaf.amount, leaf.cumulative, leaf.localIndex)).rejects.toThrow()
+		for (const leaf of leaves) await expect(checkpoint(child.game, leaf.amount, leaf.cumulative, leaf.localIndex)).rejects.toThrow('execution reverted')
 		// An invented claim that would start the first deposit's reward coordinates at zero with ten times its size.
-		await expect(checkpoint(child.game, firstLeaf.amount * 10n, firstLeaf.amount * 10n, firstLeaf.localIndex)).rejects.toThrow()
-		await expect(checkpoint(child.game, 1n, 1_000_000n * K, 5n)).rejects.toThrow()
-		await expect(checkpoint(game0, firstLeaf.amount, firstLeaf.cumulative, firstLeaf.localIndex)).rejects.toThrow()
+		await expect(checkpoint(child.game, firstLeaf.amount * 10n, firstLeaf.amount * 10n, firstLeaf.localIndex)).rejects.toThrow('execution reverted')
+		await expect(checkpoint(child.game, 1n, 1_000_000n * K, 5n)).rejects.toThrow('execution reverted')
+		await expect(checkpoint(game0, firstLeaf.amount, firstLeaf.cumulative, firstLeaf.localIndex)).rejects.toThrow('execution reverted')
 		expect(await state(child.game)).toEqual(beforeCheckpoint)
 
 		// ---- the game then settles exactly as if nothing had been tried ----
