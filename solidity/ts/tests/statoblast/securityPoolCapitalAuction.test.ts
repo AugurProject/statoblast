@@ -831,7 +831,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		// A repeated claim changes nothing.
 		await materialize(3n)
 		expect(await unclaimed(caller.account.address)).toBe(0n)
-		await expect(caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[99n]] })).rejects.toThrow('Auction bid missing')
+		await expect(caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[99n]] })).rejects.toThrow('Auction bid does not exist')
 	})
 
 	test('one bidder may place many bids, claimed in any batches at a cost that does not grow with them', async () => {

@@ -217,18 +217,11 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	}
 
 	function bidPosition(uint256 bidId) public view returns (BidPosition memory position) {
-		Bid storage bid = bids[bidId];
-		if (!finalized) {
-			// Before closing, a bid can settle only when it is permanently excluded.
-			require(bid.settled, 'Auction has not been finalized');
-			return BidPosition(bid.bidder, 0, bid.claimed);
-		}
 		Fill memory fill = previewBid(bidId);
-		return BidPosition(fill.bidder, fill.filledLots, bid.claimed);
+		return BidPosition(fill.bidder, fill.filledLots, bids[bidId].claimed);
 	}
 
 	/// @notice The underwriter ledger claims each bid once; a repeated claim only reports it.
-	/// Before closing only a refunded bid, which better bids exclude, can be claimed.
 	/// A winning bid's lots leave the unclaimed count of every subtree on its path.
 	/// @return position The bid as it was before this call, so `claimed` reports a repeat.
 	function claimBid(uint256 bidId) external onlyCapital returns (BidPosition memory position) {

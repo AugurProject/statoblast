@@ -277,7 +277,7 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 			}
 			const earlyRefundRawCollateral = !finalized && !bid.refundSettled ? decodeUint(await read(auctionAddress, 'earlyRefundRawCollateral', [id]), 'Early collateral refund') : 0n
 			if (earlyRefundRawCollateral !== 0n && earlyRefundRawCollateral !== bid.lots * terms.lotRawCollateral) throw new Error('Invalid early auction refund accounting.')
-			return { ...bid, claimable: finalized || bid.refundSettled, earlyRefundRawCollateral, fill }
+			return { ...bid, claimable: finalized, earlyRefundRawCollateral, fill }
 		}
 	}
 }
@@ -309,7 +309,7 @@ function bidClaimBlock(forkTime: bigint, mergeReason: string | undefined, commit
 /** Settle healthy lots first so a newly split distressed win cannot block their merge. */
 export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionReadClient, snapshot: SecurityPoolAuctionSnapshot) {
 	const auction = snapshot.auction
-	if (auction === undefined || auction.unclaimedBidCount === 0n) return []
+	if (auction === undefined || !auction.finalized || auction.unclaimedBidCount === 0n) return []
 	const unclaimed: bigint[] = []
 	const distressed: bigint[] = []
 	function include(id: bigint, started: bigint) {
@@ -328,15 +328,9 @@ export async function loadSecurityPoolAuctionClaimableBidIds(client: AuctionRead
 		const size = Number(auction.totalBidCount - start < 64n ? auction.totalBidCount - start : 64n)
 		ids.push(...(await Promise.all(Array.from({ length: size }, async (_, offset) => decodeUint(await read(auction.address, 'bidderBidId', [snapshot.bidder, start + BigInt(offset)]), 'Bid ID')))))
 	}
-	const claimable: bigint[] = []
-	if (auction.finalized) claimable.push(...ids)
-	else
-		for (let start = 0; start < ids.length; start += 64)
-			claimable.push(...(await Promise.all(ids.slice(start, start + 64).map(async id => (decodeBool(decodeFields(await read(auction.address, 'bids', [id]), ['bidder', 'settled', 'claimed', 'lots', 'minimumAttoRepPerLot'], 'Invalid auction response.')[1], 'Invalid auction state.') ? [id] : [])))).flat())
-	if (claimable.length === 0) return []
 	const lens = decodeAddress(await read(snapshot.underwriterLedger, 'lens'), 'Capital lens')
-	for (let start = 0; start < claimable.length; start += 64) {
-		const chunk = claimable.slice(start, start + 64)
+	for (let start = 0; start < ids.length; start += 64) {
+		const chunk = ids.slice(start, start + 64)
 		const positions = decodeRepairAuctionPositions(await read(lens, 'repairAuctionPositions', [snapshot.underwriterLedger, chunk]), chunk.length)
 		const eligible = await Promise.all(
 			positions.map(async (position, index) => {

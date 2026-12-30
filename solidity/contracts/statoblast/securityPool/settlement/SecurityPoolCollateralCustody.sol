@@ -32,10 +32,10 @@ contract SecurityPoolCollateralCustody {
 	uint256 private constant SECURITY_POOL_BINDING_INDEX = 0;
 	uint256 private constant COLLATERAL_TOKEN_BINDING_INDEX = 1;
 
-	// The root holds its purchase lock from admission through share delivery.
-	// operationLock excludes overlapping payments. custodyLock protects each
-	// collateral state mutation and debt reservation until its result can be handed to capital.
-	bool public operationEntered;
+	// operationLock excludes overlapping payments, from pricing a purchase through share
+	// delivery. custodyLock protects each collateral state mutation and debt reservation
+	// until its result can be handed to capital.
+	bool private operationEntered;
 	/// @notice Tracks the collateral backing shares, accrued fees and redemption claims across universes.
 	SecurityPoolClaimLedger public claimLedger;
 	bool private custodyEntered;
@@ -150,7 +150,7 @@ contract SecurityPoolCollateralCustody {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		_checkpointCapital(universeId, capital);
 		fee = _collectPurchase(trader, universeId, source.questionId, capital, cash, maximumFee);
-		_reserveCapacity(universeId, capital, cash, recipient);
+		_reserveCapacity(capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
 		if (fee != 0) capital.fundVestedFees(fee);
 		// Every collateral state, local snapshot and fee allocation is complete before recipient callbacks.
@@ -182,10 +182,10 @@ contract SecurityPoolCollateralCustody {
 		return policy.purchaseQuote(securityPool(), claimLedger, _collateralStateId(universeId), questionId, cash);
 	}
 
-	function _reserveCapacity(uint256 universeId, SecurityPoolUnderwriterLedger capital, uint256 cash, address recipient) private {
-		require(cash <= availableMintCapacity(universeId), 'Purchase exceeds healthy capacity');
+	function _reserveCapacity(SecurityPoolUnderwriterLedger capital, uint256 cash, address recipient) private {
 		require(recipient != address(0) && recipient != address(this), 'Invalid share recipient');
-		// Reserve capacity before minting because applySettlement cannot increase demand.
+		// The underwriter ledger rejects a purchase above its healthy commitment. Reserve
+		// capacity before minting because applySettlement cannot increase demand.
 		capital.setDemandForPurchase(capital.demandRawCollateral() + cash);
 	}
 
@@ -224,7 +224,6 @@ contract SecurityPoolCollateralCustody {
 	/// @notice Pay `recipient` for `shares` the calling question ledger has already burned.
 	function redeemQuestionSettlement(address recipient, uint256 shares) external operationLock returns (uint256 paidCash, QuestionSnapshot memory remaining) {
 		uint256 universeId = _registeredLedger();
-		require(!securityPool().purchaseActive(), 'Settlement operation active');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		// Reuse the pre-burn checkpoint only while it covers this redemption.
 		// Sealed collateral states pay frozen reserves without accruing any more fees.
@@ -247,7 +246,7 @@ contract SecurityPoolCollateralCustody {
 	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
 		uint48 timestamp = _clock().securityPoolTime(source.universeId);
-		(rawCash, ) = claimLedger.previewRedemptionWithFeeCutoff(collateralStateId, source.questionId, shares, timestamp, timestamp);
+		(rawCash, ) = claimLedger.previewRedemption(collateralStateId, source.questionId, shares, timestamp);
 	}
 
 	// Question checkpoints and reporting
@@ -462,13 +461,8 @@ contract SecurityPoolCollateralCustody {
 		require(child.collateralFromParent <= source.availableForkCash, 'Fork settlement cash insufficient');
 		source.availableForkCash -= child.collateralFromParent;
 		Collateral.pull(collateralToken(), msg.sender, address(this), child.collateralFromAuction);
-		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction);
+		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction, child.nativeFeeStart);
 		destination.collateralStateId = collateralStateId;
-
-		// A source forked at or before its own activation seals one second after its native fork.
-		// A child forked in that same second must not move the inherited fee clock backwards.
-		uint48 inherited = claimLedger.feeTimestamp(collateralStateId);
-		claimLedger.setFeeClock(collateralStateId, child.nativeFeeStart > inherited ? child.nativeFeeStart : inherited);
 
 		if (child.finalAfter == 0) return collateralStateId;
 		(, uint64 frozenStateId) = claimLedger.scaledQuestion(collateralStateId, child.fixedQuestionId);

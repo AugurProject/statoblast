@@ -6,9 +6,8 @@ import {
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
 	test_statoblast_ScriptedCallTarget_ScriptedCallTarget as scriptArtifact,
-	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as settlementArtifact,
 } from '../../types/contractArtifact'
-import { boundCloneInitCode, deployClaimLedger, deployForkCoordinator, deploySettlement, priceFeedCloneBindings } from '../../testSupport/boundClones'
+import { boundCloneInitCode, deployForkCoordinator, priceFeedCloneBindings } from '../../testSupport/boundClones'
 import { deployContract } from '../../testSupport/deployContract'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
@@ -56,30 +55,6 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 		script = await deployContract(client, `0x${scriptArtifact.evm.bytecode.object}`)
 		await ethereum.setBalance(script, 10n ** 20n)
 		await setBaselineSnapshot()
-	})
-
-	test('settlement custody refuses a redemption while the security pool is executing a purchase', async () => {
-		const token = await deployToken()
-		const custody = await deploySettlement(client, script, token)
-		const claimLedger = await deployClaimLedger(client, custody, 1n, 1)
-		const cash = 100n
-		const recipient = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1]).account.address
-		const redeemed = () => client.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [recipient] })
-		const question = client.account.address
-		await respondWithScript('underwriterLedger(uint256)', 'forkController()')
-		await respond('securityPoolTime(uint256)', uint(0n))
-		await mintTokens(token, custody, cash)
-		await execute(custody, encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'initialize', args: [claimLedger, universe, 0n] }))
-		await execute(custody, encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'registerQuestion', args: [question, universe, 1n] }))
-		await execute(custody, encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'mint', args: [question, cash, 0n] }))
-		const redeem = () => writeContractAndWait(client, () => client.writeContract({ abi: settlementArtifact.abi, address: custody, functionName: 'redeemQuestionSettlement', args: [recipient, cash] }))
-
-		await respond('purchaseActive()', uint(1n))
-		await expect(redeem()).rejects.toThrow('Settlement operation active')
-		expect(await redeemed()).toBe(0n)
-		await respond('purchaseActive()', uint(0n))
-		await redeem()
-		expect(await redeemed()).toBe(cash)
 	})
 
 	test('the fork coordinator refuses a second operation while the underwriter ledger freezes', async () => {

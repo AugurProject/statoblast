@@ -638,7 +638,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		})
 	})
 
-	test('early refunds identify all excluded bids, which can be claimed before closing', async () => {
+	test('early refunds identify all excluded bids, which can be claimed only after closing', async () => {
 		await resetClock()
 		const engine = await createEngine({ minimumLot: 3n, shortfall: 39n, inventory: 1300n, grid: 1n })
 		for (const [minimum, lots] of [
@@ -652,16 +652,17 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			expect(await submit(engine, lots, minimum, controller)).toBe(true)
 		const target = { abi: engineArtifact.abi, address: engine.address }
 		const refunds = await Promise.all(engine.bids.map(bid => client.readContract({ ...target, functionName: 'earlyRefundRawCollateral', args: [bid.id] })))
-		// Only an excluded bid that was refunded can be claimed before closing, and it claims no lots.
 		const excluded = engine.bids.find((_, index) => (refunds[index] ?? 0n) > 0n)
 		if (excluded === undefined) throw new Error('Expected an excluded bid')
 		await settleEarly(engine, excluded)
 		const claim = (id: bigint) => ({ account: controller, abi: harnessArtifact.abi, address: harness, functionName: 'claimBid', args: [engine.address, id] }) as const
-		const { result: earlyClaim } = await client.simulateContract(claim(excluded.id))
-		expect(earlyClaim).toEqual({ bidder: controller, filledLots: 0n, claimed: false })
-		await send(harness, encodeFunctionData(claim(excluded.id)))
+		await expect(client.simulateContract(claim(excluded.id))).rejects.toThrow('Auction has not been finalized')
 		clock = CLOSE
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address] }))
+		// An excluded bid claims no lots.
+		const { result: excludedClaim } = await client.simulateContract(claim(excluded.id))
+		expect(excludedClaim).toEqual({ bidder: controller, filledLots: 0n, claimed: false })
+		await send(harness, encodeFunctionData(claim(excluded.id)))
 		const winners: bigint[] = []
 		for (const [index, bid] of engine.bids.entries()) {
 			const { filledLots } = await client.readContract({ ...target, functionName: 'previewBid', args: [bid.id] })

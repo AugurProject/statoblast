@@ -83,7 +83,8 @@ describe('Statoblast: bounded fork initialization', () => {
 		const prepare = { abi: coordinatorArtifact.abi, address: coordinator, functionName: 'prepareBranch', args: [base.genesisUniverse, outcomeIndex], gas: 3_300_000n } as const
 		const readCapital = () => owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [childUniverse] })
 		const originToken = getRepTokenAddress(base.genesisUniverse)
-		expect(await owner().readContract({ abi: tokenArtifact.abi, address: originToken, functionName: 'allowance', args: [fixture.underwriterLedger, getZoltarAddress()] })).toBe((1n << 256n) - 1n)
+		// The fork coordinator moves backing REP, so the ledger that holds it approves nobody.
+		expect(await owner().readContract({ abi: tokenArtifact.abi, address: originToken, functionName: 'allowance', args: [fixture.underwriterLedger, getZoltarAddress()] })).toBe(0n)
 		const infrastructure = getInfraContractAddresses()
 		const ledgerImplementation = infrastructure.securityPoolUnderwriterLedgerImplementation
 		const implementation = { abi: capitalArtifact.abi, address: ledgerImplementation } as const

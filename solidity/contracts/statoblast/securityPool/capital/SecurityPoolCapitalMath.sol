@@ -45,14 +45,6 @@ library SecurityPoolCapitalMath {
 		return Math.mulDiv(base, healthBps, SecurityPoolUtils.BPS_DENOMINATOR, Math.Rounding.Ceil);
 	}
 
-	/// @dev An atomic repair can use a sub-minimum cut. Leave a live position
-	/// unless the source has no REP and its entire commitment can be removed.
-	function takeoverCut(uint256 commitment, uint256 rep, uint256 supported, uint256 minimum, uint256 spare) internal pure returns (uint256) {
-		uint256 cut = Math.min(commitment - supported, spare);
-		if (rep == 0 && cut == commitment) return cut;
-		return Math.min(cut, Math.saturatingSub(commitment, minimum));
-	}
-
 	/// @dev An extreme price may make requiredRepOf overflow. Check whether twice
 	/// the pledge could cover the position first. Pledges are bounded by REP supply.
 	function repairShortfall(uint256 rep, uint256 commitment, uint256 price, uint256 multiplier) internal pure returns (uint256) {
@@ -87,11 +79,11 @@ library SecurityPoolCapitalMath {
 	/// commitment. A partial takeover pays only its pro-rata share of `fullPayout`, which
 	/// covers the receiver's reward and the reporter's fee. Closing the position also releases
 	/// the source owner's remaining REP, so the debit can exceed the payout.
+	/// The caller requires `outstanding` above what all of the principal backs, so some deficit is always left.
 	function quoteTakeover(uint256 principalAttoRep, uint256 outstanding, uint256 requested, uint256 fullPayout, TakeoverTerms memory terms) internal pure returns (uint256 commitment, uint256 payout, uint256 debit, uint256 fullCommitment) {
 		uint256 supported = repBackedAmount(principalAttoRep - fullPayout, terms.multiplierBps, terms.conservativePrice);
-		fullCommitment = outstanding - Math.min(outstanding, supported);
+		fullCommitment = outstanding - supported;
 		if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;
-		require(fullCommitment != 0, 'Position does not need takeover');
 
 		commitment = Math.min(requested, fullCommitment);
 		if (outstanding - commitment != 0 && outstanding - commitment < terms.minimumCommitment) commitment = outstanding - Math.min(outstanding, terms.minimumCommitment);

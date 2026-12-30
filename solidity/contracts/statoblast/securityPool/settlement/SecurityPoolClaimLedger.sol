@@ -223,7 +223,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		collateralStateId = ++lastCollateralStateId;
 		fundingTargets[collateralStateId] = FundingTarget(1, 1);
 		collateralStates[collateralStateId].securityPoolTimestamp = securityPoolTimestamp;
-		_setFeeMode({ collateralState: collateralStates[collateralStateId], funded: false });
 		emit CollateralStateCreated(collateralStateId, 0, 0, 0);
 	}
 
@@ -240,8 +239,9 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// @notice Create a child with independently supplied collateral and every source outcome liability.
 	/// @dev Source fee escrow and finalized claims remain source obligations and are not duplicated.
 	/// Inherit claim weights and snapshot roots from the sealed source collateral state.
-	/// The child starts with fee accrual disabled.
-	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash) external onlySettlement returns (uint64 collateralStateId) {
+	/// The child starts with fee accrual disabled and its fee clock at `nativeFeeStart`. This skips the inactive
+	/// fork window without extending any question's calendar deadline, and does not advance the pool time clock.
+	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash, uint48 nativeFeeStart) external onlySettlement returns (uint64 collateralStateId) {
 		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
 		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
@@ -259,7 +259,11 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		child.minimumFinalAfter = source.securityPoolTimestamp;
 		child.feeTimeOffset = source.feeTimeOffset;
 		child.finalizedUnitsPrefix = source.finalizedUnitsPrefix;
+		// Record the pause at the inherited fee time, before the clock moves, so the skipped window earns nothing.
 		_setFeeMode({ collateralState: child, funded: false });
+		// A source forked at or before its own activation seals one second after its native fork.
+		// A child forked in that same second must not move the inherited fee clock backwards.
+		if (nativeFeeStart > FeeTime.unwrap(_feeTimestamp(child))) child.feeTimeOffset = nativeFeeStart - child.securityPoolTimestamp;
 		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
 	}
 
@@ -279,17 +283,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	function feeTimestamp(uint64 collateralStateId) external view returns (uint48) {
 		return FeeTime.unwrap(_feeTimestamp(_collateralState(collateralStateId)));
-	}
-
-	/// @notice Skip an inactive fork window without extending any question's calendar deadline.
-	/// @dev The child is prepared before its activation date, so this clock may be in the future
-	/// while fees are disabled. Its security pool finality clock and inherited claims do not advance.
-	function setFeeClock(uint64 collateralStateId, uint48 nativeTimestamp) external onlySettlement {
-		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
-		require(!collateralState.feesEnabled, 'Pause fees before clock change');
-		require(nativeTimestamp >= FeeTime.unwrap(_feeTimestamp(collateralState)), 'Fee clock cannot go backwards');
-		collateralState.feeTimeOffset = nativeTimestamp - collateralState.securityPoolTimestamp;
-		_setFeeMode({ collateralState: collateralState, funded: false });
 	}
 
 	/// @notice Display totals round claim weight up once across the active collateral state.
@@ -521,29 +514,21 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return (result.payout, SettlementMath.wholeUnits(ClaimUnits.unwrap(result.burned)));
 	}
 
-	/// @notice Payable proceeds with an explicit fee cutoff. Both inputs use pool time.
-	function previewRedemptionWithFeeCutoff(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp, uint48 feeThrough) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
+	/// @notice Payable proceeds at a pool time, with fees charged through it as `redeem` does.
+	function previewRedemption(uint64 collateralStateId, uint256 questionId, uint256 shares, uint48 securityPoolTimestamp) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
 		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
 		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
 		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, securityPoolTimestamp);
 		SettlementMath.Backing memory backing = _backing(collateralStateId, collateralState);
 		if (frozenStateId == 0) {
 			if (collateralState.isSealed) return (0, 0);
-			PoolTime finality = _validateClock(collateralState, securityPoolTimestamp);
-			FeeWindow memory window = _feeWindow(collateralState, _feeCutoff(collateralState, finality, feeThrough));
+			FeeWindow memory window = _feeWindow(collateralState, _validateClock(collateralState, securityPoolTimestamp));
 			if (window.funded) {
 				(backing, ) = SettlementMath.backingAfterFees(backing, window.aggregateCharge);
 				_materializeFees(collateralState, state, window.nativeEnd);
 			}
 		}
 		return _quote(source, frozenStateId, state, shares, backing);
-	}
-
-	/// @dev A simulated pause can cap the fee interval but cannot rewind the collateral state
-	/// or push accrual beyond the validated redemption time.
-	function _feeCutoff(UniverseCollateralState storage collateralState, PoolTime finality, uint48 feeThrough) private view returns (PoolTime) {
-		uint256 end = Math.min(PoolTime.unwrap(finality), feeThrough);
-		return PoolTime.wrap(uint48(Math.max(collateralState.securityPoolTimestamp, end)));
 	}
 
 	function _validateClock(UniverseCollateralState storage collateralState, uint48 timestamp) private view returns (PoolTime) {

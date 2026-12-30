@@ -83,7 +83,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
-		if (universeId() == 0) repToken().safeApprove(address(zoltar()), type(uint256).max);
 	}
 
 	function ownerAccount(address owner) external view returns (Owner memory) {
