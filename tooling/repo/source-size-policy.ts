@@ -29,12 +29,4 @@ export const testSourceLineLimit = 1500
  * Temporary debt register for test sources, with the same rules as the production register above:
  * ceilings match current line counts, ratchet down after every shrink, and disappear at 1500 lines or less.
  */
-export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>([
-	...allowances('Split by behavior area into sibling test files that share a fixture module.', [
-		['bots/chaos/tests/execution/transaction-executor.test.ts', 1847],
-		['bots/chaos/tests/monitoring/discovery.test.ts', 1557],
-		['bots/chaos/tests/runtime/dashboard-controller.test.ts', 1655],
-		['bots/liquidator/tests/dashboard/dashboard-refresh.test.ts', 2022],
-		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1542],
-	]),
-])
+export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>()

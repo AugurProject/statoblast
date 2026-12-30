@@ -150,7 +150,7 @@ test('failed persistence cannot discard an ambiguous signed transaction', async 
 		const blocker = join(dirname(originalPath), 'blocked')
 		await writeFile(blocker, 'not a directory')
 		f.settings.runtime.stateFile = join(blocker, 'state.json')
-		await expect(recoverPendingTransactions(f.settings, f.wallet, f.state)).rejects.toThrow()
+		await expect(recoverPendingTransactions(f.settings, f.wallet, f.state)).rejects.toThrow('blocked')
 		expect(f.state.pendingTransactions).toHaveLength(1)
 		expect((await loadDurableState(originalPath, 1)).pendingTransactions[0]?.hash).toBe(f.intent.hash)
 		expect(f.requests).not.toContain('eth_sendRawTransaction')

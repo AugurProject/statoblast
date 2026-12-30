@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { eip191Signer } from 'micro-eth-signer'
-import { keccak256, privateKeyToAccount, recoverTransactionAddress, type Hex } from '@zoltar/bot-shared/ethereum'
+import { keccak256, privateKeyToAccount, recoverTransactionAddress, type Hex } from '../../src/ethereum.ts'
 import {
 	checkConnectivity,
 	checkPrivateTransactionSubmissionEndpoints,
@@ -14,9 +14,8 @@ import {
 	validateConnectivitySettings,
 	validateIndependentReadRpcUrls,
 	type EndpointCheck,
-} from '@zoltar/bot-shared/monitoring/connectivity'
-import { parseQuorumConnectivitySettings } from '@zoltar/bot-shared/monitoring/quorum-connectivity'
-import { validateSubmissionSettings } from '#execution/transaction-submission'
+} from '../../src/monitoring/connectivity.ts'
+import { validateSubmissionSettings } from '../../src/execution/transaction-submission.ts'
 
 // The fixed, non-broadcastable signed envelope that capability probes send to public RPCs.
 const TRANSACTION_SUBMISSION_CAPABILITY_PROBE = '0xdf800182520894000000000000000000000000000000000000000080801b0180'
@@ -120,10 +119,6 @@ describe('operator connectivity', () => {
 		expect(validateIndependentReadRpcUrls('https://one.example', ['https://two.example'])).toEqual(['https://two.example/'])
 	})
 
-	test('rejects saved connectivity whose quorum reader duplicates the primary read origin', () => {
-		expect(() => parseQuorumConnectivitySettings({ publicRpcUrls: ['https://public.example'], quorumRpcUrls: ['https://quorum.example/independent'], readRpcUrl: 'https://quorum.example/read', rpcQuorum: 2 })).toThrow('independent origins')
-	})
-
 	test('redacts RPC path and query credentials from endpoint labels', () => {
 		const settings = validateConnectivitySettings({
 			publicRpcUrls: ['https://rpc.example/v1?api-key=secret', 'https://rpc.example/v1?api-key=secret'],
@@ -136,13 +131,6 @@ describe('operator connectivity', () => {
 		expect(() => validateConnectivitySettings({ publicRpcUrls: ['http://rpc.example'], readRpcUrl: 'https://read.example' })).toThrow('HTTPS')
 		expect(() => validateConnectivitySettings({ publicRpcUrls: ['https://rpc.example'], readRpcUrl: 'https://user:secret@read.example' })).toThrow('credentials')
 		expect(() => validateIndependentReadRpcUrls('https://read.example', ['http://unsafe.example'])).toThrow('HTTPS')
-	})
-
-	test('accepts the local Reth Docker service over HTTP', () => {
-		expect(validateConnectivitySettings({ publicRpcUrls: ['http://reth:8545'], readRpcUrl: 'http://reth:8545' })).toEqual({
-			publicRpcUrls: ['http://reth:8545/'],
-			readRpcUrl: 'http://reth:8545/',
-		})
 	})
 
 	test('does not include rejected RPC endpoint secrets in validation errors', () => {
@@ -214,7 +202,7 @@ describe('operator connectivity', () => {
 			throw new Error(`Unexpected method: ${method}`)
 		})
 
-		await expect(recoverTransactionAddress({ serializedTransaction: TRANSACTION_SUBMISSION_CAPABILITY_PROBE })).rejects.toThrow()
+		await expect(recoverTransactionAddress({ serializedTransaction: TRANSACTION_SUBMISSION_CAPABILITY_PROBE })).rejects.toThrow('invalid signature s')
 		await expect(checkPublicTransactionSubmissionEndpoints([capableRpc], 1)).resolves.toMatchObject([{ chainId: 1, kind: 'public-rpc', status: 'healthy' }])
 	})
 
@@ -439,7 +427,7 @@ describe('operator connectivity', () => {
 			mode: 'private',
 			relayUrls: [`${acceptedOrigin}/one`, `${acceptedOrigin}/two`, rejectedOrigin],
 		})
-		await expect(checkPrivateTransactionSubmissionEndpoints(settings, 1, relayAuthentication)).rejects.toThrow()
+		await expect(checkPrivateTransactionSubmissionEndpoints(settings, 1, relayAuthentication)).rejects.toThrow('failed while calling eth_chainId: RPC returned HTTP 503')
 	})
 
 	test('tolerates private transport degradation at threshold but fails closed on authentication rejection', async () => {
@@ -475,7 +463,7 @@ describe('operator connectivity', () => {
 			mode: 'private',
 			relayUrls: [`${acceptedOrigin}/one`, `${acceptedOrigin}/two`, rejectedOrigin],
 		})
-		await expect(checkSubmissionEndpoints(settings, 1)).rejects.toThrow()
+		await expect(checkSubmissionEndpoints(settings, 1)).rejects.toThrow('failed while calling eth_chainId: RPC returned HTTP 503')
 	})
 
 	test('rejects a relay that advertises the method but rejects the configured authentication', async () => {

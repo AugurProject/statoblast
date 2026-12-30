@@ -98,7 +98,7 @@ function evaluation(operation: OperationPlan): EvaluatedOperation {
 describe('Drain & Retire state', () => {
 	test('requires profile- and recipient-bound confirmation', () => {
 		const retirement = initialRetirementState()
-		expect(() => requestRetirement(retirement, 'profile:test', address(99), DEFAULT_RETIREMENT_POLICIES, 'DRAIN', address(1))).toThrow()
+		expect(() => requestRetirement(retirement, 'profile:test', address(99), DEFAULT_RETIREMENT_POLICIES, 'DRAIN', address(1))).toThrow('Retirement recipient must be the durable signer')
 		expect(retirement.status).toBe('inactive')
 	})
 
@@ -123,7 +123,7 @@ describe('Drain & Retire state', () => {
 		expect(retirement.status).toBe('inactive')
 		retirement.status = 'draining'
 		retirement.finalSweepStartedAt = now
-		expect(() => cancelRetirement(retirement, 'CANCEL DRAIN')).toThrow()
+		expect(() => cancelRetirement(retirement, 'CANCEL DRAIN')).toThrow('Retirement can no longer be cancelled safely')
 	})
 
 	test('computes position identity from owner and tick coordinates', () => {
@@ -136,7 +136,7 @@ describe('Drain & Retire state', () => {
 		const registered = registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)
 		expect(registered.status).toBe('pending-confirmation')
 		expect('liquidity' in registered).toBeFalse()
-		expect(() => registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)).toThrow()
+		expect(() => registerV3Position(retirement, { creationWorkflowId: 'legacy:receipt', fee: 3_000, owner: address(1), pool: address(20), profileId: 'profile:test', tickLower: -120, tickUpper: 120, token0: address(21), token1: address(22) }, now)).toThrow('This Uniswap V3 position is already registered')
 	})
 })
 
@@ -970,7 +970,7 @@ test('a locally rejected sweep dispatch leaves retirement cancellable', async ()
 
 test('rejects obsolete retirement overrides without completion evidence', () => {
 	const retirement = request()
-	expect(() => parseRetirementState({ ...retirement, profileReplacementOverride: { acceptedAt: now, reason: 'Old development override', targetProfileId: 'other' } }, address(1))).toThrow()
+	expect(() => parseRetirementState({ ...retirement, profileReplacementOverride: { acceptedAt: now, reason: 'Old development override', targetProfileId: 'other' } }, address(1))).toThrow('retirement.profileReplacementOverride is missing completionBlockHash')
 })
 
 test('#1685 pending pledged retirement blocks completion until principal is recovered', () => {

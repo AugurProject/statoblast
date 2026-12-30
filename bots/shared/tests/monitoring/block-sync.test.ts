@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { advanceCursorAfterSuccessfulHead, cursorForHeadScan, finalityAnchorRequiresReset, operatorStatusAfterPause, withFinalityAnchor } from '@zoltar/bot-shared/monitoring/block-sync'
+import { advanceCursorAfterSuccessfulHead, cursorForHeadScan, finalityAnchorRequiresReset, operatorStatusAfterPause, withFinalityAnchor } from '../../src/monitoring/block-sync.ts'
 
 // A synchronized cursor is only produced after downstream work succeeds; this mirrors that transition for fixtures.
 function advanceCursor(head: bigint, headHash: string) {

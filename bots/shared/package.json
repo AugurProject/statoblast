@@ -86,6 +86,7 @@
 		"@biomejs/biome": "2.3.11",
 		"bun-types": "1.4.4",
 		"happy-dom": "21.0.4",
+		"micro-eth-signer": "0.18.1",
 		"typescript": "5.8.2"
 	}
 }

@@ -1006,11 +1006,16 @@ describe('pending chaos transaction recovery decisions', () => {
 		expect(fixture.environment.state.workflows[0]?.status).toBe('waiting-transaction')
 	})
 
-	for (const gasEstimate of ['unavailable', 'malformed', 'zero', 'excessive'] as const) {
+	for (const [gasEstimate, expectedMessage] of [
+		['unavailable', 'gas estimate requires every canonical attesting RPC endpoint'],
+		['malformed', 'invalid eth_estimateGas quantity'],
+		['zero', 'returned a zero gas estimate'],
+		['excessive', 'exact recovery simulation no longer succeeds'],
+	] as const) {
 		test(`blocks canonical-attester recovery gas estimate outcome: ${gasEstimate}`, async () => {
 			const fixture = await forkedRecoveryEnvironment({ thirdGasEstimate: gasEstimate })
 
-			await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).rejects.toThrow()
+			await expect(recoverPendingTransactions(fixture.environment, { resubmit: true })).rejects.toThrow(expectedMessage)
 
 			for (const methods of fixture.requestedMethods) {
 				expect(methods.filter(method => method === 'eth_call')).toHaveLength(1)
