@@ -111,12 +111,12 @@ test('keeps the dashboard available until initial chain and RPC settings are sav
 	if (child.exitCode !== null) throw new Error(`Liquidator exited before profile switch: ${await new Response(child.stderr).text()}`)
 	const profileResult = await putJson(origin, '/api/network-profile', { network: 'sepolia' })
 	expect(profileResult.status, await profileResult.clone().text()).toBe(200)
-	for (let attempt = 0; attempt < 700; attempt++) {
+	const activeNetwork = async () => {
 		if (child.exitCode !== null) throw new Error(`Liquidator exited during profile switch: ${await new Response(child.stderr).text()}`)
-		const selected = await waitForJson(origin, '/api/configuration')
-		if (Reflect.get(Reflect.get(selected, 'network') as object, 'name') === 'sepolia') break
-		await Bun.sleep(25)
+		return objectField(await waitForJson(origin, '/api/configuration'), 'network')['name']
 	}
+	await waitFor(async () => (await activeNetwork()) === 'sepolia', 'the Sepolia profile', 20_000)
+
 	expect(await waitForJson(origin, '/api/configuration')).toMatchObject({ network: { name: 'sepolia' }, networkConfigured: false })
 	expect(child.exitCode).toBeNull()
 	const response = await putJson(origin, '/api/network-connectivity', { connectivity: { publicRpcUrls: [rpcUrl], quorumRpcUrls: [], readRpcUrl: rpcUrl }, network: 'sepolia' })
@@ -127,14 +127,9 @@ test('keeps the dashboard available until initial chain and RPC settings are sav
 	expect((await waitForJson(origin, '/api/state'))['paused']).toBe(true)
 	const backToMainnet = await putJson(origin, '/api/network-profile', { network: 'mainnet' })
 	expect(backToMainnet.status, await backToMainnet.clone().text()).toBe(200)
-	let restoredMainnet: Record<string, unknown> | undefined
-	for (let attempt = 0; attempt < 700; attempt++) {
-		restoredMainnet = await waitForJson(origin, '/api/configuration')
-		const network = Reflect.get(restoredMainnet, 'network')
-		if (typeof network === 'object' && network !== null && Reflect.get(network, 'name') === 'mainnet') break
-		await Bun.sleep(25)
-	}
-	expect(restoredMainnet).toMatchObject({ network: { name: 'mainnet' }, networkConfigured: false, runtime: { stateFile: join(directory, 'state.json') } })
+	await waitFor(async () => (await activeNetwork()) === 'mainnet', 'the restored mainnet profile', 20_000)
+
+	expect(await waitForJson(origin, '/api/configuration')).toMatchObject({ network: { name: 'mainnet' }, networkConfigured: false, runtime: { stateFile: join(directory, 'state.json') } })
 	expect(child.exitCode).toBeNull()
 })
 

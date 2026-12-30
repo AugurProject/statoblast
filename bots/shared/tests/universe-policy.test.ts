@@ -26,7 +26,8 @@ test('rejects unknown universes and competing direct or descendant fork outcomes
 
 test('both bot configuration boundaries use strict uint256 universe identifiers', () => {
 	expect(parseApprovedUniverses(['0', '1', '1'])).toEqual([0n, 1n])
-	for (const invalid of [undefined, ['-1'], ['01'], [0], ['0x1'], [(2n ** 256n).toString()]]) expect(() => parseApprovedUniverses(invalid)).toThrow()
+	for (const invalid of [undefined, ['-1'], ['01'], [0], ['0x1']]) expect(() => parseApprovedUniverses(invalid)).toThrow('Approved universes must be an array of non-negative integer strings')
+	expect(() => parseApprovedUniverses([(2n ** 256n).toString()])).toThrow('Approved universe must fit in uint256')
 })
 
 function registryClient(invalidChild = false) {

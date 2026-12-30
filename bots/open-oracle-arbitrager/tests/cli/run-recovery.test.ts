@@ -391,8 +391,8 @@ describe('entry crash recovery', () => {
 
 	test('a missed private entry releases its slot at the target only with an unused nonce and canonical quorum', async () => {
 		const expire = (nonce: bigint, block: bigint, mode: 'public' | 'private' = 'private') => expireEntryWithQuorum(missingReceiptClients(nonce, [100n, 100n]), recoveryConfiguration, pendingEntryPosition({ entrySubmissionMode: mode }), block, '2026-07-24T00:02:00.000Z')
-		await expect(expire(8n, 99n)).rejects.toThrow()
-		await expect(expire(8n, 100n, 'public')).rejects.toThrow()
+		await expect(expire(8n, 99n)).rejects.toThrow('Entry target block is not sufficiently confirmed')
+		await expect(expire(8n, 100n, 'public')).rejects.toThrow('Entry target block is not sufficiently confirmed')
 		await expect(expire(9n, 100n)).rejects.toThrow('nonce was consumed')
 		const quorum = { ...recoveryConfiguration, rpcQuorum: 2 as const }
 		await expect(expireEntryWithQuorum(missingReceiptClients(8n, [100n, 99n]), quorum, pendingEntryPosition(), 100n, '2026-07-24T00:02:00.000Z')).rejects.toThrow('requires at least')

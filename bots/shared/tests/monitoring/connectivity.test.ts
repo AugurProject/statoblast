@@ -202,7 +202,7 @@ describe('operator connectivity', () => {
 			throw new Error(`Unexpected method: ${method}`)
 		})
 
-		await expect(recoverTransactionAddress({ serializedTransaction: TRANSACTION_SUBMISSION_CAPABILITY_PROBE })).rejects.toThrow()
+		await expect(recoverTransactionAddress({ serializedTransaction: TRANSACTION_SUBMISSION_CAPABILITY_PROBE })).rejects.toThrow('invalid signature s')
 		await expect(checkPublicTransactionSubmissionEndpoints([capableRpc], 1)).resolves.toMatchObject([{ chainId: 1, kind: 'public-rpc', status: 'healthy' }])
 	})
 
@@ -427,7 +427,7 @@ describe('operator connectivity', () => {
 			mode: 'private',
 			relayUrls: [`${acceptedOrigin}/one`, `${acceptedOrigin}/two`, rejectedOrigin],
 		})
-		await expect(checkPrivateTransactionSubmissionEndpoints(settings, 1, relayAuthentication)).rejects.toThrow()
+		await expect(checkPrivateTransactionSubmissionEndpoints(settings, 1, relayAuthentication)).rejects.toThrow('failed while calling eth_chainId: RPC returned HTTP 503')
 	})
 
 	test('tolerates private transport degradation at threshold but fails closed on authentication rejection', async () => {
@@ -463,7 +463,7 @@ describe('operator connectivity', () => {
 			mode: 'private',
 			relayUrls: [`${acceptedOrigin}/one`, `${acceptedOrigin}/two`, rejectedOrigin],
 		})
-		await expect(checkSubmissionEndpoints(settings, 1)).rejects.toThrow()
+		await expect(checkSubmissionEndpoints(settings, 1)).rejects.toThrow('failed while calling eth_chainId: RPC returned HTTP 503')
 	})
 
 	test('rejects a relay that advertises the method but rejects the configured authentication', async () => {

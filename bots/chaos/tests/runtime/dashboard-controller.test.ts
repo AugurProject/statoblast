@@ -502,7 +502,7 @@ describe('chaos dashboard configuration boundary', () => {
 		completeSignerScan(state, current, { eth: 0n })
 		await expect(setExecution({ execute: true, revision: 'revision' })).rejects.toThrow('minimumEthReserve plus one strategy.maximumEthPerOperation principal')
 		completeSignerScan(state, current)
-		await expect(setExecution({ execute: true, revision: 'stale' })).rejects.toThrow()
+		await expect(setExecution({ execute: true, revision: 'stale' })).rejects.toThrow('configuration changed after this editor loaded')
 		await expect(setExecution({ execute: true, revision: 'revision', paused: false })).rejects.toThrow('Execution mode update')
 		await expect(setExecution({ execute: 'yes', revision: 'revision' })).rejects.toThrow('requires execute')
 		await setExecution({ execute: true, revision: 'revision' })

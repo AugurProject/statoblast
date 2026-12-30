@@ -498,7 +498,7 @@ describe('shared bot primitives', () => {
 		try {
 			if (server.port === undefined) throw new Error('Stalled RPC did not expose a port')
 			const client = createPublicClient({ transport: http(`http://127.0.0.1:${server.port.toString()}`, { timeoutMilliseconds: 25 }) })
-			await expect(client.getChainId()).rejects.toThrow()
+			await expect(client.getChainId()).rejects.toThrow('The operation timed out')
 		} finally {
 			server.stop(true)
 		}
@@ -1122,7 +1122,7 @@ describe('shared bot primitives', () => {
 		try {
 			if (redirect.port === undefined) throw new Error('Redirecting RPC did not expose a port')
 			const client = createPublicClient({ transport: http(`http://127.0.0.1:${redirect.port.toString()}`) })
-			await expect(client.getChainId()).rejects.toThrow()
+			await expect(client.getChainId()).rejects.toThrow('UnexpectedRedirect')
 			expect(forwardedRequests).toBe(0)
 		} finally {
 			redirect.stop(true)
