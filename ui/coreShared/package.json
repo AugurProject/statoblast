@@ -66,6 +66,10 @@
 			"bun": "./ts/tests/testUtils/queries.ts",
 			"default": "./js/tests/testUtils/queries.js"
 		},
+		"./tests/testUtils/renderHook.js": {
+			"bun": "./ts/tests/testUtils/renderHook.tsx",
+			"default": "./js/tests/testUtils/renderHook.js"
+		},
 		"./tests/testUtils/renderIntoDocument.js": {
 			"bun": "./ts/tests/testUtils/renderIntoDocument.tsx",
 			"default": "./js/tests/testUtils/renderIntoDocument.js"
@@ -201,10 +205,6 @@
 		"./tests/app/useHashRoute.test.js": {
 			"bun": "./ts/tests/app/useHashRoute.test.tsx",
 			"default": "./js/tests/app/useHashRoute.test.js"
-		},
-		"./tests/app/useOnchainState.integration.test.js": {
-			"bun": "./ts/tests/app/useOnchainState.integration.test.tsx",
-			"default": "./js/tests/app/useOnchainState.integration.test.js"
 		},
 		"./tests/app/useProtocolAppRuntime.test.js": {
 			"bun": "./ts/tests/app/useProtocolAppRuntime.test.tsx",
