@@ -1,18 +1,12 @@
-import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
 import { repositoryRoot } from '../repo/root.mts'
 
 const workflowDirectory = join(repositoryRoot, '.github', 'workflows')
-// Workflow updates waiting to be moved into `.github/workflows` by someone allowed to change it; checked in place of the live file.
-const pendingWorkflowDirectory = join(repositoryRoot, 'workflow')
 const actionDirectory = join(repositoryRoot, '.github', 'actions')
 
-export const workflowDefinitionPath = (name: string) => {
-	const pendingPath = join(pendingWorkflowDirectory, name)
-	return existsSync(pendingPath) ? pendingPath : join(workflowDirectory, name)
-}
+export const workflowDefinitionPath = (name: string) => join(workflowDirectory, name)
 export const actionDefinitionPath = (name: string) => join(actionDirectory, name, 'action.yml')
 export const workflowNames = async () => (await readdir(workflowDirectory)).filter(name => /\.ya?ml$/u.test(name))
 export const workflowAndActionPaths = async () => [...(await workflowNames()).map(workflowDefinitionPath), ...(await readdir(actionDirectory)).map(actionDefinitionPath)]
