@@ -153,7 +153,7 @@ contract SecurityPoolCollateralCustody {
 		_reserveCapacity(capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
 		if (fee != 0) capital.fundVestedFees(fee);
-		// Every collateral state, local snapshot and fee allocation is complete before recipient callbacks.
+		// Every collateral state, accounting event and fee allocation is complete before recipient callbacks.
 		questionLedger.mintCompleteSetShares(recipient, minted);
 	}
 
@@ -225,12 +225,9 @@ contract SecurityPoolCollateralCustody {
 	function redeemQuestionSettlement(address recipient, uint256 shares) external operationLock returns (uint256 paidCash, QuestionSnapshot memory remaining) {
 		uint256 universeId = _registeredLedger();
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		// Reuse the pre-burn checkpoint only while it covers this redemption.
-		// Sealed collateral states pay frozen reserves without accruing any more fees.
-		uint48 timestamp = _clock().securityPoolTime(universeId);
-		CollateralStatus memory status = _collateralStatus(_collateralStateId(universeId));
-		if (!status.isSealed) require(status.poolTime == timestamp, 'Checkpoint before redemption');
-		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, timestamp);
+		// The claim ledger charges fees through now before pricing. Sealed collateral states pay frozen
+		// reserves without accruing any more fees.
+		(uint256 paid, Snapshot memory snapshot) = _redeem(msg.sender, recipient, shares, _clock().securityPoolTime(universeId));
 		capital.applySettlement(snapshot.capital.earnedFees, snapshot.capital.activeCash);
 		return (paid, snapshot.question);
 	}
@@ -242,7 +239,7 @@ contract SecurityPoolCollateralCustody {
 		Collateral.send(collateralToken(), recipient, cash);
 	}
 
-	/// @notice Quote through the same fork-aware pool time used by the pre-burn checkpoint.
+	/// @notice Quote through the same fork-aware pool time a redemption uses.
 	function previewRedemptionNow(address questionLedger, uint256 shares) external view returns (uint256 rawCash) {
 		(QuestionSource memory source, uint64 collateralStateId) = _question(questionLedger);
 		uint48 timestamp = _clock().securityPoolTime(source.universeId);
@@ -255,16 +252,17 @@ contract SecurityPoolCollateralCustody {
 	function checkpointQuestionSettlement(StreamAction action) external returns (QuestionSnapshot memory) {
 		uint256 universeId = _registeredLedger();
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		_checkpointCapital(universeId, capital);
 		Snapshot memory snapshot = _refreshQuestionSettlement(msg.sender, universeId, capital, _clock().securityPoolTime(universeId), action);
 		return snapshot.question;
 	}
 
-	/// @dev Callers checkpoint capital first; complete-set mints reuse their clock within the same transaction.
+	/// @dev The last step credits every fee charged here to capital before it lowers demand.
 	function _refreshQuestionSettlement(address questionLedger, uint256 universeId, SecurityPoolUnderwriterLedger capital, uint48 timestamp, StreamAction action) private returns (Snapshot memory snapshot) {
 		if (action == StreamAction.Checkpoint || capital.zoltar().getForkTime(universeId) != 0 || isQuestionScheduled(questionLedger)) {
 			snapshot = _checkpointQuestion(questionLedger, timestamp);
 		} else {
+			// The new stream counts from the last fee checkpoint, and the old one can have ended since.
+			claimLedger.checkpointFees(_collateralStateId(universeId), timestamp);
 			(uint128 rate, uint48 end) = feeStream(IQuestionLedger(payable(questionLedger)));
 			snapshot = _replaceFeeStream(questionLedger, rate, end, timestamp);
 		}
@@ -303,7 +301,6 @@ contract SecurityPoolCollateralCustody {
 	function onQuestionFinalityChanged(IQuestionLedger questionLedger, uint48 finalAfter) external onlySecurityPool {
 		uint256 universeId = questionLedger.universeId();
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		_checkpointCapital(universeId, capital);
 		(Snapshot memory snapshot, uint256 resolutionFee) = _scheduleFinality(address(questionLedger), finalAfter, _clock().securityPoolTime(universeId), securityPool().annualFeeBps() * securityPool().resolutionFeePeriod());
 		uint256 holdingFees = snapshot.capital.earnedFees - resolutionFee;
 		capital.applySettlement(holdingFees, snapshot.capital.activeCash);
@@ -331,9 +328,7 @@ contract SecurityPoolCollateralCustody {
 		require(!custodyEntered, 'Settlement reentry');
 		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		uint64 collateralStateId = _collateralStateId(universeId);
-		_checkpointCapital(universeId, capital);
-		claimLedger.finalizeQuestion(collateralStateId, questionId, securityPool().forkController().securityPoolTime(universeId));
+		claimLedger.finalizeQuestion(_collateralStateId(universeId), questionId, securityPool().forkController().securityPoolTime(universeId));
 		_checkpointCapital(universeId, capital);
 	}
 

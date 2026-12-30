@@ -4,19 +4,16 @@ import { join } from 'node:path'
 import assert from '../testSupport/simulator/utils/assert'
 import { getContractOutput, loadContractsJson, normalizeStorageLayout } from './contractArtifactHelpers'
 
-test('QuestionLedger clone storage holds only per-ledger state, packing the state flags into one slot', () => {
+test('QuestionLedger clone storage holds only per-ledger state, packing the game address and state flags into one slot', () => {
 	const artifacts = loadContractsJson(import.meta.dir)
 	const layout = normalizeStorageLayout(getContractOutput(artifacts, 'contracts/statoblast/questions/QuestionLedger.sol', 'QuestionLedger')).map(entry => ({ label: entry.label, slot: entry.slot, offset: entry.offset, type: entry.type['label'] }))
 	assert.deepStrictEqual(layout, [
 		{ label: 'escalationGame', slot: '0', offset: 0, type: 'contract EscalationGame' },
-		{ label: 'settlementRawCollateral', slot: '1', offset: 0, type: 'uint256' },
-		{ label: 'shareTokenSupplyAttoShares', slot: '2', offset: 0, type: 'uint256' },
-		{ label: 'lastSettlementSecurityPoolTime', slot: '3', offset: 0, type: 'uint256' },
-		{ label: 'systemState', slot: '4', offset: 0, type: 'enum SystemState' },
-		{ label: 'hasInheritedForkOutcome', slot: '4', offset: 1, type: 'bool' },
-		{ label: 'initialized', slot: '4', offset: 2, type: 'bool' },
-		{ label: 'activated', slot: '4', offset: 3, type: 'bool' },
-		{ label: 'initialEscalationGameDepositAttoRep', slot: '5', offset: 0, type: 'uint256' },
+		{ label: 'systemState', slot: '0', offset: 20, type: 'enum SystemState' },
+		{ label: 'hasInheritedForkOutcome', slot: '0', offset: 21, type: 'bool' },
+		{ label: 'initialized', slot: '0', offset: 22, type: 'bool' },
+		{ label: 'activated', slot: '0', offset: 23, type: 'bool' },
+		{ label: 'initialEscalationGameDepositAttoRep', slot: '1', offset: 0, type: 'uint256' },
 	])
 })
 

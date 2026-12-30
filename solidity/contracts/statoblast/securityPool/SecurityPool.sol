@@ -38,12 +38,13 @@ interface ISecurityPoolReporterIdentity {
 ///
 /// Purchase: createCompleteSet -> admission -> Settlement.mintCompleteSets.
 /// Settlement collects cash, sends the purchase fee to capital, reserves demand,
-/// records the claim and refreshes the fee stream. The question ledger updates its
-/// local supply before mintCompleteSetShares can invoke a receiver.
+/// records the claim and refreshes the fee stream. The question ledger emits the
+/// final figures before mintCompleteSetShares can invoke a receiver.
 ///
 /// Redemption: QuestionLedger burns sets or winners -> Settlement.redeemQuestionSettlement
-/// -> ClaimLedger.redeem. Settlement pays the holder and reconciles demand. The question
-/// ledger checks minimum cash and refreshes the stream. Failure rolls back the burn.
+/// -> ClaimLedger.redeem, which charges fees through now and scales the fee stream to the
+/// remaining shares. Settlement pays the holder and reconciles demand. The question ledger
+/// checks minimum cash. Failure rolls back the burn.
 ///
 /// Checkpoint: UnderwriterLedger -> Settlement.checkpointCapitalFees -> ClaimLedger.
 /// Settlement reserves fee cash under custodyLock and returns the credit and

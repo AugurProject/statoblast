@@ -104,7 +104,7 @@ function installChain() {
 				readContract,
 				multicall: createMulticallStub(({ contracts }) => {
 					if (getContractFunctionName(contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-					if (getContractFunctionName(contracts[0]) === 'questionId') return [1n, game, 20n, 3n, origin, 5n, 0n, 1n, ledger]
+					if (getContractFunctionName(contracts[0]) === 'questionId') return [1n, game, 3n, origin, 5n, 0n, 1n, ledger]
 					throw new Error('Unexpected reporting multicall')
 				}),
 				estimateContractGas: async (request: { address: Address; args: readonly [number, readonly unknown[]] }) => {

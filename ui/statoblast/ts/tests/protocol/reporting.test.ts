@@ -77,7 +77,7 @@ function createReportingClient({
 		multicall: createMulticallStub(async request => {
 			const functionName = getContractFunctionName(request.contracts[0])
 			if (functionName === 'getOutcomeLabel') return ['Yes', 'No']
-			if (functionName === 'questionId') return [1n, gameAddress, 20n, 3n, zoltarAddress, 5n, systemState, questionOutcome, zeroAddress]
+			if (functionName === 'questionId') return [1n, gameAddress, 3n, zoltarAddress, 5n, systemState, questionOutcome, zeroAddress]
 			if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome' && principalByOutcome !== undefined) return [principalByOutcome[Number(request.contracts[0]?.args?.[1])]]
 			throw new Error(`Unexpected multicall contract: ${functionName}`)
 		}),
@@ -122,7 +122,7 @@ describe('reporting protocol client', () => {
 			getBlockNumber: async () => 88n,
 			multicall: createMulticallStub(async request => {
 				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				if (getContractFunctionName(request.contracts[0]) === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, systemState, 3n, alternateQuestionLedgerAddress]
+				if (getContractFunctionName(request.contracts[0]) === 'questionId') return [1n, zeroAddress, 3n, zoltarAddress, 5n, systemState, 3n, alternateQuestionLedgerAddress]
 				throw new Error('Unexpected reporting multicall')
 			}),
 			readContract: createReadContractStub(async request => {
@@ -178,7 +178,7 @@ describe('reporting protocol client', () => {
 				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 				if (getContractFunctionName(request.contracts[0]) === 'questionId') {
 					const game = (request.blockNumber ?? head) >= blockNumber ? escalationGameAddress : zeroAddress
-					return [1n, game, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
+					return [1n, game, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
 				}
 				return base.multicall(request)
 			}),

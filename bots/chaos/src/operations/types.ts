@@ -128,13 +128,18 @@ export interface PoolSnapshot {
 	escalationFinalQuestionResolution: number
 	systemState: number
 	questionOutcome: number
+	/** Settlement contract that holds the pool's collateral and checkpoints its fees. */
+	collateralCustody: Address
 	settlementRawCollateral: CanonicalUintString
 	purchaseQuote?: { spender: Address; mintRawCollateral: CanonicalUintString; feeRawCollateral: CanonicalUintString; minimumShares: string } | undefined
 	projectedSettlementRawCollateral: CanonicalUintString
 	shareTokenSupplyAttoShares: CanonicalUintString
 	additionalMintCapacityRawCollateral: CanonicalUintString
 	securityPoolTime: string
+	/** Security pool time of the last fee checkpoint in this pool and universe, shared by all its questions. */
 	lastSettlementSecurityPoolTime: string
+	/** The same checkpoint on the native clock, which `feeTimestamp` returns. */
+	lastSettlementFeeTimestamp: string
 	escalationRepBalanceAttoRep: CanonicalUintString
 	escalationResidualSweepExpectedSuccess: boolean
 	requestPriceCostAttoEth: CanonicalUintString

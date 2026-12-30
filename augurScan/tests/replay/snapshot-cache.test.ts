@@ -19,7 +19,7 @@ for (const mode of ['committed', 'reorg', 'store failure'] as const) {
 			spyOn(indexer.providers.client, 'readContract').mockImplementation(async ({ abi, functionName }) => {
 				const method = abi.find(entry => entry.type === 'function' && entry.name === functionName)
 				if (method?.type !== 'function' || method.outputs === undefined) throw new Error(`Missing fixture function ${functionName}`)
-				const values: Readonly<Record<string, unknown>> = { securityPoolFactory: pool, securityPoolOf: pool, collateralToken: pool, symbol: 'USDC', decimals: 6n, isEscalationResolved: false }
+				const values: Readonly<Record<string, unknown>> = { securityPoolFactory: pool, securityPoolOf: pool, collateralToken: pool, securityPool: pool, collateralCustody: pool, snapshotQuestion: { outcomeSupplyAttoShares: 1n, questionCash: 1n, poolTime: 1n }, symbol: 'USDC', decimals: 6n, isEscalationResolved: false }
 				const value = values[functionName] ?? 1n
 				return decodeFunctionResult({ abi, functionName, data: encodeAbiParameters(method.outputs, [value]) })
 			}),
@@ -31,7 +31,7 @@ for (const mode of ['committed', 'reorg', 'store failure'] as const) {
 			const refresh = refreshEntityStateSnapshots(indexer, 10n, hash)
 			if (mode === 'committed') await refresh
 			else await expect(refresh).rejects.toThrow(mode === 'reorg' ? 'changed while it was being indexed' : 'Store failed')
-			expect(indexer.collateralIdentityCache.size).toBe(mode === 'committed' ? 3 : 0)
+			expect(indexer.collateralIdentityCache.size).toBe(mode === 'committed' ? 4 : 0)
 		} finally {
 			for (const mock of mocks) mock.mockRestore()
 			await database.close()
