@@ -105,9 +105,9 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 	if (position.claimed || fill.filledLots === 0n) return undefined
 	const bidder = getAddress(position.bidder)
 	if (bidder === zeroAddress || getAddress(fill.bidder) !== bidder) throw new Error('Auction bid identity changed')
-	// Before a fork, a healthy lot claimed while the bidder's primary is liquidating
+	// A healthy lot that a keeper claims while the bidder's primary is liquidating
 	// waits in its own healthy position, which has nothing to take over. Skip it.
-	if (BigInt(position.liquidationStarted) === 0n && snapshot.forkTime === 0n) {
+	if (BigInt(position.liquidationStarted) === 0n) {
 		const ledger = { address: snapshot.underwriterLedger, abi: capitalAbi, blockNumber }
 		const { positionId } = await client.readContract({ ...ledger, functionName: 'ownerAccount', args: [bidder] })
 		if (positionId !== 0n && BigInt(await client.readContract({ ...ledger, functionName: 'liquidationStarted', args: [positionId] })) !== 0n) return undefined
@@ -124,13 +124,16 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			// The allowance depends on demand, and a takeover reserves final claims before it computes the allowance.
 			...(finalClaimsPending ? [reserveFinalClaimsCall(snapshot.underwriterLedger)] : []),
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
+			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'totals' },
 		],
 		allowFailure: false,
 		blockNumber,
 		multicallAddress: multicall3,
 	})
-	const terms: unknown = merged.at(-1)
+	const terms: unknown = merged.at(-2)
+	const totals: unknown = merged.at(-1)
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
+	if (!Array.isArray(totals) || totals.length !== 3) throw new Error('Invalid pool totals')
 	const account = record(merged[1], 'Merged auction position')
 	if (address(account['owner']) !== bidder) throw new Error('Merged auction position belongs to another owner')
 	const queued = account['queued']
@@ -152,5 +155,6 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		liquidationEpoch: uint(terms[7]),
 		reductionStatus: queued ? 'Bidder position has a pending reduction' : 'No pending reduction',
 		stalledReduction: false,
+		poolHealthyRawCollateral: uint(totals[2]),
 	}
 }

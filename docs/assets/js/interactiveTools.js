@@ -85,7 +85,7 @@ function numericInputValueIsValid(input, value) {
     return true;
   const base = Number.isFinite(minimum) ? minimum : 0;
   const stepOffset = (numericValue - base) / step;
-  return Math.abs(stepOffset - Math.round(stepOffset)) <= 0.000000001;
+  return Math.abs(stepOffset - Math.round(stepOffset)) <= 1e-9;
 }
 function applyValues(tool, values) {
   let valid = true;
@@ -323,7 +323,7 @@ function numberControlError(input) {
   if (Number.isFinite(step) && step > 0) {
     const base = Number.isFinite(minimum) ? minimum : 0;
     const stepOffset = (value - base) / step;
-    if (Math.abs(stepOffset - Math.round(stepOffset)) > 0.000000001)
+    if (Math.abs(stepOffset - Math.round(stepOffset)) > 1e-9)
       return `Enter a value in steps of ${input.step}.`;
   }
   return;

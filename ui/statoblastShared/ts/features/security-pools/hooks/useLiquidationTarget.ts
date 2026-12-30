@@ -1,5 +1,6 @@
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
 import { useEffect, useState } from 'preact/hooks'
+import type { ReadClient } from '@zoltar/ui-core-shared/types/contracts.js'
 import { createActiveEnvironmentGuard, getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { getErrorDetail } from '@zoltar/ui-core-shared/lib/errors.js'
 import { withTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
@@ -35,27 +36,30 @@ export type TakeoverSnapshot = Pick<
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
 /**
- * Takeovers and free cuts checkpoint fees and reserve final claims before they compute the allowance. Simulate all of it in one call.
+ * Takeovers and free cuts checkpoint fees and reserve final claims before the quote. Simulate all of it in one call.
  * Position 0 does not exist, so the reduction attempt only runs that checkpoint. It reverts in an inactive universe, where a plain
  * checkpoint still lets the target load.
  */
-export async function readTakeoverTerms(client: Parameters<typeof readRequiredMulticall>[0], snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
+export async function readTakeoverTerms(client: Pick<ReadClient, 'multicall'>, snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
 	const ledger = { address: snapshot.underwriterLedger, abi: capital.abi }
 	const active = snapshot.forkTime === 0n && !snapshot.importing
-	const [, demandRawCollateral, liquidationTerms] = await readRequiredMulticall(
+	const [, demandRawCollateral, liquidationTerms, position] = await readRequiredMulticall(
 		client,
-		[active ? { ...ledger, functionName: 'tryExecuteReduction', args: [0n] } : { ...ledger, functionName: 'checkpoint' }, { ...ledger, functionName: 'demandRawCollateral' }, { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] }],
+		[
+			active ? { ...ledger, functionName: 'tryExecuteReduction', args: [0n] } : { ...ledger, functionName: 'checkpoint' },
+			{ ...ledger, functionName: 'demandRawCollateral' },
+			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] },
+			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id] },
+		],
 		blockNumber,
 	)
-	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch] = liquidationTerms
-	return { demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, liquidationEpoch }
+	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch, started] = liquidationTerms
+	return { position, started: BigInt(started), demandRawCollateral, liquidationTerms: [trigger, repair, spare] as const, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget: { reporter, attoRep: reporterBudgetAttoRep }, liquidationEpoch }
 }
 
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
-	const [position, started, epoch, { demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }, [, auctionPositionId]] = await Promise.all([
-		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id], blockNumber: snapshot.blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'liquidationStarted', args: [id], blockNumber: snapshot.blockNumber }),
+	const [epoch, { position, started, demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }, [, auctionPositionId]] = await Promise.all([
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
 		readTakeoverTerms(client, snapshot, id, snapshot.blockNumber),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),

@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS workspace
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS workspace
 WORKDIR /workspace
 COPY package.json bun.lock ./
 COPY augurScan/package.json ./augurScan/package.json
@@ -60,7 +60,7 @@ COPY docs/mainnet-no-deployment-addresses.json ./docs/mainnet-no-deployment-addr
 COPY docs/sepolia-no-deployment-addresses.json ./docs/sepolia-no-deployment-addresses.json
 RUN bun run --cwd augurScan metadata:build
 
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS runtime
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS runtime
 WORKDIR /workspace
 ENV NODE_ENV=production
 COPY --from=dependencies /workspace/node_modules ./node_modules

@@ -2,9 +2,9 @@ import type { Hash } from '@zoltar/core-shared/evm/ethereum'
 import type { TransactionFailureKind } from './transactionLifecycle.js'
 import type { TransactionScope } from './transactionScope.js'
 
-type TransactionActivityStatus = 'pending' | 'confirmed' | 'failed'
+type TransactionActivityStatus = 'expired' | 'pending' | 'confirmed' | 'failed'
 
-/** Why a stored transaction failed; `dropped` means it was never included within the tracking window. */
+/** The user can explicitly stop tracking a hash with `dropped`. Expiry alone is not a failure. */
 type TransactionActivityFailureKind = TransactionFailureKind | 'dropped'
 
 /** A broadcast transaction remembered per network and account so its status survives a reload. */
@@ -26,7 +26,7 @@ export type TransactionActivityOutcome = Readonly<{ status: 'confirmed'; title?:
 
 export const MAX_TRANSACTION_ACTIVITY_ENTRIES = 20
 
-/** A transaction still pending after this long was dropped or replaced outside the app; it stops locking its objects. */
+/** Stop locking objects after this tracking window, even if the outcome is still unknown. */
 export const MAX_PENDING_TRANSACTION_AGE_MILLISECONDS = 24 * 60 * 60 * 1000
 
 export function getTransactionActivityStorageKey({ account, backendId, chainId }: { account: string; backendId: string; chainId: number }) {
@@ -65,7 +65,7 @@ export function replaceTransactionActivityHash(entries: readonly TransactionActi
 
 export function settleTransactionActivity(entries: readonly TransactionActivityEntry[], hash: Hash, outcome: TransactionActivityOutcome, settledAt: number) {
 	const target = entries.find(entry => entry.hash === hash)
-	if (target === undefined || target.status !== 'pending') return entries
+	if (target === undefined || (target.status !== 'pending' && target.status !== 'expired')) return entries
 	const settle = (entry: TransactionActivityEntry): TransactionActivityEntry => {
 		if (outcome.status === 'failed') return { ...entry, failureKind: outcome.failureKind, settledAt, status: 'failed' }
 		return { ...entry, settledAt, status: 'confirmed', ...(outcome.title === undefined ? {} : { title: outcome.title }) }
@@ -89,7 +89,7 @@ export function mergeStoredTransactionActivity(entries: readonly TransactionActi
 			return []
 		}
 		const other = storedByHash.get(entry.hash)
-		if (other === undefined || entry.status !== 'pending' || other.status === 'pending') return [entry]
+		if (other === undefined || other.status === 'pending' || (entry.status !== 'pending' && !(entry.status === 'expired' && other.status !== 'expired'))) return [entry]
 		changed = true
 		return [other]
 	})
@@ -98,10 +98,11 @@ export function mergeStoredTransactionActivity(entries: readonly TransactionActi
 	return retainActivity([...merged, ...missing].sort((left, right) => right.submittedAt - left.submittedAt))
 }
 
-/** Settles pending transactions older than the tracking window as dropped. */
+/** Release stale scope locks without inventing a receipt outcome. */
 export function expireStaleTransactionActivity(entries: readonly TransactionActivityEntry[], now: number) {
-	const stale = entries.filter(entry => entry.status === 'pending' && now - entry.submittedAt > MAX_PENDING_TRANSACTION_AGE_MILLISECONDS)
-	return stale.reduce((current, entry) => settleTransactionActivity(current, entry.hash, { status: 'failed', failureKind: 'dropped' }, now), entries)
+	const stale = (entry: TransactionActivityEntry) => entry.status === 'pending' && now - entry.submittedAt > MAX_PENDING_TRANSACTION_AGE_MILLISECONDS
+	if (!entries.some(stale)) return entries
+	return retainActivity(entries.map(entry => (stale(entry) ? { ...entry, status: 'expired' } : entry)))
 }
 
 export function countPendingTransactionActivity(entries: readonly TransactionActivityEntry[]) {
@@ -134,7 +135,7 @@ function parseEntry(value: unknown): TransactionActivityEntry | undefined {
 	if (!('chainId' in value) || typeof value.chainId !== 'number' || !Number.isSafeInteger(value.chainId)) return undefined
 	if (!('title' in value) || typeof value.title !== 'string') return undefined
 	if (!('submittedAt' in value) || !isFiniteTimestamp(value.submittedAt)) return undefined
-	if (!('status' in value) || (value.status !== 'pending' && value.status !== 'confirmed' && value.status !== 'failed')) return undefined
+	if (!('status' in value) || (value.status !== 'expired' && value.status !== 'pending' && value.status !== 'confirmed' && value.status !== 'failed')) return undefined
 	const scope = 'scope' in value && Array.isArray(value.scope) ? value.scope.filter(key => typeof key === 'string') : []
 	const failureKind = 'failureKind' in value && isFailureKind(value.failureKind) ? value.failureKind : undefined
 	const settledAt = 'settledAt' in value && isFiniteTimestamp(value.settledAt) ? value.settledAt : undefined

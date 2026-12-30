@@ -1,3 +1,4 @@
+import { watchlistIncomplete } from '../copy/watchlist.js'
 import { watchlistErrors } from '../copy/protocolErrors.js'
 import { isAddress, getAddress, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { formatQuestionIdHex, normalizeQuestionId } from '@zoltar/ui-core-shared/lib/questionId.js'
@@ -124,8 +125,8 @@ export async function importStatoblastWatchlist(client: Pick<ReadClient, 'getBlo
 	for (const entry of acceptedSaved) {
 		const id = entry.kind === 'pool' ? entry.pool : `${entry.pool}:${formatQuestionIdHex(entry.questionId)}`
 		const scope = localEntityScopeForNetwork(profile, 'statoblast', entry.kind)
-		if (entry.kind === 'question' || entry.label === undefined) setEntityFavorite(scope, id, true)
-		else setEntityFavoriteLabel(scope, id, entry.label, false)
+		const savedEntry = entry.kind === 'question' || entry.label === undefined ? setEntityFavorite(scope, id, true) : setEntityFavoriteLabel(scope, id, entry.label, false)
+		if (!savedEntry) throw new Error(watchlistIncomplete)
 	}
 	return { skipped: value['saved'].length + value['deposits'].length - acceptedSaved.length - acceptedDeposits.length }
 }

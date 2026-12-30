@@ -2,6 +2,8 @@ import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
+import { lockedForkCash } from '../testSupport/lockedForkCash'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
@@ -28,19 +30,49 @@ test('the model rejects duplicate commitments and locks the cash no child receiv
 	).toThrow('Missing accounting entry')
 	model.fork(0n, new Map([[1n, ['a']]]))
 	expect(() => model.redeem(0n, 9n, 1n)).toThrow('Frozen collateral state')
-	expect(model.redeem(1n, 9n, 11n)).toBe(7n)
+	expect(model.redeem(1n, 9n, 11n)).toBe(5n)
 	expect(() => model.redeem(1n, 9n, 1n)).toThrow('Claim exceeds entitlement')
-	// The unchosen commitment's 4 exceed what the chosen commitment may carry.
-	expect(model.locked(0n)).toBe(4n)
-	expect(model.custody()).toEqual({ settlement: 4n, fees: 1n, traderDelta: -5n })
+	// Half of the pledged REP chose. The rest exceeds what its commitment may carry.
+	expect(model.locked(0n)).toBe(6n)
+	expect(model.custody()).toEqual({ settlement: 6n, fees: 1n, traderDelta: -7n })
+})
+
+test('the model shares unsold REP by commitment, keeps the rounding dust and burns only what nobody can receive', () => {
+	const model = accountingModel(0n, 1n)
+	for (const [owner, rep, commitment] of [
+		['a', 50n, 20n],
+		['b', 100n, 10n],
+		['c', 50n, 10n],
+		['d', 51n, 10n],
+	] as const)
+		model.underwrite(owner, rep, commitment)
+	model.mint(9n, 40n)
+	model.fork(
+		0n,
+		new Map([
+			[1n, ['a', 'b', 'c']],
+			[2n, []],
+		]),
+	)
+	expect(model.activate(1n)).toEqual({ burned: 0n })
+	expect(['a', 'b', 'c', 'd'].map(owner => model.position(1n, owner).rep)).toEqual([75n, 112n, 62n, 0n])
+	expect(model.capital(1n).rep).toBe(251n)
+	expect(model.activate(2n)).toEqual({ burned: 251n })
+	expect(model.capital(2n).rep).toBe(0n)
+	// The dust and the pledge of an owner who stays away are shared again in the next fork.
+	model.fork(1n, new Map([[3n, ['b', 'c']]]))
+	expect(model.unsold(3n)).toBe(77n)
+	model.activate(3n)
+	expect(['b', 'c'].map(owner => model.position(3n, owner).rep)).toEqual([150n, 100n])
+	expect(model.capital(3n).rep).toBe(251n)
 })
 
 test.each([
 	{ multiplier: 20_000n, cash: 100n, carried: 100n },
 	{ multiplier: 20_000n, cash: 309n, carried: 240n },
 	{ multiplier: 20_000n, cash: 400n, carried: 240n },
-	{ multiplier: 10_500n, cash: 200n, carried: 126n },
-	{ multiplier: 10_500n, cash: 300n, carried: 150n },
+	{ multiplier: 13_000n, cash: 200n, carried: 156n },
+	{ multiplier: 13_000n, cash: 320n, carried: 160n },
 ])('a half-chosen fork carries $carried of $cash at multiplier $multiplier', ({ multiplier, cash, carried }) => {
 	const model = accountingModel(0n, 1n, undefined, multiplier)
 	for (const owner of ['a', 'b']) model.underwrite(owner, 1_000n, 200n)
@@ -48,6 +80,14 @@ test.each([
 	model.fork(0n, new Map([[1n, ['a']]]))
 	expect(model.cash(1n)).toBe(carried)
 	expect(model.locked(0n)).toBe(cash - carried)
+})
+
+test.each([{ name: 'a backed owner against a thin one', choices: [4_000n, 422n], cash: 200n, carried: [180n, 19n] }])('chosen branches split cash by pledged REP: $name', ({ choices, cash, carried }) => {
+	const model = accountingModel(0n, 1n)
+	for (const [index, rep] of choices.entries()) model.underwrite(`${index}`, rep, 200n)
+	model.mint(9n, cash)
+	model.fork(0n, new Map(choices.map((_, index) => [BigInt(index + 1), [`${index}`]])))
+	expect(choices.map((_, index) => model.cash(BigInt(index + 1)))).toEqual(carried)
 })
 
 describe('Protocol accounting across Zoltar and Statoblast', () => {
@@ -154,10 +194,9 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				]),
 			)
 			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
-			const inventory = model.capital(root).rep - model.capital(child).rep
-			expect(await chain.rep(child, coordinator.address)).toBe(inventory)
-			await controls.report()
-			await controls.open()
+			// All REP that chose No is for sale in the Yes branch.
+			expect(model.unsold(child)).toBe(1000n * unit)
+			expect(await chain.rep(child, coordinator.address)).toBe(model.unsold(child))
 			// Both seeds leave a deficit of 10 ETH plus 1 attoETH, split over ten lots.
 			const lot = unit + 1n
 			expect(await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'lotRawCollateral' })).toBe(lot)
@@ -172,13 +211,15 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				bids.push({ sender, owner: sender.account.address, id, lots, limit, before })
 			}
 			expect(await chain.cash(controls.auction)).toBe(bids.reduce((total, bid) => total + bid.lots * lot, 0n))
-			await controls.closingQuote()
-			// Both asks exceed the conservative floor for the unit quote.
-			const result = model.repair(child, inventory, lot, 0n, bids)
+			const result = model.repair(child, lot, bids)
 			const beforeClose = await chain.cash(burnAddress)
 			await controls.finalize()
+			// Whatever the auction did not sell belongs to the owner who chose Yes, so no REP is burned.
+			const unsold = model.unsold(child)
+			expect(model.activate(child)).toEqual({ burned: 0n })
+			expect(await leftoverRepOf(owner, controls.capital, owner.account.address)).toBe(unsold)
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
-			expect(await chain.supply(child)).toBe(childSupply - result.burned)
+			expect(await chain.supply(child)).toBe(childSupply)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)
 			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
 			for (const bid of bids) {
@@ -204,7 +245,11 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 					[right, [bidder.account.address]],
 				]),
 			)
-			for (const id of [left, right]) expect(await chain.supply(id)).toBe(grandSupply - model.capital(child).rep + model.capital(id).rep)
+			for (const id of [left, right]) {
+				expect(model.activate(id)).toEqual({ burned: 0n })
+				expect(model.capital(id).rep).toBe(model.capital(child).rep)
+				expect(await chain.supply(id)).toBe(grandSupply)
+			}
 			await migrate(child, [YES, NO])
 			for (const id of [left, right]) {
 				const address = await chain.capital(id)
@@ -225,7 +270,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			}
 			for (const source of [root, child]) {
 				// The model also counts the raw unit each of the two branches can lose to rounding.
-				const dust = model.locked(source) - (await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] }))
+				const dust = model.locked(source) - (await lockedForkCash(owner, coordinator.address, source, source === root ? [child, unstarted] : [left, right]))
 				expect(dust >= 0n && dust <= 2n).toBe(true)
 			}
 			expect(model.custody().settlement).toBe(model.cash(unstarted) + model.locked(root) + model.locked(child))

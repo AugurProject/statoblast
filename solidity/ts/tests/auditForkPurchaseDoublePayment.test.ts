@@ -7,12 +7,13 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../types/contractArtifact'
+import { lockedForkCash } from '../testSupport/lockedForkCash'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, YES } from './auditE2EHarness'
-import { repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
+import { backedAsk, repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const HOLDER_PURCHASE = 10n * unit
@@ -20,7 +21,7 @@ const LATE_PURCHASE = 300n * unit
 
 // Issue #2066. Two providers back the pool equally and only one chooses a branch. Complete sets used to recover
 // the passive half of the collateral in the parent while the child's repair auction raised the same half again,
-// which paid a late buyer twice. The chosen commitment now carries passive collateral up to 60% of the security
+// which paid a late buyer twice. The branch now carries passive collateral up to 60% of the security
 // multiplier (240 of collateral for 200 of commitment at 2x), and the rest stays locked in the parent.
 describe('complete sets bought just before a fork (#2066)', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -51,7 +52,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		// The owner chooses Yes. The passive provider never chooses.
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		const coordinator = await e2e.coordinator()
-		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] })
+		const locked = await lockedForkCash(owner, coordinator.address, source, [child])
 		const [, , , , carried, , , auctionAddress] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] })
 		const exposure = () => owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [child] })
 		const preparingExposure = await exposure()
@@ -63,10 +64,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		} else {
 			target = await owner.readContract({ abi: auctionArtifact.abi, address: auctionAddress, functionName: 'shortfallRawCollateral' })
 			const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline })
-			await auction.report()
-			await auction.open()
-			await auction.closingQuote()
-			if (fundedLots !== 0n) await auction.bid(owner, fundedLots)
+			if (fundedLots !== 0n) await auction.bid(owner, fundedLots, await backedAsk(owner, auctionAddress))
 			await auction.finalize()
 		}
 		const activeExposure = await exposure()
@@ -96,8 +94,8 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		expect(held).toBe(HOLDER_PURCHASE)
 		// Every claim has been redeemed, and the locked collateral is still in settlement.
 		expect(retained).toBeGreaterThanOrEqual(locked)
-		// Price reports accepted before activation were sized for every claim the branch can open with.
-		expect(preparingExposure).toBe(310n * unit)
+		// The branch accepts its first price report after it activates, sized for every claim it opened with.
+		expect(preparingExposure).toBe(200n * unit)
 		expect(activeExposure).toBe(310n * unit)
 	})
 
@@ -105,7 +103,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		const { carried, target, preparingExposure, activeExposure } = await run(210n * unit, 0n)
 		expect(target).toBe(0n)
 		expect(carried).toBe(220n * unit)
-		expect(preparingExposure).toBe(220n * unit)
+		expect(preparingExposure).toBe(200n * unit)
 		expect(activeExposure).toBe(220n * unit)
 	})
 
@@ -159,14 +157,12 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		late?: bigint
 		/** REP that each provider pledges per 200 ETH of commitment. 422 is about the least the pool accepts. */
 		repPer200?: bigint
-		/** REP price of one ETH when the auction opens and closes. It is 1 before the fork. */
-		closing?: bigint
 		/** ETH that bidders offer in the Yes child. Nobody bids in the No child. */
 		bids?: bigint
 	}
 
 	/** The late buyer redeems in both children. The holder keeps only its Yes shares of the question that forks. */
-	const run = async (buys: boolean, { choices: [yesCommitment, noCommitment, passiveCommitment] = [200n, 200n, 0n], late, repPer200 = LEAST_REP, closing = unit, bids = ALL_LOTS }: Scenario = {}) => {
+	const run = async (buys: boolean, { choices: [yesCommitment, noCommitment, passiveCommitment] = [200n, 200n, 0n], late, repPer200 = LEAST_REP, bids = ALL_LOTS }: Scenario = {}) => {
 		const source = fixture.base.genesisUniverse
 		const question = fixture.secondQuestionId
 		const [owner, dissenter, holder, buyer, bidder, passive] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5)]
@@ -195,13 +191,10 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 
 		const { forks, forkTime, child: yes } = await (noCommitment === 0n ? fixture.forkAndStartYesBranch() : fixture.forkAndStartContestedYesBranch())
 		const auction = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
-		await auction.report(closing)
-		await auction.open()
-		const read = <const Name extends 'targetLots' | 'lotRawCollateral' | 'repGrid'>(functionName: Name) => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
-		const [target, lot, grid] = [await read('targetLots'), await read('lotRawCollateral'), await read('repGrid')]
+		const read = <const Name extends 'targetLots' | 'lotRawCollateral'>(functionName: Name) => owner.readContract({ abi: auctionArtifact.abi, address: auction.auction, functionName })
+		const [target, lot] = [await read('targetLots'), await read('lotRawCollateral')]
 		const lots = bids / lot < target ? bids / lot : target
-		if (lots !== 0n) await auction.bid(bidder, lots, grid)
-		await auction.closingQuote(closing)
+		if (lots !== 0n) await auction.bid(bidder, lots, await backedAsk(owner, auction.auction))
 		await auction.finalize()
 
 		let returned = 0n
@@ -227,12 +220,9 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 	const cases: readonly (readonly [name: string, scenario: Scenario, expected: { capacity: number; net: number; held: number; heldWithout: number }])[] = [
 		// The buyer gains half of its price when half the commitment dissents and the auction fills.
 		['half dissents, full auction', {}, { capacity: 240.72, net: 120.36, held: 80, heldWithout: 80 }],
-		// The purchase's safety buffer leaves enough dissenting REP to refill every claim after a 20% fall.
-		['half dissents, REP loses 20%', { closing: (5n * unit) / 4n }, { capacity: 240.72, net: 120.36, held: 80, heldWithout: 80 }],
-		// Once REP or bids run out, the purchase dilutes the repair of the earlier holder.
-		['half dissents, REP loses half', { closing: 2n * unit }, { capacity: 240.72, net: 75.22, held: 65, heldWithout: 80 }],
+		// Once bids run out, the purchase dilutes the repair of the earlier holder. Bidders stay away when a lot's REP share is worth less than the lot costs.
 		['half dissents, 40 ETH of bids', { bids: 40n * unit }, { capacity: 240.72, net: 29.34, held: 49.75, heldWithout: 80 }],
-		['a tenth dissents, REP loses half', { choices: [360n, 40n, 0n], closing: 2n * unit }, { capacity: 240.72, net: 15.04, held: 77, heldWithout: 80 }],
+		['a tenth dissents, full auction', { choices: [360n, 40n, 0n] }, { capacity: 240.72, net: 24.07, held: 80, heldWithout: 80 }],
 		// Commitment that chooses a branch also carries passive collateral, so a small dissent can take far more than its size.
 		['a tenth dissents, 80% choose nothing, small pool', { choices: [40n, 40n, 320n], late: 20n * unit }, { capacity: 240.72, net: 9.6, held: 80, heldWithout: 80 }],
 		// 25% more REP than the least satisfies the buffer, so the pool sells its whole commitment of 400 again.
@@ -240,7 +230,6 @@ describe('complete sets bought just before a fork whose owners split (#2131)', (
 		// Controls: without auction proceeds or with many providers who choose nothing, the purchase loses money.
 		['half dissents, no bids', { bids: 0n }, { capacity: 240.72, net: 0, held: 40, heldWithout: 40 }],
 		['a tenth dissents, 40% choose nothing, no bids', { choices: [200n, 40n, 160n], bids: 0n }, { capacity: 240.72, net: -24.56, held: 59.87, heldWithout: 66.67 }],
-		['a tenth dissents, 40% choose nothing, REP loses three quarters', { choices: [200n, 40n, 160n], repPer200: REP_FOR_FULL_SALES, closing: 4n * unit }, { capacity: 320, net: -40, held: 60.4, heldWithout: 80 }],
 	]
 	const inEth = (value: bigint) => Number(value / 10n ** 12n) / 1e6
 	for (const [name, scenario, expected] of cases) {

@@ -208,7 +208,11 @@ contract UnderwriterLedgerHarness {
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
-		ledger.recordActivationPrice();
+	}
+	/// @dev Every owner imported so far gets a share of `leftoverAttoRep` by commitment. Install auction lots afterwards.
+	function shareLeftoverRep(uint256 leftoverAttoRep) external {
+		zoltar.mint(address(ledger), leftoverAttoRep);
+		ledger.shareLeftoverRep(leftoverAttoRep);
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

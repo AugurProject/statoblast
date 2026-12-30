@@ -344,7 +344,7 @@ describe('state projections', () => {
 		const cases = [
 			['ReportOperationAttempted', { reportId: '7', sponsor: vault, operationIndex: '0', success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
 			['SecurityPoolDeployed', { securityPool: vault, creator: pool }, 'risk', 'security-pool', vault.toLowerCase()],
-			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), conservativePrice: '1', minimumCollateralAttoRepPerLot: atomic(2n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
+			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
 		] as const
 		for (const [name, data, domain, entityType, entityIdentity] of cases) expect(projectionsFrom(log(name, data)).at(-1)).toMatchObject({ type: 'domainEvent', domain, entityType, entityIdentity, semanticEventKind: name })
 	})
@@ -355,6 +355,10 @@ describe('state projections', () => {
 		expect(projectionsFrom(log('RepairAuctionBidIsolated', { bidId: '4', bidder: vault, positionId: '3' })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
 		// The auction position is the auction adapter's aggregate position, identified by its position id.
 		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
+	})
+
+	test('leftover REP is shared by the ledger', () => {
+		expect(projectionsFrom(log('LeftoverRepShared', { amountAttoRep: atomic(6n), chosenCommitment: atomic(60n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool', entityIdentity: pool.toLowerCase() })
 	})
 
 	test('classifies the events of contracts registered through security pool discovery', () => {

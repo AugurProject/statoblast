@@ -446,8 +446,8 @@ contract SecurityPoolCollateralCustody {
 	struct ChildSettlement {
 		uint256 sourceUniverseId;
 		uint256 childUniverseId;
-		uint256 parentCash;
-		uint256 auctionCash;
+		uint256 collateralFromParent;
+		uint256 collateralFromAuction;
 		uint48 nativeFeeStart;
 		uint256 fixedQuestionId;
 		uint48 finalAfter;
@@ -459,10 +459,10 @@ contract SecurityPoolCollateralCustody {
 		UniverseSettlement storage destination = universes[child.childUniverseId];
 		require(destination.collateralStateId == 0, 'Settlement universe registered');
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
-		require(child.parentCash <= source.availableForkCash, 'Fork settlement cash insufficient');
-		source.availableForkCash -= child.parentCash;
-		Collateral.pull(collateralToken(), msg.sender, address(this), child.auctionCash);
-		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.parentCash + child.auctionCash);
+		require(child.collateralFromParent <= source.availableForkCash, 'Fork settlement cash insufficient');
+		source.availableForkCash -= child.collateralFromParent;
+		Collateral.pull(collateralToken(), msg.sender, address(this), child.collateralFromAuction);
+		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction);
 		destination.collateralStateId = collateralStateId;
 
 		// A source forked at or before its own activation seals one second after its native fork.

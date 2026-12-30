@@ -54,7 +54,9 @@ contract CollateralTestToken {
 		_transfer(from, to, amount);
 		return true;
 	}
+	function _beforeTransfer() internal virtual {}
 	function _transfer(address from, address to, uint256 amount) private {
+		_beforeTransfer();
 		require(!paused, 'Collateral paused');
 		require(!blocked[from] && !blocked[to], 'Collateral account blocked');
 		uint256 fee = (amount * feeBps) / 10_000;

@@ -134,10 +134,8 @@ test('keeps all mutations locked and ignores deferred old-chain responses until 
 			const requestedNetwork = Reflect.get(value, 'network')
 			if (requestedNetwork !== 'mainnet' && requestedNetwork !== 'sepolia') throw new Error('Unexpected profile request')
 			if (requestedNetwork === 'sepolia' && hangProfileResponse) {
-				hangProfileResponse = false
 				network = 'sepolia'
 				currentStrategy = strategy(222n)
-				return await new Promise<never>(() => {})
 			}
 			return { network: requestedNetwork }
 		},
@@ -147,31 +145,17 @@ test('keeps all mutations locked and ignores deferred old-chain responses until 
 		updateSubmission: value => validateSubmissionSettings(value),
 	})
 	servers.push(server)
-	const browser = new Browser({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } })
-	browsers.push(browser)
-	const page = browser.newPage()
-	page.url = server.url.href
-	page.content = (await (await fetch(server.url)).text()).replace('<script type="module" src="/dashboard.js"></script>', '').replace('<script type="module" src="/header-notices.js"></script>', '')
-	const window = page.mainFrame.window
-	for (const [name, value] of Object.entries({ AbortController, Array, Boolean, Date, Error, Intl, JSON, Map, Math, Number, Object, Promise, Reflect, Set, String, SyntaxError, decodeURIComponent })) Reflect.set(window, name, value)
-	const triggerRefresh = stubIntervals(window)
+	let completeConfigurationWrites = 0
+	const { page, window, triggerRefresh } = await mountDashboard(server, '/', async (url, method, response) => {
+		if (url.pathname === '/api/configuration' && method === 'PUT') completeConfigurationWrites += 1
+		// Lose the response after the profile was committed, as when the connection closes during restart.
+		if (url.pathname === '/api/network-profile' && response.ok && hangProfileResponse) {
+			hangProfileResponse = false
+			return await new Promise<never>(() => {})
+		}
+	})
 	const nativeSetTimeout = window.setTimeout.bind(window)
 	window.setTimeout = (handler, timeout, ...arguments_) => nativeSetTimeout(handler, timeout === 500 ? 0 : timeout, ...arguments_)
-	let completeConfigurationWrites = 0
-	window.fetch = async (input, init) => {
-		const inputUrl = typeof input === 'string' || input instanceof window.URL ? input.toString() : Reflect.get(input, 'url')
-		if (typeof inputUrl !== 'string') throw new Error('Unexpected request URL')
-		const url = new URL(inputUrl, server.url)
-		if (url.pathname === '/api/configuration' && init?.method === 'PUT') completeConfigurationWrites += 1
-		const response = init?.method === undefined || init.method === 'GET' ? await fetch(url) : await fetch(url, { body: String(init.body), headers: { 'content-type': 'application/json', origin: server.url.origin }, method: init.method })
-		return new window.Response(await response.text(), { headers: { 'content-type': response.headers.get('content-type') ?? 'application/json' }, status: response.status })
-	}
-	const dashboardBuild = await Bun.build({ entrypoints: [join(import.meta.dir, '..', '..', 'src', 'dashboard', 'dashboard.ts')], target: 'browser' })
-	if (!dashboardBuild.success) throw new Error('Could not build the dashboard fixture')
-	const dashboardOutput = dashboardBuild.outputs[0]
-	if (dashboardOutput === undefined) throw new Error('Dashboard fixture build returned no output')
-	page.evaluate(await dashboardOutput.text())
-	await page.waitUntilComplete()
 	for (let attempt = 0; attempt < 500 && !element(window, 'settings-chain-scope', window.HTMLElement).textContent.includes('Ethereum mainnet'); attempt++) await Bun.sleep(10)
 	const initialConfigurationStatus = element(window, 'configuration-status', window.HTMLElement).textContent
 	if (!element(window, 'settings-chain-scope', window.HTMLElement).textContent.includes('Ethereum mainnet')) throw new Error(`Initial configuration did not load: ${initialConfigurationStatus}`)
@@ -359,7 +343,7 @@ function stubIntervals(window: BrowserWindow) {
 	}
 }
 
-async function mountDashboard(server: ReturnType<typeof startDashboardServer>, path: string) {
+async function mountDashboard(server: ReturnType<typeof startDashboardServer>, path: string, afterResponse?: (url: URL, method: string, response: Response) => Promise<void>) {
 	const browser = new Browser({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } })
 	browsers.push(browser)
 	const page = browser.newPage()
@@ -372,8 +356,9 @@ async function mountDashboard(server: ReturnType<typeof startDashboardServer>, p
 		const inputUrl = typeof input === 'string' || input instanceof window.URL ? input.toString() : Reflect.get(input, 'url')
 		if (typeof inputUrl !== 'string') throw new Error('Unexpected request URL')
 		const url = new URL(inputUrl, server.url)
-		const response = init?.method === undefined || init.method === 'GET' ? await fetch(url) : await fetch(url, { body: String(init.body), headers: { 'content-type': 'application/json', origin: server.url.origin }, method: init.method })
-		return new window.Response(await response.text(), { headers: { 'content-type': response.headers.get('content-type') ?? 'application/json' }, status: response.status })
+		const response = init?.method === undefined || init.method === 'GET' ? await fetch(url) : await fetch(url, { body: String(init.body), headers: { ...Object.fromEntries(new window.Headers(init.headers)), origin: server.url.origin }, method: init.method })
+		await afterResponse?.(url, init?.method ?? 'GET', response)
+		return new window.Response(await response.text(), { headers: Object.fromEntries(response.headers), status: response.status })
 	}
 	const build = await Bun.build({ entrypoints: [join(import.meta.dir, '..', '..', 'src', 'dashboard', 'dashboard.ts')], target: 'browser' })
 	const output = build.outputs[0]
@@ -1198,11 +1183,17 @@ test('go-live checklist unlocks the switch once every prerequisite holds, report
 	element(window, 'deployment-form', window.HTMLFormElement).dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
 	await acceptOperatorDialog(window)
 	await Bun.sleep(30)
-	expect(deploymentRequests.at(-1)).toEqual({ uniswapV2Enabled: true, uniswapV3Enabled: true, uniswapV4Enabled: true })
+	for (let attempt = 0; attempt < 100 && element(window, 'deployment-status', window.HTMLElement).textContent === 'Validating venues…'; attempt++) await Bun.sleep(10)
+	expect(deploymentRequests).toHaveLength(0)
+	expect(element(window, 'deployment-status', window.HTMLElement).textContent).toContain('Operator settings changed')
 	releaseConnectivity?.()
 	holdConnectivity = undefined
 	for (let attempt = 0; attempt < 100 && !element(window, 'connectivity-status', window.HTMLElement).textContent.startsWith('Chain and RPCs passed'); attempt++) await Bun.sleep(10)
+	// The stale form must be reviewed again against the new revision.
+	element(window, 'deployment-form', window.HTMLFormElement).dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+	await acceptOperatorDialog(window)
 	for (let attempt = 0; attempt < 100 && element(window, 'deployment-status', window.HTMLElement).textContent !== 'Venues saved.'; attempt++) await Bun.sleep(10)
+	expect(deploymentRequests.at(-1)).toEqual({ uniswapV2Enabled: true, uniswapV3Enabled: true, uniswapV4Enabled: true })
 	expect(element(window, 'deployment-status', window.HTMLElement).textContent).toBe('Venues saved.')
 	expect(settings.connectivity.quorumRpcUrls).toEqual(['https://quorum-four.example/', 'https://quorum-five.example/'])
 	expect(settings.deployment.uniswapV4Enabled).toBe(true)

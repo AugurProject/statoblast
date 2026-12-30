@@ -166,7 +166,7 @@ export async function persistBlockInTransaction(this: ScannerDatabase, transacti
 			`
 }
 
-export async function updateObservedHead(this: ScannerDatabase, chainId: number, head: bigint, phase: string, lease: IndexerLease): Promise<void> {
+export async function updateObservedHead(this: ScannerDatabase, chainId: number, head: bigint, phase: 'backfilling' | 'live', lease: IndexerLease): Promise<void> {
 	await withIndexerLease(lease, async transaction => {
 		await transaction`UPDATE networks SET observed_block = ${head.toString()}, phase = ${phase}, last_poll_at = now(), last_success_at = now(), last_error = null, failure_started_at = null, consecutive_failures = 0, next_retry_at = null, updated_at = now() WHERE chain_id = ${chainId}`
 		await lockLiveEventWriter(transaction)

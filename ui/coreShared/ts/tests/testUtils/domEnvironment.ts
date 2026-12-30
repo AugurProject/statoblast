@@ -87,3 +87,17 @@ export function installDomEnvironment(url = 'http://localhost/#/open-oracle'): I
 		window,
 	}
 }
+
+/** Happy DOM caches bound Storage methods, so even a cached wrapper must resume normal writes on restore. */
+export function simulateFullStorage() {
+	const original = window.Storage.prototype.setItem
+	let full = true
+	window.Storage.prototype.setItem = function (key, value) {
+		if (full) throw new DOMException('Full', 'QuotaExceededError')
+		original.call(this, key, value)
+	}
+	return () => {
+		full = false
+		window.Storage.prototype.setItem = original
+	}
+}

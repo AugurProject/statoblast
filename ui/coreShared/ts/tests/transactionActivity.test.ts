@@ -22,6 +22,7 @@ import {
 import { isTransactionTrackingStopped, subscribeTransactionTrackingStopped } from '../transactions/transactionTrackingStop.js'
 import { createTransactionScope, mergeTransactionScopes, questionLedgerTransactionScope, transactionScopesOverlap, universeTransactionScope } from '../transactions/transactionScope.js'
 import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '../lib/activeEnvironment.js'
+import { testDouble } from './testUtils/testDouble.js'
 import { createFakeBackend } from './testUtils/fakeBackend.js'
 import { getGenesisNetworkProfile, SEPOLIA_NETWORK_PROFILE } from '../wallet/networkProfile.js'
 import { hasPendingTransactionActivity, resetTransactionActivityForTesting, stopTrackingTransactionActivity, setTransactionActivityOwner, recordTransactionSettled, recordTransactionSubmitted, transactionActivity } from '../transactions/transactionActivityStore.js'
@@ -136,7 +137,7 @@ describe('transaction activity list', () => {
 
 		expect(expired.map(item => [item.hash, item.status, item.failureKind])).toEqual([
 			[hashOf(2), 'pending', undefined],
-			[hashOf(1), 'failed', 'dropped'],
+			[hashOf(1), 'expired', undefined],
 		])
 		expect(getPendingTransactionActivityScopes(expired)).toEqual([])
 		expect(expireStaleTransactionActivity([fresh], MAX_PENDING_TRANSACTION_AGE_MILLISECONDS + 1)).toEqual([fresh])
@@ -252,12 +253,12 @@ describe('transaction activity store', () => {
 			jest.advanceTimersByTime(MAX_PENDING_TRANSACTION_AGE_MILLISECONDS)
 			expect(transactionActivity.peek().entries[0]?.status).toBe('pending')
 			jest.advanceTimersByTime(1)
-			expect(transactionActivity.peek().entries[0]).toMatchObject({ status: 'failed', failureKind: 'dropped' })
+			expect(transactionActivity.peek().entries[0]).toMatchObject({ status: 'expired' })
 			expect(hasPendingTransactionActivity(['market:0x1'])).toBe(false)
 			expect(isTransactionTrackingStopped(hashOf(18))).toBe(true)
 			const storageKey = transactionActivity.peek().storageKey
 			if (storageKey === undefined) throw new Error('Expected persistent activity owner')
-			expect(parseStoredTransactionActivity(window.localStorage.getItem(storageKey))[0]).toMatchObject({ status: 'failed', failureKind: 'dropped' })
+			expect(parseStoredTransactionActivity(window.localStorage.getItem(storageKey))[0]).toMatchObject({ status: 'expired' })
 		} finally {
 			resetTransactionActivityForTesting()
 			jest.useRealTimers()
@@ -295,7 +296,7 @@ describe('transaction activity store', () => {
 			expect(hasPendingTransactionActivity(['market:0x1'])).toBe(true)
 			now += 2
 			expect(hasPendingTransactionActivity(['market:0x1'])).toBe(false)
-			expect(transactionActivity.peek().entries[0]).toMatchObject({ status: 'failed', failureKind: 'dropped' })
+			expect(transactionActivity.peek().entries[0]).toMatchObject({ status: 'expired' })
 			setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
 			expect(hasPendingTransactionActivity(['market:0x1'])).toBe(false)
 		} finally {
@@ -337,6 +338,33 @@ describe('transaction activity store', () => {
 		stopTrackingTransactionActivity(hashOf(2))
 		expect(transactionActivity.value.entries[0]).toMatchObject({ hash: hashOf(2), status: 'failed', failureKind: 'dropped' })
 		expect(hasPendingTransactionActivity(['trading-deployment:factory'])).toBeFalse()
+	})
+
+	test('rereads activity inside the owner lock after another tab has written', () => {
+		installActiveEnvironmentForTesting(createFakeBackend())
+		setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
+		const key = transactionActivity.peek().storageKey
+		if (key === undefined) throw new Error('Expected persistent activity owner')
+		const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+		const request = jest.fn((name: string, write: () => void) => {
+			// A second tab completes a write between submission and lock acquisition.
+			window.localStorage.setItem(name, serializeTransactionActivity([entry(2)]))
+			write()
+			return Promise.resolve()
+		})
+		try {
+			Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+			recordTransactionSubmitted({ hash: hashOf(1), scope: [], title: 'Trade' })
+			expect(request).toHaveBeenCalledTimes(1)
+			expect(
+				parseStoredTransactionActivity(window.localStorage.getItem(key))
+					.map(item => item.hash)
+					.sort(),
+			).toEqual([hashOf(1), hashOf(2)])
+		} finally {
+			if (original === undefined) Reflect.deleteProperty(navigator, 'locks')
+			else Object.defineProperty(navigator, 'locks', original)
+		}
 	})
 
 	test("persists another tab's confirmed replacement without restoring its original pending lock", () => {
@@ -386,7 +414,24 @@ describe('transaction activity store', () => {
 		})
 	}
 
-	test('settles stale pending transactions when the stored list is loaded', () => {
+	test('checks receipts once after a long absence and recovers a successful transaction', async () => {
+		const backend = createFakeBackend()
+		const hash = hashOf(22)
+		const restore = installActiveEnvironmentForTesting({ ...backend, createReadClient: () => testDouble<ReturnType<typeof backend.createReadClient>>({ getTransactionReceipt: async () => ({ status: 'success', transactionHash: hash }) }) })
+		try {
+			const account = '0x00000000000000000000000000000000000000a1'
+			const key = getTransactionActivityStorageKey({ account, backendId: backend.id, chainId: backend.profile.chain.id })
+			window.localStorage.setItem(key, serializeTransactionActivity([{ ...entry(22, 'pending'), chainId: backend.profile.chain.id, submittedAt: 1 }]))
+			setTransactionActivityOwner(account)
+			await Promise.resolve()
+			expect(transactionActivity.peek().entries[0]?.status).toBe('confirmed')
+			expect(parseStoredTransactionActivity(window.localStorage.getItem(key))[0]?.status).toBe('confirmed')
+		} finally {
+			restore()
+		}
+	})
+
+	test('keeps an unknown receipt expired when the stored list is loaded', () => {
 		const restore = installActiveEnvironmentForTesting(createFakeBackend())
 		try {
 			setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
@@ -395,8 +440,8 @@ describe('transaction activity store', () => {
 			window.localStorage.setItem(storageKey, serializeTransactionActivity([{ ...entry(1, 'pending'), submittedAt: Date.now() - MAX_PENDING_TRANSACTION_AGE_MILLISECONDS - 1 }]))
 			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
 			setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
-			expect(transactionActivity.value.entries[0]).toMatchObject({ status: 'failed', failureKind: 'dropped' })
-			expect(window.localStorage.getItem(storageKey)).toContain('"dropped"')
+			expect(transactionActivity.value.entries[0]).toMatchObject({ status: 'expired' })
+			expect(window.localStorage.getItem(storageKey)).toContain('"expired"')
 		} finally {
 			restore()
 		}
@@ -444,6 +489,49 @@ describe('transaction activity store', () => {
 			restore()
 		}
 	})
+})
+
+test('concurrent activity commits merge the latest durable list inside the writer lock', async () => {
+	const restore = installActiveEnvironmentForTesting(createFakeBackend())
+	try {
+		const account = '0x00000000000000000000000000000000000000a1'
+		setTransactionActivityOwner(account)
+		const key = transactionActivity.value.storageKey
+		if (key === undefined) throw new Error('Missing activity owner')
+		let release: (() => void) | undefined
+		Object.defineProperty(navigator, 'locks', {
+			configurable: true,
+			value: {
+				request: async (_name: string, work: () => void) => {
+					release = work
+				},
+			},
+		})
+		recordTransactionSubmitted({ hash: hashOf(8), scope: [], title: 'Pending transaction' })
+		window.localStorage.setItem(key, serializeTransactionActivity([{ ...entry(7, 'pending'), submittedAt: Date.now() }]))
+		release?.()
+		resetTransactionActivityForTesting()
+		setTransactionActivityOwner(account)
+		expect(transactionActivity.value.entries.map(item => item.hash).sort()).toEqual([hashOf(7), hashOf(8)])
+	} finally {
+		restore()
+	}
+})
+
+test('a failed writer lock warns that the submission was not saved', async () => {
+	const restore = installActiveEnvironmentForTesting(createFakeBackend())
+	const warning = spyOn(console, 'warn').mockImplementation(() => undefined)
+	Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async () => Promise.reject(new DOMException('Denied', 'SecurityError')) } })
+	try {
+		setTransactionActivityOwner('0x00000000000000000000000000000000000000a1')
+		recordTransactionSubmitted({ hash: hashOf(12), scope: undefined, title: 'Pending' })
+		await Bun.sleep(0)
+		expect(transactionActivity.peek().entries[0]?.status).toBe('pending')
+		expect(warning).toHaveBeenCalledWith('[flow-alert]', 'transaction_tracking_persistence_failed')
+	} finally {
+		warning.mockRestore()
+		restore()
+	}
 })
 
 test.each([true, false])('storage failure warns once and keeps submissions in memory (corrupt history %s)', corrupt => {

@@ -111,10 +111,10 @@ export function deploymentProgressJournal(profile: NetworkProfile, owner: Addres
 	}
 	const restored = read()
 	current.value = restored
-	const write = (progress: DeploymentProgress | undefined) => {
+	const write = (progress: DeploymentProgress | undefined, expected: string | undefined) => {
 		if (!memoryJournals.has(key) && storage !== undefined) {
 			try {
-				if (readRaw() !== storedRaw) {
+				if (readRaw() !== expected) {
 					current.value = readStored()
 					return
 				}
@@ -134,11 +134,11 @@ export function deploymentProgressJournal(profile: NetworkProfile, owner: Addres
 		current.value = progress
 	}
 	const canSkipCoordination = () => persistence === 'session' || storage === undefined || memoryJournals.has(key)
-	const coordinationReason = () => (!canSkipCoordination() && navigator.locks === undefined ? copy.coordinationUnavailable : undefined)
+	const coordinationReason = () => (!canSkipCoordination() && navigator.locks == null ? copy.coordinationUnavailable : undefined)
 	const coordinate = async <Result>(operation: () => Result): Promise<Result> => {
 		// Simulations run independently in separate tabs and use session storage.
 		if (canSkipCoordination()) return operation()
-		if (navigator.locks === undefined) throw new Error(copy.coordinationUnavailable)
+		if (navigator.locks == null) throw new Error(copy.coordinationUnavailable)
 		return await navigator.locks.request(key, operation)
 	}
 	const requireStorage = <Result>(operation: () => Result): Result => {
@@ -163,7 +163,7 @@ export function deploymentProgressJournal(profile: NetworkProfile, owner: Addres
 				current.value = latest
 				const progress = create(latest)
 				if (durableStorage === undefined) {
-					write(progress)
+					write(progress, storedRaw)
 					return
 				}
 				const raw = JSON.stringify(progress)
@@ -205,6 +205,20 @@ export function deploymentProgressJournal(profile: NetworkProfile, owner: Addres
 					throw new Error(copy.progressWriteFailed, { cause: error })
 				}
 			}),
-		write,
+		write: (progress: DeploymentProgress | undefined) => {
+			const expected = storedRaw
+			return coordinate(() => write(progress, expected))
+		},
+		updatePending: (id: string, update: (latest: DeploymentProgress & { pending: PendingDeployment }) => DeploymentProgress | undefined) =>
+			coordinate(() => {
+				const latest = read()
+				if (latest?.pending?.id !== id) {
+					current.value = latest
+					return false
+				}
+				const next = update({ ...latest, pending: latest.pending })
+				write(next, storedRaw)
+				return true
+			}),
 	}
 }

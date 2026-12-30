@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { decodeFunctionData, encodeFunctionData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolPriceOperationsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPricePreparationRequest, buildSecurityPoolPriceRequest, buildSecurityPoolPriceWrapRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from './securityPool.js'
+import { buildSecurityPoolPriceOperationsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceRequest, buildSecurityPoolPriceWrapRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from './securityPool.js'
 
 const owner: Address = '0x0000000000000000000000000000000000000001'
 const securityPool: Address = '0x0000000000000000000000000000000000000002'
@@ -150,19 +150,12 @@ describe('security pool branch price SDK', () => {
 		expect(calls.length).toBeLessThan(40)
 		expect(calls.some(call => call.functionName === 'questionLedger' || call.functionName === 'stagedOperations')).toBe(false)
 	})
-	test('missing feeds remain readable and produce only a canonical preparation transaction', async () => {
+	test('missing feeds remain readable', async () => {
 		const { client, calls } = fixture({ priceFeed: zeroAddress, sharedPriceFeeds: zeroAddress, isPriceReportingOpen: false, getRepToken: zeroAddress })
 		const snapshot = await load(client)
 		expect(snapshot.observation).toBeUndefined()
 		expect(calls.some(call => call.address === zeroAddress)).toBe(false)
-		const request = buildSecurityPoolPricePreparationRequest(snapshot)
-		expect(request).toMatchObject({ account: owner, to: factory, value: 0n })
-		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit)).toThrow('Prepare')
-	})
-	test('a security pool without admitted questions can still prepare a feed', async () => {
-		const snapshot = await load(fixture({ priceFeed: zeroAddress, sharedPriceFeeds: zeroAddress }).client)
-		expect(decodeFunctionData({ abi, data: buildSecurityPoolPricePreparationRequest(snapshot).data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
 	})
 	test('a predeployed feed stays readable before capital registration without exposure sizing', async () => {
 		const { client, calls } = fixture({ isPriceReportingOpen: false })

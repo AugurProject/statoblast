@@ -62,6 +62,8 @@ export type SecurityPoolPosition = {
 	liquidationEpoch: bigint
 	reductionStatus: string
 	stalledReduction: boolean
+	/** Pool backing at the conservative price after the claim that a takeover of this auction bid runs first. */
+	poolHealthyRawCollateral?: bigint
 }
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
@@ -118,7 +120,6 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 	])
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
-	const owner = address(account['owner'])
 	const queued = account['queued']
 	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
 	let reductionStatus = 'No pending reduction'
@@ -135,7 +136,7 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 		reductionStatus,
 		stalledReduction: false,
 		id,
-		owner,
+		owner: address(account['owner']),
 		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),

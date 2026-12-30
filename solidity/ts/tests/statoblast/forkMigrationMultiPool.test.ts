@@ -242,7 +242,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 				const cash = await client.readContract({ ...(await settlementOf(client, securityPool().address)), functionName: 'previewRedemptionNow', args: [childPool, amount] })
 				expect(cash).toBeGreaterThanOrEqual(amount / 2n - 1n)
 				expect(cash).toBeLessThanOrEqual((amount + 1n) / 2n)
-				// Claims are collateral only: the unchosen backing was auctioned or burned, never paid to holders.
+				// Claims are collateral only: the unchosen backing went to the owners who chose the branch, never to holders.
 				const balanceBefore = await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)
 				await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'redeemCompleteSet', args: [amount, 0n, MAX_UINT256] }))
 				expect(await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)).toBe(balanceBefore)

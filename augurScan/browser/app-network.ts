@@ -25,6 +25,7 @@ type NetworkSnapshotCache = ReturnType<typeof createNetworkSnapshotCache>
 
 /** Creates the network status cards and the selected-network URL, label, and status loaders. */
 export const createNetworkControls = (context: ScannerContext, views: ScannerViews, snapshotCache: NetworkSnapshotCache) => {
+	let warnedAboutStorage = false
 	const { state, elements, links } = context
 	const { liveState, networkRenderState } = state
 	const renderNetworks = createNetworkRenderer({
@@ -60,7 +61,12 @@ export const createNetworkControls = (context: ScannerContext, views: ScannerVie
 		liveState,
 		canonicalState: state.canonicalState,
 		api: context.api,
-		writeSnapshot: snapshot => snapshotCache.write(snapshot),
+		writeSnapshot: snapshot => {
+			if (!snapshotCache.write(snapshot) && !warnedAboutStorage) {
+				warnedAboutStorage = true
+				console.warn('Network status could not be cached for the next page load.')
+			}
+		},
 		resetSelectedNetworkContext: options => links.resetSelectedNetworkContext(options),
 		renderNetworks,
 		getLatestNetworks: () => networkRenderState.latestNetworks,

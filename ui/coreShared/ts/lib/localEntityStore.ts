@@ -1,3 +1,4 @@
+import { dismissFlowWarning, showFlowWarning } from './flowAlerts.js'
 import { getBrowserStorage } from './browserStorage.js'
 import { isStoredRecord } from './storedValueReader.js'
 import type { NetworkProfile } from '../wallet/networkProfile.js'
@@ -168,7 +169,11 @@ type Listener = () => void
 const listeners = new Set<Listener>()
 const cacheResetters = new Set<() => void>()
 const favoritesCache = new Map<string, FavoriteEntry[]>()
-cacheResetters.add(() => favoritesCache.clear())
+const unsavedFavorites = new Set<string>()
+cacheResetters.add(() => {
+	favoritesCache.clear()
+	unsavedFavorites.clear()
+})
 let storageListenerInstalled = false
 let storeRevision = 0
 let cachedStorage: Storage | undefined
@@ -240,7 +245,9 @@ function readStorageItem(scope: LocalEntityScope, key: string) {
 
 function writeStorageItem(scope: LocalEntityScope, key: string, items: readonly unknown[]) {
 	try {
-		getScopeStorage(scope)?.setItem(key, serializeStoredValue({ version: STORE_VERSION, items }))
+		const storage = getScopeStorage(scope)
+		if (storage === undefined) return false
+		storage.setItem(key, serializeStoredValue({ version: STORE_VERSION, items }))
 		return true
 	} catch (error) {
 		// Quota and privacy-mode failures keep the in-memory state for this session.
@@ -262,8 +269,15 @@ export function readFavoriteEntries(scope: LocalEntityScope): FavoriteEntry[] {
 function saveFavoriteEntries(scope: LocalEntityScope, entries: FavoriteEntry[]) {
 	const key = getFavoritesStorageKey(scope)
 	favoritesCache.set(key, entries)
-	writeStorageItem(scope, key, entries)
+	const persisted = writeStorageItem(scope, key, entries)
+	if (persisted) {
+		if (unsavedFavorites.delete(key) && unsavedFavorites.size === 0) dismissFlowWarning('favorites_unsaved')
+	} else {
+		unsavedFavorites.add(key)
+		showFlowWarning('favorites_unsaved')
+	}
 	notifyListeners()
+	return persisted
 }
 
 function seedPreferenceKey(scope: LocalEntityScope, id: string) {
@@ -283,9 +297,13 @@ export function seedEntityFavorite(scope: LocalEntityScope, id: string) {
 	setEntityFavorite(scope, id, true)
 }
 
+function retryFavoriteWrite(scope: LocalEntityScope, entries: FavoriteEntry[]) {
+	return !unsavedFavorites.has(getFavoritesStorageKey(scope)) || saveFavoriteEntries(scope, entries)
+}
+
 export function setEntityFavorite(scope: LocalEntityScope, id: string, favorite: boolean, now = Date.now()) {
 	const current = readFavoriteEntries(scope)
-	if (hasFavoriteEntry(current, id) === favorite) return
+	if (hasFavoriteEntry(current, id) === favorite) return retryFavoriteWrite(scope, current)
 	if (scope.persistence === 'session') {
 		try {
 			const storage = getBrowserStorage('sessionStorage')
@@ -295,18 +313,18 @@ export function setEntityFavorite(scope: LocalEntityScope, id: string, favorite:
 			if (!(error instanceof DOMException)) throw error
 		}
 	}
-	saveFavoriteEntries(scope, favorite ? addFavoriteEntry(current, id, now) : removeFavoriteEntry(current, id))
+	return saveFavoriteEntries(scope, favorite ? addFavoriteEntry(current, id, now) : removeFavoriteEntry(current, id))
 }
 
 export function setEntityFavoriteLabel(scope: LocalEntityScope, id: string, draft: string, overwrite = true) {
 	const current = readFavoriteEntries(scope)
 	const key = normalizeEntityId(id)
 	const prior = current.find(entry => entry.id === key)
-	if (prior !== undefined && !overwrite) return
+	if (prior !== undefined && !overwrite) return retryFavoriteWrite(scope, current)
 	const label = readFavoriteLabel(draft)
-	if (prior?.label === label && prior !== undefined) return
+	if (prior?.label === label && prior !== undefined) return retryFavoriteWrite(scope, current)
 	const next = prior === undefined ? addFavoriteEntry(current, key, Date.now()) : current
-	saveFavoriteEntries(
+	return saveFavoriteEntries(
 		scope,
 		next.map(entry => (entry.id !== key ? entry : { id: entry.id, addedAt: entry.addedAt, ...(label === undefined ? {} : { label }) })),
 	)
@@ -335,7 +353,11 @@ export function createDownloadedEntityStore<T>(decode: (data: unknown) => T | un
 	const write = (scope: LocalEntityScope, next: DownloadedEntry<T>[], visible = next) => {
 		const key = getDownloadedStorageKey(scope)
 		cache.set(key, visible)
-		if (!writeStorageItem(scope, key, next)) writeStorageItem(scope, key, next.slice(0, Math.max(1, Math.floor(next.length / 2))))
+		if (!writeStorageItem(scope, key, next)) {
+			const partial = next.slice(0, Math.max(1, Math.floor(next.length / 2)))
+			const stored = writeStorageItem(scope, key, partial)
+			console.warn('Downloaded list cache write incomplete', { requested: next.length, saved: stored ? partial.length : 0 })
+		}
 		notifyListeners()
 	}
 	const upsert = (scope: LocalEntityScope, entries: readonly DownloadedEntry<T>[], items: readonly DownloadedItem<T>[], now: number) => upsertDownloadedEntries(entries, items, now, new Set(readFavoriteEntries(scope).map(entry => entry.id)), limit)

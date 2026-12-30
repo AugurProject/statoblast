@@ -16,7 +16,8 @@ import { executorDeploymentIntentPath, saveExecutorDeploymentIntent } from '#exe
 import { deterministicDeploymentProxy, executorDeploymentPlan } from '#execution/executor-deployment-primitives'
 import { keccak256 } from '@zoltar/bot-shared/ethereum'
 import { applyQueuedExecutionSettings, applyQueuedSigner } from '../../src/runtime/operator-execution-state.ts'
-import { PAUSE_NOT_SAVED } from '#state/executor-deployment-recovery'
+import { PAUSE_NOT_SAVED, RESUME_SUPERSEDED } from '#state/executor-deployment-recovery'
+import { createPauseControls } from '../../src/runtime/pause-controls.ts'
 import { operatorStateFixture } from '../support/operator-state.ts'
 import { serveSepoliaChainIdRpc } from '../support/sepolia-rpc.ts'
 
@@ -118,11 +119,11 @@ async function startControlPlane(parameters: { deploymentRecovery?: DeploymentRe
 	const put = async (pathname: string, body: unknown) =>
 		await fetch(`${origin}${pathname}`, {
 			body: JSON.stringify(body),
-			headers: { 'content-type': 'application/json', origin },
+			headers: await mutationHeaders(origin),
 			method: 'PUT',
 		})
 	const publicState = async () => (await (await fetch(`${origin}/api/state`)).json()) as Record<string, unknown>
-	return { config, fixedState, locks, pending, publicState, put, settingsFile, state }
+	return { config, fixedState, locks, origin, pending, publicState, put, settingsFile, state }
 }
 
 test('focused settlement, risk-limit, and market-source forms persist their section and queue it for the scan boundary', async () => {
@@ -466,8 +467,8 @@ test('a resume queued or saved before the pause cannot start the bot again', asy
 	// A resume that was saved but not applied yet is overridden at once.
 	expect((await put('/api/paused', { paused: false })).status).toBe(200)
 	const slowSave = await startSlowSave()
-	const resume = put('/api/paused', { paused: false })
-	await Bun.sleep(50)
+	// The dashboard refuses a resume while another save is pending, before it reaches the queue.
+	expect((await put('/api/paused', { paused: false })).status).toBe(409)
 	const pause = put('/api/paused', { paused: true })
 	await waitUntil(() => state.paused, 'the bot is paused')
 	applyQueuedExecutionSettings(config, state, pending)
@@ -475,9 +476,6 @@ test('a resume queued or saved before the pause cannot start the bot again', asy
 
 	openRpc()
 	await slowSave.response
-	const superseded = await resume
-	expect(superseded.status).toBe(400)
-	expect(await superseded.json()).toEqual({ error: 'A newer pause replaced this resume' })
 	expect((await pause).status).toBe(200)
 	applyQueuedExecutionSettings(config, state, pending)
 	expect(state.paused).toBe(true)
@@ -489,6 +487,47 @@ test('a resume queued or saved before the pause cannot start the bot again', asy
 	applyQueuedExecutionSettings(config, state, pending)
 	expect(state.paused).toBe(false)
 	expect(await savedPaused(settingsFile)).toBe(false)
+})
+
+test.each(['queued', 'saving'] as const)('a pause supersedes a resume that is still %s', async stage => {
+	const { config, pending, settingsFile, state } = await startControlPlane()
+	const held = Promise.withResolvers<void>()
+	const saving = Promise.withResolvers<void>()
+	let queue = stage === 'queued' ? held.promise : Promise.resolve()
+	const controls = createPauseControls({
+		config,
+		getCursor: () => undefined,
+		pending,
+		persistFocusedSettings: async update => {
+			const saved = await loadOperatorSettings(settingsFile)
+			if (saved === undefined) throw new Error('Expected saved operator settings')
+			const next = update(saved)
+			if (!next.paused) {
+				saving.resolve()
+				await held.promise
+			}
+			await saveOperatorSettings(settingsFile, next)
+			return next
+		},
+		queueSettingsUpdate: update => {
+			const result = queue.then(update)
+			queue = result.then(
+				() => undefined,
+				() => undefined,
+			)
+			return result
+		},
+		state,
+	})
+	const resume = controls.setPaused(false).catch((error: unknown) => error)
+	if (stage === 'saving') await saving.promise
+	const pause = controls.setPaused(true)
+	held.resolve()
+	expect(await resume).toEqual(new Error(RESUME_SUPERSEDED))
+	await pause
+	applyQueuedExecutionSettings(config, state, pending)
+	expect(state.paused).toBe(true)
+	expect(await savedPaused(settingsFile)).toBe(true)
 })
 
 test('a complete configuration save already under way cannot start the bot again', async () => {
@@ -559,4 +598,22 @@ test('resume names the missing chain configuration instead of the generic run-st
 	expect(state.paused).toBe(true)
 	// Pausing never needs a configured chain.
 	expect((await put('/api/paused', { paused: true })).status).toBe(200)
+})
+
+async function mutationHeaders(origin: string) {
+	const state = await fetch(origin + '/api/state')
+	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
+}
+
+test('replaying a reviewed resume cannot undo an emergency pause', async () => {
+	const { origin, pending, state, settingsFile } = await startControlPlane({})
+	const headers = await mutationHeaders(origin)
+	const send = (paused: boolean) => fetch(origin + '/api/paused', { method: 'PUT', headers, body: JSON.stringify({ paused }) })
+	expect((await send(false)).status).toBe(200)
+	expect(pending.paused).toBe(false)
+	expect((await send(true)).status).toBe(200)
+	expect((await send(false)).status).toBe(409)
+	expect(pending.paused).toBe(true)
+	expect(state.paused).toBe(true)
+	expect((await loadOperatorSettings(settingsFile))?.paused).toBe(true)
 })

@@ -1,3 +1,4 @@
+import { simulateFullStorage } from '@zoltar/ui-core-shared/tests/testUtils/domEnvironment.js'
 import { expect, spyOn, test } from 'bun:test'
 import { keccak256, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
@@ -118,6 +119,12 @@ test('import ignores question labels while preserving labels on saved pools', as
 		],
 		deposits: [],
 	})
+	const restore = simulateFullStorage()
+	try {
+		await expect(importStatoblastWatchlist(client, MAINNET_NETWORK_PROFILE, 0n, file)).rejects.toThrow('Keep your file')
+	} finally {
+		restore()
+	}
 	await expect(importStatoblastWatchlist(client, MAINNET_NETWORK_PROFILE, 0n, file)).resolves.toEqual({ skipped: 0 })
 	expect(JSON.parse(exportStatoblastWatchlist(MAINNET_NETWORK_PROFILE)).saved).toEqual([
 		{ kind: 'pool', pool, label: 'My pool' },

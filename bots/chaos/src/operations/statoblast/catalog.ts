@@ -14,7 +14,7 @@ import { recoverSettledReport, requestOraclePrice } from './oracle.ts'
 
 import { forkDefinition } from './forks.ts'
 
-import { bidInCollateralRepairAuction, claimAuctionBids, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids, startCollateralRepairAuction } from './auctions.ts'
+import { bidInCollateralRepairAuction, claimAuctionBids, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from './auctions.ts'
 
 import { sweepResidualEscalation, withdrawForkedCarry } from './carry.ts'
 
@@ -39,7 +39,6 @@ export const STATOBLAST_OPERATIONS: readonly OperationDefinition[] = [
 	forkDefinition('initiate'),
 	forkDefinition('create-child'),
 	forkDefinition('own-question'),
-	startCollateralRepairAuction,
 	finalizeCollateralRepairAuctionRoute,
 	settleAuctionBids,
 	claimAuctionBids,

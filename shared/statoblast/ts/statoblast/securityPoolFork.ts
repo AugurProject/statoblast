@@ -7,12 +7,11 @@ const abi = parseAbi([
 	'function securityPool() view returns (address)',
 	'function zoltar() view returns (address)',
 	'function getForkSchedule(uint256 universeId) view returns ((uint8 phase,uint256 forkTime,uint256 choiceDeadline,uint256 activationDeadline))',
-	'function getBranchStatus(uint256 universeId) view returns ((uint8 stage,uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,address repairAuction,uint48 inheritedTime,uint48 activatedAt,bool reportingOpen))',
+	'function getBranchStatus(uint256 universeId) view returns ((uint8 stage,uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 collateralFromParent,address repairAuction,uint48 inheritedTime,uint48 activatedAt,bool reportingOpen))',
 	'function getChildUniverseId(uint256 universeId,uint256 outcome) pure returns (uint256)',
 	'function getRepToken(uint256 universeId) view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
-	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenCommitment,bool frozen,bool migrationPrepared)',
-	'function lockedForkCash(uint256 source) view returns (uint256)',
+	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenPledgedAttoRep,bool frozen,bool migrationPrepared)',
 	'function choices(uint256 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint256 source)',
 	'function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
@@ -64,29 +63,20 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const [controllerValue, zoltarValue] = await Promise.all([read(securityPool, 'forkController'), read(securityPool, 'zoltar')])
 	const controller = address(controllerValue)
 	const zoltar = address(zoltarValue)
-	const [authority, protocol, scheduleValue, forkValue, lockedValue, choiceValue] = await Promise.all([
-		read(controller, 'securityPool'),
-		read(controller, 'zoltar'),
-		read(controller, 'getForkSchedule', [universeId]),
-		read(controller, 'forks', [universeId]),
-		read(controller, 'lockedForkCash', [universeId]),
-		read(controller, 'choices', [universeId, owner]),
-	])
+	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenCommitment', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenPledgedAttoRep', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
 		commitment: decodeUint(f[1], 'Fork commitment'),
 		cash: decodeUint(f[2], 'Fork cash'),
 		units: decodeUint(f[3], 'Fork units'),
-		chosenCommitment: decodeUint(f[4], 'Chosen fork commitment'),
+		chosenPledgedAttoRep: decodeUint(f[4], 'Chosen fork REP'),
 		frozen: decodeBool(f[5], 'Invalid security pool fork state.'),
 		migrationPrepared: decodeBool(f[6], 'Invalid security pool fork state.'),
-		/** Cash no branch receives. It is a projection until the choice window closes. */
-		lockedCash: decodeUint(lockedValue, 'Locked fork cash'),
 	}
-	if (fork.chosenCommitment > fork.commitment || fork.lockedCash > fork.cash) throw new Error('Invalid fork accounting.')
+	if (fork.chosenPledgedAttoRep > fork.pledgedAttoRep) throw new Error('Invalid fork accounting.')
 	const choice = { outcomeIndex: decodeUint(c[0], 'Chosen outcome'), recorded: decodeBool(c[1], 'Invalid security pool fork state.') }
 	const chosenOutcome = choice.recorded ? choice.outcomeIndex : undefined
 	const outcomeIndex = parameters.outcomeIndex === undefined ? chosenOutcome : decodeUint(parameters.outcomeIndex, 'Fork outcome')
@@ -102,7 +92,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 				outcomeIndex: bigint
 				chosenPledgedAttoRep: bigint
 				chosenCommitment: bigint
-				parentCash: bigint
+				collateralFromParent: bigint
 				prepared: boolean
 				started: boolean
 				ready: boolean
@@ -113,12 +103,14 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	if (outcomeIndex !== undefined) {
 		const child = decodeUint(await read(zoltar, 'getChildUniverseId', [universeId, outcomeIndex]), 'Child universe', 256)
 		const branchValue = await read(controller, 'getBranchStatus', [child])
-		const b = decodeFields(branchValue, ['stage', 'parent', 'outcome', 'chosenPledgedAttoRep', 'chosenCommitment', 'parentCash', 'repairAuction', 'inheritedTime', 'activatedAt', 'reportingOpen'], 'Invalid security pool branch response.')
+		const b = decodeFields(branchValue, ['stage', 'parent', 'outcome', 'chosenPledgedAttoRep', 'chosenCommitment', 'collateralFromParent', 'repairAuction', 'inheritedTime', 'activatedAt', 'reportingOpen'], 'Invalid security pool branch response.')
 		const stage = (['unprepared', 'prepared', 'started', 'active'] as const)[Number(decodeUint(b[0], 'Branch stage', 8))]
 		if (stage === undefined) throw new Error('Unknown branch stage.')
 		const prepared = stage !== 'unprepared'
 		const parent = decodeUint(b[1], 'Parent universe', 256)
 		const branchOutcome = decodeUint(b[2], 'Branch outcome')
+		const collateralFromParent = decodeUint(b[5], 'Child cash')
+		if (collateralFromParent > fork.cash) throw new Error('Invalid fork accounting.')
 		if (prepared && (parent !== universeId || branchOutcome !== outcomeIndex)) throw new Error('Selected branch belongs to a different fork.')
 		const [token, capital] = prepared ? await Promise.all([read(zoltar, 'getRepToken', [child]), read(securityPool, 'underwriterLedger', [child])]) : [zeroAddress, zeroAddress]
 		branch = {
@@ -128,7 +120,8 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 			stage,
 			chosenPledgedAttoRep: decodeUint(b[3], 'Chosen backing'),
 			chosenCommitment: decodeUint(b[4], 'Chosen commitment'),
-			parentCash: decodeUint(b[5], 'Child cash'),
+			/** Source collateral the branch carries. It is a projection until the choice window closes. */
+			collateralFromParent,
 			repairAuction: address(b[6], true),
 			inheritedTime: decodeUint(b[7], 'Inherited time', 48),
 			activatedAt: decodeUint(b[8], 'Activation time', 48),

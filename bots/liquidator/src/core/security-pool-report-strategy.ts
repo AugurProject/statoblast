@@ -60,7 +60,7 @@ export function projectReportedPool(observation: SecurityPoolObservation, report
 		acceptedPriceEpoch: observation.acceptedPriceEpoch + 1n,
 		// The projected demand already includes fees. Future fee income cannot justify opening a report.
 		holdingFees: { accruedRawCollateral: 0n, elapsedSeconds: 0n },
-		positions: observation.positions.map(project),
+		positions: observation.positions.map(position => project(position)),
 		snapshot: {
 			...snapshot,
 			timestamp: settlementTimestamp,
@@ -71,7 +71,7 @@ export function projectReportedPool(observation: SecurityPoolObservation, report
 			priceValidUntil: reported.validUntil,
 			demandRawCollateral,
 			healthyCommitmentRawCollateral,
-			positions: snapshot.positions.map(project),
+			positions: snapshot.positions.map(position => project(position)),
 		},
 	}
 }

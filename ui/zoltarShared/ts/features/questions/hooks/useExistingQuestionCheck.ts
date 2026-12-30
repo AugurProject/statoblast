@@ -1,3 +1,4 @@
+import { recordFlowRead } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
 import { useSignal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -47,12 +48,16 @@ export function useExistingQuestionCheck({ enabled, environmentRefreshKey, form 
 		const timeout = setTimeout(() => {
 			void dependencies.loadQuestion(questionId).then(
 				question => {
-					if (isCurrent()) result.value = { key, value: question.exists ? { question, status: 'existing' } : { status: 'available' } }
+					if (!isCurrent()) return
+					recordFlowRead('question_duplicate_check_unavailable', 'available')
+					result.value = { key, value: question.exists ? { question, status: 'existing' } : { status: 'available' } }
 				},
 				(error: unknown) => {
 					// A failed lookup never blocks creation; the contract still rejects a duplicate.
 					if (!isRecoverableContractReadError(error)) console.error('[zoltar-question] existing question lookup failed', error)
-					if (isCurrent()) result.value = { key, value: { status: 'unavailable' } }
+					if (!isCurrent()) return
+					recordFlowRead('question_duplicate_check_unavailable', 'unavailable')
+					result.value = { key, value: { status: 'unavailable' } }
 				},
 			)
 		}, EXISTING_QUESTION_CHECK_DELAY_MILLISECONDS)

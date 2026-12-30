@@ -65,7 +65,7 @@ type ReadyReport = Extract<Awaited<ReturnType<typeof evaluateReport>>, { status:
 
 function reportCall({ observation, conditions, plan }: ReadyReport, settings: OperatorSettings, price: bigint) {
 	const { snapshot } = observation
-	const { priceSnapshot, funding, uncertainty } = conditions
+	const { priceSnapshot, funding, takeoverBatchGas, uncertainty } = conditions
 	const { takeover, position } = plan
 	const { data } = buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		owner: snapshot.owner,
@@ -83,7 +83,7 @@ function reportCall({ observation, conditions, plan }: ReadyReport, settings: Op
 			liquidationEpoch: takeover.liquidationEpoch,
 		},
 	})
-	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, data)
+	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, data, takeoverBatchGas)
 }
 
 /** Repeated scans meet the same obstacle, so record each reason once while it remains in the activity log. */

@@ -28,7 +28,13 @@ type AuctionModel = ReturnType<typeof useSecurityPoolAuction>
 type Auction = NonNullable<NonNullable<AuctionModel['snapshot']>['auction']>
 type Collateral = Pick<NonNullable<AuctionModel['snapshot']>['collateral'], 'symbol' | 'decimals'>
 
-export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline = false, sharedDeadlineChecking = false, ...parameters }: SecurityPoolAuctionParameters & { onAuctionFinalized?: ((universeId: bigint) => void) | undefined; sharedDeadline?: boolean; sharedDeadlineChecking?: boolean }) {
+export function SecurityPoolRepairAuction({
+	onAuctionFinalized,
+	onAuctionMissing,
+	sharedDeadline = false,
+	sharedDeadlineChecking = false,
+	...parameters
+}: SecurityPoolAuctionParameters & { onAuctionFinalized?: ((universeId: bigint) => void) | undefined; onAuctionMissing?: ((universeId: bigint) => void) | undefined; sharedDeadline?: boolean; sharedDeadlineChecking?: boolean }) {
 	const model = useSecurityPoolAuction(parameters)
 	const snapshot = model.snapshot
 	const actionDataNotice = useOldActionDataNotice(sharedDeadline ? model.displayedAt : undefined)
@@ -38,6 +44,10 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	useEffect(() => {
 		if (childUniverse !== undefined && auction?.finalized) onAuctionFinalized?.(childUniverse)
 	}, [childUniverse, auction?.finalized, onAuctionFinalized])
+	const auctionMissing = snapshot !== undefined && auction === undefined
+	useEffect(() => {
+		if (childUniverse !== undefined && auctionMissing) onAuctionMissing?.(childUniverse)
+	}, [childUniverse, auctionMissing, onAuctionMissing])
 	const disabled = parameters.actions.busy !== undefined
 	const deadline = parameters.fork?.activationDeadline
 	const closesAt = deadline !== undefined && deadline > 0n ? deadline : auction?.closesAt
@@ -55,23 +65,32 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 	const closed = checkedTime !== undefined && closesAt !== undefined && checkedTime >= closesAt
 	let deadlineReason = closed ? copy.closed : undefined
 	if (checking) deadlineReason = deadlineChecking
-	const isOpen = !checking && !closed && auction?.opened === true && !auction.finalized && snapshot !== undefined
-	const noSale = auction?.finalized === true && auction.shortfallRawCollateral > 0n && (!auction.opened || auction.clearing?.filledLots === 0n)
-	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot >= auction.repGrid ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
+	const isOpen = !checking && !closed && auction !== undefined && !auction.finalized
+	const filledLots = auction?.clearing?.filledLots
+	let saleWarning: string | undefined
+	if (auction?.finalized && filledLots === 0n) saleWarning = copy.closedWithShortfall
+	else if (auction?.finalized && filledLots !== undefined && filledLots < auction.targetLots) saleWarning = copy.partlySold(filledLots, auction.targetLots)
+	const highest = isOpen && auction.maximumAdmissibleBidAttoRepPerLot > 0n ? auction.maximumAdmissibleBidAttoRepPerLot : undefined
 	let askHint = copy.priceHint(auction?.repGrid)
-	if (highest !== undefined && auction !== undefined) askHint = copy.askRange(formatCurrencyBalance(auction.repGrid), formatCurrencyBalance(highest))
+	if (highest !== undefined) askHint = copy.askLimit(formatCurrencyBalance(highest))
 	const collateral = snapshot?.collateral ?? { symbol: collateralCopy.fallback, decimals: 18 }
 	const collateralAmount = (amount: bigint | undefined) => <CurrencyValue value={amount} suffix={collateral.symbol} units={collateral.decimals} />
-	let status = copy.states.unopened
-	if (auction?.opened) status = copy.states.bidding
+	let status = copy.states.bidding
 	if (closed) status = copy.states.waiting
 	if (checking) status = deadlineChecking
 	if (auction?.finalized) status = copy.states.finalized
 	const refreshReason = (disabled ? copy.busy : undefined) ?? (model.loading ? copy.loading : undefined) ?? (parameters.bidder === undefined ? copy.connect : undefined) ?? (parameters.fork?.branch === undefined ? copy.selectBranch : undefined)
+	if (auctionMissing)
+		return (
+			<WorkflowSubsection title={copy.title}>
+				<UserMessage detail={copy.noAuction} />
+			</WorkflowSubsection>
+		)
 	return (
 		<WorkflowSubsection title={copy.title}>
 			{actionDataNotice !== undefined && <p className='detail'>{actionDataNotice}</p>}
 			<UserMessage detail={copy.description} />
+			<UserMessage detail={copy.unsoldRep} />
 			<RetryableNotice message={model.error ?? (check.failed ? deadlineChecking : undefined)} retryLabel={tryAgain} onRetry={check.failed ? check.retry : model.refresh} />
 			{model.savedAt !== undefined && (
 				<p className='detail'>
@@ -94,8 +113,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					{collateralAmount(auction?.shortfallRawCollateral)}
 				</MetricField>
 			</MetricGrid>
-			<SecurityPoolButton model={parameters.actions} action='openSecurityPoolAuction' label={copy.open} pendingLabel={copy.opening} reason={deadlineReason ?? model.openReason} onClick={model.open} />
-			{auction !== undefined && auction.shortfallRawCollateral > 0n && auction.lotRawCollateral > 0n && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
+			{auction !== undefined && <AuctionLots auction={auction} lots={model.lots} collateral={collateral} />}
 			{auction?.finalized === true && (
 				<MetricGrid>
 					<MetricField label={copy.clearingRep} loading={loadingDetails}>
@@ -103,26 +121,27 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 					</MetricField>
 				</MetricGrid>
 			)}
-			{noSale && <UserMessage tone='warning' detail={copy.closedWithShortfall} />}
+			{saleWarning !== undefined && <UserMessage tone='warning' detail={saleWarning} />}
 			{!closed && auction?.finalized !== true && (
 				<>
+					<MetricGrid>
+						<MetricField label={copy.maximumAsk} loading={loadingDetails}>
+							<CurrencyValue value={auction?.maximumBidAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
+						</MetricField>
+					</MetricGrid>
 					<MetricGrid>
 						<SecurityPoolInput label={copy.lotCount} hint={copy.lotHint} value={model.lotsInput} onChange={model.setLots} disabled={disabled} />
 						<SecurityPoolInput label={copy.minimumRep} hint={askHint} value={model.repInput} onChange={model.setRep} disabled={disabled} numeric />
 					</MetricGrid>
-					{isOpen && <AuctionAskScale floor={auction.repGrid} ask={model.ask} highest={highest} />}
+					{isOpen && highest !== undefined && <AuctionAskScale ask={model.ask} highest={highest} />}
 					<MetricGrid>
 						<MetricField label={copy.collateralLocked}>{collateralAmount(model.quote?.bidRawCollateral)}</MetricField>
 						<MetricField label={copy.repIfFilled}>
 							<CurrencyValue value={model.quote?.minimumPrincipalAttoRep} suffix={common.rep} exactWhenRoundedToZero />
 						</MetricField>
-						{isOpen && model.currentBackingAttoRepPerLot !== undefined && (
-							<MetricField label={copy.currentBacking}>
-								<CurrencyValue value={model.currentBackingAttoRepPerLot} suffix={common.rep} exactWhenRoundedToZero />
-							</MetricField>
-						)}
 					</MetricGrid>
-					<UserMessage tone='warning' detail={copy.ownership} />
+					<UserMessage tone='warning' detail={copy.priceNotChecked} />
+					<UserMessage detail={copy.ownership} />
 					<UserMessage detail={copy.fairness} />
 					<TokenApprovalControl
 						actionLabel={copy.bid}
@@ -190,7 +209,7 @@ export function SecurityPoolRepairAuction({ onAuctionFinalized, sharedDeadline =
 }
 
 function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bigint | undefined; collateral: Collateral }) {
-	const target = (auction.shortfallRawCollateral + auction.lotRawCollateral - 1n) / auction.lotRawCollateral
+	const target = auction.targetLots
 	const label = copy.lotsForShortfall(target, formatCurrencyBalanceWithUnit(auction.lotRawCollateral, collateral.symbol, collateral.decimals))
 	const selected = lots === undefined ? undefined : copy.bidLots(lots)
 	const covered = lots === undefined || lots <= target ? (lots ?? 0n) : target
@@ -212,21 +231,19 @@ function AuctionLots({ auction, lots, collateral }: { auction: Auction; lots: bi
 	)
 }
 
-function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint | undefined; highest: bigint | undefined }) {
-	const marks = [
-		{ label: copy.baseAsk, value: floor, color: 'base' },
-		{ label: copy.yourAsk, value: ask, color: 'draft' },
-		{ label: copy.highestAsk, value: highest, color: 'max' },
-	].flatMap(mark => (mark.value === undefined ? [] : [{ ...mark, value: mark.value }]))
-	const min = marks.reduce((minimum, mark) => (mark.value < minimum ? mark.value : minimum), floor)
-	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), floor)
-	const position = (value: bigint) => (min === max ? 50 : 4 + Number(((value - min) * 9_200n) / (max - min)) / 100)
-	const range = highest !== undefined && highest >= floor ? { left: position(floor), width: position(highest) - position(floor) } : undefined
+function AuctionAskScale({ ask, highest }: { ask: bigint | undefined; highest: bigint }) {
+	const limit = { label: copy.highestAsk, value: highest, color: 'max' }
+	const draft = ask === undefined ? [] : [{ label: copy.yourAsk, value: ask, color: 'draft' }]
+	// In order of value, so the legend reads in the same direction as the scale.
+	const marks = ask !== undefined && ask > highest ? [limit, ...draft] : [...draft, limit]
+	const max = marks.reduce((maximum, mark) => (mark.value > maximum ? mark.value : maximum), 1n)
+	// The scale starts at zero, the end where bids win first.
+	const position = (value: bigint) => Number((value * 9_800n) / max) / 100
 	return (
 		<div className='statoblast-auction-ask-scale'>
 			<strong>{copy.askScale}</strong>
 			<div className='statoblast-auction-ask-track' aria-hidden='true'>
-				{range !== undefined && <span className='statoblast-auction-ask-range' style={{ insetInlineStart: `${range.left}%`, inlineSize: `${range.width}%` }} />}
+				<span className='statoblast-auction-ask-range' style={{ insetInlineStart: '0%', inlineSize: `${position(highest)}%` }} />
 				{marks.map(mark => (
 					<span key={mark.label} className='statoblast-auction-ask-mark' data-tone={mark.color} style={{ insetInlineStart: `${position(mark.value)}%` }} />
 				))}
@@ -241,7 +258,6 @@ function AuctionAskScale({ floor, ask, highest }: { floor: bigint; ask: bigint |
 					</div>
 				))}
 			</dl>
-			{highest === undefined && <UserMessage detail={copy.noAdmissibleLimit} />}
 		</div>
 	)
 }
