@@ -109,7 +109,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return SettlementMath.mintCapacity(_backing(collateralStateId, collateralState));
 	}
 
-	function requiredForkCash(uint64 collateralStateId) public view returns (uint256) {
+	function requiredForkCollateral(uint64 collateralStateId) public view returns (uint256) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		FundingTarget memory target = _childTarget(collateralStateId, collateralState);
 		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, 0);
@@ -241,14 +241,14 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// @dev Source fee escrow and finalized claims remain source obligations and are not duplicated.
 	/// Inherit claim weights and snapshot roots from the sealed source collateral state.
 	/// The child starts with fee accrual disabled.
-	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash) external onlySettlement returns (uint64 collateralStateId) {
+	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCollateral) external onlySettlement returns (uint64 collateralStateId) {
 		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
-		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
+		require(fundedCollateral <= requiredForkCollateral(sourceStateId), 'Child cash exceeds liabilities');
 		collateralStateId = ++lastCollateralStateId;
 		UniverseCollateralState storage child = collateralStates[collateralStateId];
 		fundingTargets[collateralStateId] = _childTarget(sourceStateId, source);
-		child.rawCash = fundedCash;
+		child.rawCash = fundedCollateral;
 		child.units = source.units;
 		child.questionRoot = source.questionRoot;
 		child.finalityRoot = source.finalityRoot;
@@ -260,7 +260,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		child.feeTimeOffset = source.feeTimeOffset;
 		child.finalizedUnitsPrefix = source.finalizedUnitsPrefix;
 		_setFeeMode({ collateralState: child, funded: false });
-		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
+		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCollateral, SettlementMath.wholeUnits(source.units));
 	}
 
 	/// @notice Full-precision claim weights for fork auctions and conservation checks.

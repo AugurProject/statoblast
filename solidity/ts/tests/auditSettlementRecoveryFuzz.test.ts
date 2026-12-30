@@ -151,7 +151,7 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 			sealedCollateralStates.add(sourceStateId)
 			await checkCash(sourceStateId)
 			const source = await collateralState(sourceStateId)
-			const capacity = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [sourceStateId] })
+			const capacity = await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [sourceStateId] })
 			const created: bigint[] = []
 			for (let index = 0; index < children; index++) {
 				const cash = random.pick([0n, capacity, capacity, capacity, capacity, random.big(capacity)])

@@ -61,8 +61,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	struct Fork {
 		uint256 pledgedAttoRep;
 		uint256 commitment;
-		uint256 cash;
-		uint256 units;
+		uint256 collateral;
+		uint256 claimUnits;
 		uint256 chosenPledgedAttoRep;
 		bool frozen;
 		bool migrationPrepared;
@@ -92,10 +92,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	mapping(uint256 => mapping(address => Choice)) public choices;
 	SecurityPoolQuestionMap.Store private fixedTree;
 
-	event ForkFrozen(uint256 indexed universeId, uint256 pledgedAttoRep, uint256 cash, uint256 units);
+	event ForkFrozen(uint256 indexed universeId, uint256 pledgedAttoRep, uint256 collateral, uint256 claimUnits);
 	event BranchChosen(uint256 indexed universeId, address indexed owner, uint256 indexed outcome, uint256 pledgedAttoRep, uint256 commitment);
 	event BranchStarted(uint256 indexed universeId, uint256 collateralFromParent);
-	event BranchActivated(uint256 indexed universeId, uint256 fundedCash);
+	event BranchActivated(uint256 indexed universeId, uint256 fundedCollateral);
 
 	function securityPool() public view returns (ISecurityPool) {
 		return ISecurityPool(SecurityPoolBoundClones.boundAddress(SECURITY_POOL_BINDING_INDEX, BINDING_WORDS));
@@ -290,12 +290,12 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
-		(fork.cash, fork.units) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
-		capital.reduceDemandTo(fork.cash);
+		(fork.collateral, fork.claimUnits) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
+		capital.reduceDemandTo(fork.collateral);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
 		// Capital.freeze checkpoints every pre-fork earned fee before weights freeze.
-		emit ForkFrozen(universeId, fork.pledgedAttoRep, fork.cash, fork.units);
+		emit ForkFrozen(universeId, fork.pledgedAttoRep, fork.collateral, fork.claimUnits);
 	}
 
 	/// @notice Export only the reviewed active position. Idle principal remains in the source.
@@ -322,14 +322,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 
 	/// @dev Source collateral the branch carries, final once the choice window closes. It follows the pledged REP that chose
 	/// the branch, so a thinly backed owner moves little of it. What no branch carries stays locked in settlement. No branch
-	/// carries more than its share among all REP that chose, rounded down, so all branches stay within `fork.cash`.
+	/// carries more than its share among all REP that chose, rounded down, so all branches stay within `fork.collateral`.
 	/// No operation enumerates branches.
 	function _collateralFromParent(Branch storage branch) private view returns (uint256) {
 		uint256 pledged = branch.chosenPledgedAttoRep;
 		if (pledged == 0) return 0;
 		Fork storage fork = forks[branch.parent];
-		uint256 ownShare = Math.mulDiv(fork.cash, pledged, fork.pledgedAttoRep);
-		uint256 chosenShare = Math.mulDiv(fork.cash, pledged, fork.chosenPledgedAttoRep);
+		uint256 ownShare = Math.mulDiv(fork.collateral, pledged, fork.pledgedAttoRep);
+		uint256 chosenShare = Math.mulDiv(fork.collateral, pledged, fork.chosenPledgedAttoRep);
 		uint256 limit = Math.mulDiv(branch.chosenCommitment, securityPool().underwriterLedger(branch.parent).securityMultiplierBps() * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
 		return Math.max(ownShare, Math.min(chosenShare, limit));
 	}
@@ -424,7 +424,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 grid = SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps());
 		if (inventoryAttoRep < grid) return;
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
-		uint256 requiredCash = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
+		uint256 requiredCash = settlement.claimLedger().requiredForkCollateral(settlement.collateralStateIds(branch.parent));
 		uint256 collateralShortfall = requiredCash - _collateralFromParent(branch);
 		if (collateralShortfall == 0) return;
 		inventoryAttoRep = _repToSell(branch, inventoryAttoRep, collateralShortfall, requiredCash);

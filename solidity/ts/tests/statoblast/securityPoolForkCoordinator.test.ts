@@ -136,8 +136,8 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 					await choose(client, outcome)
 					const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
 					const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })
-					expect(fork.cash).toBe(200n * E - 1n)
-					expect(branch.collateralFromParent).toBe((fork.cash * branch.chosenPledgedAttoRep) / fork.pledgedAttoRep)
+					expect(fork.collateral).toBe(200n * E - 1n)
+					expect(branch.collateralFromParent).toBe((fork.collateral * branch.chosenPledgedAttoRep) / fork.pledgedAttoRep)
 				}
 				const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
 				expect(fork.chosenPledgedAttoRep).toBe(fork.pledgedAttoRep)
@@ -364,7 +364,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(fork.chosenPledgedAttoRep).toBe(fork.pledgedAttoRep)
 		const first = await branch(1n)
 		const second = await branch(2n)
-		expect([first, second]).toEqual([fork.cash / 2n, fork.cash / 2n])
+		expect([first, second]).toEqual([fork.collateral / 2n, fork.collateral / 2n])
 		expect(await locked()).toBe(1n)
 	})
 

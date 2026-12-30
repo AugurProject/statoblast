@@ -20,7 +20,7 @@ const near = (actual: bigint, expected: bigint, tolerance: bigint) => expect(act
 
 // One pool through three forks in a row: a tiny shortfall with late REP, a real shortfall whose auction fails and whose branch
 // forks before it activates, and a fork without a shortfall. After each fork every unit of REP and collateral is accounted for.
-describe('audit: sale limit, commitment shares, automatic backing and separate claims together', () => {
+describe('audit: REP to sell, commitment shares, automatic backing and separate claims together', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n }, 20_000n)
 	const e2e = createE2E(fixture)
 

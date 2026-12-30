@@ -50,7 +50,7 @@ export const seedRootWithFeeDust = async (client: WriteClient, address: Address,
 export const forkChildFromSeededRoot = async (client: WriteClient, address: Address, ethereum: AnvilWindowEthereum, rootCollateralStateId: bigint, rawCash: bigint) => {
 	await seedRootWithFeeDust(client, address, ethereum, rootCollateralStateId, 1n, rawCash)
 	await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'sealForFork', args: [rootCollateralStateId, SEEDED_FEE_SECONDS] }))
-	const childCash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredForkCash', args: [rootCollateralStateId] })
+	const childCash = await client.readContract({ abi: artifact.abi, address, functionName: 'requiredForkCollateral', args: [rootCollateralStateId] })
 	await createChildCollateralStateWithSourceFees(client, address, rootCollateralStateId, childCash)
 }
 
