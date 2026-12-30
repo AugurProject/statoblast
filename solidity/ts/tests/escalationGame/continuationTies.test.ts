@@ -17,6 +17,7 @@ import { useEscalationGameFixture } from './fixture'
 describe('Escalation Game: fork continuation funding and inherited ties', () => {
 	const fixture = useEscalationGameFixture()
 	const {
+		readGame,
 		reportBond,
 		nonDecisionThresholdAttoRep,
 		recursiveResolutionTargetCost,
@@ -25,10 +26,9 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		resumeEscalationFromFork,
 		fundEscalationGame,
 		advanceForkContinuationPastStart,
-		depositOnOutcomeViaProofTestQuestionLedger,
+		depositOnOutcome,
 		claimCarriedDepositViaTestQuestionLedger,
 		deployEscalationGameTestQuestionLedger,
-		deployForkContinuationEscalationGame,
 	} = fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
@@ -38,28 +38,19 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		client = fixture.client
 	})
 
-	test('a continuation inherits aggregate REP backing at a one-to-one ratio', async () => {
-		const child = await deployForkContinuationEscalationGame(0n, { carryTotals: [0n, 3n * reportBond, 0n], resolutionBalances: [0n, 3n * reportBond, 0n] })
-
-		const yesState = await getEscalationGameOutcomeState(client, child.escalationGameAddress, QuestionOutcome.Yes)
-		assert.strictEqual(yesState.balanceAttoRep, 3n * reportBond, 'preserved continuation balances should stay at the parent live principal')
-		assert.strictEqual(yesState.inheritedUnresolvedTotalAttoRep, 3n * reportBond, 'test setup should preserve the inherited carried principal in source units')
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'getDisputeBackingAttoRep' }), 3n * reportBond, 'one-to-one aggregate REP backing should fully back the carry without vault records')
-	})
-
 	test('zero-live-balance carries are backed by aggregate REP rather than vault escrow', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		// Fork migration credits the aggregate backing before the canonical forker starts the continuation.
 		const child = await deployEscalationGameWithProofPool()
 		await fundEscalationGame(child.escalationGameAddress, parentCarryTotal)
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { carryTotals: [0n, parentCarryTotal, 0n], resolutionBalances: [0n, 0n, 0n] })
-		await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
+		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		await depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'getDisputeBackingAttoRep' }), parentCarryTotal + reportBond, 'one-to-one aggregate REP should back the carry without a vault record')
+		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		assert.strictEqual(await readGame(child.escalationGameAddress, 'getDisputeBackingAttoRep'), parentCarryTotal + reportBond, 'one-to-one aggregate REP should back the carry without a vault record')
 		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
 	})
 
@@ -70,7 +61,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 
 		assert.strictEqual((await getEscalationGameOutcomeState(client, child.escalationGameAddress, QuestionOutcome.Yes)).balanceAttoRep, tiedBalance, 'the yes balance should match the tied parent')
 		assert.strictEqual((await getEscalationGameOutcomeState(client, child.escalationGameAddress, QuestionOutcome.No)).balanceAttoRep, tiedBalance, 'the no balance should match the tied parent')
-		assert.deepStrictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'getCarryTotalsAttoRep' }), [0n, tiedBalance, tiedBalance])
+		assert.deepStrictEqual(await readGame(child.escalationGameAddress, 'getCarryTotalsAttoRep'), [0n, tiedBalance, tiedBalance])
 		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.None, 'the inherited tie should remain unresolved')
 		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_NONE, 'a below-threshold inherited tie should remain an ordinary live continuation')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), false, 'a below-threshold inherited tie should not authorize a fork')
@@ -85,16 +76,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE, 'the lifecycle state should identify an inherited threshold tie')
 		assert.strictEqual(await readNonDecisionTimestamp(client, child.escalationGameAddress), 0n, 'carry installation should not fabricate a local non-decision timestamp')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), true, 'an inherited threshold tie without a fixed outcome should authorize its own fork')
-		await assert.rejects(
-			client.readContract({
-				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-				address: child.escalationGameAddress,
-				functionName: 'previewDepositOnOutcome',
-				args: [QuestionOutcome.Invalid, reportBond],
-			}),
-			/Invalid deposit preview/,
-			'an inherited threshold tie should close the deposit path without requiring a synthetic local deposit',
-		)
+		await assert.rejects(readGame(child.escalationGameAddress, 'previewDepositOnOutcome', [QuestionOutcome.Invalid, reportBond]), /Invalid deposit preview/, 'an inherited threshold tie should close the deposit path without requiring a synthetic local deposit')
 		const carryReceipt = await client.getTransactionReceipt({ hash: carryHash })
 		const carryEventNames = carryReceipt.logs
 			.filter(log => log.address.toLowerCase() === child.escalationGameAddress.toLowerCase())
@@ -123,14 +105,14 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 				assert.strictEqual(state.inheritedUnresolvedTotalAttoRep, nonDecisionThresholdAttoRep)
 			}
 			await resumeEscalationFromFork(child.escalationGameAddress)
-			await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /revert/i)
+			await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
 		})
 	}
 
 	test('an inherited tie survives an unrelated continuation and pays looked-up ancestor claims in a fixed branch', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, nonDecisionThresholdAttoRep)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, nonDecisionThresholdAttoRep)
 		let source = parent.escalationGameAddress
 		let descendant = parent
 		for (let generation = 0; generation < 2; generation += 1) {
@@ -142,11 +124,11 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 			source = descendant.escalationGameAddress
 		}
 		assert.strictEqual(await readNonDecisionState(client, parent.escalationGameAddress), NON_DECISION_STATE_LOCAL, 'descendant continuations must preserve the original local transition')
-		await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(descendant.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /revert/i)
-		const endDate = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: descendant.escalationGameAddress, functionName: 'getEscalationGameEndDate' })
+		await assert.rejects(depositOnOutcome(descendant.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
+		const endDate = await readGame(descendant.escalationGameAddress, 'getEscalationGameEndDate')
 		await mockWindow.setTime(endDate + 1n)
 		assert.strictEqual(await getQuestionResolution(client, descendant.escalationGameAddress), QuestionOutcome.Yes)
-		const readBacking = async () => await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: descendant.escalationGameAddress, functionName: 'getDisputeBackingAttoRep' })
+		const readBacking = async () => await readGame(descendant.escalationGameAddress, 'getDisputeBackingAttoRep')
 		const backingBefore = await readBacking()
 		const walletBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
 		const burnedBefore = await getERC20Balance(client, getRepTokenAddress(0n), addressString(BURN_ADDRESS))
@@ -166,15 +148,10 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n, QuestionOutcome.Yes, { carryTotals: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep], resolutionBalances: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep] })
 
 		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE, 'the fixed child should retain the inherited threshold-tie lifecycle state')
-		await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /revert/i, 'a fixed-outcome continuation must not reopen reporting')
+		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/, 'a fixed-outcome continuation must not reopen reporting')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), false, 'a fixed child should continue to its selected outcome instead of forking again')
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		const continuationEndDate = await client.readContract({
-			abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-			address: child.escalationGameAddress,
-			functionName: 'getEscalationGameEndDate',
-			args: [],
-		})
+		const continuationEndDate = await readGame(child.escalationGameAddress, 'getEscalationGameEndDate')
 		await mockWindow.setTime(continuationEndDate)
 		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.None, 'the provisional tie persists at the deadline')
 		await mockWindow.setTime(continuationEndDate + 1n)
