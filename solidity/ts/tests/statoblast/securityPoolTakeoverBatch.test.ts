@@ -57,7 +57,7 @@ describe('Bounded takeover bundles', () => {
 		const leg = { positionId, commitment: smaller.commitment, minimumTakeoverReward, maximumOwnAttoRep: 0n, bounds }
 		const request = bundled ? buildSecurityPoolCapitalTakeOverBatchRequest({ ...account, legs: [{ ...leg, positionId: first, commitment: extra, minimumTakeoverReward: 1n }, leg] }) : buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...account, ...leg })
 		await writeContractAndWait(sender, () => sender.sendTransaction(request))
-		expect((await terms())[0]).toBe(0n)
+		expect((await terms()).liquidation).toBe(0n)
 		expect((await f.position(positionId)).maxHealthyPrice).toBeGreaterThanOrEqual(price)
 		expect((await f.position(positionId)).commitment).toBeGreaterThanOrEqual(minimum)
 		expect(smaller.remainingCommitment).toBeGreaterThanOrEqual(minimum)

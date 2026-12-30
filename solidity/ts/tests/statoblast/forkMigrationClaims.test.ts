@@ -29,7 +29,7 @@ describe('Security pool own-fork reporter claims', () => {
 		const claim = { originGame: sourceGame, depositIndex: 0n }
 		const forker = { abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker }
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'forkZoltarWithOwnEscalationGame', args: [pool] }))
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [outcome, [0n]] })).rejects.toThrow()
+		await expect(owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [outcome, [0n]] })).rejects.toThrow('Pool inactive')
 		const controller = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' })
 		await fixture.base.mockWindow.advanceTime(63n * 86_400n)
 		const child = getChildUniverseId(universe, outcome)

@@ -81,7 +81,7 @@ describe('own-question fork admission after genesis supply growth', () => {
 		expect(spender).toBe(ledger)
 		expect(shortfall).toBe(threshold - escrow)
 		await approveExactly(payer, ledger, threshold - escrow - 1n)
-		await expect(payer.writeContract({ ...forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [pool()] })).rejects.toThrow()
+		await expect(payer.writeContract({ ...forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [pool()] })).rejects.toThrow('SafeERC20Ops token call reverted')
 		expect(await payer.readContract({ ...zoltar(), functionName: 'getForkTime', args: [universe()] })).toBe(0n)
 	})
 

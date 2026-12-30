@@ -51,7 +51,7 @@ describe('security pool absolute configuration bounds', () => {
 		] as const) {
 			const invalid = [...words]
 			invalid[index] = 1n << BigInt(bits)
-			await expect(simulate(invalid)).rejects.toThrow()
+			await expect(simulate(invalid)).rejects.toThrow(/^execution reverted$/)
 		}
 	})
 

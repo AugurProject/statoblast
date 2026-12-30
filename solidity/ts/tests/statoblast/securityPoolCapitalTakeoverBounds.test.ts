@@ -103,7 +103,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		const buyer = fixture.client(1)
 		const data = encodeFunctionData({ abi: parseAbi(['function takeOver(uint96,uint256,uint256,uint256)']), functionName: 'takeOver', args: [source, 50n * E, 0n, 500n * E] })
 		const before = await fixture.position(source)
-		await expect(buyer.call({ to: fixture.capital.address, data })).rejects.toThrow()
+		await expect(buyer.call({ to: fixture.capital.address, data })).rejects.toThrow(/^execution reverted$/)
 		expect(await fixture.position(source)).toEqual(before)
 	})
 

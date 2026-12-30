@@ -126,12 +126,12 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			// Accepting the price reserved the winners in full, and finalizing afterwards changes nothing.
 			expect(await Promise.all(resolved.map(redemption))).toEqual(payouts)
 			for (const questionId of resolved) {
-				const reserve = (await e2e.collateralStateQuestion(universe, questionId))[1]
+				const reserve = (await e2e.collateralStateQuestion(universe, questionId)).frozenStateId
 				expect(reserve).not.toBe(0n)
 				await writeContractAndWait(reporter, () => reporter.writeContract({ ...services, functionName: 'finalizeQuestion', args: [universe, questionId] }))
-				expect((await e2e.collateralStateQuestion(universe, questionId))[1]).toBe(reserve)
+				expect((await e2e.collateralStateQuestion(universe, questionId)).frozenStateId).toBe(reserve)
 			}
-			expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
+			expect(await demand()).toBe((await e2e.collateralStateTotals(universe)).rawCash)
 		})
 
 	// The fork question is final from activation, so its inherited claims are the matured demand.
@@ -149,7 +149,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				const capital = capitalAt(context.capital)
 				const settlement = await settlementOf(owner, fixture.securityPool)
 				const ledger = await e2e.claimLedger()
-				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] }))[0]
+				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
 				const payoutBefore = await payout()
 				if (funded) expect(payoutBefore).toBe(await payout(context.source))
 				else expect(payoutBefore).toBeLessThan(await payout(context.source))
@@ -163,8 +163,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				if (!byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [other.account.address] })
 				const unclaimed = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
-				const pledged = 3n * unclaimed[3]
-				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed[1] : positionId)
+				const pledged = 3n * unclaimed.repPerLot
+				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed.positionId : positionId)
 
 				const keeper = e2e.account(2)
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
@@ -226,7 +226,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			await context.finalize()
 
 			const ledger = await e2e.claimLedger()
-			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] }))[0]
+			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
 			const [childPayout, sourcePayout] = [await payout(context.child), await payout(context.source)]
 			if (funded) expect(childPayout).toBe(sourcePayout)
 			else expect(childPayout).toBeLessThan(sourcePayout)
@@ -268,7 +268,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint', args: [] }))
 		const state = async () => ({
 			demand: await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }),
-			cash: (await e2e.collateralStateTotals(context.child))[0],
+			cash: (await e2e.collateralStateTotals(context.child)).rawCash,
 			funded: await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [stateId] }),
 			mintCapacity: await owner.readContract({ ...settlement, functionName: 'availableMintCapacity', args: [context.child] }),
 			payout: await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [stateId, fixture.secondQuestionId, 10n * unit] }),
@@ -278,7 +278,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		expect(before.demand).toBe(before.cash)
 		const collateral = await e2e.collateral()
 		await approveToken(other, collateral, settlement.address)
-		await expect(writeContractAndWait(other, () => other.writeContract({ abi: removedDonationAbi, address: settlement.address, functionName: 'topUp', args: [context.child, 10n * unit] }))).rejects.toThrow()
+		await expect(writeContractAndWait(other, () => other.writeContract({ abi: removedDonationAbi, address: settlement.address, functionName: 'topUp', args: [context.child, 10n * unit] }))).rejects.toThrow(/^execution reverted$/)
 		for (const recipient of [settlement.address, context.capital, ledger.address]) await writeContractAndWait(other, () => other.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [recipient, 10n * unit] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint', args: [] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...settlement, functionName: 'finalizeQuestion', args: [context.child, fixture.secondQuestionId] }))

@@ -156,7 +156,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const first = await childId(1n)
 		const second = await childId(2n)
 		for (const child of [first, second]) expect(await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })).toBe(0n)
-		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(200n * E)
+		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] })).availableForkCash).toBe(200n * E)
 		await moveTo(forkTime + 9n * week)
 		await finalize(first)
 		await finalize(second)
@@ -165,7 +165,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 			const collateralStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [child] })
 			expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedgerAddress, functionName: 'totals', args: [collateralStateId] })).slice(0, 2)).toEqual([100n * E, 200n * E])
 		}
-		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(0n)
+		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] })).availableForkCash).toBe(0n)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 	})
 
@@ -338,7 +338,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await finalize(child)
 		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).parentCash).toBe(100n * E)
 		expect(await lockedForkCash()).toBe(100n * E)
-		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(100n * E)
+		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] })).availableForkCash).toBe(100n * E)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 		expect(await collateralBalance(owner, root, forks)).toBe(0n)
 	})

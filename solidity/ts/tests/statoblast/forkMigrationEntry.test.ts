@@ -75,7 +75,7 @@ describe('Statoblast: shared security pool fork entry', () => {
 		expect(stateEvents).toEqual([1n])
 		const game = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
 		await writeContractAndWait(owner, () => writeForkChoice(owner, controller, universe, 1n))
-		expect((await owner.readContract({ abi: forkArtifact.abi, address: controller, functionName: 'forks', args: [universe] }))[0]).toBe(1_000n * unit)
+		expect((await owner.readContract({ abi: forkArtifact.abi, address: controller, functionName: 'forks', args: [universe] })).pledgedAttoRep).toBe(1_000n * unit)
 		const reporterBacking = await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [game] })
 		if (own) {
 			const divisor = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'forkBurnDivisor' })
@@ -99,7 +99,7 @@ describe('Statoblast: shared security pool fork entry', () => {
 		expect(await sourceGameOf(owner, securityPool.address, child, fixture.base.questionId)).toBe(childGame)
 		expect(await owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })).toBe(reporterBacking)
 		const childCapital = await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [child] })
-		expect((await readOwnerCollateral(owner, childCapital, owner.account.address))[0]).toBe(1_000n * unit)
+		expect((await readOwnerCollateral(owner, childCapital, owner.account.address)).principal).toBe(1_000n * unit)
 		for (const address of [fixture.underwriterLedger, reporters, forker, controller]) expect(await getERC20Balance(owner, token, address)).toBe(surplus)
 		const factory = { abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory }
 		expect(await owner.readContract({ ...factory, functionName: 'securityPoolOf', args: [childPool] })).toBe(fixture.securityPool)

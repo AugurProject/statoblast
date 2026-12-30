@@ -39,7 +39,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const engine = await client.readContract({ ...securityPool(), functionName: 'collateralCustody' })
 		const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-		return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
+		return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })).state
 	}
 	const report = async (sender: WriteClient, outcome: number, amount = 100n * unit) => {
 		await approveToken(sender, getRepTokenAddress(fixture.base.genesisUniverse), pool().address)
@@ -81,7 +81,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 				expect(quote).toBe(expected > minimum ? expected : minimum)
 			}
 			// These read-only quotes leave the claim ledger empty, so basis equals cash.
-			const quoteCash = async (cash: bigint) => (await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] }))[0]
+			const quoteCash = async (cash: bigint) => (await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), created)), functionName: 'purchasePreview', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash] })).fee
 			for (const [a, b] of [
 				[1n, 1n],
 				[365n, 1n],

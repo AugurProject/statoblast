@@ -189,7 +189,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(won.filledLots).toBe(firstLots)
 		const activation = await expectChildForkScheduled(context)
 		expect(activation).toBeGreaterThanOrEqual(context.deadline)
-		const childCash = (await e2e.collateralStateTotals(child))[0]
+		const childCash = (await e2e.collateralStateTotals(child)).rawCash
 		expect(childCash).toBe((await branch(context, child)).parentCash + firstLots * firstLot)
 		// ---- the child's fork: only the first auction's winner chooses, so its small commitment leaves a shortfall and the owner's backing to sell ----
 		await claim(context, [first.id])
@@ -222,7 +222,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(finished.ready).toBe(true)
 		// The second sale raised the grandchild's whole shortfall: its collateral state is as funded as the child's was. Equal lots
 		// round the shortfall up by less than one attoETH each, and that excess never enters the collateral state.
-		const grandchildCash = (await e2e.collateralStateTotals(grandchild))[0]
+		const grandchildCash = (await e2e.collateralStateTotals(grandchild)).rawCash
 		expect(grandchildCash).toBe(childCash)
 		const excess = finished.parentCash + lots * lot - grandchildCash
 		expect(excess).toBeGreaterThanOrEqual(0n)
