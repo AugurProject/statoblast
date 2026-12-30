@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress, getZoltarAddress } from '../testSupport/simulator/utils/contracts/zoltar'
@@ -20,8 +21,8 @@ type Provider = {
 const minimumOf = (a: bigint, b: bigint) => (a < b ? a : b)
 
 /** Unusual pledges, amounts and start times on the real pool and fork coordinator. */
-const usePool = (minimumCommitmentRawCollateral: bigint) => {
-	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentRawCollateral }, 20_000n)
+const usePool = (minimumCommitmentRawCollateral: bigint, multiplierBps = 20_000n) => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumCommitmentRawCollateral }, multiplierBps)
 	const e2e = createE2E(fixture)
 	/** Every provider pledges and chooses. The universe is forked, and no branch has started. */
 	const forkWith = async (providers: readonly Provider[], minted: bigint, price = unit) => {
@@ -50,7 +51,7 @@ const usePool = (minimumCommitmentRawCollateral: bigint) => {
 		const supply = () => e2e.supply(child)
 		const ledger = async () => ({ abi: ledgerArtifact.abi, address: await e2e.capital(child) })
 		/** REP that the auction left and that this provider receives for choosing the branch. */
-		const leftoverOf = async (index: number) => owner.readContract({ ...(await ledger()), functionName: 'leftoverRepOf', args: [e2e.account(index).account.address] })
+		const leftoverOf = async (index: number) => leftoverRepOf(owner, (await ledger()).address, e2e.account(index).account.address)
 		const auctionOf = () => owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [child] })
 		const isActive = () => owner.readContract({ ...coordinator, functionName: 'isReady', args: [child] })
 		return { owner, genesis, child, coordinator, supply, ledger, leftoverOf, auctionOf, isActive, deadline: forkTime + 63n * DAY }
@@ -67,47 +68,6 @@ describe('audit: repair auctions of tiny amounts', () => {
 	const chooser = { pledged: 1_000n * unit, commitment: 200n * unit, choice: YES } as const
 	// Prices are in REP per ETH. At a quarter, two raw REP units back one raw collateral unit.
 	const price = unit / 4n
-
-	test('less REP than one price step is not auctioned, and the branch still activates', async () => {
-		// Nobody repairs the first branch, and the REP that chose No divides into the three shares with one raw unit left over.
-		const smaller = { pledged: 500n * unit, commitment: 100n * unit, choice: YES } as const
-		const forfeited = 700n * unit + 1n
-		const context = await forkWith([{ ...chooser, commitment: 100n * unit }, smaller, smaller, { pledged: forfeited, commitment: 200n * unit, choice: NO }], 400n * unit, price)
-		const { owner, genesis, child, coordinator } = context
-		await e2e.startAndActivateBranch(genesis, YES)
-		const choosers = [0, 1, 2].map(index => e2e.account(index))
-		const parentLedger = { abi: ledgerArtifact.abi, address: await e2e.capital(child) }
-		for (const holder of choosers) await writeContractAndWait(owner, () => owner.writeContract({ ...parentLedger, functionName: 'collectLeftoverRep', args: [holder.account.address] }))
-		expect((await owner.readContract({ ...parentLedger, functionName: 'leftoverRep' }))[2]).toBe(1n)
-
-		// Every owner chooses the same branch in the next fork, so that one unit is all there is to sell for the old shortfall.
-		await e2e.migrateWalletRep(e2e.account(6), genesis, 700_000n * unit, [YES])
-		await e2e.forkOn(e2e.account(6), child, await e2e.unrelatedQuestion('Second fork'))
-		await e2e.freeze(child)
-		const [pledged] = await owner.readContract({ ...coordinator, functionName: 'forks', args: [child] })
-		expect(pledged).toBe(chooser.pledged + 2n * smaller.pledged + forfeited)
-		for (const holder of choosers) await e2e.choose(holder, child, YES)
-		const grandchild = await e2e.startBranch(child, YES)
-		const supply = await e2e.supply(grandchild)
-		expect(await owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [grandchild] })).toBe(zeroAddress)
-		expect(await e2e.rep(grandchild, coordinator.address)).toBe(1n)
-		await e2e.activateBranch(child, YES)
-		expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [grandchild] })).toBe(true)
-		// The unit joins the pledged REP of the branch. No share is large enough to hold it, and it is not burned.
-		const ledger = { abi: ledgerArtifact.abi, address: await e2e.capital(grandchild) }
-		expect(await e2e.supply(grandchild)).toBe(supply)
-		expect(await e2e.rep(grandchild, coordinator.address)).toBe(0n)
-		expect(await e2e.rep(grandchild, ledger.address)).toBe(pledged)
-		expect((await owner.readContract({ ...ledger, functionName: 'leftoverRep' }))[2]).toBe(1n)
-		for (const holder of choosers) expect(await owner.readContract({ ...ledger, functionName: 'leftoverRepOf', args: [holder.account.address] })).toBe(0n)
-		// The missing collateral stays missing.
-		const missing = async (universe: bigint) => {
-			const [cash, units] = await e2e.collateralStateTotals(universe)
-			return units - cash
-		}
-		expect(await missing(child)).toBeGreaterThan(0n)
-		expect(await missing(grandchild)).toBe(await missing(child))
-	})
 
 	test.each([
 		{ name: 'one raw unit', pledged: 100n, commitment: 1n, shortfall: 1n, forSale: 100n },
@@ -129,6 +89,34 @@ describe('audit: repair auctions of tiny amounts', () => {
 		expect(await e2e.rep(context.child, auction.capital)).toBe(chooser.pledged + forSale)
 		expect(await context.leftoverOf(0)).toBe(forSale - least)
 		expect(await context.supply()).toBe(supply)
+	})
+})
+
+describe('audit: less REP for sale than one price step', () => {
+	// At 1.3x a price step is 13 raw REP units, and at this price two of them back one raw collateral unit.
+	const { e2e, forkWith } = usePool(1n, 13_000n)
+	const chooser = { pledged: 1_000n * unit, commitment: 200n * unit, choice: YES } as const
+	const price = unit / 4n
+
+	test('less REP than one price step is not auctioned, and the branch still activates', async () => {
+		const context = await forkWith([chooser, { pledged: 2n, commitment: 1n, choice: NO }], 10n * unit, price)
+		const { owner, genesis, child, coordinator } = context
+		await e2e.startBranch(genesis, YES)
+		const supply = await context.supply()
+		expect(await context.auctionOf()).toBe(zeroAddress)
+		expect(await e2e.rep(child, coordinator.address)).toBe(2n)
+		await e2e.activateBranch(genesis, YES)
+		expect(await context.isActive()).toBe(true)
+		// It moves to the branch's ledger. It is too small to back anything, so it belongs to nobody, and it is not burned.
+		const ledger = await context.ledger()
+		expect(await context.supply()).toBe(supply)
+		expect(await e2e.rep(child, coordinator.address)).toBe(0n)
+		expect(await e2e.rep(child, ledger.address)).toBe(chooser.pledged + 2n)
+		expect((await owner.readContract({ ...ledger, functionName: 'totals' }))[0]).toBe(chooser.pledged)
+		expect(await context.leftoverOf(0)).toBe(0n)
+		// The missing collateral stays missing.
+		const [cash, units] = await e2e.collateralStateTotals(child)
+		expect(units - cash).toBe(1n)
 	})
 })
 
@@ -161,11 +149,15 @@ describe('audit: REP for sale with uneven and commitment-less pledges', () => {
 			const address = await context.auctionOf()
 			const terms = await termsOf(address)
 			expect(terms.shortfall).toBe(shortfall)
-			expect(terms.forSale).toBe(unchosen)
-			// All REP that did not choose Yes is for sale, whether its owner chose No or was absent, and the coordinator holds it.
+			// At most twice the part of the unchosen REP that the repair stands for is for sale, whether its owner chose No or was absent.
+			const departed = total('any', 'commitment') - total(YES, 'commitment')
+			const [byClaims, byLot] = [(2n * unchosen * shortfall * total('any', 'commitment')) / (minted * departed), (2n * unchosen * unit) / departed]
+			const forSale = minimumOf(unchosen, byClaims > byLot ? byClaims : byLot)
+			expect(terms.forSale).toBe(forSale)
+			// The coordinator holds all of it.
 			expect(await context.supply()).toBe(before)
 			expect(await e2e.rep(context.child, context.coordinator.address)).toBe(unchosen)
-			expect(terms.most).toBe(unchosen / terms.lots - ((unchosen / terms.lots) % 2n))
+			expect(terms.most).toBe(forSale / terms.lots - ((forSale / terms.lots) % 2n))
 			await e2e.activateBranch(context.genesis, YES)
 			expect(await context.isActive()).toBe(true)
 			// Nobody bid, so the owner who chose Yes receives all of it.

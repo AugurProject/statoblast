@@ -587,7 +587,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		// Services funds custody before minting; the authority mirrors that order here.
 		await sendInSharedBlocks(mock, fundedQuestions)
 		await sendInSharedBlocks(mock, claims)
-		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'finishForkImport', args: [128n * unit, 0n, 1n] }))
+		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'finishForkImport', args: [128n * unit] }))
 		const validUntil = Number((await owner.getBlock()).timestamp + 1_000n)
 		// Leave an older whole-tree observation above newer partial-range stamps.
 		// Only the canonical feed delivers accepted prices, with its acceptance epoch and uncertainty.

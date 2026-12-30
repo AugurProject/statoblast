@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
 import { DAY } from '../testSupport/simulator/utils/constants'
@@ -132,8 +133,8 @@ describe('audit: a repair auction winner with little REP', () => {
 		expect(paid).toBeGreaterThanOrEqual(shortfall)
 		const [cash, units] = await context.branchTotals()
 		expect(cash).toBe(units)
-		expect(await owner.readContract({ ...context.ledger, functionName: 'leftoverRepOf', args: [owner.account.address] })).toBe(forSale - 2n * lots)
-		expect(await owner.readContract({ ...context.ledger, functionName: 'leftoverRepOf', args: [buyer.account.address] })).toBe(0n)
+		expect(await leftoverRepOf(owner, context.ledger.address, owner.account.address)).toBe(forSale - 2n * lots)
+		expect(await leftoverRepOf(owner, context.ledger.address, buyer.account.address)).toBe(0n)
 		// The dust position installs, claims, enters liquidation and can be taken over like any other. It pays the keeper dust.
 		await context.claim()
 		expect(await context.positionOf(buyer)).toMatchObject({ rep: 2n * lots, commitment: lots * lot, liquidationStarted: 0n })

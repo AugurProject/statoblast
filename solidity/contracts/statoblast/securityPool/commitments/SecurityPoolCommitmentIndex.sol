@@ -121,6 +121,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return _create(owner, order != 0, rep, commitment, maxHealthyPrice, targetCommitment, order);
 	}
 
+	/// @notice Share the fork's leftover REP among the imported positions by commitment, once, before auction winners join them.
+	/// @dev The ledger received the REP. Less than one REP grid step stays there unowned.
+	function shareLeftoverRep(uint256 amountAttoRep) external onlyUnderwriterLedger {
+		require(importsOpen && !leftoverShared, 'Leftover REP already shared');
+		_shareLeftover(amountAttoRep);
+	}
+
 	function sealImports(uint96 unclaimed, uint256 commitmentPerLot) external onlyUnderwriterLedger {
 		require(importsOpen, 'Commitment imports are sealed');
 		auctionId = unclaimed;
@@ -144,7 +151,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_applyRecovery(position);
 		require(!position.queued || commitment <= leaf.commitment, 'Queued commitment cannot increase');
 		if (commitment == 0) require(rep == 0, 'Uncommitted REP must leave index');
-		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
+		uint256 previousPrice = _healthPrice(position.node);
 		_detach(position.node);
 		leaf.rep = rep;
 		leaf.commitment = commitment;
@@ -186,7 +193,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		Position storage receiver = positions[receiverId];
 		Node storage to = nodes[receiver.node];
 		require(to.commitment != 0, 'Position is not live');
-		uint256 previousPrice = to.lowestMaxHealthyPrice;
+		uint256 previousPrice = _healthPrice(receiver.node);
 		_detach(receiver.node);
 		to.rep += rep;
 		to.commitment += commitment;
@@ -225,7 +232,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 outstanding = from.commitment - fill.cut;
 		require(fill.commitment != 0 && fill.commitment <= outstanding && fill.sourceDebitAttoRep <= from.rep, 'Invalid commitment transfer');
 		require(fill.commitment != outstanding || fill.sourceDebitAttoRep == from.rep, 'Residual REP has no commitment');
-		uint256 previousPrice = from.lowestMaxHealthyPrice;
+		uint256 previousPrice = _healthPrice(source.node);
 		_applyRecovery(source);
 		_detach(source.node);
 		from.rep -= fill.sourceDebitAttoRep;
@@ -303,15 +310,16 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
 	/// An ordinary position is a single lot.
-	function _lotBacking(uint96 id, Node storage leaf, uint256 price) private view returns (uint256 lots, uint256 supported) {
-		lots = id == auctionId ? leaf.commitment / lotSize : 1;
-		supported = CapitalMath.repBackedAmount(leaf.rep / lots, backingMultiplierBps, price);
+	function _lotBacking(uint96 id, uint256 rep, uint256 commitment, uint256 price) private view returns (uint256 lots, uint256 supported) {
+		lots = id == auctionId ? commitment / lotSize : 1;
+		supported = CapitalMath.repBackedAmount(rep / lots, backingMultiplierBps, price);
 	}
 
 	/// @notice Cut a short position's unbacked commitment, down to `target` or the minimum at the lowest, while the pool covers demand.
 	/// @dev The ledger admits only the position's owner. A position whose REP backs less than the minimum stays short.
 	function settleFreeCut(uint96 id, uint256 target) external onlyUnderwriterLedger returns (uint256 removed) {
 		if (!isShort(id) || healthyCommitment(repairPrice) < IUnderwriterDemand(underwriterLedger()).demandRawCollateral()) return 0;
+		_touch(id);
 		Node storage leaf = nodes[positions[id].node];
 		uint256 rep = leaf.rep;
 		uint256 commitment = leaf.commitment;
@@ -324,8 +332,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @notice Whether a live position's REP backs less than its commitment at the latest price.
 	/// @dev A takeover also needs a report whose lower liquidation price started the liquidation.
 	function isShort(uint96 id) public view returns (bool) {
-		Node storage leaf = nodes[positions[id].node];
-		return leaf.commitment != 0 && repairPrice > leaf.lowestMaxHealthyPrice;
+		uint256 leafId = positions[id].node;
+		return nodes[leafId].commitment != 0 && repairPrice > _healthPrice(leafId);
 	}
 
 	/// @dev Check the report that a caller names as the start of a liquidation, or return zero. The position
@@ -352,7 +360,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// @dev The pinned start, the last resolution and the health price that later reports are checked against.
 	/// A recovery through price alone counts as a resolution here, and `_applyRecovery` stores it before the next change.
 	function _startRule(Position storage position) private view returns (uint64 pinnedEpoch, uint64 resolvedEpoch, uint256 threshold) {
-		uint256 healthPrice = nodes[position.node].lowestMaxHealthyPrice;
+		uint256 healthPrice = _healthPrice(position.node);
 		uint64 recovery = _recoverySinceChange(position);
 		if (recovery != 0) return (0, recovery, healthPrice);
 		return (position.pinnedEpoch, position.lastResolvedEpoch, position.startThreshold == 0 ? healthPrice : position.startThreshold);
@@ -362,7 +370,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// longer kept, any of them may have done so. The last dropped one then counts, so an ended liquidation can never reopen.
 	function _recoverySinceChange(Position storage position) private view returns (uint64) {
 		uint64 changed = position.lastChangeEpoch > position.lastResolvedEpoch ? position.lastChangeEpoch : position.lastResolvedEpoch;
-		uint64 recovery = _lastRecovery(changed, nodes[position.node].lowestMaxHealthyPrice);
+		uint64 recovery = _lastRecovery(changed, _healthPrice(position.node));
 		uint64 lastDropped = _oldestEpoch() - 1;
 		return recovery == 0 && changed < lastDropped ? lastDropped : recovery;
 	}
@@ -410,15 +418,14 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	function repairSource(uint96 id, uint64 named) public view returns (RepairSource memory source) {
 		source.epoch = _liquidationEpoch(id, named);
 		if (source.epoch == 0) return source;
-		Position storage position = positions[id];
-		Node storage leaf = nodes[position.node];
-		source.owner = position.owner;
-		source.rep = leaf.rep;
-		source.commitment = leaf.commitment;
+		Account memory account = accountOf(id);
+		source.owner = account.owner;
+		source.rep = account.rep;
+		source.commitment = account.commitment;
 		source.price = repairPrice;
-		(uint256 lots, uint256 supported) = _lotBacking(id, leaf, source.price);
+		(uint256 lots, uint256 supported) = _lotBacking(id, source.rep, source.commitment, source.price);
 		source.supported = supported * lots;
-		source.spare = _allowance(Math.saturatingSub(leaf.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
+		source.spare = _allowance(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
 		source.elapsed = block.timestamp - _timestampAt(clockEpoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
@@ -488,7 +495,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		_touch(id);
 		Position storage position = positions[id];
 		Node storage leaf = nodes[position.node];
-		uint256 previousPrice = leaf.lowestMaxHealthyPrice;
+		uint256 previousPrice = _healthPrice(position.node);
 		_applyRecovery(position);
 		_detach(position.node);
 		result.commitment = preview.commitmentReduction;
@@ -521,7 +528,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	function _reductionLoss(uint96 id, Account memory account, uint256 price) private view returns (uint256) {
 		if (account.maxHealthyPrice >= price) return account.commitment - account.targetCommitment;
-		return Math.saturatingSub(Math.mulDiv(nodes[positions[id].node].backingUnits, 1e18, price), account.targetCommitment);
+		// Leftover REP that ancestors still hold for this position converts to backing units exactly.
+		Node storage leaf = nodes[positions[id].node];
+		uint256 units = leaf.backingUnits + Math.mulDiv(account.rep - leaf.rep, 10_000, backingMultiplierBps);
+		return Math.saturatingSub(Math.mulDiv(units, 1e18, price), account.targetCommitment);
 	}
 
 	function _reductionStatus(ReductionPreview memory preview, uint256 demand, uint256 loss) private view returns (ReductionStatus) {

@@ -10,6 +10,7 @@ export type ModelPool = { multiplier: number /** Complete sets sold. */; sold: n
 
 const DEPOSIT_RATIO = 0.95
 const CARRY_LIMIT = 0.6
+const MINIMUM_LOT = 1
 
 export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stakes: readonly ModelStake[], bids: readonly ModelBid[]) {
 	const pledged = ({ size, pledge = 1 }: ModelStake) => (size * multiplier * pledge) / DEPOSIT_RATIO
@@ -22,8 +23,12 @@ export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stak
 	}
 	const falseCollateral = carried('no')
 	const shortfall = Math.max(0, sold - carried('yes'))
+	const yesSize = sum(stake => (stake.choice === 'yes' ? stake.size : 0))
 	const yesRep = sum(stake => (stake.choice === 'yes' ? pledged(stake) : 0))
-	const forSale = sum(pledged) - yesRep
+	const unchosen = sum(pledged) - yesRep
+	const departed = commitment - yesSize
+	// At most twice the part of the departed commitment, or of its claims, that the repair stands for.
+	const forSale = departed === 0 ? 0 : unchosen * Math.min(1, 2 * Math.max(shortfall / ((sold * departed) / commitment), MINIMUM_LOT / departed))
 
 	const lots = Math.max(1, Math.floor(shortfall + 1e-9))
 	const lot = shortfall / lots
@@ -48,11 +53,11 @@ export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stak
 		}
 	}
 	const filled = bought.attacker + bought.rival
-	// Whatever is not sold belongs to the owners who chose Yes, by the REP they pledged.
-	const leftover = yesRep === 0 ? 0 : forSale - filled * price
+	// Whatever is not sold belongs to the owners who chose Yes, by the commitment they brought.
+	const leftover = yesSize === 0 ? 0 : unchosen - filled * price
 	const ourYesRep = sum(stake => (stake.ours && stake.choice === 'yes' ? pledged(stake) : 0))
 	const ourRep = sum(stake => (stake.ours ? pledged(stake) : 0))
-	const share = yesRep === 0 ? 0 : ourYesRep / yesRep
+	const share = yesSize === 0 ? 0 : sum(stake => (stake.ours && stake.choice === 'yes' ? stake.size : 0)) / yesSize
 	return {
 		/** Change of the attacker's wealth across the fork, with false-branch REP worth nothing. */
 		net: falseCollateral - bought.attacker * lot + repValue * (bought.attacker * price + ourYesRep + leftover * share - ourRep),
@@ -61,6 +66,7 @@ export function falseBranchModel({ multiplier, sold, repValue }: ModelPool, stak
 		rival: bought.rival * (repValue * price - lot),
 		/** What the leftover adds to the wealth of the other owners who chose Yes. */
 		othersGain: repValue * leftover * (1 - share),
+		forSale,
 		poolRep: yesRep + filled * price + leftover,
 		mostAsk: shortfall > 0.01 ? most / lot : 0,
 	}

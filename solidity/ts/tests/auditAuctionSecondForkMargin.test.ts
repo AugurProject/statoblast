@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { ReputationToken_ReputationToken as tokenArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact } from '../types/contractArtifact'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
@@ -94,7 +95,7 @@ const suite = (multiplierBps: bigint, cases: readonly Case[]) =>
 			const beforeChoice = await fixture.base.mockWindow.anvilSnapshot()
 			await e2e.choose(buyer, first.child, YES)
 			const honest = await buyAll(first.child, secondFork, undefined)
-			const trueChoice = repValue(await owner.readContract({ abi: ledgerArtifact.abi, address: honest.ledger, functionName: 'leftoverRepOf', args: [buyer.account.address] }))
+			const trueChoice = repValue(await leftoverRepOf(owner, honest.ledger, buyer.account.address))
 			await fixture.base.mockWindow.anvilRevert(beforeChoice)
 			await e2e.choose(buyer, first.child, NO)
 			const second = await buyAll(first.child, secondFork, undefined)
@@ -113,12 +114,12 @@ suite(20_000n, [
 	{ absent: 0n, fallBps: 0n, net: -62.5, trueChoice: 0, holdersPaid: 595.2 },
 	{ absent: 0n, fallBps: 2_000n, net: -9.3, trueChoice: 0, holdersPaid: 595.2 },
 	{ absent: 0n, fallBps: 4_000n, net: 44, trueChoice: 0, holdersPaid: 595.2 },
-	{ absent: 300n, fallBps: 0n, net: 21.3, trueChoice: 159.4, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 2_000n, net: 74.6, trueChoice: 127.5, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 4_000n, net: 127.8, trueChoice: 95.6, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 0n, net: 21.3, trueChoice: 295.3, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 2_000n, net: 74.6, trueChoice: 236.2, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 4_000n, net: 127.8, trueChoice: 177.2, holdersPaid: 480 },
 ])
 suite(13_000n, [
-	{ absent: 300n, fallBps: 0n, net: -62.5, trueChoice: 140.4, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 2_000n, net: -9.3, trueChoice: 112.3, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 4_000n, net: 44, trueChoice: 84.2, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 0n, net: -62.5, trueChoice: 177, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 2_000n, net: -9.3, trueChoice: 141.6, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 4_000n, net: 44, trueChoice: 106.2, holdersPaid: 340.1 },
 ])

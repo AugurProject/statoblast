@@ -7,6 +7,7 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getUniverseData, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -36,7 +37,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 	const coordinator = (context: Auction) => ({ abi: forkArtifact.abi, address: context.forks }) as const
 	const fill = (context: Auction, bidId: bigint) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bidId] })
 	const supply = (context: Auction) => context.owner.readContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })
-	const leftoverOf = (reader: WriteClient, capital: Address, holder: WriteClient) => reader.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
+	const leftoverOf = (reader: WriteClient, capital: Address, holder: WriteClient) => leftoverRepOf(reader, capital, holder.account.address)
 	const claim = (context: Auction, bidIds: bigint[]) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [bidIds], gas: BRANCH_GAS }))
 	const branch = async (context: Auction, universe: bigint) => {
 		const [, , chosenPledgedAttoRep, chosenCommitment, parentCash, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
@@ -227,9 +228,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const secondAuction = { abi: auctionArtifact.abi, address: second.auction } as const
 		expect(await owner.readContract({ ...secondAuction, functionName: 'closesAt' })).toBe(secondDeadline)
 		const forSale = await owner.readContract({ ...secondAuction, functionName: 'inventoryAttoRep' })
-		// All REP of the absent owner is for sale, with the share it had not collected.
+		// The absent owner backed 200 of the 205 commitment, so 9.76 of the 10 claims. The missing 4 of them put twice their part of its REP up for sale.
 		expect(frozenBacking).toBe(2_000n * unit)
-		expect(forSale).toBe(frozenBacking - won.principalAttoRep)
+		const unchosen = frozenBacking - won.principalAttoRep
+		expect(forSale).toBe((2n * unchosen * 4n * 205n) / (10n * 200n))
 		const started = await branch(context, grandchild)
 		expect(started.chosenPledgedAttoRep).toBe(won.principalAttoRep)
 		const lots = await owner.readContract({ ...secondAuction, functionName: 'targetLots' })
@@ -252,7 +254,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		// The winner of the first auction chose the branch, so it also receives what the second one did not sell.
 		const grandchildCapital = await e2e.capital(grandchild)
 		expect(await e2e.rep(grandchild, grandchildCapital)).toBe(frozenBacking)
-		expect(await leftoverOf(owner, grandchildCapital, other)).toBe(forSale - secondFill.principalAttoRep)
+		expect(await leftoverOf(owner, grandchildCapital, other)).toBe(unchosen - secondFill.principalAttoRep)
 		expect(await leftoverOf(owner, grandchildCapital, owner)).toBe(0n)
 	})
 })

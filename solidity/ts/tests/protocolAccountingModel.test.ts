@@ -2,6 +2,7 @@ import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { statoblast_questions_QuestionLedger_QuestionLedger as ledger, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auction } from '../types/contractArtifact'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
@@ -207,7 +208,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			// Whatever the auction did not sell belongs to the owner who chose Yes, so no REP is burned.
 			const unsold = model.unsold(child)
 			expect(model.activate(child)).toEqual({ burned: 0n })
-			expect([...(await owner.readContract({ abi: capital.abi, address: controls.capital, functionName: 'leftoverRep' }))]).toEqual([unsold, 1000n * unit, unsold])
+			expect(await leftoverRepOf(owner, controls.capital, owner.account.address)).toBe(unsold)
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
 			expect(await chain.supply(child)).toBe(childSupply)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)

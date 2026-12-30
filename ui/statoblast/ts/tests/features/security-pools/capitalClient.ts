@@ -105,8 +105,8 @@ export function capitalClient(initial = capitalSnapshot()) {
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
 				if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
-					if (getContractFunctionName(request.contracts[0]) !== 'collectLeftoverRep') throw new Error('Expected the owner’s share of unsold REP before takeover terms')
-					if (name === 'collectLeftoverRep') return undefined
+					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
+					if (name === 'checkpoint') return undefined
 					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
 					if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
 					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral

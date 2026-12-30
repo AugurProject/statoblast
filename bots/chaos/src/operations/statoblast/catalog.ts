@@ -28,7 +28,6 @@ export const STATOBLAST_OPERATIONS: readonly OperationDefinition[] = [
 	capitalAction('reduce-to-zero'),
 	capitalAction('try-execute-reduction'),
 	capitalAction('claim'),
-	capitalAction('collect-leftover-rep'),
 	capitalAction('withdraw'),
 	completeSetDefinition('create'),
 	completeSetDefinition('redeem'),

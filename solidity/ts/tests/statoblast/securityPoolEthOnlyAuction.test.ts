@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, parseAbi, toEventSelector, zeroAddress, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionPositionOf } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -54,7 +55,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 	})
 
 	/** What `holder` is due of the REP the auction did not sell. Only the owner chose the branch. */
-	const leftoverOf = (context: Awaited<ReturnType<typeof prepareSecurityPoolCollateralRepairAuction>>, holder: Address) => context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [holder] })
+	const leftoverOf = (context: Awaited<ReturnType<typeof prepareSecurityPoolCollateralRepairAuction>>, holder: Address) => leftoverRepOf(context.owner, context.capital, holder)
 
 	test('closing a repair auction without bids finalizes it and hands its whole inventory to the branch’s owner (#1412)', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)

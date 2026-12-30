@@ -189,8 +189,7 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 	const call = caller(read)
 	const state = await ledgerState(ledger, read)
 	const pool = state.pool
-	const [controller, feed, rawLeftover] = await Promise.all([call(state.securityPool, 'securityPool', 'forkController'), call(state.securityPool, 'securityPool', 'priceFeed', [state.universeId]), call(ledger, 'securityPoolUnderwriterLedger', 'leftoverRep')])
-	const leftover = tuple(rawLeftover, 3, 'leftoverRep')
+	const [controller, feed] = await Promise.all([call(state.securityPool, 'securityPool', 'forkController'), call(state.securityPool, 'securityPool', 'priceFeed', [state.universeId])])
 	const totals = [pool['totalPledgedAttoRep'], pool['totalCommitmentRawCollateral'], pool['healthyCommitmentRawCollateral']]
 	const demand = pool['demandRawCollateral']
 	const free = pool['totalFreeAttoRep']
@@ -202,8 +201,6 @@ export const underwriterLedgerSnapshot = async (ledger: Address, read: StateRead
 		commitmentIndex: state.index.toLowerCase(),
 		priceFeed: address(feed, 'priceFeed').toLowerCase(),
 		pledgedAttoRep: quantity(totals[0], 'totals.rep').toString(),
-		// Part of `pledgedAttoRep`. Healthy commitment counts it only once each owner's share is collected.
-		uncollectedLeftoverAttoRep: quantity(leftover[2], 'leftoverRep.uncollectedAttoRep').toString(),
 		commitmentRawCollateral: quantity(totals[1], 'totals.commitment').toString(),
 		healthyCommitmentRawCollateral: quantity(totals[2], 'totals.healthy').toString(),
 		demandRawCollateral: quantity(demand, 'demandRawCollateral').toString(),
@@ -283,7 +280,7 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 	const call = caller(read)
 	const state = await ledgerState(ledger, read)
 	const kind = 'securityPoolUnderwriterLedger'
-	const [rawOwner, rawAuctionPosition, uncollectedLeftover] = await Promise.all([call(state.lens, 'securityPoolCapitalLens', 'ownerState', [ledger, owner]), call(ledger, kind, 'unclaimedAuctionPosition'), call(ledger, kind, 'leftoverRepOf', [owner])])
+	const [rawOwner, rawAuctionPosition] = await Promise.all([call(state.lens, 'securityPoolCapitalLens', 'ownerState', [ledger, owner]), call(ledger, kind, 'unclaimedAuctionPosition')])
 	const owned = struct(rawOwner, 'ownerState')
 	const account = struct(owned['account'], 'ownerState.account')
 	const collateral = [owned['principal'], owned['commitment'], owned['withdrawable']]
@@ -362,8 +359,6 @@ export const capitalOwnerSnapshot = async (ledger: Address, owner: Address, read
 		withdrawableAttoRep: quantity(collateral[2], 'ownerCollateral.withdrawable').toString(),
 		freeAttoRep: freeAttoRep.toString(),
 		pledgedAttoRep: pledged.toString(),
-		// The lens already counts this share in the principal, the pledge and the position's health.
-		uncollectedLeftoverAttoRep: quantity(uncollectedLeftover, 'leftoverRepOf').toString(),
 		targetHealthFactorBps: effectiveTargetHealthFactorBps(quantity(account['targetHealthFactorBps'], 'ownerAccount.targetHealthFactorBps')).toString(),
 		unclaimedFeesRawCollateral: unclaimedFeesRawCollateral.toString(),
 		requiredAttoRep: required?.toString(),

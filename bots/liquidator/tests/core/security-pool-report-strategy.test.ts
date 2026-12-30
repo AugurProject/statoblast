@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { projectReportedPool, reportCandidates, securityPoolReportPlan, type ReportedPoolState } from '#core/security-pool-report-strategy'
+import { reportCandidates, securityPoolReportPlan, type ReportedPoolState } from '#core/security-pool-report-strategy'
 import { securityPoolObservation, securityPoolSettings, unit } from '../support/security-pool-observation.ts'
 
 /** One healthy provider pledges 400 REP for all 100 WETH of demand; REP then loses three quarters of its value. */
@@ -97,23 +97,4 @@ test('the reporter fee stops at a tenth of the minimum report', () => {
 	expect(plan().plan?.takeover.minimumTakeoverReward).toBe((4n * unit) / 10n)
 	reported.minimumReportRawCollateral = 0n
 	expect(plan().plan).toBeUndefined()
-})
-
-test('a report counts the backing that collecting the target’s leftover REP adds', () => {
-	const { observation, reported, target, plan } = reportScenario()
-	// Of the target's 400 REP, 300 are an uncollected share that the index leaves out of the pool's backing.
-	target.uncollectedAttoRep = 300n * unit
-	reported.healthyCommitmentRawCollateral = 20n * unit
-	reported.demandRawCollateral = 95n * unit
-	const backed = (rep: bigint) => (((rep * 10_000n) / observation.snapshot.securityMultiplierBps) * unit) / reported.conservativePrice
-	const healthy = 20n * unit + backed(400n * unit) - backed(100n * unit)
-	const [projected] = projectReportedPool(observation, reported).positions
-	expect(projected?.poolHealthyRawCollateral).toBe(healthy)
-	expect(projected?.liquidationTerms?.[2]).toBe(((100n * unit - backed(400n * unit)) * 5n * unit) / (100n * unit - healthy))
-	expect(plan().plan).toBeDefined()
-	// The takeover would revert once the share covers demand, although the index still counts the pool as short.
-	reported.demandRawCollateral = 90n * unit
-	expect(plan()).toMatchObject({ reason: expect.stringContaining('without a takeover') })
-	target.backedByUncollectedRep = true
-	expect(reportCandidates(observation, reported.price)).toEqual([])
 })

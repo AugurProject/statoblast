@@ -47,7 +47,7 @@ test('discovers a fully prepared security pool with no admitted questions', asyn
 	const identity = topologyIdentity()
 	const { chainId: _chainId, ...deployments } = identity
 	const capital = await discoverSecurityPoolCapital({ client: fake.client, deployments, wallet: address(1), anchorBlockNumber: 10n }, [], 10n)
-	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth, uncollectedAttoRep: 7n.toString() })])
+	expect(capital).toEqual([expect.objectContaining({ securityPool: address(90), collateralToken: deployments.weth })])
 })
 
 test('discovers universes without reading unused universe supply', async () => {
@@ -445,8 +445,6 @@ function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), graph: Grap
 					return 0n
 				case 'tokenHolder':
 					return 1n
-				case 'leftoverRepOf':
-					return 7n
 				case 'availableMintCapacity':
 				case 'internalAllowance':
 					return 0n

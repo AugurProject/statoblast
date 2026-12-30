@@ -104,9 +104,9 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 	if (position.claimed || fill.filledLots === 0n) return undefined
 	const bidder = getAddress(position.bidder)
 	if (bidder === zeroAddress || getAddress(fill.bidder) !== bidder) throw new Error('Auction bid identity changed')
-	// Before a fork, a healthy lot claimed while the bidder's primary is liquidating
+	// A healthy lot that a keeper claims while the bidder's primary is liquidating
 	// waits in its own healthy position, which has nothing to take over. Skip it.
-	if (BigInt(position.liquidationStarted) === 0n && snapshot.forkTime === 0n) {
+	if (BigInt(position.liquidationStarted) === 0n) {
 		const ledger = { address: snapshot.underwriterLedger, abi: capitalAbi, blockNumber }
 		const { positionId } = await client.readContract({ ...ledger, functionName: 'ownerAccount', args: [bidder] })
 		if (positionId !== 0n && BigInt(await client.readContract({ ...ledger, functionName: 'liquidationStarted', args: [positionId] })) !== 0n) return undefined

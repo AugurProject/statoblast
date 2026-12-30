@@ -35,14 +35,17 @@ export type TakeoverSnapshot = Pick<
 	| 'positions'
 > & { collateral: { symbol: string; decimals: number }; liquidationDuration?: bigint | undefined }
 
-/** Takeovers checkpoint fees and add the owner’s share of a branch’s unsold REP to its pledge before the quote. Simulate all of it in one call. */
-export async function readTakeoverTerms(client: Pick<ReadClient, 'multicall' | 'readContract'>, snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
+/** Takeovers checkpoint fees before the quote. Simulate both in one call. */
+export async function readTakeoverTerms(client: Pick<ReadClient, 'multicall'>, snapshot: TakeoverSnapshot, id: bigint, blockNumber: bigint) {
 	const ledger = { address: snapshot.underwriterLedger, abi: capital.abi }
-	const accountOf = { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id] } as const
-	const { owner } = await client.readContract({ ...accountOf, blockNumber })
 	const [, demandRawCollateral, liquidationTerms, position] = await readRequiredMulticall(
 		client,
-		[{ ...ledger, functionName: 'collectLeftoverRep', args: [owner] }, { ...ledger, functionName: 'demandRawCollateral' }, { address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] }, accountOf],
+		[
+			{ ...ledger, functionName: 'checkpoint' },
+			{ ...ledger, functionName: 'demandRawCollateral' },
+			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'liquidationTerms', args: [id] },
+			{ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [id] },
+		],
 		blockNumber,
 	)
 	const [trigger, repair, spare, liquidationElapsed, takeoverRewardPaidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch, started] = liquidationTerms

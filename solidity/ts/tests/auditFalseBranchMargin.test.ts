@@ -20,6 +20,8 @@ type Stake = {
 	choice?: typeof YES | typeof NO
 	/** REP pledged, as a share of the least the commitment needs at the price before the fall. */
 	pledgeBps?: bigint
+	/** Whole REP added in the block before the fork, with no price report and no new commitment. */
+	late?: bigint
 }
 /** `ask` is the REP a bid accepts per ETH of lot, as its ETH value after the fall, or an end of the range the auction allows: one REP grid unit, or one lot’s share. */
 type Bid = { by: 'attacker' | 'rival'; ask: 'most' | 'least' | number; share?: number }
@@ -58,12 +60,12 @@ const measure = (multiplierBps: bigint) => {
 		for (const client of [bidder, rival]) await wrapWeth(client, 5_000n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit, fixture.securityPool, 400n * unit)
 
-		const placedStakes: { client: WriteClient; choice: Stake['choice']; pledged: bigint; ours: boolean }[] = []
+		const placedStakes: { client: WriteClient; choice: Stake['choice']; pledged: bigint; ours: boolean; late: bigint }[] = []
 		for (const [ours, stakes] of [
 			[true, attacker],
 			[false, others],
 		] as const)
-			for (const { commitment, choice, pledgeBps = 10_000n } of stakes) {
+			for (const { commitment, choice, pledgeBps = 10_000n, late = 0n } of stakes) {
 				if (commitment === 0n) continue
 				const client = providers.pop()
 				if (client === undefined) throw new Error('Too many stakes')
@@ -71,7 +73,7 @@ const measure = (multiplierBps: bigint) => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(genesis), functionName: 'transfer', args: [client.account.address, pledged] }))
 				await fixture.deposit(pledged, client)
 				await fixture.authorize(commitment * unit, client)
-				placedStakes.push({ client, choice, pledged, ours })
+				placedStakes.push({ client, choice, pledged: pledged + late * unit, ours, late })
 			}
 		await fixture.mint(sold * unit)
 		const falseShares = await e2e.shareBalance(holder.account.address, genesis, NO)
@@ -80,6 +82,11 @@ const measure = (multiplierBps: bigint) => {
 		const cashBefore = { attacker: await e2e.cash(bidder.account.address), rival: await e2e.cash(rival.account.address) }
 
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
+		for (const { client, late } of placedStakes) {
+			if (late === 0n) continue
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(genesis), functionName: 'transfer', args: [client.account.address, late * unit] }))
+			await fixture.deposit(late * unit, client)
+		}
 		const forkTime = await e2e.forkOn(forker, genesis, fixture.base.questionId)
 		for (const { client, choice } of placedStakes) if (choice !== undefined) await e2e.choose(client, genesis, choice)
 		const coordinator = await e2e.coordinator()
@@ -198,14 +205,15 @@ const bothBranches = (own: bigint, absentCommitment = 0n) =>
 		others: [{ commitment: 700n - own - absentCommitment, choice: YES }, { commitment: absentCommitment }],
 	}) as const
 const nobody = { bids: [] } as const
-type Row = [name: string, scenario: Partial<Scenario>, expected: { net: number; short: number; rival?: number }]
+type Row = [name: string, scenario: Partial<Scenario>, expected: { net: number; short: number; rival?: number /** REP offered in the true branch's auction. */; forSale?: number }]
 
 const suite = (title: string, multiplierBps: bigint, rows: readonly Row[]) =>
 	describe(title, () => {
 		const run = measure(multiplierBps)
 		for (const [name, overrides, expected] of rows)
 			test(name, async () => {
-				const { net, short, rival } = await run({ ...base, ...overrides })
+				const { net, short, rival, sale } = await run({ ...base, ...overrides })
+				if (expected.forSale !== undefined) expect(inEth(sale?.forSale ?? 0n).toFixed(1)).toBe(expected.forSale.toFixed(1))
 				expect({ net: net.toFixed(1), short: short.toFixed(1), rival: rival.toFixed(1) }).toEqual({ net: expected.net.toFixed(1), short: expected.short.toFixed(1), rival: (expected.rival ?? 0).toFixed(1) })
 			})
 	})
@@ -241,10 +249,54 @@ suite('false branch choice at the lowest multiplier, 1.3x (#2166)', 13_000n, [
 ])
 
 suite('owners that stay absent on purpose at a 3x multiplier (#2125)', 30_000n, [
-	['with 60% absent, choosing the true branch and bidding alone gains', { ...absent(600n), ...choosesTrue }, { net: 1815.7, short: 0 }],
+	['with 60% absent, choosing the true branch and bidding alone gains', { ...absent(600n), ...choosesTrue }, { net: 1498.2, short: 0 }],
 	['with 60% absent, staying absent and bidding alone gains no more', { ...absent(600n), attacker: [{ commitment: 300n }] }, { net: 1275.7, short: 0 }],
 	['staying absent loses when somebody else bids', { ...absent(600n), attacker: [{ commitment: 300n }], ...rivalOnly }, { net: -947.4, short: 0, rival: 68.8 }],
 	['staying absent loses when everyone else chose', { attacker: [{ commitment: 300n }] }, { net: -947.4, short: 0 }],
+])
+
+const tinyChoice = (choice: typeof YES | typeof NO) => ({ attacker: [{ commitment: 1n, choice }], others: [{ commitment: 699n, choice: YES }, { commitment: 300n }] }) as const
+const alone = (commitment: bigint) => ({ attacker: [{ commitment: 1n, choice: YES }], others: [{ commitment: 999n - commitment, choice: YES }, { commitment }] }) as const
+suite('a small shortfall sells little of the unchosen REP (#2231)', 20_000n, [
+	['control: choosing Yes gives an equal share of the REP of absent owners', { ...tinyChoice(YES), ...nobody }, { net: 0.9, short: 0 }],
+	['one lot on No no longer buys the REP of 30% absent owners', tinyChoice(NO), { net: 3.9, short: 0, forSale: 6 }],
+	['nor with 100 sold', { ...tinyChoice(NO), sold: 100n }, { net: 3.1, short: 0, forSale: 6 }],
+	['nor with 10 sold', { ...tinyChoice(NO), sold: 10n }, { net: 2.9, short: 0, forSale: 6 }],
+	['nor when 335 are absent and nobody chose No', alone(335n), { net: 5.3, short: 0, forSale: 5.3 }],
+	['a real shortfall sells all of it', rivalOnly, { net: -391.9, short: 0, rival: 26.6, forSale: 631.6 }],
+	['also after an 80% fall with 10% sold', { ...rivalOnly, sold: 100n, fallBps: 8_000n }, { net: -96.3, short: 0, rival: 3.3, forSale: 631.6 }],
+	['also after an 80% fall with 25% sold', { ...rivalOnly, sold: 250n, fallBps: 8_000n }, { net: -51.3, short: 0, rival: 8.3, forSale: 631.6 }],
+	['also with 30% absent, after an 80% fall with 10% sold', { ...absent(300n), ...rivalOnly, sold: 100n, fallBps: 8_000n }, { net: -83.5, short: 0, rival: 4.8, forSale: 1_263.2 }],
+])
+
+const lateRep = (late: bigint) =>
+	({
+		attacker: [
+			{ commitment: 300n, choice: NO },
+			{ commitment: 1n, choice: YES, late },
+		],
+		others: [{ commitment: 699n, choice: YES }],
+	}) as const
+const bystander = (late: bigint) => ({ attacker: [{ commitment: 1n, choice: YES, late }], others: [{ commitment: 699n, choice: YES }, { commitment: 300n }] }) as const
+suite('REP added just before the fork earns no more leftover REP (#2208)', 20_000n, [
+	['control: a false choice with 1 more commitment on Yes', { ...lateRep(0n), ...nobody }, { net: -391, short: 239.7 }],
+	['the same with 15,000 late REP on Yes', { ...lateRep(15_000n), ...nobody }, { net: -391, short: 239.7 }],
+	['the same when a rival bids for half of the lots', { ...lateRep(15_000n), bids: [{ by: 'rival', ask: rivalAsk, share: 0.5 }] }, { net: -391.2, short: 119.3, rival: 13.4 }],
+	['the same when a rival bids for every lot', { ...lateRep(15_000n), ...rivalOnly }, { net: -391.4, short: 0, rival: 26.6 }],
+	['control: a commitment of 1 with 30% absent', { ...bystander(0n), ...nobody }, { net: 0.9, short: 0 }],
+	['the same with 15,000 late REP', { ...bystander(15_000n), ...nobody }, { net: 0.9, short: 0 }],
+	['real commitment added late still earns its share, because it also backs claims', { attacker: [{ commitment: 7_125n, choice: YES }], others: [{ commitment: 699n, choice: YES }, { commitment: 300n }], ...nobody }, { net: 575.2, short: 0 }],
+	[
+		'late REP and a tiny false choice together still buy one lot of REP',
+		{
+			attacker: [
+				{ commitment: 1n, choice: NO },
+				{ commitment: 1n, choice: YES, late: 15_000n },
+			],
+			others: [{ commitment: 698n, choice: YES }, { commitment: 300n }],
+		},
+		{ net: 4.8, short: 0, forSale: 6 },
+	],
 ])
 
 describe('the REP an attacker buys back is its own (#2125)', () => {

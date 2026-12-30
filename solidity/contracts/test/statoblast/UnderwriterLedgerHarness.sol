@@ -207,14 +207,12 @@ contract UnderwriterLedgerHarness {
 		ledger.importChoice(owner, position, target);
 	}
 	function finishImport(uint256 demand) external {
-		// These imports leave no REP over. The owners still have a weight in it, so the total weight cannot be zero.
-		ledger.finishForkImport(demand, 0, 1);
+		ledger.finishForkImport(demand);
 	}
-	/// @dev Every imported owner also gets a share of `leftoverAttoRep` in proportion to its pledge.
-	function finishImportWithLeftover(uint256 demand, uint256 leftoverAttoRep) external {
-		(uint256 pledged, , ) = ledger.totals();
+	/// @dev Every owner imported so far gets a share of `leftoverAttoRep` by commitment. Install auction lots afterwards.
+	function shareLeftoverRep(uint256 leftoverAttoRep) external {
 		zoltar.mint(address(ledger), leftoverAttoRep);
-		ledger.finishForkImport(demand, leftoverAttoRep, pledged);
+		ledger.shareLeftoverRep(leftoverAttoRep);
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

@@ -7,6 +7,7 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 } from '../types/contractArtifact'
+import { leftoverRepOf } from '../testSupport/leftoverRep'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
@@ -98,7 +99,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(await e2e.rep(C, settlement)).toBe(0n)
 		expect(await e2e.supply(C)).toBe(supplyBeforeClose)
 		const unsold = inventory - sold
-		const leftoverOf = (capital: Address, holder: WriteClient) => owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
+		const leftoverOf = (capital: Address, holder: WriteClient) => leftoverRepOf(owner, capital, holder.account.address)
 		expect(await leftoverOf(context.capital, owner)).toBe(unsold)
 		// Winning lots earn no share of it.
 		for (const winner of [b3, b4, b5]) expect(await leftoverOf(context.capital, winner)).toBe(0n)
@@ -133,7 +134,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		await e2e.freeze(C, forker)
 		const forkState = await owner.readContract({ ...coordinator, functionName: 'forks', args: [C] })
 		const [backing, commitment, cash] = forkState
-		// The snapshot counts the whole auction position, materialized or not, and the owner's uncollected share.
+		// The snapshot counts the whole auction position, materialized or not, and the owner's share of the unsold REP.
 		expect(backing).toBe(2_000n * unit + inventory)
 		expect(commitment).toBe(210n * unit)
 
@@ -174,13 +175,15 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const g1 = await branch(G1)
 		const g2 = await branch(G2)
 		// Every winner's principal arrived in the branch it chose, under the bidder's own address.
-		// Neither branch sold a lot, so its choosers also share the REP of everyone who did not choose it.
+		// Neither branch sold a lot, so its choosers also share the REP of everyone who did not choose it, by commitment.
 		const collateralOf = async (capital: Address, holder: Address) => readOwnerCollateral(owner, capital, holder)
 		const chosenByOwner = 2_000n * unit + unsold
-		const shareG1 = (pledged: bigint) => ((backing - g1.chosenPledgedAttoRep) * pledged) / g1.chosenPledgedAttoRep
-		expect((await collateralOf(capitalG1, b4.account.address)).slice(0, 2)).toEqual([3n * repPerLot + shareG1(3n * repPerLot), 3n * unit])
+		const shareG1 = await leftoverOf(capitalG1, b4)
+		const [exact, rest] = [((backing - g1.chosenPledgedAttoRep) * 3n) / 203n, backing - g1.chosenPledgedAttoRep - shareG1]
+		expect(shareG1 - exact < 4n && exact - shareG1 < 4n).toBe(true)
+		expect((await collateralOf(capitalG1, b4.account.address)).slice(0, 2)).toEqual([3n * repPerLot + shareG1, 3n * unit])
 		expect((await collateralOf(capitalG2, b3.account.address)).slice(0, 2)).toEqual([backing, 4n * unit])
-		expect((await collateralOf(capitalG1, owner.account.address)).slice(0, 2)).toEqual([chosenByOwner + shareG1(chosenByOwner), 200n * unit])
+		expect((await collateralOf(capitalG1, owner.account.address)).slice(0, 2)).toEqual([chosenByOwner + rest, 200n * unit])
 		expect((await collateralOf(capitalG1, b5.account.address))[0]).toBe(0n)
 		expect((await collateralOf(capitalG2, b5.account.address))[0]).toBe(0n)
 
@@ -274,7 +277,7 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		expect(filledLots).toBe(3n)
 		expect(sold).toBe(3n * repPerLot)
 		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit)
-		expect(await owner.readContract({ ...capitalC, functionName: 'leftoverRepOf', args: [owner.account.address] })).toBe(1_000n * unit - sold)
+		expect(await leftoverRepOf(owner, capitalC.address, owner.account.address)).toBe(1_000n * unit - sold)
 		// Claims are backed by collateral only: no REP reaches settlement, and none is burned.
 		expect(await e2e.rep(C, settlement)).toBe(0n)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)

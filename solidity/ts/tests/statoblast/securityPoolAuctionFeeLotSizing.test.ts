@@ -1,3 +1,4 @@
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
@@ -83,7 +84,7 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(await context.balance(context.forks)).toBe(forksRepBefore - inventory)
 		expect(await context.balance(settlement)).toBe(settlementRepBefore)
 		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore)
-		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [context.owner.account.address] })).toBe(inventory - soldAttoRep)
+		expect(await leftoverRepOf(context.owner, context.capital, context.owner.account.address)).toBe(inventory - soldAttoRep)
 		expect((await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' }))[1]).toBeGreaterThanOrEqual(targetCash)
 		// The first price report reserves the fork question's final claims, which leaves no demand.
 		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(targetCash)

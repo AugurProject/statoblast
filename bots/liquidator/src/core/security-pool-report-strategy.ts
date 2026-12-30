@@ -4,7 +4,6 @@ import { securityPoolReportedPosition, securityPoolReportedRewardFloor, security
 import { fullyFundedTakeoverPlan, securityPoolTakeoverPlan, type SecurityPoolTakeover } from './security-pool-strategy.ts'
 
 const UNIT = 10n ** 18n
-const BPS = 10_000n
 
 /**
  * At most one report per pool in this period, because a report whose takeover fails still costs its gas and settlement. A deposit
@@ -43,21 +42,10 @@ export type SecurityPoolReportPlan = { position: SecurityPoolPosition; takeover:
 /**
  * Positions whose liquidation this report would start. A target already liquidating during a shortage needs no report:
  * the ordinary takeover path can take it at the last accepted price. Unclaimed auction bids are left to that path too.
- * A position that only an uncollected REP share backs is already liquidating in the index, so the report would not be
- * a valid start for it until someone collects that share.
  */
 export function reportCandidates({ snapshot, positions }: SecurityPoolObservation, price: bigint) {
 	const covered = snapshot.healthyCommitmentRawCollateral >= snapshot.demandRawCollateral
-	return positions.filter(position => position.auctionTarget === undefined && position.backedByUncollectedRep !== true && position.owner !== snapshot.owner && position.commitment > 0n && price > position.maxHealthyPrice && (position.liquidationStarted === 0n || covered))
-}
-
-/** The pool's backing at `price` once a takeover has collected the target's uncollected REP share, which the index leaves out. */
-function healthyAfterCollection(healthy: bigint, { rep, commitment, uncollectedAttoRep = 0n }: Pick<SecurityPoolPosition, 'rep' | 'commitment' | 'uncollectedAttoRep'>, multiplierBps: bigint, price: bigint) {
-	const backed = (pledged: bigint) => {
-		const support = (((pledged * BPS) / multiplierBps) * UNIT) / price
-		return support < commitment ? support : commitment
-	}
-	return healthy + backed(rep) - backed(rep - uncollectedAttoRep)
+	return positions.filter(position => position.auctionTarget === undefined && position.owner !== snapshot.owner && position.commitment > 0n && price > position.maxHealthyPrice && (position.liquidationStarted === 0n || covered))
 }
 
 /** @internal Apply an accepted report to the observation, so the ordinary takeover planner can price a target at that moment. */
@@ -66,16 +54,13 @@ export function projectReportedPool(observation: SecurityPoolObservation, report
 	const { conservativePrice, liquidationPrice, demandRawCollateral, healthyCommitmentRawCollateral, settlementTimestamp } = reported
 	// This wallet funds the report, so it also earns the reporter fee from every position whose clock the report starts.
 	const reporterBudget = { reporter: snapshot.owner, attoRep: securityPoolReporterBudgetAttoRep(reported.minimumReportRawCollateral, reported.price) }
-	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T, healthy = healthyCommitmentRawCollateral) => securityPoolReportedPosition(snapshot, position, { ...reported, healthyCommitmentRawCollateral: healthy, reporterBudget })
+	const project = <T extends { rep: bigint; commitment: bigint; maxHealthyPrice: bigint; liquidationStarted: bigint }>(position: T) => securityPoolReportedPosition(snapshot, position, { ...reported, reporterBudget })
 	return {
 		...observation,
 		acceptedPriceEpoch: observation.acceptedPriceEpoch + 1n,
 		// The projected demand already includes fees. Future fee income cannot justify opening a report.
 		holdingFees: { accruedRawCollateral: 0n, elapsedSeconds: 0n },
-		positions: observation.positions.map(position => {
-			const poolHealthyRawCollateral = healthyAfterCollection(healthyCommitmentRawCollateral, position, snapshot.securityMultiplierBps, conservativePrice)
-			return { ...project(position, poolHealthyRawCollateral), poolHealthyRawCollateral }
-		}),
+		positions: observation.positions.map(position => project(position)),
 		snapshot: {
 			...snapshot,
 			timestamp: settlementTimestamp,

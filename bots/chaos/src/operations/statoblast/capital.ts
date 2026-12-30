@@ -152,18 +152,17 @@ export const depositCapital: OperationDefinition = {
 	},
 }
 
-type CapitalAction = 'withdraw' | 'claim' | 'reduce-to-zero' | 'try-execute-reduction' | 'collect-leftover-rep'
+type CapitalAction = 'withdraw' | 'claim' | 'reduce-to-zero' | 'try-execute-reduction'
 export function capitalAction(kind: CapitalAction): OperationDefinition {
 	const id = `statoblast.capital.${kind}`
-	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', 'reduce-to-zero': 'setCommitment', 'try-execute-reduction': 'tryExecuteReduction', 'collect-leftover-rep': 'collectLeftoverRep' }[kind]
-	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', 'reduce-to-zero': 'Reduce security pool commitment to zero', 'try-execute-reduction': 'Try to execute commitment reduction', 'collect-leftover-rep': 'Collect leftover REP of a fork branch' }[kind]
-	const event = { withdraw: undefined, claim: undefined, 'reduce-to-zero': undefined, 'try-execute-reduction': 'ReductionExecuted(uint256,uint256)', 'collect-leftover-rep': 'LeftoverRepCollected(address,uint96,uint256)' }[kind]
+	const method = { withdraw: 'withdrawPrincipal', claim: 'claimEarnings', 'reduce-to-zero': 'setCommitment', 'try-execute-reduction': 'tryExecuteReduction' }[kind]
+	const label = { withdraw: 'Withdraw free REP from the security pool', claim: 'Claim security pool earnings', 'reduce-to-zero': 'Reduce security pool commitment to zero', 'try-execute-reduction': 'Try to execute commitment reduction' }[kind]
+	const event = { withdraw: undefined, claim: undefined, 'reduce-to-zero': undefined, 'try-execute-reduction': 'ReductionExecuted(uint256,uint256)' }[kind]
 	function candidates(snapshot: EcosystemSnapshot, options: PlanningOptions) {
 		return (kind === 'withdraw' || kind === 'claim' ? ownerCapital(snapshot, options) : openCapital(snapshot, options)).filter(capital => {
 			if (kind === 'withdraw') return amount(capital.withdrawableAttoRep) > 0n
 			if (kind === 'claim') return amount(capital.feesRawCollateral) > 0n
 			if (kind === 'reduce-to-zero') return amount(capital.commitmentRawCollateral) > 0n && !capital.reductionPending
-			if (kind === 'collect-leftover-rep') return amount(capital.uncollectedAttoRep) > 0n
 			return capital.reductionReady && capital.priceValid && amount(capital.priceValidUntil) > amount(snapshot.anchor.timestamp)
 		})
 	}
@@ -173,7 +172,6 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 		if (kind === 'claim') args = [snapshot.wallet.address]
 		if (kind === 'reduce-to-zero') args = [0n]
 		if (kind === 'try-execute-reduction') args = [amount(capital.positionId)]
-		if (kind === 'collect-leftover-rep') args = [capital.owner]
 		return planBase({
 			definitionId: id,
 			ecosystem: 'statoblast',
@@ -194,7 +192,7 @@ export function capitalAction(kind: CapitalAction): OperationDefinition {
 		ecosystem: 'statoblast',
 		risk: 'medium',
 		description: `${label} through the owner’s shared underwriter ledger.`,
-		discoveryInputs: ['security pool owner capital, uncollected leftover REP and reduction preview'],
+		discoveryInputs: ['security pool owner capital and reduction preview'],
 		evaluate: (snapshot, options) => eligible(candidates(snapshot, options).length > 0 ? undefined : 'No eligible security pool capital'),
 		buildPlan(snapshot, options) {
 			const capital = choose(candidates(snapshot, options), mixSeed(options.seed, id))

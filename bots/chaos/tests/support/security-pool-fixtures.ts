@@ -44,7 +44,6 @@ export function capitalFixture(snapshot: EcosystemSnapshot) {
 		positionId: '1',
 		principalAttoRep: 1000000000000000000n.toString(),
 		pledgedAttoRep: 1000000000000000000n.toString(),
-		uncollectedAttoRep: 30n.toString(),
 		commitmentRawCollateral: 1000000000000000n.toString(),
 		withdrawableAttoRep: 100n.toString(),
 		feesRawCollateral: 20n.toString(),

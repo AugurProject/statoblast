@@ -41,7 +41,7 @@ describe('audit: no price report can change a collateral repair auction', () => 
 		await context.finalize()
 		const clearing = await owner.readContract({ ...auction, functionName: 'clearing' })
 		const fills = await Promise.all(bids.map(({ id }) => owner.readContract({ ...auction, functionName: 'previewBid', args: [id] })))
-		return { terms, clearing, fills, held: await context.balance(context.capital), leftover: await owner.readContract({ abi: ledgerArtifact.abi, address: context.capital, functionName: 'leftoverRep' }) }
+		return { terms, clearing, fills, held: await context.balance(context.capital), totals: await owner.readContract({ abi: ledgerArtifact.abi, address: context.capital, functionName: 'totals' }) }
 	}
 
 	test('sales that differ only in the last parent price have the same lots, limits, clearing and fills', async () => {

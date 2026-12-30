@@ -15,6 +15,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -29,7 +30,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 	const prepare = () => prepareSecurityPoolCollateralRepairAuction(fixture)
 	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
 	/** REP that the auction left and that `holder` receives for choosing the branch. */
-	const leftoverOf = (context: Awaited<ReturnType<typeof prepare>>, holder: WriteClient) => context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'leftoverRepOf', args: [holder.account.address] })
+	const leftoverOf = (context: Awaited<ReturnType<typeof prepare>>, holder: WriteClient) => leftoverRepOf(context.owner, context.capital, holder.account.address)
 
 	test('the coordinator installs the eleven auction bindings in the client ABI order', async () => {
 		const { owner, child, forks, auction, capital, deadline } = await prepare()
@@ -290,10 +291,10 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const imported = await position(before.positionId)
 		expect(await unclaimed(bidder)).toBe(2n)
 		const totals = await context.owner.readContract({ ...capital, functionName: 'totals' })
-		// An ordinary operation moves no lots. It only collects the owner's share of the unsold REP.
+		// The imported position already holds its share of the unsold REP. An ordinary operation moves no lots.
 		const leftover = await leftoverOf(context, context.owner)
 		expect(leftover).toBe(1_000n * unit - winnerFill.principalAttoRep - partialFill.principalAttoRep)
-		const held = imported.rep + leftover
+		const held = imported.rep
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...capital, functionName: 'setHealthTarget', args: [12_000n] }))
 		expect(await unclaimed(bidder)).toBe(2n)
 		expect(await position(before.positionId)).toMatchObject({ rep: held, commitment: imported.commitment })

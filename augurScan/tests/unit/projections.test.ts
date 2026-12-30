@@ -357,9 +357,8 @@ describe('state projections', () => {
 		expect(projectionsFrom(log('UnclaimedAuctionPositionInstalled', { adapter: vault, positionId: '3', lots: '1', repPerLot: '2', commitmentPerLot: '3' })).at(-1)).toMatchObject({ entityType: 'capital-position', entityIdentity: `${pool.toLowerCase()}:3` })
 	})
 
-	test('leftover REP belongs to the ledger when shared and to its owner when collected', () => {
-		expect(projectionsFrom(log('LeftoverRepShared', { amountAttoRep: atomic(6n), chosenAttoRep: atomic(60n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool', entityIdentity: pool.toLowerCase() })
-		expect(projectionsFrom(log('LeftoverRepCollected', { owner: vault, positionId: '3', amountAttoRep: atomic(1n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'vault', entityIdentity: `${pool.toLowerCase()}:${vault.toLowerCase()}` })
+	test('leftover REP is shared by the ledger', () => {
+		expect(projectionsFrom(log('LeftoverRepShared', { amountAttoRep: atomic(6n), chosenCommitment: atomic(60n) })).at(-1)).toMatchObject({ domain: 'risk', entityType: 'security-pool', entityIdentity: pool.toLowerCase() })
 	})
 
 	test('classifies the events of contracts registered through security pool discovery', () => {

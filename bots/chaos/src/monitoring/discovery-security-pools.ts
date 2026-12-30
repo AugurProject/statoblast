@@ -68,7 +68,6 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 		requireGraphEdge(getAddress(indexLedger), capital.underwriterLedger, 'Commitment ledger binding')
 		requireGraphEdge(getAddress(forkSecurityPool), scope.securityPool, 'Fork controller security pool binding')
 		requireGraphEdge(capital.repToken, scope.repToken, 'Capital REP binding')
-		const uncollectedAttoRep = await client.readContract({ address: capital.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'leftoverRepOf', args: [wallet], blockNumber })
 		const admissibleQuestionIds: string[] = []
 		const origin = await client.readContract({ address: scope.securityPool, abi: securityPoolAbi, functionName: 'originUniverseId', blockNumber })
 		if (origin === scope.universeId && capital.forkTime === 0n && !capital.frozen && !capital.importing) {
@@ -99,7 +98,6 @@ export async function discoverSecurityPoolCapital(context: EcosystemDiscoveryCon
 			positionId: canonicalUintString(capital.ownerAccount.positionId),
 			principalAttoRep: canonicalUintString(capital.ownerPrincipalAttoRep),
 			pledgedAttoRep: canonicalUintString(capital.positions.reduce((sum, position) => sum + position.rep, 0n)),
-			uncollectedAttoRep: canonicalUintString(uncollectedAttoRep),
 			commitmentRawCollateral: canonicalUintString(capital.ownerCommitmentRawCollateral),
 			withdrawableAttoRep: canonicalUintString(capital.withdrawableAttoRep),
 			feesRawCollateral: canonicalUintString(capital.accruedFeesRawCollateral),

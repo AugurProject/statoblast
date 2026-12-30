@@ -24,7 +24,7 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 /// tell which shares are true, so paying it out there would give losing shares value. Each child's
 /// repair auction raises that shortfall for the branch's own claims instead.
 /// REP of owners who did not choose a child is for sale there. What is not sold goes to the owners who
-/// chose the child, in proportion to the REP they pledged into it. It is burned only if nobody chose the child.
+/// chose the child, in proportion to their commitment. It is burned only if nobody chose the child.
 contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	using SafeERC20Ops for IERC20;
 	using SecurityPoolQuestionMap for SecurityPoolQuestionMap.Store;
@@ -427,18 +427,33 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		zoltar().addRepToMigrationBalance(source, pledgedAttoRep);
 	}
 
-	/// @dev Only collateral backs claims, so a branch short of any sells the REP of every owner who did not choose it.
+	/// @dev Only collateral backs claims, so a branch short of any sells REP of the owners who did not choose it.
 	/// A shortfall below the minimum commitment sells a single minimum lot, and the auction burns the collateral it raises
 	/// above the shortfall. The coordinator holds the REP until the branch activates, whether or not there is an auction.
 	function _openRepairAuction(uint256 child, Branch storage branch, uint256 inventoryAttoRep) private {
 		// With less than one REP price step for sale no bid is possible, and the shortfall stays.
-		if (inventoryAttoRep < SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps())) return;
+		uint256 grid = SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps());
+		if (inventoryAttoRep < grid) return;
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
-		uint256 collateralShortfall = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent)) - _parentCash(branch);
+		uint256 requiredCash = settlement.claimLedger().requiredForkCash(settlement.collateralStateIds(branch.parent));
+		uint256 collateralShortfall = requiredCash - _parentCash(branch);
 		if (collateralShortfall == 0) return;
+		inventoryAttoRep = _saleLimit(branch, inventoryAttoRep, collateralShortfall, requiredCash);
+		if (inventoryAttoRep < grid) return;
 		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
 		auction.initialize();
 		branch.repairAuction = auction;
+	}
+
+	/// @dev Sell at most twice the part of the unchosen REP that the repair stands for, so a tiny shortfall cannot sell all of it.
+	/// That part is the shortfall's share of the claims that the departed commitment backed, or one minimum lot's share of that
+	/// commitment if larger. A caller with REP for sale also has departed commitment, and a shortfall means claims.
+	function _saleLimit(Branch storage branch, uint256 unchosenAttoRep, uint256 shortfall, uint256 requiredCash) private view returns (uint256) {
+		uint256 commitment = forks[branch.parent].commitment;
+		uint256 departed = commitment - branch.chosenCommitment;
+		uint256 byShortfall = Math.mulDiv(2 * unchosenAttoRep, shortfall * commitment, requiredCash * departed);
+		uint256 byLot = Math.mulDiv(2 * unchosenAttoRep, securityPool().minimumCommitmentRawCollateral(), departed);
+		return Math.min(unchosenAttoRep, Math.max(byShortfall, byLot));
 	}
 
 	/// @dev The coordinator supplies REP and receives proceeds. The child capital
@@ -476,39 +491,40 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		// The earliest activation date remains fixed even when bids are missing.
 		require(_scheduledFork(branch.parent).phase == ForkPhase.Finalizable, 'Fork activation window still open');
 		uint256 parentCash = _parentCash(branch);
-		(uint256 raisedCollateral, uint256 leftoverAttoRep) = _settleBranchRepairAuction(child, branch);
+		uint256 raisedCollateral = _settleBranchRepairAuction(child, branch);
 		// No inherited reporting time elapses while the branch is in preparation.
 		universeClocks[child].activatedAt = CheckedCast.toUint48(block.timestamp);
 		_initializeChildSettlement(child, branch, parentCash, raisedCollateral);
-		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral, leftoverAttoRep, branch.chosenPledgedAttoRep);
+		securityPool().underwriterLedger(child).finishForkImport(parentCash + raisedCollateral);
 		universeClocks[child].stage = BranchStage.Active;
 		securityPool().activateForkChild(child);
 		emit BranchActivated(child, parentCash + raisedCollateral);
 	}
 
 	/// @dev Sold REP enters capital custody for the winning lots. All other REP of owners who did not choose this branch goes
-	/// to those who did, as pledged backing: the ledger shares it by the REP each pledged here. If nobody chose the branch, it is burned.
-	function _settleBranchRepairAuction(uint256 child, Branch storage branch) private returns (uint256 raisedCollateral, uint256 leftoverAttoRep) {
+	/// to those who did, as pledged backing: the ledger shares it by the commitment each brought. If nobody chose the branch, it is burned.
+	/// The REP is shared before the winners' position joins the ledger, because their lots get no share.
+	function _settleBranchRepairAuction(uint256 child, Branch storage branch) private returns (uint256 raisedCollateral) {
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(child);
 		IERC20 token = IERC20(address(zoltar().getRepToken(child)));
-		leftoverAttoRep = forks[branch.parent].pledgedAttoRep - branch.chosenPledgedAttoRep;
+		uint256 leftoverAttoRep = forks[branch.parent].pledgedAttoRep - branch.chosenPledgedAttoRep;
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
-		if (address(repairAuction) != address(0)) {
-			SecurityPoolRepairAuction.Clearing memory result = repairAuction.finalize();
-			raisedCollateral = result.raisedRawCollateral;
-			if (result.filledLots != 0) {
-				leftoverAttoRep -= result.soldAttoRep;
-				token.safeTransfer(address(capital), result.soldAttoRep);
-				capital.installUnclaimedAuctionPosition(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotRawCollateral());
+		SecurityPoolRepairAuction.Clearing memory result;
+		if (address(repairAuction) != address(0)) result = repairAuction.finalize();
+		leftoverAttoRep -= result.soldAttoRep;
+		if (leftoverAttoRep != 0) {
+			if (branch.chosenCommitment == 0) {
+				zoltar().burnRep(child, leftoverAttoRep);
+			} else {
+				token.safeTransfer(address(capital), leftoverAttoRep);
+				capital.shareLeftoverRep(leftoverAttoRep);
 			}
 		}
-		if (leftoverAttoRep == 0) return (raisedCollateral, 0);
-		if (branch.chosenPledgedAttoRep != 0) {
-			token.safeTransfer(address(capital), leftoverAttoRep);
-		} else {
-			zoltar().burnRep(child, leftoverAttoRep);
-			leftoverAttoRep = 0;
+		if (result.filledLots != 0) {
+			token.safeTransfer(address(capital), result.soldAttoRep);
+			capital.installUnclaimedAuctionPosition(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotRawCollateral());
 		}
+		return result.raisedRawCollateral;
 	}
 
 	function _initializeChildSettlement(uint256 child, Branch storage branch, uint256 parentCash, uint256 raisedCollateral) private {

@@ -49,8 +49,6 @@ abstract contract SecurityPoolCapitalState {
 	event CommitmentTakenOver(uint96 indexed sourceId, uint96 indexed receiverId, uint256 commitment, uint256 takeoverRewardAttoRep);
 	/// @dev Not emitted when the reporter is the receiver: takeoverRewardAttoRep then includes the fee.
 	event ReporterFeePaid(uint96 indexed sourceId, address indexed reporter, uint256 amountAttoRep);
-	/// @dev An owner's share of the branch's leftover REP joined its position. Anyone can collect it for the owner.
-	event LeftoverRepCollected(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep);
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
@@ -84,26 +82,12 @@ abstract contract SecurityPoolCapitalState {
 
 	/// @dev `unclaimedRepairAuctionBids` counts the owner's repair auction bids
 	/// not yet claimed; an owner cannot export a fork choice while any remain.
-	/// `leftoverWeightAttoRep` is the REP the owner pledged into this branch, until its share of the leftover REP is collected.
-	/// Both share `forkChoiceExported`'s slot.
+	/// It shares `forkChoiceExported`'s slot.
 	struct OwnerState {
 		Owner account;
 		bool forkChoiceExported;
 		uint64 unclaimedRepairAuctionBids;
-		uint128 leftoverWeightAttoRep;
 	}
-
-	/// @notice REP of owners who did not choose this branch that its repair auction did not sell, or did not need to sell.
-	/// It belongs to the owners who chose the branch, in proportion to the REP each pledged into it.
-	/// @dev Fixed when the branch activates. `uncollectedAttoRep` already counts as pledged backing in `totals` and in a
-	/// later fork, but backs no position until it is collected. The rounding dust stays there until the next fork sells it.
-	struct LeftoverRep {
-		uint256 amountAttoRep;
-		uint256 chosenAttoRep;
-		uint256 uncollectedAttoRep;
-	}
-
-	LeftoverRep public leftoverRep;
 
 	mapping(address => OwnerState) internal owners;
 
@@ -178,30 +162,8 @@ abstract contract SecurityPoolCapitalState {
 	event RepairAuctionBidIsolated(uint256 indexed bidId, address indexed bidder, uint96 positionId);
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
 
-	/// @notice The share of the leftover REP that will join an owner's position when anyone next collects it.
-	function leftoverRepOf(address owner) public view returns (uint256) {
-		uint256 weight = owners[owner].leftoverWeightAttoRep;
-		if (weight == 0 || importing) return 0;
-		return Math.mulDiv(leftoverRep.amountAttoRep, weight, leftoverRep.chosenAttoRep);
-	}
-
-	/// @dev Adds an owner's share to its pledge once. Every path that changes or takes over an imported position runs this
-	/// first, so that position still exists. The caller has checkpointed fees, because more REP can change who earns them.
-	function _collectLeftoverRep(address owner) internal {
-		uint256 amount = leftoverRepOf(owner);
-		if (amount == 0) return;
-		owners[owner].leftoverWeightAttoRep = 0;
-		leftoverRep.uncollectedAttoRep -= amount;
-		uint96 id = owners[owner].account.positionId;
-		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
-		uint256 pledged = position.rep + amount;
-		commitmentIndex.updatePosition(id, pledged, position.commitment, CapitalMath.maximumHealthyPriceOf(pledged, position.commitment, securityMultiplierBps()));
-		emit LeftoverRepCollected(owner, id, amount);
-	}
-
 	function _creditOwner(address owner) internal {
 		require(owner != address(unclaimedAuctionPosition.adapter), 'Claim an individual repair auction bid');
-		_collectLeftoverRep(owner);
 		Owner storage account = owners[owner].account;
 		uint96 id = account.positionId;
 		if (id == 0) return;

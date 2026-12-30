@@ -62,12 +62,8 @@ export type SecurityPoolPosition = {
 	liquidationEpoch: bigint
 	reductionStatus: string
 	stalledReduction: boolean
-	/** Pool backing at the conservative price after the claim or leftover REP collection that a takeover of this position runs first. */
+	/** Pool backing at the conservative price after the claim that a takeover of this auction bid runs first. */
 	poolHealthyRawCollateral?: bigint
-	/** The part of `rep` that its owner's uncollected share of the branch's leftover REP adds. */
-	uncollectedAttoRep?: bigint
-	/** The commitment index still counts this position as liquidating, but its uncollected REP share restores its backing. */
-	backedByUncollectedRep?: boolean
 }
 export type SecurityPoolObservation = {
 	selection: SecurityPoolSelection
@@ -113,40 +109,13 @@ export function securityPoolPositionPage(scope: SecurityPoolScope, lastPositionI
 	return { ids, nextScope: { ...scope, nextPositionId: next > end ? 1n : next, sweepEnd: next > end ? 0n : end } }
 }
 
-/**
- * A takeover first adds the owner's uncollected share of the branch's leftover REP to the pledge, which the commitment
- * index leaves out. Read such a position after a simulated collection at the pinned block.
- */
-async function loadAfterCollection(client: ReadClient, multicallAddress: Address, snapshot: SecurityPoolCapitalSnapshot, id: bigint, indexed: { owner: Address; rep: bigint; started: bigint }) {
-	const { blockNumber, commitmentIndex, underwriterLedger } = snapshot
-	const share = await client.readContract({ address: underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'leftoverRepOf', args: [indexed.owner], blockNumber })
-	if (share === 0n) return undefined
-	const [, account, started, terms, totals] = await client.multicall({
-		contracts: [
-			{ address: underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'collectLeftoverRep', args: [indexed.owner] },
-			{ address: commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id] },
-			{ address: underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id] },
-			{ address: commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id] },
-			{ address: underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'totals' },
-		] as const,
-		allowFailure: false,
-		blockNumber,
-		multicallAddress,
-	})
-	return { account, started, terms, uncollectedAttoRep: uint(record(account, 'Security pool position')['rep']) - indexed.rep, poolHealthyRawCollateral: uint(totals[2]), backedByUncollectedRep: indexed.started !== 0n && uint(started) === 0n }
-}
-
-async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Address, snapshot: SecurityPoolCapitalSnapshot, id: bigint, hasLeftoverRep: boolean): Promise<SecurityPoolPosition> {
+async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, id: bigint): Promise<SecurityPoolPosition> {
 	const blockNumber = snapshot.blockNumber
-	const [indexedAccount, indexedStarted, indexedTerms] = await Promise.all([
+	const [rawAccount, started, terms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
 	])
-	const indexed = record(indexedAccount, 'Security pool position')
-	const owner = address(indexed['owner'])
-	const collected = hasLeftoverRep ? await loadAfterCollection(client, multicallAddress, snapshot, id, { owner, rep: uint(indexed['rep']), started: uint(indexedStarted) }) : undefined
-	const { account: rawAccount, started, terms, ...collection } = collected ?? { account: indexedAccount, started: indexedStarted, terms: indexedTerms }
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
 	const queued = account['queued']
@@ -162,11 +131,10 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 		reductionStatus = label
 	}
 	return {
-		...collection,
 		reductionStatus,
 		stalledReduction: false,
 		id,
-		owner,
+		owner: address(account['owner']),
 		queued,
 		rep: uint(account['rep']),
 		commitment: uint(account['commitment']),
@@ -217,13 +185,12 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const page = securityPoolPositionPage(scope, uint(lastPositionId), settings.securityPoolPolicy.maximumPositionsPerScan)
 	const auctionPosition = await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'unclaimedAuctionPosition', blockNumber })
 	const pending = await loadPendingSecurityPoolAuctionExposure(client, snapshot)
-	const [, , uncollectedAttoRep] = await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'leftoverRep', blockNumber })
 	const positions: SecurityPoolPosition[] = []
 	for (const id of targets ?? page.ids) {
 		if (typeof id !== 'bigint') continue
 		if (id === 0n || id > uint(lastPositionId)) throw new Error('Security pool position is outside the authenticated registry')
 		if (id === auctionPosition[1]) continue
-		const position = await loadSecurityPoolPosition(client, settings.deployment.multicall3, snapshot, id, uncollectedAttoRep !== 0n)
+		const position = await loadSecurityPoolPosition(client, snapshot, id)
 		if (position.owner === zeroAddress) throw new Error('Security pool registry position has no owner')
 		positions.push(position)
 	}

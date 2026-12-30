@@ -79,7 +79,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	await settleOracleReportIfNeeded({ memoryClient, readClient, writeClient: ownerClient, ...report })
 	await reportStep(auctionSetup.priceChallenged)
 
-	// Unchosen backing becomes the branch auction's REP inventory.
+	// The branch auction sells unchosen backing, and more of it the larger the shortfall is.
 	const rivalRep = 5_000n * unit
 	await sendSecurityPoolTransaction(rivalClient, { account: rival, to: profile.genesisRepTokenAddress, data: encodeFunctionData({ abi: ABIS.mainnet.erc20, functionName: 'approve', args: [underwriterLedger, rivalRep] }), value: 0n }, auctionSetup.approveRivalRep)
 	await sendSecurityPoolTransaction(rivalClient, buildSecurityPoolCapitalDepositRequest({ owner: rival, underwriterLedger, amountAttoRep: rivalRep }), auctionSetup.depositRivalRep)
@@ -102,7 +102,7 @@ export async function seedSecurityPoolAuctionScenario(parameters: ScenarioSeedPa
 	const controller = await readClient.readContract({ address: securityPool, abi: securityPoolArtifact.abi, functionName: 'forkController' })
 	// Nobody chooses the Yes branch, so its deficit is the exact claim total. Fractional inherited cash can
 	// otherwise leave a one-lot auction, where the first winning bid correctly excludes every later bid.
-	// The Yes auction sells the REP of both the rival, who chooses No, and the owner, who chooses nothing. A competitive
+	// The Yes auction sells REP of both the rival, who chooses No, and the owner, who chooses nothing. A competitive
 	// ask is half of the most a lot can receive.
 	const rivalCapital = await loadSecurityPoolCapitalSnapshot({ client: reader, securityPool, owner: rival, universeId: 0n })
 	const [rivalPosition] = rivalCapital.positions
