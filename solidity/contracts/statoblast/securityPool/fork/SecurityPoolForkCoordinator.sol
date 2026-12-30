@@ -424,10 +424,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 grid = SecurityPoolUtils.repairRepGrid(securityPool().underwriterLedger(child).securityMultiplierBps());
 		if (inventoryAttoRep < grid) return;
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
-		uint256 requiredCash = settlement.claimLedger().requiredForkCollateral(settlement.collateralStateIds(branch.parent));
-		uint256 collateralShortfall = requiredCash - _collateralFromParent(branch);
+		uint256 requiredCollateral = settlement.claimLedger().requiredForkCollateral(settlement.collateralStateIds(branch.parent));
+		uint256 collateralShortfall = requiredCollateral - _collateralFromParent(branch);
 		if (collateralShortfall == 0) return;
-		inventoryAttoRep = _repToSell(branch, inventoryAttoRep, collateralShortfall, requiredCash);
+		inventoryAttoRep = _repToSell(branch, inventoryAttoRep, collateralShortfall, requiredCollateral);
 		if (inventoryAttoRep < grid) return;
 		SecurityPoolRepairAuction auction = _createRepairAuction(child, _scheduledFork(branch.parent).activationDeadline, inventoryAttoRep, collateralShortfall);
 		auction.initialize();
@@ -437,10 +437,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	/// @dev Sell at most twice the part of the unchosen REP that the repair stands for, so a tiny shortfall cannot sell all of it.
 	/// That part is the shortfall's share of the claims that the departed commitment backed, or one minimum lot's share of that
 	/// commitment if larger. A caller with REP for sale also has departed commitment, and a shortfall means claims.
-	function _repToSell(Branch storage branch, uint256 unchosenAttoRep, uint256 shortfall, uint256 requiredCash) private view returns (uint256) {
+	function _repToSell(Branch storage branch, uint256 unchosenAttoRep, uint256 shortfall, uint256 requiredCollateral) private view returns (uint256) {
 		uint256 commitment = forks[branch.parent].commitment;
 		uint256 departed = commitment - branch.chosenCommitment;
-		uint256 byShortfall = Math.mulDiv(2 * unchosenAttoRep, shortfall * commitment, requiredCash * departed);
+		uint256 byShortfall = Math.mulDiv(2 * unchosenAttoRep, shortfall * commitment, requiredCollateral * departed);
 		uint256 byLot = Math.mulDiv(2 * unchosenAttoRep, securityPool().minimumCommitmentRawCollateral(), departed);
 		return Math.min(unchosenAttoRep, Math.max(byShortfall, byLot));
 	}

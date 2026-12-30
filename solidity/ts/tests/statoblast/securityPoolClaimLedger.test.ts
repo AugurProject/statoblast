@@ -366,7 +366,7 @@ describe('Statoblast: central internal settlement units', () => {
 	test('an underfunded fork chain preserves the funding target through zero and partially funded descendants', async () => {
 		await mint(1n, 17n, 12347n)
 		await mint(1n, 18n, 1251n)
-		const fundingTarget = await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })
+		const fundingTarget = await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [1n] })
 		expect(fundingTarget).toBe(13598n)
 		let parent = 1n
 		for (const funding of [fundingTarget - 1n, 0n, fundingTarget / 2n, 1n, 0n, fundingTarget - 1n, fundingTarget]) {
@@ -374,7 +374,7 @@ describe('Statoblast: central internal settlement units', () => {
 			await seal(parent)
 			await child(parent, funding)
 			const id = parent + 1n
-			expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [id] })).toBe(fundingTarget)
+			expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [id] })).toBe(fundingTarget)
 			expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [id] })).toBe(funding === fundingTarget)
 			expect((await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [id, 17n] }))[0].outcomeSupplyAttoShares).toBe(12347n)
 			parent = id
@@ -387,13 +387,13 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, deposit)
 		await seal(1n)
 		await child(1n, deposit - 1n)
-		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [2n] })).toBe(deposit)
+		expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [2n] })).toBe(deposit)
 		await seal(2n)
 		await child(2n, 0n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [3n] })).toBe(deposit)
 		await child(2n, deposit)
 		await mint(4n, 2n, 1n)
-		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [4n] })).toBe(deposit + 1n)
+		expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [4n] })).toBe(deposit + 1n)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [4n] })).toBe(true)
 	})
 	test('I-MIN-CASH funded snapshots drop fee carry and retain a non-unit target through runoff forks', async () => {
@@ -403,7 +403,7 @@ describe('Statoblast: central internal settlement units', () => {
 		}
 		await freeze(1n, 1)
 		expect(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] })).toBe(198_800_000_000n)
-		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe(199n)
+		expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [1n] })).toBe(199n)
 		expect(await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [1n] })).toBe(199n)
 		// #2013 The parent still prices at par after deducting the fractional fee carry.
 		const capacity = (collateralStateId: bigint) => client.readContract({ ...target(), functionName: 'mintCapacity', args: [collateralStateId] })
@@ -412,7 +412,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await seal(1n, 1)
 		expect(await capacity(1n)).toBe(0n)
 		await child(1n, 198n)
-		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [2n] })).toBe(199n)
+		expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [2n] })).toBe(199n)
 		expect(await capacity(2n)).toBe(0n)
 		await seal(2n, 1)
 		await child(2n, 0n)
@@ -425,7 +425,7 @@ describe('Statoblast: central internal settlement units', () => {
 		expect(await quoteMint(maximum)).toBe(maximum)
 		await expect(quoteMint(maximum + 1n)).rejects.toThrow('Settlement units too large')
 		await mint(4n, 3n, 5n)
-		expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [4n] })).toBe(204n)
+		expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [4n] })).toBe(204n)
 		expect(await client.readContract({ ...target(), functionName: 'isCashFunded', args: [4n] })).toBe(true)
 	})
 	test('last redemption pays the exact residual across partial burns and zero-funded descendants', async () => {
@@ -581,7 +581,7 @@ describe('Statoblast: central internal settlement units', () => {
 			expect(a.units + b.units).toBe(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] }))
 			expect((await collateralState(1n))[2]).toBe((BigInt(timestamp) * 12n) / 10n)
 			// The 1:1 target plus fractional fee carry still requires the remaining raw cash.
-			expect(await client.readContract({ ...target(), functionName: 'requiredCash', args: [1n] })).toBe((await collateralState(1n))[0])
+			expect(await client.readContract({ ...target(), functionName: 'requiredCollateral', args: [1n] })).toBe((await collateralState(1n))[0])
 		}
 		const first = (await client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, 1n, 100n, 3] })).result[0]
 		await redeem(1n, 1n, 100n, 3)

@@ -5227,7 +5227,7 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolClaimLedger: {
-		runtimeCodeHash: '0x2fe1e4d5b77e1013578e6a95fbcb4497742dd97b6ea6d0db7bf63df313efda2b',
+		runtimeCodeHash: '0x704bbb345e5b1f6820d6340e26b99d5cdebaaf004c86cdad14f544c219d94216',
 		runtimeCodeLength: 22728,
 		immutableReferences: {
 			'8637': [
