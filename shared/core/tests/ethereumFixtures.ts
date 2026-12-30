@@ -1,4 +1,4 @@
-import type { EIP1193Provider, Hash } from '@zoltar/core-shared/evm/ethereum'
+import type { EIP1193Provider, Hash, Hex } from '@zoltar/core-shared/evm/ethereum'
 
 export const OWNER_ADDRESS = '0x00000000000000000000000000000000000000BB'
 
