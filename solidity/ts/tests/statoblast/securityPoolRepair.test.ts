@@ -13,7 +13,7 @@ import { BURN_ADDRESS, DAY } from '../../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
-import { createE2E } from '../auditE2EHarness'
+import { createE2E } from '../forkLifecycleHarness'
 import { repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 
 describe('Statoblast: underfunded settlement', () => {

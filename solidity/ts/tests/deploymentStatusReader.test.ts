@@ -51,6 +51,12 @@ describe('Deployment Status Reader Test Suite', () => {
 			expect(await client.readContract({ abi: oracle.abi, address, functionName: 'getDeploymentMask' })).toBe(expected)
 		}
 	})
+
+	test('rejects more than 256 tracked deployment steps', async () => {
+		const addresses = Array.from({ length: 257 }, () => client.account.address)
+		await expect(deployContract(client, encodeDeployData({ abi: oracle.abi, bytecode: `0x${oracle.evm.bytecode.object}`, args: [addresses] }))).rejects.toThrow('DeploymentStatusReader supports at most 256 deployment steps')
+	})
+
 	test('reports a mixed deployment mask after a subset of infra contracts is deployed', async () => {
 		await ensureDeploymentStatusReaderDeployed(client)
 

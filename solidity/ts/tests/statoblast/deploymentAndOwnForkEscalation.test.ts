@@ -1,5 +1,5 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
-import { expectedWinningClaim } from '../auditE2EHarness'
+import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'

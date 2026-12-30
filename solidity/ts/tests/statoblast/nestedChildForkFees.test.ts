@@ -8,7 +8,7 @@ import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, NO, WEEK, YES } from '../auditE2EHarness'
+import { createE2E, NO, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 // The other nested fork tests run without fees. Here the holding fee is live, so the fee clock,

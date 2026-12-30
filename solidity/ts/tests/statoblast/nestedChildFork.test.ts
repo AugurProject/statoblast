@@ -12,7 +12,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 

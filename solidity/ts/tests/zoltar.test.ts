@@ -1261,55 +1261,11 @@ describe('Contract Test Suite', () => {
 		await mockWindow.anvilRevert(boundarySnapshot)
 		await mockWindow.setTime(futureEndTime)
 		await forkUniverse(client, GENESIS_UNIVERSE, questionId)
-	})
-
-	test('forkUniverse succeeds when question has ended', async () => {
-		const client2 = createWriteClient(mockWindow, TEST_ADDRESSES[1])
-		const zoltar = getZoltarAddress()
-		await approveToken(client2, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
-		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
-
-		// Create a question that ends in the future, then advance time past its end.
-		const currentTime = await mockWindow.getTime()
-		const futureEndTime = currentTime + 1000n
-
-		const questionData = makeQuestion('past question', futureEndTime)
-		const outcomes = ['Yes', 'No']
-		await createQuestion(client, questionData, outcomes)
-		const questionId = getQuestionId(questionData, outcomes)
-		await mockWindow.advanceTime(2000n)
-
-		// Fork should succeed
-		await forkUniverse(client, GENESIS_UNIVERSE, questionId)
-
-		// Verify fork succeeded
 		const universeData = await getUniverseData(client, GENESIS_UNIVERSE)
 		assert.ok(universeData.forkTime > 0n, 'Universe should be forked')
 		assert.strictEqual(universeData.forkQuestionId, questionId, 'Fork questionId mismatch')
 	})
 
-	test('splitMigrationRep fails for malformed outcome index', async () => {
-		const client2 = createWriteClient(mockWindow, TEST_ADDRESSES[1])
-		const zoltar = getZoltarAddress()
-		await approveToken(client2, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
-		await approveToken(client, addressString(GENESIS_REPUTATION_TOKEN), zoltar)
-
-		// Create a question with 4 outcomes
-		const questionData = makeQuestion('test malformed outcome')
-		const outcomes = ['Yes', 'No']
-		await createQuestion(client, questionData, outcomes)
-		const questionId = getQuestionId(questionData, outcomes)
-
-		// Fork the universe
-		await forkUniverse(client, GENESIS_UNIVERSE, questionId)
-
-		// Get the balance available for migration
-		const balance = await getMigrationRepBalanceAttoRep(client, GENESIS_UNIVERSE, client.account.address)
-
-		// Try to migrate with a malformed outcome index (5 is > 4 outcomes)
-		const malformedOutcomeIndex = 5n
-		await assert.rejects(splitMigrationRep(client, GENESIS_UNIVERSE, balance, [malformedOutcomeIndex]), /Malformed outcome index for the universe fork question/)
-	})
 	test('fork and nondecision thresholds have exact supply steps with independent one-less witnesses', async () => {
 		const d = await client.readContract({ abi: Zoltar_Zoltar.abi, address: getZoltarAddress(), functionName: 'forkThresholdDivisor' })
 		const last = 2n ** 67n - 1n

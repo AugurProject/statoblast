@@ -12,7 +12,8 @@ import {
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
 	test_statoblast_RepairAuctionTestHarness_RepairAuctionTestHarness as harnessArtifact,
 } from '../types/contractArtifact'
-import { fuzzDefault } from './auditFuzzBudget'
+import { auditFuzzSeed, fuzzBudget, fuzzDefault, fuzzReplay, fuzzScenarios, positiveFuzzInteger, withReplay } from './auditFuzzBudget'
+import { createFractionStream } from './auditFuzzRandom'
 
 // Randomized and exhaustive-small differential test of the repair auction's uniform-price bid book
 // against an independent brute-force model (sections A and B of the audit brief). Real auction clones
@@ -20,21 +21,12 @@ import { fuzzDefault } from './auditFuzzBudget'
 // fork coordinator, so every configuration has exact lots, targets, inventories and REP grids.
 // Long run: AUDIT_FUZZ_SECONDS=30 (random test budget; the exhaustive test stops after 2.5x that) AUDIT_FUZZ_DEPTH=3 (enumeration depth) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditAuctionEngineFuzz.test.ts
 
-const SECONDS = Number(process.env['AUDIT_FUZZ_SECONDS'] ?? fuzzDefault('3', '1'))
-const DEPTH = Number(process.env['AUDIT_FUZZ_DEPTH'] ?? '2')
-let seed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
-const random = () => {
-	seed = (seed + 0x6d2b79f5) | 0
-	let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-	value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
-	return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-}
-const below = (limit: number) => Math.floor(random() * limit)
-const pick = <T>(values: readonly T[]): T => {
-	const value = values[below(values.length)]
-	if (value === undefined) throw new Error('Cannot pick from an empty list')
-	return value
-}
+const FILE = 'auditAuctionEngineFuzz'
+const BUDGET = fuzzBudget({ seconds: fuzzDefault(3, 1) })
+const DEPTH = positiveFuzzInteger('AUDIT_FUZZ_DEPTH', 2)
+const SEED = auditFuzzSeed()
+const { random, below, pick, restart } = createFractionStream(SEED)
+const replay = (round: number) => fuzzReplay(FILE, { AUDIT_FUZZ_SEED: SEED, AUDIT_FUZZ_ROUNDS: round, AUDIT_FUZZ_DEPTH: DEPTH })
 const maxOf = (a: bigint, b: bigint) => (a > b ? a : b)
 const minOf = (a: bigint, b: bigint) => (a < b ? a : b)
 const CLOSE = 1_000_000_000n
@@ -626,19 +618,22 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 
 	test('exhaustive small configurations', async () => {
 		await resetClock()
-		const started = Date.now()
+		restart()
+		const mayRun = BUDGET.start(2.5)
+		let positions = 0
 		const configurations: { config: Config; levels: bigint[]; lots: bigint[]; depth: number }[] = [
 			{ config: { grid: 1n, lot: 1n, target: 4n, inventory: 12n }, levels: [3n, 4n, 6n], lots: [1n, 2n, 3n], depth: DEPTH },
 			{ config: { grid: 7n, lot: 1000n, target: 5n, inventory: 7n * 13n + 3n }, levels: [14n, 21n, 35n], lots: [1n, 2n, 4n], depth: DEPTH },
 			{ config: { grid: 21n, lot: 10n ** 15n, target: 3n, inventory: 21n * 5n }, levels: [21n, 42n], lots: [1n, 2n], depth: DEPTH + 2 },
 			{ config: { grid: 1n, lot: 3n, target: 8n, inventory: 30n }, levels: [2n, 5n, 9n], lots: [1n, 5n], depth: DEPTH },
 		]
-		for (const { config, levels, lots, depth } of configurations) {
+		const enumerate = async ({ config, levels, lots, depth }: (typeof configurations)[number]) => {
 			const engine = await createEngine(config)
 			const options = [...new Set(levels)].flatMap(level => lots.map(count => ({ level, count })))
 			const visit = async (remaining: number): Promise<void> => {
 				for (const option of options) {
-					if (Date.now() - started > SECONDS * 2500) return
+					if (!mayRun(positions)) return
+					positions++
 					const saved = await snapshot()
 					const length = engine.bids.length
 					const refundable = new Set(engine.everRefundable)
@@ -658,14 +653,18 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 			}
 			await visit(depth)
 		}
+		await withReplay(
+			() => replay(positions),
+			async () => {
+				for (const configuration of configurations) await enumerate(configuration)
+			},
+		)
 	})
 
 	test('random configurations with settlement, claims and drain', async () => {
 		await resetClock()
-		const started = Date.now()
-		let runs = 0
-		while (Date.now() - started < SECONDS * 1000) {
-			runs++
+		restart()
+		await fuzzScenarios(replay, BUDGET.start(), async runs => {
 			const huge = runs % 9 === 0
 			const large = !huge && runs % 8 === 0
 			const grid = pick([1n, 7n, 21n])
@@ -689,7 +688,7 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 					if (below(2) === 0) await settleEarly(engine, bid)
 				}
 			}
-			if (engine.bids.length === 0) continue
+			if (engine.bids.length === 0) return
 			for (const variant of variants(engine, large ? 2 : 3)) {
 				const saved = await snapshot()
 				const refunded = new Map(engine.refunded)
@@ -697,8 +696,9 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 				await revert(saved)
 				engine.refunded = refunded
 			}
-		}
+		})
 	})
+
 	test('early refunds identify all excluded bids, which can be claimed before closing', async () => {
 		await resetClock()
 		const engine = await createEngine({ lot: 3n, target: 13n, inventory: 1000n, grid: 1n })

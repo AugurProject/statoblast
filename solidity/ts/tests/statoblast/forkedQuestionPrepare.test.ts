@@ -4,7 +4,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, sta
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 // Shares that migrate onward through a forked universe need the question's ledger there, not an operational one:

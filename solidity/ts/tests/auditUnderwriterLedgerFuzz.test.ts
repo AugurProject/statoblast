@@ -1,7 +1,9 @@
 import { statoblast_securityPool_capital_SecurityPoolCapitalLens_SecurityPoolCapitalLens as lensArtifact } from '../types/contractArtifact'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { takeoverRequest } from '../testSupport/simulator/utils/contracts/takeover'
-import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger, seedReplay, shrinkingEnabled } from './auditFuzzBudget'
+import { shrinkTrace } from './auditFuzzShrink'
+import { sendRawAt } from '../testSupport/rawTransactions'
 import { createRandom, randomAmount, type Random } from './auditFuzzRandom'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -73,7 +75,7 @@ import {
 	type ModelPosition,
 	type Operation,
 	type TakeoverResult,
-} from './auditUnderwriterLedgerModel'
+} from './underwriterLedgerModel'
 
 // Seeded stateful fuzz of the capital layer against an independent naive reference model.
 //
@@ -597,25 +599,8 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 	const latestTimestamp = async () => (await adminClient().getBlock()).timestamp
 
 	type Call = { from: Address; to: Address; data: `0x${string}`; value?: bigint }
-	/** Mine one transaction at the next second. The shared wrapper polls receipts every 100 ms; this does not. */
-	const transact = async (call: Call) => {
-		const ethereum = getEthereum()
-		const next = (await latestTimestamp()) + 1n
-		await ethereum.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${next.toString(16)}`] })
-		const transaction = { from: call.from, to: call.to, data: call.data, value: `0x${(call.value ?? 0n).toString(16)}`, gas: '0x1000000', gasPrice: '0x0' }
-		const hash = await ethereum.requestRaw({ method: 'eth_sendTransaction', params: [transaction] })
-		for (let attempt = 0; attempt < 20_000; attempt++) {
-			const receipt = await ethereum.request({ method: 'eth_getTransactionReceipt', params: [hash] })
-			if (typeof receipt === 'object' && receipt !== null && 'status' in receipt) {
-				if (receipt.status === '0x1') return
-				// Replay the reverted call for its reason; the receipt, not the replay, decides the outcome.
-				await ethereum.request({ method: 'eth_call', params: [transaction, 'latest'] })
-				throw new Error('Transaction reverted without a replayable reason')
-			}
-			await new Promise(resolve => setTimeout(resolve, 0))
-		}
-		throw new Error('Transaction receipt missing')
-	}
+	/** Mine one transaction at the next second. */
+	const transact = async (call: Call) => sendRawAt(getEthereum(), call, (await latestTimestamp()) + 1n)
 	const calls = async (op: Exclude<Operation, { c: 'time' }>): Promise<Call[]> => {
 		const adminAddress = adminClient().account.address
 		const asAdmin = (data: `0x${string}`, value?: bigint): Call => ({ from: adminAddress, to: harness, data, ...(value === undefined ? {} : { value }) })
@@ -1248,7 +1233,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 	}
 
 	/** Run fixed operations (replay or shrink) or generate them from the seed while running. */
-	const run = async (seed: number, steps: number, fixed: Operation[] | undefined, replayRequirement?: 'success' | 'paidBid'): Promise<Outcome> => {
+	const run = async (seed: number, steps: number, fixed: readonly Operation[] | undefined, replayRequirement?: 'success' | 'paidBid'): Promise<Outcome> => {
 		await reset()
 		const random = createRandom(seed)
 		const scenario = createScenario(random, steps, genesis)
@@ -1382,10 +1367,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 	}
 
 	const shrink = async (seed: number, steps: number, trace: Operation[], tag: string) => {
-		let current = trace
-		let attempts = 0
-		const fails = async (candidate: Operation[]) => {
-			attempts++
+		const reproduce = async (candidate: Operation[]) => {
 			// Removing a setup operation can leave a trace the model cannot replay, such as a filled bid
 			// without its installed auction position (#2092). Such a candidate does not reproduce the failure.
 			const outcome = await run(seed, steps, candidate).catch((error: unknown) => {
@@ -1395,16 +1377,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			if (outcome === undefined) return undefined
 			return outcome.failure !== undefined && outcome.failure.tag === tag ? outcome.trace.slice(0, outcome.failure.step + 1) : undefined
 		}
-		for (let chunk = Math.max(1, Math.floor(current.length / 2)); chunk >= 1 && attempts < 400; chunk = Math.floor(chunk / 2)) {
-			for (let start = 0; start < current.length && attempts < 400; ) {
-				const candidate = [...current.slice(0, start), ...current.slice(start + chunk)]
-				const reduced = candidate.length === current.length ? undefined : await fails(candidate)
-				if (reduced !== undefined) current = reduced
-				else start += chunk
-			}
-			if (chunk === 1) break
-		}
-		return current
+		return shrinkTrace(trace, reproduce, attempts => attempts < 400)
 	}
 
 	for (const scenario of ledgerRegressionScenarios) {
@@ -1448,11 +1421,11 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			const failing = outcome.trace.slice(0, outcome.failure.step + 1)
 			const original = `seed ${seed} step ${outcome.failure.step} tag ${outcome.failure.tag}\n${outcome.failure.issues.join('\n')}`
 			console.log(`\nORIGINAL FUZZ FAILURE\n${original}\n`)
-			let minimal = failing
+			let minimal: readonly Operation[] = failing
 			let replay = outcome
 			let minimizationError: string | undefined
 			try {
-				if (process.env['AUDIT_FUZZ_SHRINK'] !== '0') minimal = await shrink(seed, steps, failing, outcome.failure.tag)
+				if (shrinkingEnabled()) minimal = await shrink(seed, steps, failing, outcome.failure.tag)
 				replay = await run(seed, steps, minimal)
 			} catch (error) {
 				minimizationError = `Minimization failed: ${String(error)}`
@@ -1462,7 +1435,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			const report = [
 				original,
 				...(minimizationError === undefined ? [] : [minimizationError]),
-				`Replay: AUDIT_FUZZ_SEEDS=1 AUDIT_FUZZ_SEED_START=${seed} AUDIT_FUZZ_STEPS=${steps} bun ./tooling/testing/bun-test.mts solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts`,
+				seedReplay('auditUnderwriterLedgerFuzz', seed, steps),
 				`minimal sequence (${minimal.length} operations, owners ${createScenario(createRandom(seed), steps, genesis).owners}):`,
 				...minimal.map((op, position) => `  ${position}: ${stringify(op)}`),
 				'issues on the minimal sequence:',
