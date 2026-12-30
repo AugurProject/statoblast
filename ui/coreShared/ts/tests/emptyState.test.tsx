@@ -7,18 +7,10 @@ import { within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('EmptyState', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders the title, detail, and actions in the shared empty-state structure', async () => {
-		const renderedComponent = await renderIntoDocument(<EmptyState actions={<button type='button'>Create pool</button>} className='custom' detail='Create the first pool to get started.' title='No pools yet' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<EmptyState actions={<button type='button'>Create pool</button>} className='custom' detail='Create the first pool to get started.' title='No pools yet' />))
 
 		const root = document.body.querySelector('.empty-state')
 		if (root === null) throw new Error('Expected an empty state root')
@@ -30,8 +22,7 @@ describe('EmptyState', () => {
 	})
 
 	test('omits optional detail and actions and announces only when live', async () => {
-		const renderedComponent = await renderIntoDocument(<EmptyState live title='No matches' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<EmptyState live title='No matches' />))
 
 		const root = within(document.body).getByRole('status')
 		expect(root.classList.contains('empty-state')).toBe(true)

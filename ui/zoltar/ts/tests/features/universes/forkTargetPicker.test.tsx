@@ -11,13 +11,7 @@ const ready = { label: 'Child question ledger ready', tone: 'ok' } as const
 const yes: ForkTargetOption = { label: 'Yes', outcomeIndex: 1n, status: ready }
 const migratedNo: ForkTargetOption = { disabledReason: MIGRATED, label: 'No', outcomeIndex: 2n, status: ready }
 
-let cleanup: (() => Promise<void>) | undefined
-installDomTestLifecycle({
-	afterTest: async () => {
-		await cleanup?.()
-		cleanup = undefined
-	},
-})
+const { trackRendered } = installDomTestLifecycle()
 
 function describedText(element: HTMLElement) {
 	return (element.getAttribute('aria-describedby') ?? '')
@@ -29,7 +23,7 @@ function describedText(element: HTMLElement) {
 describe('ForkTargetPicker', () => {
 	test('keeps an unavailable categorical target visible but disabled with its reason shown and announced', async () => {
 		const onToggle = mock((_outcomeIndex: bigint) => undefined)
-		cleanup = (await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'categorical', targets: [yes, migratedNo] }} selectedOutcomeIndexes={[]} />)).cleanup
+		trackRendered(await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'categorical', targets: [yes, migratedNo] }} selectedOutcomeIndexes={[]} />))
 
 		const page = within(document.body)
 		const blocked = page.getByRole('button', { name: /^No/ })
@@ -43,7 +37,7 @@ describe('ForkTargetPicker', () => {
 
 	test('lets a selected target with a reason be removed so a stale selection never sticks', async () => {
 		const onToggle = mock((_outcomeIndex: bigint) => undefined)
-		cleanup = (await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'categorical', targets: [migratedNo] }} selectedOutcomeIndexes={[2n]} />)).cleanup
+		trackRendered(await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'categorical', targets: [migratedNo] }} selectedOutcomeIndexes={[2n]} />))
 
 		const selected = within(document.body).getByRole('button', { name: /^No/ })
 		expect(selected.hasAttribute('disabled')).toBe(false)
@@ -54,7 +48,7 @@ describe('ForkTargetPicker', () => {
 	test('disables an unavailable scalar shortcut and states its reason as text', async () => {
 		const onToggle = mock((_outcomeIndex: bigint) => undefined)
 		const scalarTarget: ForkTargetOption = { disabledReason: MIGRATED, label: '5 USD', outcomeIndex: 6n, status: ready }
-		cleanup = (
+		trackRendered(
 			await renderIntoDocument(
 				<ForkTargetPicker
 					disabled={false}
@@ -62,8 +56,8 @@ describe('ForkTargetPicker', () => {
 					question={{ kind: 'scalar', deployedTargets: [scalarTarget], details: { answerUnit: 'USD', displayValueMax: 10n * 10n ** 18n, displayValueMin: 0n, numTicks: 10n }, resolveTarget: outcomeIndex => (outcomeIndex === 6n ? scalarTarget : { label: 'Other', outcomeIndex, status: ready }) }}
 					selectedOutcomeIndexes={[]}
 				/>,
-			)
-		).cleanup
+			),
+		)
 
 		const shortcut = within(document.body).getByRole('button', { name: '5 USD #6' })
 		expect(shortcut.hasAttribute('disabled')).toBe(true)
@@ -76,7 +70,7 @@ describe('ForkTargetPicker', () => {
 test('only enables complete allocations and keeps Invalid exclusive', async () => {
 	const onToggle = mock((_outcomeIndex: bigint) => undefined)
 	const details = { answerUnit: '', displayValueMax: 0n, displayValueMin: 0n, numTicks: 10n, outcomeLabels: ['A', 'B', 'C'] }
-	cleanup = (await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'scalar', deployedTargets: [], details, resolveTarget: outcomeIndex => ({ label: outcomeIndex.toString(), outcomeIndex, status: ready }) }} selectedOutcomeIndexes={[]} />)).cleanup
+	trackRendered(await renderIntoDocument(<ForkTargetPicker disabled={false} onToggle={onToggle} question={{ kind: 'scalar', deployedTargets: [], details, resolveTarget: outcomeIndex => ({ label: outcomeIndex.toString(), outcomeIndex, status: ready }) }} selectedOutcomeIndexes={[]} />))
 	const page = within(document.body)
 	const add = page.getByRole('button', { name: 'Add target' })
 	await act(() => {
@@ -98,7 +92,7 @@ test('only enables complete allocations and keeps Invalid exclusive', async () =
 
 test('an unselected branch shows no allocation until the user enters a split', async () => {
 	const onChange = mock((_answer: bigint | undefined) => undefined)
-	cleanup = (await renderIntoDocument(<DistributionPicker labels={['Alpha', 'Beta']} ticks={100n} answer={undefined} disabled={false} onChange={onChange} />)).cleanup
+	trackRendered(await renderIntoDocument(<DistributionPicker labels={['Alpha', 'Beta']} ticks={100n} answer={undefined} disabled={false} onChange={onChange} />))
 	const page = within(document.body)
 	expect(page.getByText('Outcome weights (ticks)').tagName).toBe('LEGEND')
 	expect(page.getByText('Allocated 0 of 100 ticks')).toBeDefined()

@@ -11,35 +11,29 @@ import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 import { expectTransactionButtonDisabled, getTransactionButtonState } from './testUtils/transactionActionButton.js'
 
 describe('TokenApprovalControl', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('shows exact required and approved recovery budgets without rounding ambiguity', async () => {
 		const amount = 2_020_000_000_000_000_001n
-		const rendered = await renderIntoDocument(
-			<TokenApprovalControl
-				amountPrecision='exact'
-				actionLabel='minting complete sets'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={amount}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving REP…'
-				requiredAmount={amount}
-				resetKey='recovery-exact'
-				tokenSymbol='REP'
-				tokenUnits={18}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					amountPrecision='exact'
+					actionLabel='minting complete sets'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={amount}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={amount}
+					resetKey='recovery-exact'
+					tokenSymbol='REP'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const queries = within(rendered.container)
 		for (const label of ['Required REP', 'Approved REP']) {
 			const value = queries.getByText(label).parentElement?.querySelector('.currency-value')
@@ -51,25 +45,26 @@ describe('TokenApprovalControl', () => {
 	for (const purpose of ['Vault deposit', 'Oracle report']) {
 		for (const completed of [false, true]) {
 			test(`keeps ${purpose} identifiable after approval: ${completed}`, async () => {
-				const rendered = await renderIntoDocument(
-					<TokenApprovalControl
-						actionLabel='Submit vault operations'
-						approvalPurpose={purpose}
-						allowanceError={undefined}
-						allowanceLoading={false}
-						approvedAmount={completed ? 1000n : 0n}
-						completedLabel={completed ? 'Approved' : undefined}
-						guardMessage={undefined}
-						onApprove={() => undefined}
-						pending={false}
-						pendingLabel='Approving REP'
-						requiredAmount={500n}
-						resetKey='purpose'
-						tokenSymbol='REP'
-						tokenUnits={0}
-					/>,
+				trackRendered(
+					await renderIntoDocument(
+						<TokenApprovalControl
+							actionLabel='Submit vault operations'
+							approvalPurpose={purpose}
+							allowanceError={undefined}
+							allowanceLoading={false}
+							approvedAmount={completed ? 1000n : 0n}
+							completedLabel={completed ? 'Approved' : undefined}
+							guardMessage={undefined}
+							onApprove={() => undefined}
+							pending={false}
+							pendingLabel='Approving REP'
+							requiredAmount={500n}
+							resetKey='purpose'
+							tokenSymbol='REP'
+							tokenUnits={0}
+						/>,
+					),
 				)
-				cleanupRenderedComponent = rendered.cleanup
 				const amountInput = within(document.body).getByRole('textbox', { name: `${purpose}: REP approval amount` })
 				// The decimal keypad and the shared amount pattern match every other amount field.
 				expect(amountInput.getAttribute('inputmode')).toBe('decimal')
@@ -91,23 +86,24 @@ describe('TokenApprovalControl', () => {
 		[10n ** 30n + 1n, 0, undefined, '1\u00a0000\u00a0000\u00a0000\u00a0000\u00a0000\u00a0000\u00a0000\u00a0000\u00a0000\u00a0001'],
 	])('rounds button amounts upward while approving the exact value %s', async (amount, units, label, exact) => {
 		const approvals: (bigint | undefined)[] = []
-		const rendered = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='queueing a commitment'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={value => approvals.push(value)}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={amount}
-				resetKey='rounded'
-				tokenSymbol='WETH'
-				tokenUnits={units}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='queueing a commitment'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={value => approvals.push(value)}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={amount}
+					resetKey='rounded'
+					tokenSymbol='WETH'
+					tokenUnits={units}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const button = within(rendered.container).getByRole('button', { name: label === undefined ? 'Approve WETH' : `Approve ${label} WETH` })
 		expect(button.querySelector('[title]')?.getAttribute('title')).toBe(`Approve ${exact}\u00a0WETH`)
 		await act(() => {
@@ -118,23 +114,24 @@ describe('TokenApprovalControl', () => {
 
 	test('rounds the required amount, the shortfall notice and the button in the same upward direction', async () => {
 		const requiredAmount = 121_153_846_238_653_846n
-		const rendered = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='disputing the report'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={requiredAmount}
-				resetKey='dispute'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='disputing the report'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={requiredAmount}
+					resetKey='dispute'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const queries = within(rendered.container)
 		const requiredValue = queries.getByText('Required WETH').parentElement?.querySelector('.currency-value')
 		expect(requiredValue?.textContent).toBe('≈ 0.13 WETH')
@@ -145,23 +142,24 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test('shows large required amounts in the same grouped notation as the approved balance', async () => {
-		const rendered = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='depositing REP'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={2_250_000n * 10n ** 18n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving REP…'
-				requiredAmount={2_250_000n * 10n ** 18n}
-				resetKey='deposit'
-				tokenSymbol='REP'
-				tokenUnits={18}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='depositing REP'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={2_250_000n * 10n ** 18n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={2_250_000n * 10n ** 18n}
+					resetKey='deposit'
+					tokenSymbol='REP'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const queries = within(rendered.container)
 		const requiredValue = queries.getByText('Required REP').parentElement?.querySelector('.currency-value')
 		const approvedValue = queries.getByText('Approved REP').parentElement?.querySelector('.currency-value')
@@ -170,30 +168,31 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test.each([true, false])('preserves partial and invalid notices with showRequirementNotice=%s', async showRequirementNotice => {
-		const rendered = await renderIntoDocument(
-			<TokenApprovalControl
-				showRequirementNotice={showRequirementNotice}
-				actionLabel='splitting REP'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving REP…'
-				requiredAmount={10n ** 18n}
-				resetKey='grouped'
-				tokenSymbol='REP'
-				tokenUnits={18}
-				renderActions={({ button, notice, noticeId }) => (
-					<TransactionActionGroup id={noticeId} message={notice}>
-						{button}
-						<TransactionActionButton idleLabel='Split REP' pendingLabel='Splitting REP…' onClick={() => undefined} availability={{ disabled: true, reason: 'Approval required' }} />
-					</TransactionActionGroup>
-				)}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					showRequirementNotice={showRequirementNotice}
+					actionLabel='splitting REP'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={10n ** 18n}
+					resetKey='grouped'
+					tokenSymbol='REP'
+					tokenUnits={18}
+					renderActions={({ button, notice, noticeId }) => (
+						<TransactionActionGroup id={noticeId} message={notice}>
+							{button}
+							<TransactionActionButton idleLabel='Split REP' pendingLabel='Splitting REP…' onClick={() => undefined} availability={{ disabled: true, reason: 'Approval required' }} />
+						</TransactionActionGroup>
+					)}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const input = within(rendered.container).getByRole('textbox')
 		expect(rendered.container.querySelectorAll<HTMLElement>('.tx-action-notice').length).toBe(showRequirementNotice ? 1 : 0)
 		await act(() => {
@@ -214,23 +213,24 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test('disables non-increasing custom approvals without rendering the removed validation copy', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='submitting the initial report'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={25n * 10n ** 18n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={30n * 10n ** 18n}
-				resetKey='weth-approval'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='submitting the initial report'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={25n * 10n ** 18n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={30n * 10n ** 18n}
+					resetKey='weth-approval'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		await act(() => {
@@ -250,23 +250,24 @@ describe('TokenApprovalControl', () => {
 		[(2n ** 256n).toString(), 'Approval amount is too large.'],
 	])('rejects the out-of-range approval amount %s with a field error instead of crashing the render', async (value, error) => {
 		const approvals: (bigint | undefined)[] = []
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='forking the universe'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={amount => approvals.push(amount)}
-				pending={false}
-				pendingLabel='Approving REP…'
-				requiredAmount={450_000n * 10n ** 18n}
-				resetKey='rep-approval-range'
-				tokenSymbol='REP'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='forking the universe'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={amount => approvals.push(amount)}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={450_000n * 10n ** 18n}
+					resetKey='rep-approval-range'
+					tokenSymbol='REP'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const documentQueries = within(document.body)
 		await act(() => {
 			fireEvent.input(documentQueries.getByPlaceholderText('Blank uses required total'), { target: { value } })
@@ -286,10 +287,24 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test('names an effectively unlimited custom approval on the button', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl actionLabel='depositing REP' allowanceError={undefined} allowanceLoading={false} approvedAmount={0n} guardMessage={undefined} onApprove={() => undefined} pending={false} pendingLabel='Approving REP…' requiredAmount={10n} resetKey='rep-approval-unlimited' tokenSymbol='REP' tokenUnits={0} />,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='depositing REP'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={10n}
+					resetKey='rep-approval-unlimited'
+					tokenSymbol='REP'
+					tokenUnits={0}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const documentQueries = within(document.body)
 		await act(() => {
 			fireEvent.input(documentQueries.getByPlaceholderText('Blank uses required total'), { target: { value: (2n ** 256n - 1n).toString() } })
@@ -298,24 +313,25 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test.each([true, false])('preserves guard messages with showRequirementNotice=%s', async showRequirementNotice => {
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='submitting the initial report'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				showRequirementNotice={showRequirementNotice}
-				guardMessage='Connect a wallet before approving.'
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={10n * 10n ** 18n}
-				resetKey='weth-approval-guard'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='submitting the initial report'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					showRequirementNotice={showRequirementNotice}
+					guardMessage='Connect a wallet before approving.'
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={10n * 10n ** 18n}
+					resetKey='weth-approval-guard'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const approveButton = documentQueries.getByRole('button', { name: 'Approve WETH' }) as HTMLButtonElement
@@ -325,24 +341,25 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test.each([true, false])('preserves a single allowance error with showRequirementNotice=%s', async showRequirementNotice => {
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='submitting the initial report'
-				showRequirementNotice={showRequirementNotice}
-				allowanceError='Unable to read current WETH allowance.'
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={10n * 10n ** 18n}
-				resetKey='weth-approval-error'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='submitting the initial report'
+					showRequirementNotice={showRequirementNotice}
+					allowanceError='Unable to read current WETH allowance.'
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={10n * 10n ** 18n}
+					resetKey='weth-approval-error'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const approveButton = documentQueries.getByRole('button', { name: 'Approve 10 WETH' }) as HTMLButtonElement
@@ -358,25 +375,26 @@ describe('TokenApprovalControl', () => {
 
 	test('shows loading state while approval is pending', async () => {
 		let approveCalls = 0
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='submitting the initial report'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={() => {
-					approveCalls += 1
-				}}
-				pending={true}
-				pendingLabel='Approving WETH…'
-				requiredAmount={10n * 10n ** 18n}
-				resetKey='weth-approval-pending'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='submitting the initial report'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => {
+						approveCalls += 1
+					}}
+					pending={true}
+					pendingLabel='Approving WETH…'
+					requiredAmount={10n * 10n ** 18n}
+					resetKey='weth-approval-pending'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const approveButton = documentQueries.getByRole('button', { name: 'Approving WETH…' }) as HTMLButtonElement
@@ -389,23 +407,24 @@ describe('TokenApprovalControl', () => {
 
 	test('approves exactly the required amount by default and offers no unlimited approval', async () => {
 		const approvals: (bigint | undefined)[] = []
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='depositing REP'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={amount => approvals.push(amount)}
-				pending={false}
-				pendingLabel='Approving REP…'
-				requiredAmount={1200n * 10n ** 18n}
-				resetKey='rep-approval-exact'
-				tokenSymbol='REP'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='depositing REP'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={amount => approvals.push(amount)}
+					pending={false}
+					pendingLabel='Approving REP…'
+					requiredAmount={1200n * 10n ** 18n}
+					resetKey='rep-approval-exact'
+					tokenSymbol='REP'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('button', { name: /max/i })).toBeNull()
@@ -422,23 +441,24 @@ describe('TokenApprovalControl', () => {
 	})
 
 	test('reports and blocks an invalid custom approval input', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<TokenApprovalControl
-				actionLabel='submitting the initial report'
-				allowanceError={undefined}
-				allowanceLoading={false}
-				approvedAmount={0n}
-				guardMessage={undefined}
-				onApprove={() => undefined}
-				pending={false}
-				pendingLabel='Approving WETH…'
-				requiredAmount={10n * 10n ** 18n}
-				resetKey='weth-approval-invalid'
-				tokenSymbol='WETH'
-				tokenUnits={18}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TokenApprovalControl
+					actionLabel='submitting the initial report'
+					allowanceError={undefined}
+					allowanceLoading={false}
+					approvedAmount={0n}
+					guardMessage={undefined}
+					onApprove={() => undefined}
+					pending={false}
+					pendingLabel='Approving WETH…'
+					requiredAmount={10n * 10n ** 18n}
+					resetKey='weth-approval-invalid'
+					tokenSymbol='WETH'
+					tokenUnits={18}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		await act(() => {
@@ -462,23 +482,24 @@ describe('TokenApprovalControl', () => {
 	]) {
 		test(`approves a custom increase over an existing allowance of ${approved} in one step`, async () => {
 			const approvals: (bigint | undefined)[] = []
-			const view = await renderIntoDocument(
-				<TokenApprovalControl
-					actionLabel='Buy complete sets'
-					allowanceError={undefined}
-					allowanceLoading={false}
-					approvedAmount={approved}
-					guardMessage={undefined}
-					onApprove={amount => approvals.push(amount)}
-					pending={false}
-					pendingLabel='Approving USDC'
-					requiredAmount={required}
-					resetKey='usdc-increase'
-					tokenSymbol='USDC'
-					tokenUnits={0}
-				/>,
+			const view = trackRendered(
+				await renderIntoDocument(
+					<TokenApprovalControl
+						actionLabel='Buy complete sets'
+						allowanceError={undefined}
+						allowanceLoading={false}
+						approvedAmount={approved}
+						guardMessage={undefined}
+						onApprove={amount => approvals.push(amount)}
+						pending={false}
+						pendingLabel='Approving USDC'
+						requiredAmount={required}
+						resetKey='usdc-increase'
+						tokenSymbol='USDC'
+						tokenUnits={0}
+					/>,
+				),
 			)
-			cleanupRenderedComponent = view.cleanup
 			await act(() => {
 				fireEvent.input(within(view.container).getByPlaceholderText('Blank uses required total'), { target: { value: '30' } })
 			})

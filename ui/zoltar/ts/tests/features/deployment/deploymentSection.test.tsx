@@ -26,33 +26,27 @@ function createDeploymentStep(props: { id: DeploymentStatus['id']; deployed: boo
 }
 
 describe('DeploymentSection', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test("keeps a deployed step's button in place, disabled and labelled Deployed, without a redundant badge or detail", async () => {
 		let onDeployCalls = 0
 		const deploymentStep = createDeploymentStep({ id: 'proxyDeployer', deployed: true, label: 'Proxy Deployer' })
-		const rendered = await renderIntoDocument(
-			<DeploymentSection
-				title='Deployment'
-				steps={[deploymentStep]}
-				allSteps={[deploymentStep]}
-				accountAddress={zeroAddress}
-				busyStepId={undefined}
-				deploymentStateReady={true}
-				isOnActiveAppChain={true}
-				onDeploy={async () => {
-					onDeployCalls += 1
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<DeploymentSection
+					title='Deployment'
+					steps={[deploymentStep]}
+					allSteps={[deploymentStep]}
+					accountAddress={zeroAddress}
+					busyStepId={undefined}
+					deploymentStateReady={true}
+					isOnActiveAppChain={true}
+					onDeploy={async () => {
+						onDeployCalls += 1
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 
 		expect(rendered.container.querySelector('span.badge')).toBeNull()
 		expect(rendered.container.textContent).not.toContain('Code found at expected address.')
@@ -68,8 +62,7 @@ describe('DeploymentSection', () => {
 
 	test('shows deployment progress for busy steps', async () => {
 		const deploymentStep = createDeploymentStep({ id: 'multicall3', deployed: false, dependencies: [] })
-		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={zeroAddress} busyStepId='multicall3' deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={zeroAddress} busyStepId='multicall3' deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />))
 
 		expect(rendered.container.textContent).toContain('Deployment in progress.')
 		// The pending button is the only place that says "Deploying…".
@@ -80,8 +73,7 @@ describe('DeploymentSection', () => {
 
 	test('shows the connect-wallet branch when account is missing', async () => {
 		const deploymentStep = createDeploymentStep({ id: 'multicall3', deployed: false, dependencies: [] })
-		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={undefined} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={undefined} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />))
 
 		expect(rendered.container.textContent).toContain('Connect wallet to continue.')
 		expect(rendered.container.textContent?.match(/Connect wallet/g) ?? []).toHaveLength(1)
@@ -95,12 +87,13 @@ describe('DeploymentSection', () => {
 	test('says no browser wallet was found instead of asking to connect when the browser has no wallet', async () => {
 		const deploymentStep = createDeploymentStep({ id: 'multicall3', deployed: false, dependencies: [] })
 		const walletActions = { hasInjectedWallet: false, isConnectingWallet: false, isManagingWallet: false, onConnect: () => undefined, onSwitchNetwork: () => undefined }
-		const rendered = await renderIntoDocument(
-			<WalletActionsProvider walletActions={walletActions}>
-				<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={undefined} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />
-			</WalletActionsProvider>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<WalletActionsProvider walletActions={walletActions}>
+					<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={undefined} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />
+				</WalletActionsProvider>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 
 		expect(rendered.container.textContent).not.toContain('Connect wallet')
 		expect(rendered.container.querySelector('#deployment-multicall3-status-detail')?.textContent).toBe('No browser wallet found. Install or enable one to connect.')
@@ -109,8 +102,7 @@ describe('DeploymentSection', () => {
 
 	test('shows the network-guard branch when account is present but not on Sepolia', async () => {
 		const deploymentStep = createDeploymentStep({ id: 'multicall3', deployed: false, dependencies: [] })
-		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={false} onDeploy={async () => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<DeploymentSection title='Deployment' steps={[deploymentStep]} allSteps={[deploymentStep]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={false} onDeploy={async () => undefined} />))
 
 		expect(rendered.container.textContent).toContain('Switch to Sepolia.')
 		expectTransactionButtonDisabled(document.body, 'Deploy multicall3')
@@ -119,8 +111,7 @@ describe('DeploymentSection', () => {
 	test('shows waiting state while prerequisite step is missing', async () => {
 		const prerequisite = createDeploymentStep({ id: 'proxyDeployer', deployed: false, label: 'Proxy Deployer' })
 		const dependent = createDeploymentStep({ id: 'deploymentStatusReader', deployed: false, dependencies: ['proxyDeployer'], label: 'DeploymentStatusReader' })
-		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[dependent]} allSteps={[prerequisite, dependent]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<DeploymentSection title='Deployment' steps={[dependent]} allSteps={[prerequisite, dependent]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />))
 
 		expect(rendered.container.textContent).toContain('Requires Proxy Deployer.')
 		expect(rendered.container.textContent?.match(/Requires Proxy Deployer\./g) ?? []).toHaveLength(1)
@@ -138,8 +129,7 @@ describe('DeploymentSection', () => {
 
 	test('enables deploy when wallet and chain are ready and prerequisites are satisfied', async () => {
 		const step = createDeploymentStep({ id: 'multicall3', deployed: false })
-		const rendered = await renderIntoDocument(<DeploymentSection title='Deployment' steps={[step]} allSteps={[step]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<DeploymentSection title='Deployment' steps={[step]} allSteps={[step]} accountAddress={zeroAddress} busyStepId={undefined} deploymentStateReady={true} isOnActiveAppChain={true} onDeploy={async () => undefined} />))
 
 		expectTransactionButtonEnabled(document.body, 'Deploy multicall3')
 		expect(rendered.container.textContent).toContain('Can deploy now.')

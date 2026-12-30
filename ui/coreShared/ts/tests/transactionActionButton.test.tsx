@@ -10,33 +10,26 @@ import { fireEvent, within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('TransactionActionButton', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('keeps the feedback region after the initiating button when there is no notice', async () => {
-		const rendered = await renderIntoDocument(<TransactionActionButton idleLabel='Submit' pendingLabel='Submitting...' onClick={() => undefined} />)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TransactionActionButton idleLabel='Submit' pendingLabel='Submitting...' onClick={() => undefined} />))
 		const action = rendered.container.querySelector('.tx-action')
 		expect(action?.firstElementChild?.className).toBe('tx-action-row')
 		expect(action?.lastElementChild?.className).toBe('tx-action-feedback')
 	})
 
 	test('shares an open wallet prompt blocker while keeping both grouped actions disabled', async () => {
-		const rendered = await renderIntoDocument(
-			<TransactionActionButtonLockProvider lock={{ lockedScopes: [], promptOpen: true }}>
-				<TransactionActionGroup message={undefined}>
-					<TransactionActionButton idleLabel='Approve' pendingLabel='Approving' onClick={() => undefined} />
-					<TransactionActionButton idleLabel='Submit' pendingLabel='Submitting' onClick={() => undefined} />
-				</TransactionActionGroup>
-			</TransactionActionButtonLockProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<TransactionActionButtonLockProvider lock={{ lockedScopes: [], promptOpen: true }}>
+					<TransactionActionGroup message={undefined}>
+						<TransactionActionButton idleLabel='Approve' pendingLabel='Approving' onClick={() => undefined} />
+						<TransactionActionButton idleLabel='Submit' pendingLabel='Submitting' onClick={() => undefined} />
+					</TransactionActionGroup>
+				</TransactionActionButtonLockProvider>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		expect(within(document.body).queryByRole('note')).toBeNull()
 		for (const button of document.querySelectorAll('button')) {
 			expect(button.disabled).toBe(true)
@@ -50,8 +43,7 @@ describe('TransactionActionButton', () => {
 				<TransactionActionButton availability={{ disabled: true, loading: true, reason: 'Updating estimate…' }} idleLabel='Buy' pendingLabel='Buying' onClick={() => undefined} />
 			</TransactionActionGroup>
 		)
-		const rendered = await renderIntoDocument(group(false))
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(group(false)))
 		const feedback = rendered.container.querySelector('.tx-action-group > .tx-action-feedback')
 		expect(feedback?.getAttribute('aria-live')).toBe('off')
 		expect(feedback?.textContent).toContain('Updating estimate…')
@@ -62,12 +54,13 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('renders pending button text while the action is in flight', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<GlobalTransactionPresentationProvider transaction={{ title: 'Submitting transaction', tone: 'pending' }}>
-				<TransactionActionButton idleLabel='Submit' onClick={() => undefined} pending pendingLabel='Submitting...' />
-			</GlobalTransactionPresentationProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<GlobalTransactionPresentationProvider transaction={{ title: 'Submitting transaction', tone: 'pending' }}>
+					<TransactionActionButton idleLabel='Submit' onClick={() => undefined} pending pendingLabel='Submitting...' />
+				</GlobalTransactionPresentationProvider>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByRole('button', { name: 'Submitting...' })).not.toBeNull()
@@ -76,19 +69,20 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('renders the disabled reason when requested', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(TransactionActionButton, {
-				availability: {
-					disabled: true,
-					reason: 'Connect a wallet before submitting.',
-				},
-				idleLabel: 'Submit',
-				onClick: () => undefined,
-				pendingLabel: 'Submitting...',
-				showDisabledReason: true,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(TransactionActionButton, {
+					availability: {
+						disabled: true,
+						reason: 'Connect a wallet before submitting.',
+					},
+					idleLabel: 'Submit',
+					onClick: () => undefined,
+					pendingLabel: 'Submitting...',
+					showDisabledReason: true,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByRole('button', { name: 'Submit' })).not.toBeNull()
@@ -104,13 +98,14 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('describes a disabled action by both the inline reason and an external reason element', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<p id='external-reason'>Deployment status</p>
-				<TransactionActionButton availability={{ disabled: true, reason: 'Deploy the registry first.' }} disabledReasonElementId='external-reason' idleLabel='Deploy' onClick={() => undefined} pendingLabel='Deploying…' />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<p id='external-reason'>Deployment status</p>
+					<TransactionActionButton availability={{ disabled: true, reason: 'Deploy the registry first.' }} disabledReasonElementId='external-reason' idleLabel='Deploy' onClick={() => undefined} pendingLabel='Deploying…' />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Deploy' })
@@ -120,20 +115,21 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('adds a spinner to a loading disabled reason', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<TransactionActionButton
-				availability={{
-					disabled: true,
-					loading: true,
-					reason: 'Loading collateral repair auction status…',
-				}}
-				idleLabel='Submit bid'
-				onClick={() => undefined}
-				pendingLabel='Submitting bid…'
-				showDisabledReason
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<TransactionActionButton
+					availability={{
+						disabled: true,
+						loading: true,
+						reason: 'Loading collateral repair auction status…',
+					}}
+					idleLabel='Submit bid'
+					onClick={() => undefined}
+					pendingLabel='Submitting bid…'
+					showDisabledReason
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const loadingStatus = within(document.body).getByRole('status')
 		expect(loadingStatus.textContent).toContain('Loading collateral repair auction status…')
@@ -142,8 +138,7 @@ describe('TransactionActionButton', () => {
 
 	test('calls onClick immediately when enabled', async () => {
 		let callCount = 0
-		const renderedComponent = await renderIntoDocument(<TransactionActionButton idleLabel='Liquidate vault' onClick={() => callCount++} pendingLabel='Submitting...' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<TransactionActionButton idleLabel='Liquidate vault' onClick={() => callCount++} pendingLabel='Submitting...' />))
 
 		const documentQueries = within(document.body)
 		await act(() => {
@@ -154,8 +149,7 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('supports a contextual accessible name while retaining concise visible copy', async () => {
-		const renderedComponent = await renderIntoDocument(<TransactionActionButton ariaLabel='Deploy Scalar Outcomes' idleLabel='Deploy' inlineHint='Confirm the scalar deployment inputs before continuing.' onClick={() => undefined} pendingLabel='Deploying…' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<TransactionActionButton ariaLabel='Deploy Scalar Outcomes' idleLabel='Deploy' inlineHint='Confirm the scalar deployment inputs before continuing.' onClick={() => undefined} pendingLabel='Deploying…' />))
 
 		const button = within(document.body).getByRole('button', { name: 'Deploy Scalar Outcomes' })
 		const notice = within(document.body).getByRole('note')
@@ -167,12 +161,13 @@ describe('TransactionActionButton', () => {
 
 	test('blocks new actions while a review or wallet prompt is open', async () => {
 		let callCount = 0
-		const renderedComponent = await renderIntoDocument(
-			<TransactionActionButtonLockProvider lock={{ lockedScopes: [], promptOpen: true }}>
-				<TransactionActionButton idleLabel='Create pool' onClick={() => callCount++} pendingLabel='Submitting...' />
-			</TransactionActionButtonLockProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<TransactionActionButtonLockProvider lock={{ lockedScopes: [], promptOpen: true }}>
+					<TransactionActionButton idleLabel='Create pool' onClick={() => callCount++} pendingLabel='Submitting...' />
+				</TransactionActionButtonLockProvider>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Create pool' })
@@ -188,20 +183,21 @@ describe('TransactionActionButton', () => {
 
 	test('locks only actions on the object a pending transaction touches without repeating pending feedback', async () => {
 		let unrelatedClicks = 0
-		const renderedComponent = await renderIntoDocument(
-			<TransactionActionButtonLockProvider lock={{ lockedScopes: [['security-pool:0xa']], promptOpen: false }}>
-				<TransactionScopeProvider scope={['security-pool:0xa']}>
-					<TransactionActionButton idleLabel='Deposit REP' onClick={() => undefined} pendingLabel='Depositing REP' />
-					<TransactionActionButton idleLabel='Depositing now' onClick={() => undefined} pending pendingLabel='Depositing' />
-				</TransactionScopeProvider>
-				<TransactionScopeProvider scope={['security-pool:0xb']}>
-					<TransactionActionButton idleLabel='Deposit other' onClick={() => unrelatedClicks++} pendingLabel='Depositing other' />
-				</TransactionScopeProvider>
-				<TransactionActionButton idleLabel='Create pool' onClick={() => unrelatedClicks++} pendingLabel='Creating pool' />
-				<TransactionActionButton idleLabel='Explicit scope' onClick={() => undefined} pendingLabel='Explicit' scope={['security-pool:0xa']} />
-			</TransactionActionButtonLockProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<TransactionActionButtonLockProvider lock={{ lockedScopes: [['security-pool:0xa']], promptOpen: false }}>
+					<TransactionScopeProvider scope={['security-pool:0xa']}>
+						<TransactionActionButton idleLabel='Deposit REP' onClick={() => undefined} pendingLabel='Depositing REP' />
+						<TransactionActionButton idleLabel='Depositing now' onClick={() => undefined} pending pendingLabel='Depositing' />
+					</TransactionScopeProvider>
+					<TransactionScopeProvider scope={['security-pool:0xb']}>
+						<TransactionActionButton idleLabel='Deposit other' onClick={() => unrelatedClicks++} pendingLabel='Depositing other' />
+					</TransactionScopeProvider>
+					<TransactionActionButton idleLabel='Create pool' onClick={() => unrelatedClicks++} pendingLabel='Creating pool' />
+					<TransactionActionButton idleLabel='Explicit scope' onClick={() => undefined} pendingLabel='Explicit' scope={['security-pool:0xa']} />
+				</TransactionActionButtonLockProvider>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const queries = within(document.body)
 		const locked = queries.getByRole('button', { name: 'Deposit REP' })
 		expect(locked.hasAttribute('disabled')).toBe(true)
@@ -228,8 +224,7 @@ describe('TransactionActionButton', () => {
 				</form>
 			)
 		}
-		const renderedComponent = await renderIntoDocument(<Harness pending={false} completed={false} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<Harness pending={false} completed={false} />))
 		const button = within(document.body).getByRole('button', { name: 'Submit' })
 		if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a button')
 		await act(() => button.focus())
@@ -251,12 +246,13 @@ describe('TransactionActionButton', () => {
 	})
 
 	test('keeps a local pending announcement when the global tray only shows a terminal transaction', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<GlobalTransactionPresentationProvider transaction={{ dismissKey: 'completed-action', title: 'Previous Action Complete', tone: 'success' }}>
-				<TransactionActionButton idleLabel='Submit' onClick={() => undefined} pending pendingLabel='Submitting…' />
-			</GlobalTransactionPresentationProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<GlobalTransactionPresentationProvider transaction={{ dismissKey: 'completed-action', title: 'Previous Action Complete', tone: 'success' }}>
+					<TransactionActionButton idleLabel='Submit' onClick={() => undefined} pending pendingLabel='Submitting…' />
+				</GlobalTransactionPresentationProvider>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(within(document.body).getByRole('status').textContent).toContain('Submitting…')
 	})

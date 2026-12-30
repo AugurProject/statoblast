@@ -10,24 +10,18 @@ import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 import { installClipboard } from './testUtils/clipboard.js'
 
 describe('IdentifierValue', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 	let clipboardWriteText = mock(async () => undefined)
 
-	installDomTestLifecycle({
+	const { trackRendered } = installDomTestLifecycle({
 		beforeTest: domEnvironment => {
 			clipboardWriteText = mock(async () => undefined)
 			installClipboard({ writeText: clipboardWriteText }, domEnvironment.window.navigator)
-		},
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
 		},
 	})
 
 	test('renders and copies the complete identifier without truncating it', async () => {
 		const value = '0x0000000000000000000000000000000000000000000000000000000000000001'
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={value} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<IdentifierValue value={value} />))
 		const copyButton = within(document.body).getByRole('button', { name: `Copy identifier ${value}` })
 
 		expect(copyButton.textContent).toBe(value)
@@ -48,8 +42,7 @@ describe('IdentifierValue', () => {
 
 	test('abbreviates long identifiers while preserving the full hover and copy value', async () => {
 		const value = '0x123456789012345678901234567890123456789012345678901234567890abcd'
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={value} abbreviated />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<IdentifierValue value={value} abbreviated />))
 		const copyButton = within(document.body).getByRole('button', { name: `Copy identifier ${value}` })
 		expect(copyButton.textContent).not.toBe(value)
 		expect(copyButton.title).toBe(value)
@@ -64,8 +57,7 @@ describe('IdentifierValue', () => {
 		clipboardWriteText.mockImplementation(async () => {
 			throw new DOMException('clipboard unavailable', 'NotAllowedError')
 		})
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={value} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<IdentifierValue value={value} />))
 		const documentQueries = within(document.body)
 		const copyButton = documentQueries.getByRole('button', { name: `Copy identifier ${value}` })
 
@@ -85,8 +77,7 @@ describe('IdentifierValue', () => {
 		clipboardWriteText.mockImplementation(async () => {
 			throw new DOMException('clipboard unavailable', 'NotAllowedError')
 		})
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={firstValue} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<IdentifierValue value={firstValue} />))
 		const documentQueries = within(document.body)
 
 		await act(() => {
@@ -113,8 +104,7 @@ describe('IdentifierValue', () => {
 					rejectFirstCopy = reject
 				}),
 		)
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={firstValue} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<IdentifierValue value={firstValue} />))
 		const documentQueries = within(document.body)
 
 		fireEvent.click(documentQueries.getByRole('button', { name: `Copy identifier ${firstValue}` }))
@@ -140,8 +130,7 @@ describe('IdentifierValue', () => {
 				rejectFirstCopy = reject
 			})
 		})
-		const renderedComponent = await renderIntoDocument(<IdentifierValue value={value} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<IdentifierValue value={value} />))
 		const documentQueries = within(document.body)
 		const copyButton = documentQueries.getByRole('button', { name: `Copy identifier ${value}` })
 

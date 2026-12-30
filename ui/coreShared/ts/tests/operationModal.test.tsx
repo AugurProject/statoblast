@@ -402,14 +402,7 @@ function getTextOutsideContextHeader(dialog: HTMLElement) {
 }
 
 describe('OperationModal', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('exposes the dialog title and close control accessibly', async () => {
 		const container = document.createElement('div')
@@ -430,8 +423,7 @@ describe('OperationModal', () => {
 	})
 
 	test('closes an operation dialog when its submitted transaction succeeds', async () => {
-		const renderedComponent = await renderIntoDocument(<CompletingOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<CompletingOperationModalHarness />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByRole('dialog', { name: 'Deposit REP' })).not.toBeNull()
@@ -443,8 +435,7 @@ describe('OperationModal', () => {
 	})
 
 	test('ignores stale and unrelated success state before closing for a new matching success', async () => {
-		const renderedComponent = await renderIntoDocument(<StaleCompletionOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<StaleCompletionOperationModalHarness />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByRole('dialog', { name: 'Settle Report' })).not.toBeNull()
@@ -461,8 +452,7 @@ describe('OperationModal', () => {
 	})
 
 	test('keeps the original form available without duplicating transaction status', async () => {
-		const renderedComponent = await renderIntoDocument(<TransactionFeedbackOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<TransactionFeedbackOperationModalHarness />))
 
 		const documentQueries = within(document.body)
 		const dialog = documentQueries.getByRole('dialog', { name: 'Migrate Shares' })
@@ -495,8 +485,7 @@ describe('OperationModal', () => {
 	})
 
 	test('keeps transaction status out of the operation form across its lifecycle', async () => {
-		const renderedComponent = await renderIntoDocument(<ExistingTransactionLifecycleOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ExistingTransactionLifecycleOperationModalHarness />))
 
 		const documentQueries = within(document.body)
 		const dialog = documentQueries.getByRole('dialog', { name: 'Start another operation' })
@@ -539,8 +528,7 @@ describe('OperationModal', () => {
 	})
 
 	test('does not close a reopened modal when a transaction from its previous instance succeeds', async () => {
-		const renderedComponent = await renderIntoDocument(<ReopenedTransactionLifecycleOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ReopenedTransactionLifecycleOperationModalHarness />))
 
 		const documentQueries = within(document.body)
 		await act(() => {
@@ -950,8 +938,7 @@ describe('OperationModal', () => {
 	})
 
 	test('includes disclosure summaries but excludes closed disclosure content from the modal Tab order', async () => {
-		const renderedComponent = await renderIntoDocument(<DisclosureOperationModalHarness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<DisclosureOperationModalHarness />))
 		const dialog = within(document.body).getByRole('dialog', { name: 'Review transaction' })
 		const closeButton = within(dialog).getByRole('button', { name: 'Close' })
 		const summary = within(dialog).getByText('Technical details', { selector: 'summary' })

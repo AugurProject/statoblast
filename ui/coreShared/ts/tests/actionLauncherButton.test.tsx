@@ -7,23 +7,17 @@ import { within } from './testUtils/queries.js'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('ActionLauncherButton', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('associates its visible disabled reason with the action', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<p id='action-context'>Current fork</p>
-				<ActionLauncherButton availability={{ disabled: true, reason: 'Select a question first.' }} describedBy='action-context' idleLabel='Start fork' onClick={() => undefined} pendingLabel='Starting fork' showDisabledReason />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<p id='action-context'>Current fork</p>
+					<ActionLauncherButton availability={{ disabled: true, reason: 'Select a question first.' }} describedBy='action-context' idleLabel='Start fork' onClick={() => undefined} pendingLabel='Starting fork' showDisabledReason />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Start fork' })
 		const reason = documentQueries.getByRole('note')
@@ -38,8 +32,7 @@ describe('ActionLauncherButton', () => {
 	})
 
 	test('shows the disabled reason by default and shares pending presentation with transaction actions', async () => {
-		const renderedComponent = await renderIntoDocument(<ActionLauncherButton availability={{ disabled: true, reason: 'Connect a wallet first.' }} idleLabel='Open dialog' onClick={() => undefined} pending pendingLabel='Opening…' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ActionLauncherButton availability={{ disabled: true, reason: 'Connect a wallet first.' }} idleLabel='Open dialog' onClick={() => undefined} pending pendingLabel='Opening…' />))
 
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Opening…' })
@@ -57,15 +50,13 @@ describe('ActionLauncherButton', () => {
 	})
 
 	test('renders no feedback slot while the action is available', async () => {
-		const renderedComponent = await renderIntoDocument(<ActionLauncherButton idleLabel='Deposit REP' pendingLabel='Depositing' onClick={() => undefined} availability={{ disabled: false, reason: undefined }} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ActionLauncherButton idleLabel='Deposit REP' pendingLabel='Depositing' onClick={() => undefined} availability={{ disabled: false, reason: undefined }} />))
 
 		expect(document.body.querySelector('.tx-action-feedback')).toBeNull()
 	})
 
 	test('hides the disabled reason when explicitly disabled', async () => {
-		const renderedComponent = await renderIntoDocument(<ActionLauncherButton availability={{ disabled: true, reason: 'Connect a wallet first.' }} idleLabel='Open dialog' onClick={() => undefined} pendingLabel='Opening…' showDisabledReason={false} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ActionLauncherButton availability={{ disabled: true, reason: 'Connect a wallet first.' }} idleLabel='Open dialog' onClick={() => undefined} pendingLabel='Opening…' showDisabledReason={false} />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('note')).toBeNull()

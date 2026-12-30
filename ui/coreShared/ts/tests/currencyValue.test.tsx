@@ -10,28 +10,21 @@ import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 import { deniedClipboard, installClipboard } from './testUtils/clipboard.js'
 
 describe('CurrencyValue', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
 	async function renderCurrencyValue(overrides: Partial<Parameters<typeof CurrencyValue>[0]> = {}) {
 		const baseProps: Parameters<typeof CurrencyValue>[0] = {
 			suffix: 'ETH',
 			value: 999999990000n * 10n ** 18n,
 		}
 
-		const renderedComponent = await renderIntoDocument(<CurrencyValue {...baseProps} {...overrides} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<CurrencyValue {...baseProps} {...overrides} />))
 		return { container: renderedComponent.container, documentQueries: within(document.body) }
 	}
 
-	installDomTestLifecycle({
+	const { trackRendered } = installDomTestLifecycle({
 		beforeTest: () => {
 			Reflect.set(navigator, 'clipboard', {
 				writeText: mock(async () => undefined),
 			})
-		},
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
 		},
 	})
 
@@ -115,8 +108,7 @@ describe('CurrencyValue', () => {
 	})
 
 	test('clears copied feedback when the exact value changes', async () => {
-		const renderedComponent = await renderIntoDocument(<CurrencyValue copyable value={1n * 10n ** 18n} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<CurrencyValue copyable value={1n * 10n ** 18n} />))
 		const documentQueries = within(document.body)
 		const copyButton = documentQueries.getByRole('button', { name: 'Copy exact value 1' })
 

@@ -56,13 +56,7 @@ async function clickConnectionRetry(container: HTMLElement) {
 }
 
 describe('trading header', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/market',
 	})
 
@@ -70,15 +64,13 @@ describe('trading header', () => {
 
 	// Renders the app against the configured deployment with offline controller services; each test overrides only the discovery it drives.
 	async function renderConfiguredApp(services: Partial<LiveTradingControllerServices>) {
-		const rendered = await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={{ ...offlineControllerServices, ...services }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={{ ...offlineControllerServices, ...services }} />))
 		return rendered
 	}
 
 	test('keeps a requested universe unconfirmed until discovery answers and offers the universe route instead of a header control', async () => {
 		window.history.replaceState(undefined, '', '/#/universe?universe=2')
-		const rendered = await renderIntoDocument(<App loadLiveDeployment={() => new Promise<DeploymentConfiguration>(() => undefined)} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App loadLiveDeployment={() => new Promise<DeploymentConfiguration>(() => undefined)} />))
 		// The header and the universe route show a loading state, never the unconfirmed ID, so an unknown request cannot flash as a universe.
 		expect(rendered.container.querySelector('.header-toolbar-controls .toolbar-field-value')?.textContent).toContain('Loading')
 		expect(rendered.container.textContent).not.toContain('Universe 0x2')
@@ -116,15 +108,16 @@ describe('trading header', () => {
 		test(`keeps the ${outcome} root context and Alpha leaf visible for a bounded header summary`, async () => {
 			window.history.replaceState(undefined, '', `/?genesis=${outcome === 'yes' ? 'no' : 'yes'}#/market?universe=21`)
 			setRuntimeNetworkProfile(getGenesisNetworkProfile(SEPOLIA_NETWORK_PROFILE, outcome))
-			const rendered = await renderIntoDocument(
-				<App
-					initializeEnvironment={async () => undefined}
-					loadLiveDeployment={async () => configuration}
-					liveTradingServices={{ ...offlineControllerServices, discoverUniverses: async () => emptyDiscoveryPage([0n, 21n], 21n) }}
-					loadUniverseSummary={async () => createUniverseSummary({ universeId: 21n, outcomeLabel: 'Alpha', relatedUniversesLoaded: false, hasForked: true })}
-				/>,
+			const rendered = trackRendered(
+				await renderIntoDocument(
+					<App
+						initializeEnvironment={async () => undefined}
+						loadLiveDeployment={async () => configuration}
+						liveTradingServices={{ ...offlineControllerServices, discoverUniverses: async () => emptyDiscoveryPage([0n, 21n], 21n) }}
+						loadUniverseSummary={async () => createUniverseSummary({ universeId: 21n, outcomeLabel: 'Alpha', relatedUniversesLoaded: false, hasForked: true })}
+					/>,
+				),
 			)
-			cleanupRendered = rendered.cleanup
 			const root = outcome === 'yes' ? 'Augur v2 › Yes' : 'Augur v2 › No'
 			await waitFor(() => expect(rendered.container.querySelector('.header-toolbar-controls .universe-switcher-label-parent')?.textContent).toBe(`${root} ·`))
 			const universeSwitcher = rendered.container.querySelector('.header-toolbar-controls .universe-switcher')
@@ -143,8 +136,7 @@ describe('trading header', () => {
 				discoverUniverses: async () => emptyDiscoveryPage([0n, 2n], 0n),
 			})
 			await waitFor(() => expect(window.location.hash).toBe('#/universe?universe=0&simulate=1'))
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+			await cleanupRendered()
 		}
 	})
 
@@ -239,8 +231,7 @@ describe('trading header', () => {
 	test('renders an explicit not-found route and updates the document title', async () => {
 		window.history.replaceState(undefined, '', '/#/missing')
 		expect(tradingRouting.resolve(window.location.hash)).toBe('not-found')
-		const rendered = await renderIntoDocument(<App />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App />))
 		expect(rendered.container.querySelector('main')?.textContent).toContain('Page not found')
 		expect(rendered.container.querySelector('h1.visually-hidden')?.textContent).toBe('Page not found')
 		const skipButton = Array.from(rendered.container.querySelectorAll('button')).find(button => button.textContent === 'Skip to main content')
@@ -270,16 +261,14 @@ describe('trading header', () => {
 	})
 
 	test('uses Statoblast Trading branding without a page footer', async () => {
-		const rendered = await renderIntoDocument(<App />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App />))
 		expect(rendered.container.querySelector('.application-brand')?.textContent).toContain('Statoblast Trading')
 		expect(rendered.container.querySelector('footer')).toBeNull()
 	})
 
 	test('connects wallets from the persistent top-right header action', async () => {
 		window.history.replaceState(undefined, '', '/#/market')
-		const rendered = await renderIntoDocument(<App loadLiveDeployment={async () => configuration} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App loadLiveDeployment={async () => configuration} />))
 		await act(async () => {
 			await Bun.sleep(10)
 		})
@@ -295,8 +284,7 @@ describe('trading header', () => {
 		const deployment = new Promise<DeploymentConfiguration>(resolve => {
 			resolveDeployment = resolve
 		})
-		const rendered = await renderIntoDocument(<App loadLiveDeployment={() => deployment} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App loadLiveDeployment={() => deployment} />))
 		expect(rendered.container.querySelector('.trading-wallet-actions .wallet-chip.is-placeholder')?.textContent).toContain('Loading')
 		expect(rendered.container.querySelector('.trading-wallet-actions .wallet-button')).toBeNull()
 		// The universe field is a plain value chosen on the universe route; it never becomes a control.
@@ -317,8 +305,7 @@ describe('trading header', () => {
 		let connectRequests = 0
 		const baseProps = { deploymentSetupActive: false, deploymentWalletState, liveDeploymentStatus: 'verified' as const, onDeploymentWalletRequest: () => undefined, onWalletConnectRequest: () => connectRequests++, routeOwnsLiveWallet: true, workflowLocked: false }
 		const balances = <TradingBalanceGroup walletSummary={{ account, ethAttoEth: 10n ** 18n, repAttoRep: 2n * 10n ** 18n, status: 'ready', error: undefined, errorLabel: undefined, universeId: '1' }} />
-		const live = await renderIntoDocument(<TradingWalletControls {...baseProps} account={account} accountMetrics={balances} networkName='Local' simulation={false} />)
-		cleanupRendered = live.cleanup
+		const live = trackRendered(await renderIntoDocument(<TradingWalletControls {...baseProps} account={account} accountMetrics={balances} networkName='Local' simulation={false} />))
 		expect(live.container.querySelector('.account-menu-controls .wallet-chip .address-value-abbreviated')?.textContent).toBe('0x8ba1f1…4DBA72')
 		expect(live.container.querySelector('.wallet-button')).toBeNull()
 		await act(() => live.container.querySelector<HTMLButtonElement>('.account-menu-trigger')?.click())
@@ -333,8 +320,7 @@ describe('trading header', () => {
 		expect(connectRequests).toBe(1)
 		await live.cleanup()
 
-		const simulated = await renderIntoDocument(<TradingWalletControls {...baseProps} account={account} accountMetrics={balances} simulation />)
-		cleanupRendered = simulated.cleanup
+		const simulated = trackRendered(await renderIntoDocument(<TradingWalletControls {...baseProps} account={account} accountMetrics={balances} simulation />))
 		expect(simulated.container.querySelector('.account-menu-controls .wallet-chip .address-value-abbreviated')?.textContent).toBe('0x8ba1f1…4DBA72')
 		await act(() => simulated.container.querySelector<HTMLButtonElement>('.account-menu-trigger')?.click())
 		expect(simulated.container.querySelector('.account-menu-popover [data-wallet-asset="ETH"]')).not.toBeNull()
@@ -342,8 +328,7 @@ describe('trading header', () => {
 		await simulated.cleanup()
 
 		let switchRequests = 0
-		const wrongChain = await renderIntoDocument(<TradingWalletControls {...baseProps} account={undefined} simulation requiredNetworkName='Local' walletChainId={1} onSwitchNetwork={() => switchRequests++} />)
-		cleanupRendered = wrongChain.cleanup
+		const wrongChain = trackRendered(await renderIntoDocument(<TradingWalletControls {...baseProps} account={undefined} simulation requiredNetworkName='Local' walletChainId={1} onSwitchNetwork={() => switchRequests++} />))
 		expect(wrongChain.container.querySelector('.badge')?.textContent).toBe('Wrong network (Ethereum mainnet)')
 		const switchButton = wrongChain.container.querySelector<HTMLButtonElement>('.wallet-button')
 		expect(switchButton?.textContent).toBe('Switch to Local')
@@ -360,20 +345,21 @@ describe('trading header', () => {
 	test('keeps a deployment account copyable and linked independently of its disconnect action', async () => {
 		const account = '0x8ba1f109551bD432803012645Ac136ddd64DBA72'
 		let disconnects = 0
-		const rendered = await renderIntoDocument(
-			<TradingWalletControls
-				account={undefined}
-				deploymentSetupActive
-				deploymentWalletState={{ account, connecting: false, ready: true }}
-				liveDeploymentStatus='missing'
-				onDeploymentWalletRequest={() => disconnects++}
-				onWalletConnectRequest={() => undefined}
-				routeOwnsLiveWallet={false}
-				simulation={false}
-				workflowLocked={false}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TradingWalletControls
+					account={undefined}
+					deploymentSetupActive
+					deploymentWalletState={{ account, connecting: false, ready: true }}
+					liveDeploymentStatus='missing'
+					onDeploymentWalletRequest={() => disconnects++}
+					onWalletConnectRequest={() => undefined}
+					routeOwnsLiveWallet={false}
+					simulation={false}
+					workflowLocked={false}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		expect(rendered.container.querySelector(`a[href="https://sepolia.etherscan.io/address/${account}"]`)).not.toBeNull()
 		expect(rendered.container.querySelector(`[role="button"][aria-label="Copy address ${account}"]`)).not.toBeNull()
 		const disconnect = rendered.container.querySelector<HTMLButtonElement>('.wallet-button')
@@ -386,14 +372,15 @@ describe('trading header', () => {
 
 	test('omits the toolbar controls slot on routes without wallet or universe context', async () => {
 		window.history.replaceState(undefined, '', '/#/help')
-		const rendered = await renderIntoDocument(
-			<App
-				loadLiveDeployment={async () => {
-					throw new Error('deployment unavailable')
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					loadLiveDeployment={async () => {
+						throw new Error('deployment unavailable')
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await act(async () => {
 			await Bun.sleep(10)
 		})
@@ -402,8 +389,7 @@ describe('trading header', () => {
 	})
 
 	test('uses the shared top bar with three trader tabs and secondary sections under More', async () => {
-		const rendered = await renderIntoDocument(<App />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App />))
 		expect(rendered.container.querySelector('.app-chrome .header-toolbar .application-brand')?.textContent).toBe('Statoblast Trading')
 		expect(rendered.container.querySelector('.header-toolbar-navigation .tab-nav')).not.toBeNull()
 		expect(rendered.container.querySelector('.header-toolbar-navigation select')).toBeNull()
@@ -421,8 +407,7 @@ describe('trading header', () => {
 
 	test('shows wallet connection failures on live security-pool routes', async () => {
 		window.history.replaceState(undefined, '', `/#/security-pool/0x${'44'.repeat(20)}`)
-		const rendered = await renderIntoDocument(<App loadLiveDeployment={async () => configuration} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App loadLiveDeployment={async () => configuration} />))
 		await act(async () => {
 			await Bun.sleep(10)
 		})
@@ -444,8 +429,7 @@ describe('trading header', () => {
 	})
 
 	test('keeps the ETH balance row in place while the wallet is disconnected or loading and leaves REP out', async () => {
-		const disconnected = await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: undefined, ethAttoEth: undefined, repAttoRep: undefined, status: 'disconnected', error: undefined, errorLabel: undefined, universeId: '1' }} />)
-		cleanupRendered = disconnected.cleanup
+		const disconnected = trackRendered(await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: undefined, ethAttoEth: undefined, repAttoRep: undefined, status: 'disconnected', error: undefined, errorLabel: undefined, universeId: '1' }} />))
 		const group = disconnected.container.querySelector('.overview-metric-group')
 		if (!(group instanceof HTMLElement)) throw new Error('Expected the balances group')
 		expect(group.getAttribute('aria-label')).toBe('Balances')
@@ -453,20 +437,20 @@ describe('trading header', () => {
 		expect(disconnected.container.querySelector('[data-wallet-asset="REP"]')).toBeNull()
 		await disconnected.cleanup()
 
-		const loading = await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: undefined, repAttoRep: undefined, status: 'loading', error: undefined, errorLabel: undefined, universeId: '1' }} />)
-		cleanupRendered = loading.cleanup
+		const loading = trackRendered(await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: undefined, repAttoRep: undefined, status: 'loading', error: undefined, errorLabel: undefined, universeId: '1' }} />))
 		expect(loading.container.querySelector('[data-wallet-asset="ETH"]')?.textContent).toContain('Loading')
 	})
 
 	test('retains known ETH while the same wallet is revalidating', async () => {
 		const walletSummary = { account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72' as const, ethAttoEth: 10n ** 18n, repAttoRep: undefined, status: 'loading' as const, error: undefined, errorLabel: undefined, universeId: '1' }
-		const rendered = await renderIntoDocument(
-			<>
-				<TradingBalanceGroup walletSummary={walletSummary} />
-				<TradingOverviewPanel walletSummary={walletSummary} />
-			</>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<>
+					<TradingBalanceGroup walletSummary={walletSummary} />
+					<TradingOverviewPanel walletSummary={walletSummary} />
+				</>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		expect(rendered.container.querySelector('[data-wallet-asset="ETH"]')?.textContent).toContain('1.00')
 		expect(rendered.container.textContent).not.toContain('Loading')
 	})
@@ -474,8 +458,7 @@ describe('trading header', () => {
 	test('keeps wallet balance failures visible with a retry', async () => {
 		const account = '0x8ba1f109551bD432803012645Ac136ddd64DBA72'
 		let retries = 0
-		const rendered = await renderIntoDocument(<TradingOverviewPanel walletSummary={{ account, ethAttoEth: undefined, repAttoRep: undefined, status: 'error', error: 'REP balance RPC failed', errorLabel: 'Wallet balance read failed', universeId: '1' }} onRetryWalletSummary={() => retries++} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingOverviewPanel walletSummary={{ account, ethAttoEth: undefined, repAttoRep: undefined, status: 'error', error: 'REP balance RPC failed', errorLabel: 'Wallet balance read failed', universeId: '1' }} onRetryWalletSummary={() => retries++} />))
 		expect(rendered.container.querySelector('[role="alert"]')?.textContent).toBe('Wallet balance read failed')
 		expect(rendered.container.querySelector('[role="alert"]')?.getAttribute('aria-label')).toContain('REP balance RPC failed')
 		await act(() => rendered.container.querySelector<HTMLButtonElement>('.trading-wallet-error button')?.click())
@@ -526,15 +509,13 @@ describe('trading header', () => {
 		expect(walletSummaryAvailability(true, undefined, 'error', 'Universe discovery failed', true, 'Universe discovery failed')?.error).toBe('Universe discovery failed.')
 		const availability = walletSummaryAvailability(true, undefined, 'error', 'RPC request failed', true, 'Question discovery failed')
 		if (availability === undefined) throw new Error('A discovery failure must make wallet balances unavailable')
-		const rendered = await renderIntoDocument(<TradingOverviewPanel walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: undefined, repAttoRep: undefined, status: availability.status, error: availability.error, errorLabel: availability.errorLabel, universeId: '1' }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingOverviewPanel walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: undefined, repAttoRep: undefined, status: availability.status, error: availability.error, errorLabel: availability.errorLabel, universeId: '1' }} />))
 		expect(rendered.container.querySelector('[role="status"]')).toBeNull()
 		expect(rendered.container.querySelector('[role="alert"]')?.getAttribute('aria-label')).toContain('Question discovery failed: RPC request failed')
 	})
 
 	test('preserves all 18 decimals in the authoritative wallet ETH balance', async () => {
-		const rendered = await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: 1n, repAttoRep: 2n ** 256n - 1n, status: 'ready', error: undefined, errorLabel: undefined, universeId: '1' }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingBalanceGroup walletSummary={{ account: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', ethAttoEth: 1n, repAttoRep: 2n ** 256n - 1n, status: 'ready', error: undefined, errorLabel: undefined, universeId: '1' }} />))
 		expect(rendered.container.querySelector('[data-wallet-asset="ETH"] button')?.getAttribute('title')).toBe('0.000000000000000001 ETH')
 		expect(rendered.container.querySelector('[data-wallet-asset="REP"]')).toBeNull()
 	})
@@ -569,21 +550,22 @@ describe('trading header', () => {
 	test('falls back to canonical setup without exposing stored configuration errors', async () => {
 		window.history.replaceState(undefined, '', '/#/market')
 		let attempts = 0
-		const rendered = await renderIntoDocument(
-			<App
-				deploymentSetupServices={{
-					createPublicClient: () => {
-						throw new Error('No deployment client expected')
-					},
-					loadCoreDeployments: async () => [],
-				}}
-				loadLiveDeployment={async () => {
-					attempts++
-					throw tradingDeploymentMissingError('stored deployment unavailable')
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					deploymentSetupServices={{
+						createPublicClient: () => {
+							throw new Error('No deployment client expected')
+						},
+						loadCoreDeployments: async () => [],
+					}}
+					loadLiveDeployment={async () => {
+						attempts++
+						throw tradingDeploymentMissingError('stored deployment unavailable')
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await act(async () => {
 			await Bun.sleep(0)
 		})
@@ -598,15 +580,16 @@ describe('trading header', () => {
 	test('keeps the route and offers a retry instead of the deployment wizard when the RPC cannot be reached', async () => {
 		window.history.replaceState(undefined, '', '/#/portfolio')
 		let attempts = 0
-		const rendered = await renderIntoDocument(
-			<App
-				loadLiveDeployment={async () => {
-					attempts++
-					throw new Error('Trading RPC chain verification timed out')
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					loadLiveDeployment={async () => {
+						attempts++
+						throw new Error('Trading RPC chain verification timed out')
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitFor(() => expect(rendered.container.querySelector('.trading-connection-error')).not.toBeNull())
 		expect(rendered.container.querySelector('.deployment-setup')).toBeNull()
 		expect(rendered.container.querySelector('#app-content .route-header')?.textContent).toContain('Portfolio')
@@ -621,14 +604,15 @@ describe('trading header', () => {
 
 	test('explains a failed deployment-list download as a connection problem without pointing to the RPC setting', async () => {
 		window.history.replaceState(undefined, '', '/#/portfolio')
-		const rendered = await renderIntoDocument(
-			<App
-				loadLiveDeployment={async () => {
-					throw new Error(appCopy.deploymentRegistryUnavailable)
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					loadLiveDeployment={async () => {
+						throw new Error(appCopy.deploymentRegistryUnavailable)
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitFor(() => expect(rendered.container.querySelector('.trading-connection-error')).not.toBeNull())
 		const notice = rendered.container.querySelector('.trading-connection-error')?.textContent
 		expect(notice).toContain(appCopy.deploymentRegistryUnavailable)
@@ -640,19 +624,20 @@ describe('trading header', () => {
 		window.history.replaceState(undefined, '', '/#/portfolio')
 		let initializations = 0
 		let deploymentLoads = 0
-		const rendered = await renderIntoDocument(
-			<App
-				initializeEnvironment={async () => {
-					initializations++
-					if (initializations === 1) throw new Error('Sepolia RPC did not respond')
-				}}
-				loadLiveDeployment={() => {
-					deploymentLoads++
-					return new Promise<DeploymentConfiguration>(() => undefined)
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					initializeEnvironment={async () => {
+						initializations++
+						if (initializations === 1) throw new Error('Sepolia RPC did not respond')
+					}}
+					loadLiveDeployment={() => {
+						deploymentLoads++
+						return new Promise<DeploymentConfiguration>(() => undefined)
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await act(async () => {
 			window.history.pushState(undefined, '', '/?network=sepolia#/portfolio')
 			window.dispatchEvent(new Event('popstate'))

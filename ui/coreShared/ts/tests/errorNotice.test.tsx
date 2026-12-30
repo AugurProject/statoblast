@@ -8,18 +8,10 @@ import { fireEvent, within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('ErrorNotice', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders nothing when no message is provided', async () => {
-		const renderedComponent = await renderIntoDocument(<ErrorNotice message={undefined} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ErrorNotice message={undefined} />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByRole('alert')).toBeNull()
@@ -27,8 +19,7 @@ describe('ErrorNotice', () => {
 
 	test('shows a wallet cancellation as a neutral, polite notice that can be dismissed', async () => {
 		for (const message of ['user rejected the request', 'Canceled in wallet.']) {
-			const renderedComponent = await renderIntoDocument(<ErrorNotice message={message} />)
-			cleanupRenderedComponent = renderedComponent.cleanup
+			const renderedComponent = trackRendered(await renderIntoDocument(<ErrorNotice message={message} />))
 
 			const documentQueries = within(document.body)
 			const notice = documentQueries.getByText(message).closest('.notice')
@@ -43,13 +34,11 @@ describe('ErrorNotice', () => {
 			})
 			expect(documentQueries.queryByText(message)).toBeNull()
 			await renderedComponent.cleanup()
-			cleanupRenderedComponent = undefined
 		}
 	})
 
 	test('keeps non-closeable notices visible and non-dismissible', async () => {
-		const renderedComponent = await renderIntoDocument(<ErrorNotice message='Something failed' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ErrorNotice message='Something failed' />))
 
 		const documentQueries = within(document.body)
 		const alert = documentQueries.getByRole('alert')

@@ -25,12 +25,8 @@ const yesNoOptions = [
 ]
 
 describe('EnumDropdown', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			document.querySelector('#outside-button')?.remove()
 		},
 	})
@@ -38,8 +34,7 @@ describe('EnumDropdown', () => {
 	/** Renders an unselected Yes/No dropdown unless the test overrides its props. */
 	async function renderDropdown(overrides: Partial<DropdownProps> = {}) {
 		const props: DropdownProps = { options: yesNoOptions, value: undefined, onChange: () => undefined, placeholder: 'Select outcome side', ...overrides }
-		const renderedComponent = await renderIntoDocument(<EnumDropdown {...props} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<EnumDropdown {...props} />))
 		return async (nextOverrides: Partial<DropdownProps>) => await act(() => render(<EnumDropdown {...props} {...nextOverrides} />, renderedComponent.container))
 	}
 

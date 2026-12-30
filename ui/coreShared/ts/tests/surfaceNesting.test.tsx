@@ -10,29 +10,22 @@ import { readFileSync } from 'node:fs'
 const readFeatureCssSource = (owner: 'statoblastShared' | 'zoltarShared', stylesheet = 'index.css') => readFileSync(`ui/${owner}/css/${stylesheet}`, 'utf8')
 
 describe('flat nested surfaces', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('marks entity cards as flat when they are composed inside another surface', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<EntityCard surface='flat' title='Nested record'>
-				<p>Record details</p>
-			</EntityCard>,
+		trackRendered(
+			await renderIntoDocument(
+				<EntityCard surface='flat' title='Nested record'>
+					<p>Record details</p>
+				</EntityCard>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(document.body.querySelector('.entity-card.flat')).not.toBeNull()
 	})
 
 	test('marks warning callouts as flat when they are composed inside another surface', async () => {
-		const renderedComponent = await renderIntoDocument(<WarningSurface surface='flat'>Check this state.</WarningSurface>)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<WarningSurface surface='flat'>Check this state.</WarningSurface>))
 
 		expect(document.body.querySelector('.warning-surface.flat')).not.toBeNull()
 	})

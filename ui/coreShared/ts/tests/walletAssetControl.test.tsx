@@ -42,27 +42,23 @@ async function resolveAccepted(deferred: ReturnType<typeof createDeferred<Wallet
 }
 
 describe('WalletAssetControl', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 	let restoreActiveEnvironment: (() => void) | undefined
 
-	installDomTestLifecycle({
+	const { trackRendered } = installDomTestLifecycle({
 		beforeTest: domEnvironment => {
 			Reflect.set(domEnvironment.window, 'ethereum', {
 				request: async () => true,
 			})
 			restoreActiveEnvironment = installActiveEnvironmentForTesting(createInjectedBackend())
 		},
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+		afterTest: () => {
 			restoreActiveEnvironment?.()
 			restoreActiveEnvironment = undefined
 		},
 	})
 
 	async function renderControl(overrides: Partial<WalletAssetControlProps> = {}) {
-		const renderedComponent = await renderIntoDocument(<WalletAssetControl {...controlProps(overrides)} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<WalletAssetControl {...controlProps(overrides)} />))
 		return (nextOverrides: Partial<WalletAssetControlProps>) => render(<WalletAssetControl {...controlProps(nextOverrides)} />, renderedComponent.container)
 	}
 

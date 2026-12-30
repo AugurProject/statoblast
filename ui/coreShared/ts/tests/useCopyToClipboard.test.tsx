@@ -1,10 +1,10 @@
 /// <reference types="bun-types" />
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import type { Signal } from '@preact/signals'
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard.js'
-import { installDomEnvironment } from './testUtils/domEnvironment.js'
+import { installDomTestLifecycle } from './testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 type CopyHook = {
@@ -14,30 +14,7 @@ type CopyHook = {
 }
 
 describe('useCopyToClipboard', () => {
-	let cleanupDom: (() => void) | undefined
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-	let originalSetTimeout = globalThis.setTimeout
-	let originalClearTimeout = globalThis.clearTimeout
-	let hasClipboardOverride = false
-
-	beforeEach(() => {
-		cleanupDom = installDomEnvironment().cleanup
-		originalSetTimeout = window.setTimeout
-		originalClearTimeout = window.clearTimeout
-		hasClipboardOverride = false
-	})
-
-	afterEach(async () => {
-		await cleanupRenderedComponent?.()
-		cleanupRenderedComponent = undefined
-		if (hasClipboardOverride) {
-			Reflect.deleteProperty(navigator, 'clipboard')
-		}
-		window.setTimeout = originalSetTimeout
-		window.clearTimeout = originalClearTimeout
-		cleanupDom?.()
-		cleanupDom = undefined
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	function setClipboardWriteText(writeText: (text: string) => Promise<void>) {
 		Reflect.defineProperty(navigator, 'clipboard', {
@@ -45,7 +22,6 @@ describe('useCopyToClipboard', () => {
 			value: { writeText },
 			writable: true,
 		})
-		hasClipboardOverride = true
 	}
 
 	async function mountCopyHook() {
@@ -59,8 +35,7 @@ describe('useCopyToClipboard', () => {
 				</output>
 			)
 		}
-		const renderedComponent = await renderIntoDocument(<Probe />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<Probe />))
 		const activeHook = hook
 		if (activeHook === undefined) throw new Error('hook did not mount')
 		return { activeHook, renderedComponent }
@@ -95,7 +70,6 @@ describe('useCopyToClipboard', () => {
 		expect(activeHook.copied.value).toBe(true)
 		expect(timeoutCallbacks).toHaveLength(1)
 		await renderedComponent.cleanup()
-		cleanupRenderedComponent = undefined
 		expect(clearTimeoutIds.length).toBeGreaterThanOrEqual(1)
 	})
 
@@ -143,7 +117,6 @@ describe('useCopyToClipboard', () => {
 			name: 'an unavailable clipboard API',
 			installClipboard: () => {
 				Reflect.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
-				hasClipboardOverride = true
 			},
 		},
 		{

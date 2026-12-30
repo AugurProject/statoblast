@@ -134,19 +134,11 @@ function createSectionProps(overrides: Partial<QuestionCreateSectionProps> = {})
 }
 
 describe('QuestionCreateSection', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	async function renderSection(overrides: Partial<QuestionCreateSectionProps> = {}, chainTimestamp?: bigint) {
 		const section = <QuestionCreateSection {...createSectionProps(overrides)} />
-		const rendered = await renderIntoDocument(chainTimestamp === undefined ? section : <ChainTimestampContext.Provider value={chainTimestamp}>{section}</ChainTimestampContext.Provider>)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(chainTimestamp === undefined ? section : <ChainTimestampContext.Provider value={chainTimestamp}>{section}</ChainTimestampContext.Provider>))
 		return rendered
 	}
 
@@ -166,13 +158,14 @@ describe('QuestionCreateSection', () => {
 
 	test('shows a failed question write only in the shared transaction dialog', async () => {
 		const transaction = { detail: 'Canceled in wallet.', dismissKey: 'transaction-request-question-write', title: 'Question creation', tone: 'error' as const }
-		const renderedComponent = await renderIntoDocument(
-			<GlobalTransactionPresentationProvider transaction={transaction}>
-				<QuestionCreateSection {...createSectionProps({ questionError: 'Canceled in wallet.' })} />
-				<GlobalTransactionDialog transaction={transaction} />
-			</GlobalTransactionPresentationProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<GlobalTransactionPresentationProvider transaction={transaction}>
+					<QuestionCreateSection {...createSectionProps({ questionError: 'Canceled in wallet.' })} />
+					<GlobalTransactionDialog transaction={transaction} />
+				</GlobalTransactionPresentationProvider>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const queries = within(document.body)
 		const dialog = queries.getByRole('region', { name: 'Transaction status' })
 		expect(within(dialog).getByText('Canceled in wallet.')).not.toBeNull()
@@ -212,7 +205,6 @@ describe('QuestionCreateSection', () => {
 		expect(createCount).toBe(1)
 
 		await renderedComponent.cleanup()
-		cleanupRenderedComponent = undefined
 		await renderSection({ ...handoffProps, questionResult: result, zoltarQuestions: [question] }, question.endTime)
 		expect(document.body.querySelector('.transaction-hash-link')).toBeNull()
 		await act(() => {
@@ -236,7 +228,6 @@ describe('QuestionCreateSection', () => {
 		fireEvent.click(useForFork)
 		expect(selectedQuestionIds).toEqual([])
 		await rendered.cleanup()
-		cleanupRenderedComponent = undefined
 
 		await renderSection({ canUseForFork: true, forkUnavailableReason: 'Universe details could not be loaded.', questionResult: result, zoltarQuestions: [question] }, question.endTime)
 		const blockedByUniverse = within(document.body).getByRole('button', { name: useForForkName })

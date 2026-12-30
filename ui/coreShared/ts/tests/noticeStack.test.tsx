@@ -7,29 +7,23 @@ import { within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('NoticeStack', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders warning items as toned notices like every other tone', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<NoticeStack
-				items={[
-					{
-						detail: 'Refresh this workflow before continuing.',
-						id: 'warning-item',
-						title: 'Needs attention',
-						tone: 'warning',
-					},
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<NoticeStack
+					items={[
+						{
+							detail: 'Refresh this workflow before continuing.',
+							id: 'warning-item',
+							title: 'Needs attention',
+							tone: 'warning',
+						},
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(within(document.body).getByText('Needs attention')).not.toBeNull()
 		const notice = document.body.querySelector('.notice.notice-stack-item.warning')
@@ -40,38 +34,38 @@ describe('NoticeStack', () => {
 	})
 
 	test('renders nothing when there are no notices to show', async () => {
-		const renderedComponent = await renderIntoDocument(<NoticeStack items={[]} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<NoticeStack items={[]} />))
 
 		expect(document.querySelector('.page-notices')).toBeNull()
 	})
 
 	test('orders notices by tone and preserves info/success rendering styles', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<NoticeStack
-				items={[
-					{
-						detail: 'Pending step needs review',
-						id: 'pending-item',
-						title: 'Review step',
-						tone: 'pending',
-					},
-					{
-						detail: 'Action blocked',
-						id: 'blocking-item',
-						title: 'Critical',
-						tone: 'blocking',
-					},
-					{
-						detail: 'Everything looks good',
-						id: 'success-item',
-						title: 'Complete',
-						tone: 'success',
-					},
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<NoticeStack
+					items={[
+						{
+							detail: 'Pending step needs review',
+							id: 'pending-item',
+							title: 'Review step',
+							tone: 'pending',
+						},
+						{
+							detail: 'Action blocked',
+							id: 'blocking-item',
+							title: 'Critical',
+							tone: 'blocking',
+						},
+						{
+							detail: 'Everything looks good',
+							id: 'success-item',
+							title: 'Complete',
+							tone: 'success',
+						},
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const notices = document.body.querySelectorAll('.notice-stack-item')
 		expect(notices.length).toBe(3)

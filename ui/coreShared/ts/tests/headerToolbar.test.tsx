@@ -9,19 +9,12 @@ import { WalletChip, WalletChipPlaceholder } from '../components/WalletChip.js'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('header toolbar primitives', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 	const address = '0x8ba1f109551bD432803012645Ac136ddd64DBA72'
 
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('lays out brand, badges, navigation, controls, and settings in one toolbar row', async () => {
-		const rendered = await renderIntoDocument(<HeaderToolbar brand='Zoltar' badges={<span className='badge'>Simulation</span>} navigation={<nav aria-label='Sections' />} controls={<ToolbarField label='Universe'>Genesis</ToolbarField>} settings={<button type='button'>Settings</button>} />)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<HeaderToolbar brand='Zoltar' badges={<span className='badge'>Simulation</span>} navigation={<nav aria-label='Sections' />} controls={<ToolbarField label='Universe'>Genesis</ToolbarField>} settings={<button type='button'>Settings</button>} />))
 		const toolbar = rendered.container.querySelector('.header-toolbar')
 		expect([...(toolbar?.children ?? [])].map(child => child.className)).toEqual(['header-toolbar-brand', 'header-toolbar-navigation', 'header-toolbar-controls', 'header-toolbar-settings'])
 		expect(toolbar?.querySelector('.header-toolbar-brand > h2.application-brand')?.textContent).toBe('Zoltar')
@@ -71,8 +64,7 @@ describe('header toolbar primitives', () => {
 	})
 
 	test('provides responsive account text in the wallet chip while copying the full address', async () => {
-		const rendered = await renderIntoDocument(<WalletChip address={address} />)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<WalletChip address={address} />))
 		expect(rendered.container.querySelector(`.wallet-chip [role="button"][aria-label="Copy address ${address}"]`)).not.toBeNull()
 		const explorerLink = rendered.container.querySelector(`.wallet-chip a[href="https://sepolia.etherscan.io/address/${address}"]`)
 		expect(explorerLink?.querySelector('.address-value-abbreviated')?.textContent).toBe('0x8ba1f1…4DBA72')
@@ -81,31 +73,33 @@ describe('header toolbar primitives', () => {
 	})
 
 	test('marks a wrong-network account and reserves the slot while loading', async () => {
-		const rendered = await renderIntoDocument(
-			<div>
-				<WalletChip address={address} tone='danger' />
-				<WalletChipPlaceholder>Loading…</WalletChipPlaceholder>
-			</div>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<div>
+					<WalletChip address={address} tone='danger' />
+					<WalletChipPlaceholder>Loading…</WalletChipPlaceholder>
+				</div>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		expect(rendered.container.querySelector('.wallet-chip.is-danger .wallet-chip-dot')).not.toBeNull()
 		expect(rendered.container.querySelector('.wallet-chip.is-placeholder')?.textContent).toBe('Loading…')
 	})
 
 	test('labels each metric group, keeps its action in the caption, and rejects an empty group', async () => {
-		const rendered = await renderIntoDocument(
-			<div className='account-menu-metrics'>
-				<HeaderMetricGroup label='Balances'>
-					<div>ETH</div>
-					<div>REP</div>
-					{undefined}
-				</HeaderMetricGroup>
-				<HeaderMetricGroup label='Prices' action={<button type='button'>Refresh</button>}>
-					<div>REP/ETH</div>
-				</HeaderMetricGroup>
-			</div>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<div className='account-menu-metrics'>
+					<HeaderMetricGroup label='Balances'>
+						<div>ETH</div>
+						<div>REP</div>
+						{undefined}
+					</HeaderMetricGroup>
+					<HeaderMetricGroup label='Prices' action={<button type='button'>Refresh</button>}>
+						<div>REP/ETH</div>
+					</HeaderMetricGroup>
+				</div>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const metrics = rendered.container.querySelector('.account-menu-metrics')
 		const groups = [...(metrics?.querySelectorAll(':scope > .overview-metric-group') ?? [])]
 		expect(groups.map(group => [group.getAttribute('role'), group.getAttribute('aria-label'), group.querySelectorAll('.overview-metric-group-items > div').length])).toEqual([

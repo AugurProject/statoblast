@@ -8,18 +8,11 @@ import { installDomTestLifecycle } from './testUtils/domTestLifecycle.js'
 import { fireEvent, within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
-let cleanup: (() => Promise<void>) | undefined
-installDomTestLifecycle({
-	afterTest: async () => {
-		await cleanup?.()
-		cleanup = undefined
-	},
-})
+const { trackRendered } = installDomTestLifecycle()
 
 test('shows the pending state inside the pressed control while its page loads', async () => {
 	const props = { hasNextPage: true, hasPreviousPage: true, onNextPage: () => undefined, onPreviousPage: () => undefined, summary: 'Page 2 of 5' }
-	const rendered = await renderIntoDocument(<PaginationControls {...props} />)
-	cleanup = rendered.cleanup
+	const rendered = trackRendered(await renderIntoDocument(<PaginationControls {...props} />))
 	const queries = within(document.body)
 
 	await act(() => {
@@ -44,8 +37,7 @@ test('shows the pending state inside the pressed control while its page loads', 
 })
 
 test('does not show a pending state in a control that was not pressed', async () => {
-	const rendered = await renderIntoDocument(<PaginationControls hasNextPage loading onLoadMore={() => undefined} />)
-	cleanup = rendered.cleanup
+	trackRendered(await renderIntoDocument(<PaginationControls hasNextPage loading onLoadMore={() => undefined} />))
 	expect(document.querySelector('.loading-value')).toBeNull()
 	expect((within(document.body).getByRole('button', { name: 'Show more' }) as HTMLButtonElement).disabled).toBe(true)
 })
@@ -53,8 +45,7 @@ test('does not show a pending state in a control that was not pressed', async ()
 test('keeps keyboard focus on a control that disables itself while its page loads and after the last page arrives', async () => {
 	let nextCalls = 0
 	const props = { hasPreviousPage: true, onNextPage: () => (nextCalls += 1), onPreviousPage: () => undefined }
-	const rendered = await renderIntoDocument(<PaginationControls {...props} hasNextPage summary='Page 1 of 2' />)
-	cleanup = rendered.cleanup
+	const rendered = trackRendered(await renderIntoDocument(<PaginationControls {...props} hasNextPage summary='Page 1 of 2' />))
 	const next = within(document.body).getByRole('button', { name: 'Next page' })
 	if (!(next instanceof HTMLButtonElement)) throw new Error('Expected a button')
 	await act(() => next.focus())

@@ -9,19 +9,11 @@ import { TransactionHashLink } from '../components/TransactionHashLink.js'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('TransactionHashLink', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders the complete transaction hash', async () => {
 		const hash = '0x0000000000000000000000000000000000000000000000000000000000000001'
-		const renderedComponent = await renderIntoDocument(<TransactionHashLink hash={hash} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<TransactionHashLink hash={hash} />))
 
 		const hashValue = document.body.querySelector('.transaction-hash-link')
 		expect(hashValue?.textContent).toBe(hash)
@@ -32,8 +24,7 @@ describe('TransactionHashLink', () => {
 		const restore = installActiveEnvironmentForTesting(createInjectedBackend({ profile: createSimulationProfile({ genesisOutcome: 'yes', genesisRepTokenAddress: address, wethAddress: address }) }))
 		try {
 			const hash = '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef12'
-			const rendered = await renderIntoDocument(<TransactionHashLink hash={hash} />)
-			cleanupRenderedComponent = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<TransactionHashLink hash={hash} />))
 			expect(rendered.container.textContent).toBe(hash)
 			expect(rendered.container.querySelector('a')).toBeNull()
 			// The local hash is still copyable like every other identifier.

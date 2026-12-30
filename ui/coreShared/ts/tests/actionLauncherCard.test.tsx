@@ -7,23 +7,17 @@ import { within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('ActionLauncherCard', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders ready and blocked readiness using the standard card shell classes', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<div>
-				<ActionLauncherCard action={{ actionLabel: 'Ready Action', description: 'Ready details.', key: 'ready', onAction: () => undefined, readiness: 'ready', title: 'Ready Action' }} />
-				<ActionLauncherCard action={{ actionLabel: 'Blocked Action', blocker: 'Blocked.', description: 'Blocked details.', key: 'blocked', readiness: 'blocked', title: 'Blocked Action' }} />
-			</div>,
+		trackRendered(
+			await renderIntoDocument(
+				<div>
+					<ActionLauncherCard action={{ actionLabel: 'Ready Action', description: 'Ready details.', key: 'ready', onAction: () => undefined, readiness: 'ready', title: 'Ready Action' }} />
+					<ActionLauncherCard action={{ actionLabel: 'Blocked Action', blocker: 'Blocked.', description: 'Blocked details.', key: 'blocked', readiness: 'blocked', title: 'Blocked Action' }} />
+				</div>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect((documentQueries.getByRole('button', { name: 'Ready Action' }) as HTMLElement).closest('.warning-surface')).toBeNull()
@@ -34,8 +28,7 @@ describe('ActionLauncherCard', () => {
 	})
 
 	test('omits filler copy when an action does not need a description', async () => {
-		const renderedComponent = await renderIntoDocument(<ActionLauncherCard action={{ actionLabel: 'Deposit REP', key: 'deposit', onAction: () => undefined, readiness: 'ready', title: 'Deposit REP' }} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ActionLauncherCard action={{ actionLabel: 'Deposit REP', key: 'deposit', onAction: () => undefined, readiness: 'ready', title: 'Deposit REP' }} />))
 
 		const button = within(document.body).getByRole('button', { name: 'Deposit REP' })
 		const card = button.closest('.action-launcher-card')
@@ -46,8 +39,7 @@ describe('ActionLauncherCard', () => {
 	})
 
 	test('does not repeat a case-equivalent action label as a heading', async () => {
-		const renderedComponent = await renderIntoDocument(<ActionLauncherCard action={{ actionLabel: 'Mint complete sets', description: 'Lock collateral to mint one share for each outcome.', key: 'mint', onAction: () => undefined, readiness: 'ready', title: 'Mint complete sets' }} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<ActionLauncherCard action={{ actionLabel: 'Mint complete sets', description: 'Lock collateral to mint one share for each outcome.', key: 'mint', onAction: () => undefined, readiness: 'ready', title: 'Mint complete sets' }} />))
 
 		const card = within(document.body).getByRole('button', { name: 'Mint complete sets' }).closest('.action-launcher-card')
 		if (!(card instanceof HTMLElement)) throw new Error('Expected an action launcher card')
@@ -56,20 +48,21 @@ describe('ActionLauncherCard', () => {
 	})
 
 	test('disables a launcher when blocker text is present even if an action handler exists', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<ActionLauncherCard
-				action={{
-					actionLabel: 'Blocked Ready Action',
-					blocker: 'Connect your wallet.',
-					description: 'Blocked details.',
-					key: 'blocked-ready',
-					onAction: () => undefined,
-					readiness: 'ready',
-					title: 'Blocked Ready Action',
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ActionLauncherCard
+					action={{
+						actionLabel: 'Blocked Ready Action',
+						blocker: 'Connect your wallet.',
+						description: 'Blocked details.',
+						key: 'blocked-ready',
+						onAction: () => undefined,
+						readiness: 'ready',
+						title: 'Blocked Ready Action',
+					}}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Blocked Ready Action' })
@@ -80,21 +73,22 @@ describe('ActionLauncherCard', () => {
 
 	test('disables a blocked launcher even when a handler exists and no blocker text is set', async () => {
 		let actionCalls = 0
-		const renderedComponent = await renderIntoDocument(
-			<ActionLauncherCard
-				action={{
-					actionLabel: 'Blocked Without Copy',
-					description: 'Blocked details.',
-					key: 'blocked-without-copy',
-					onAction: () => {
-						actionCalls += 1
-					},
-					readiness: 'blocked',
-					title: 'Blocked Without Copy',
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ActionLauncherCard
+					action={{
+						actionLabel: 'Blocked Without Copy',
+						description: 'Blocked details.',
+						key: 'blocked-without-copy',
+						onAction: () => {
+							actionCalls += 1
+						},
+						readiness: 'blocked',
+						title: 'Blocked Without Copy',
+					}}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		const button = documentQueries.getByRole('button', { name: 'Blocked Without Copy' })

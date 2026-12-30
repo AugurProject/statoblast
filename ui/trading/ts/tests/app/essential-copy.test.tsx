@@ -19,19 +19,12 @@ function estimateRows(container: ParentNode) {
 beforeEach(() => installTradingRouting())
 
 describe('essential trading copy', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/market',
 	})
 
 	test('shows neither a developer route nor a deployment route while the deployment check is pending', async () => {
-		const rendered = await renderIntoDocument(<App />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App />))
 		expect(rendered.container.querySelector('nav')?.textContent).not.toContain('Developer')
 		// The deployment tab waits for the deployment check to fail instead of appearing on every boot.
 		expect(rendered.container.querySelector('nav')?.textContent).not.toContain('Deploy')
@@ -57,8 +50,7 @@ describe('essential trading copy', () => {
 		// The share mechanics stay available behind one disclosure instead of a second always-open breakdown.
 		expect(entry.container.querySelectorAll('details')).toHaveLength(1)
 		await entry.cleanup()
-		const exit = await renderIntoDocument(<TradeEstimatePanel estimate={sell} market={market} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />)
-		cleanupRendered = exit.cleanup
+		const exit = trackRendered(await renderIntoDocument(<TradeEstimatePanel estimate={sell} market={market} settings={DEFAULT_TRADE_SETTINGS} impactTier='low' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />))
 		for (const phrase of ['You sell', 'You receive', 'Average price', 'Minimum received', 'Maximum sold', 'Invalid used', 'Nominal LP fee']) expect(exit.container.textContent).toContain(phrase)
 		// A sale names the shares it takes, without a conditional payout beside the ETH it actually pays.
 		expect(exit.container.textContent).not.toContain('if the question resolves')
@@ -88,8 +80,7 @@ describe('essential trading copy', () => {
 		warning.container.querySelector<HTMLInputElement>('.trade-impact-acknowledge input')?.click()
 		expect(acknowledgements).toEqual([true])
 		await warning.cleanup()
-		const blocked = await renderIntoDocument(<TradeEstimatePanel estimate={buy} market={market} settings={DEFAULT_TRADE_SETTINGS} impactTier='blocked' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />)
-		cleanupRendered = blocked.cleanup
+		const blocked = trackRendered(await renderIntoDocument(<TradeEstimatePanel estimate={buy} market={market} settings={DEFAULT_TRADE_SETTINGS} impactTier='blocked' impactAcknowledged={false} disabled={false} onAcknowledgeImpact={() => undefined} />))
 		expect(blocked.container.textContent).toContain('above the 15% limit')
 		expect(blocked.container.querySelector('.trade-impact-acknowledge')).toBeNull()
 		expect(blocked.container.querySelector('.trade-estimate [role="status"]')?.textContent).toBe('Price impact above the 15% limit. Trade a smaller amount.')

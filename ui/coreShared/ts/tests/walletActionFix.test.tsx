@@ -25,18 +25,10 @@ function getDescriptionText(button: HTMLElement) {
 }
 
 describe('wallet action fix', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	async function renderPage(node: ComponentChild) {
-		const rendered = await renderIntoDocument(node)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(node))
 		return rendered
 	}
 

@@ -9,18 +9,10 @@ import { fireEvent, within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('LookupFieldRow', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders the shared form input with forwarded state and action content', async () => {
-		const renderedComponent = await renderIntoDocument(<LookupFieldRow action={<button type='button'>Refresh</button>} disabled inputClassName='custom-input' invalid label='Wallet Address' onInput={() => undefined} placeholder='0x...' value='0x123' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<LookupFieldRow action={<button type='button'>Refresh</button>} disabled inputClassName='custom-input' invalid label='Wallet Address' onInput={() => undefined} placeholder='0x...' value='0x123' />))
 
 		const documentQueries = within(document.body)
 		const input = documentQueries.getByLabelText('Wallet Address') as HTMLInputElement
@@ -35,16 +27,17 @@ describe('LookupFieldRow', () => {
 
 	test('forwards input changes through the shared input wrapper', async () => {
 		let nextValue = ''
-		const renderedComponent = await renderIntoDocument(
-			<LookupFieldRow
-				label='Pool Address'
-				onInput={value => {
-					nextValue = value
-				}}
-				value=''
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<LookupFieldRow
+					label='Pool Address'
+					onInput={value => {
+						nextValue = value
+					}}
+					value=''
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const input = within(document.body).getByRole('textbox') as HTMLInputElement
 		await act(() => {
@@ -57,8 +50,7 @@ describe('LookupFieldRow', () => {
 	})
 
 	test('passes validation errors and hints through to the shared input', async () => {
-		const renderedComponent = await renderIntoDocument(<LookupFieldRow errorId='address-error' error='Enter a valid address.' hint='Paste a pool address.' label='Pool Address' onInput={() => undefined} value='0x' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<LookupFieldRow errorId='address-error' error='Enter a valid address.' hint='Paste a pool address.' label='Pool Address' onInput={() => undefined} value='0x' />))
 
 		const documentQueries = within(document.body)
 		const input = documentQueries.getByLabelText('Pool Address')
@@ -71,8 +63,7 @@ describe('LookupFieldRow', () => {
 
 	test('shows a copyable resolved address separately from the editable lookup value', async () => {
 		const address = '0x00000000000000000000000000000000000000A1'
-		const renderedComponent = await renderIntoDocument(<LookupFieldRow label='Pool Address' onInput={() => undefined} resolvedValue={<AddressValue address={address} />} resolvedValueLabel='Selected pool' value={address} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<LookupFieldRow label='Pool Address' onInput={() => undefined} resolvedValue={<AddressValue address={address} />} resolvedValueLabel='Selected pool' value={address} />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Selected pool')).not.toBeNull()

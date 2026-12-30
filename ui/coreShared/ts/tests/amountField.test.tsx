@@ -36,18 +36,10 @@ async function blur(input: HTMLInputElement) {
 }
 
 describe('AmountField', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders a labelled decimal input with a unit and a balance hint', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness balance={1_200n * ONE} label='Deposit amount' unit='REP' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<Harness balance={1_200n * ONE} label='Deposit amount' unit='REP' />))
 
 		const input = within(document.body).getByLabelText('Deposit amount')
 		if (!(input instanceof HTMLInputElement)) throw new Error('Expected an input element')
@@ -63,8 +55,7 @@ describe('AmountField', () => {
 	})
 
 	test('waits for blur before showing an error, announces it politely, and hides it again while typing', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness balance={10n * ONE} label='Deposit amount' unit='REP' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<Harness balance={10n * ONE} label='Deposit amount' unit='REP' />))
 
 		const input = getInput()
 		const liveRegion = renderedComponent.container.querySelector<HTMLElement>('.field-error-live-region')
@@ -94,8 +85,7 @@ describe('AmountField', () => {
 	})
 
 	test('fills the Max amount and percentage presets with the token decimals', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness decimals={6} fillMax={{ amount: 2_500_000n }} label='Amount' percentPresets={[50]} unit='USDC' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness decimals={6} fillMax={{ amount: 2_500_000n }} label='Amount' percentPresets={[50]} unit='USDC' />))
 
 		const input = getInput()
 		await act(() => {
@@ -109,8 +99,7 @@ describe('AmountField', () => {
 	})
 
 	test('disables Max with a visible reason that describes the button instead of a hover title', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness fillMax={{ amount: undefined, unavailableReason: 'Loading wallet balance.' }} label='Amount' percentPresets={[25, 50]} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness fillMax={{ amount: undefined, unavailableReason: 'Loading wallet balance.' }} label='Amount' percentPresets={[25, 50]} />))
 
 		const maxButton = within(document.body).getByRole('button', { name: 'Max' })
 		if (!(maxButton instanceof HTMLButtonElement)) throw new Error('Expected a button')
@@ -127,13 +116,14 @@ describe('AmountField', () => {
 	})
 
 	test('leaves a Max reason the form already presents to the form', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<p>Select an outcome side.</p>
-				<Harness fillMax={{ amount: undefined, unavailableReason: 'Select an outcome side.', showUnavailableReason: false }} label='Amount' />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<p>Select an outcome side.</p>
+					<Harness fillMax={{ amount: undefined, unavailableReason: 'Select an outcome side.', showUnavailableReason: false }} label='Amount' />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const maxButton = within(document.body).getByRole('button', { name: 'Max' })
 		expect(maxButton.getAttribute('aria-describedby')).toBeNull()
@@ -142,8 +132,7 @@ describe('AmountField', () => {
 	})
 
 	test('points Max at the field hint when the hint already states its reason', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness fillMax={{ amount: undefined, unavailableReason: 'Load the vault first.' }} hint='Load the vault first.' label='Amount' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness fillMax={{ amount: undefined, unavailableReason: 'Load the vault first.' }} hint='Load the vault first.' label='Amount' />))
 
 		const hint = within(document.body).getByText('Load the vault first.', { selector: 'p.field-hint' })
 		expect(within(document.body).getAllByText('Load the vault first.')).toHaveLength(1)
@@ -152,8 +141,7 @@ describe('AmountField', () => {
 	})
 
 	test('leaves the reason of a disabled field to the surrounding form', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness disabled fillMax={{ amount: undefined, unavailableReason: 'Reporting is locked.' }} label='Amount' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness disabled fillMax={{ amount: undefined, unavailableReason: 'Reporting is locked.' }} label='Amount' />))
 
 		expect(within(document.body).queryByText('Reporting is locked.')).toBeNull()
 		expect(within(document.body).getByRole('button', { name: 'Max' }).getAttribute('aria-describedby')).toBeNull()
@@ -161,8 +149,7 @@ describe('AmountField', () => {
 	})
 
 	test('hides the Max reason once the amount is available', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness fillMax={{ amount: ONE, unavailableReason: 'Loading wallet balance.' }} label='Amount' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness fillMax={{ amount: ONE, unavailableReason: 'Loading wallet balance.' }} label='Amount' />))
 
 		const maxButton = within(document.body).getByRole('button', { name: 'Max' })
 		expect(maxButton.getAttribute('aria-describedby')).toBeNull()
@@ -170,8 +157,7 @@ describe('AmountField', () => {
 	})
 
 	test('explains zero and negative amounts instead of showing a red field without text', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness label='Amount' unit='REP' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness label='Amount' unit='REP' />))
 
 		const input = getInput()
 		for (const value of ['0', '0.0', '-5']) {
@@ -184,8 +170,7 @@ describe('AmountField', () => {
 	})
 
 	test('keeps the field valid-looking whenever no error text is shown', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness allowZero label='Amount' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(<Harness allowZero label='Amount' />))
 
 		const input = getInput()
 		await typeValue(input, '0')
@@ -195,8 +180,7 @@ describe('AmountField', () => {
 	})
 
 	test('names the separator rule when a thousands separator is typed', async () => {
-		const renderedComponent = await renderIntoDocument(<Harness label='Amount' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness label='Amount' />))
 
 		const input = getInput()
 		await typeValue(input, '1,234.56')
@@ -207,8 +191,7 @@ describe('AmountField', () => {
 
 	test('prefers a caller error and lets the caller own the reveal state', async () => {
 		const revealChanges: boolean[] = []
-		const renderedComponent = await renderIntoDocument(<Harness error='Enter a multiplier of at least 1.0002×.' errorId='multiplier-error' errorRevealed initialValue='1' label='Multiplier' onErrorRevealedChange={revealed => revealChanges.push(revealed)} unit='×' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness error='Enter a multiplier of at least 1.0002×.' errorId='multiplier-error' errorRevealed initialValue='1' label='Multiplier' onErrorRevealedChange={revealed => revealChanges.push(revealed)} unit='×' />))
 
 		const input = getInput()
 		const error = within(document.body).getByText('Enter a multiplier of at least 1.0002×.', { selector: 'p.field-error' })

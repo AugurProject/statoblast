@@ -7,18 +7,10 @@ import { within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('TransactionReview', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('keeps decision data without generic or technical-detail sections', async () => {
-		const renderedComponent = await renderIntoDocument(<TransactionReview primary={[{ label: 'You pay', value: '1 ETH' }]} risks={['Funds remain locked until settlement.']} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<TransactionReview primary={[{ label: 'You pay', value: '1 ETH' }]} risks={['Funds remain locked until settlement.']} />))
 
 		const reviewHeading = within(document.body).getByRole('heading', { name: 'Transaction review' })
 		const review = reviewHeading.closest('.transaction-review')

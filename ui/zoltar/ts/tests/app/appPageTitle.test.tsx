@@ -31,14 +31,7 @@ const baseInput: AppPageTitleInput = {
 }
 
 describe('app page titles', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('maps routes and active views to user-facing page titles', () => {
 		const cases: Array<{ input: AppPageTitleInput; title: ReturnType<typeof getAppPageTitle> }> = [
@@ -58,8 +51,7 @@ describe('app page titles', () => {
 	})
 
 	test('renders the hidden page heading and updates the document title', async () => {
-		const renderedComponent = await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Questions' />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Questions' />))
 
 		expect(document.title).toBe(formatAppDocumentTitle('Questions'))
 		expect(document.title).toBe('Questions | Zoltar')
@@ -70,13 +62,14 @@ describe('app page titles', () => {
 	test('moves focus to the heading at the start of the content and opens a new page at the top', async () => {
 		const scrollCalls = mockWindowScroll()
 		try {
-			const renderedComponent = await renderIntoDocument(
-				<div id='app-content'>
-					<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Questions' />
-					<p>Question content</p>
-				</div>,
+			const renderedComponent = trackRendered(
+				await renderIntoDocument(
+					<div id='app-content'>
+						<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Questions' />
+						<p>Question content</p>
+					</div>,
+				),
 			)
-			cleanupRenderedComponent = renderedComponent.cleanup
 
 			await act(() => {
 				render(
@@ -102,8 +95,7 @@ describe('app page titles', () => {
 		const scrollCalls = mockWindowScroll()
 		try {
 			window.history.replaceState(null, '', '#/zoltar?zoltarView=questions')
-			const renderedComponent = await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Browse questions' />)
-			cleanupRenderedComponent = renderedComponent.cleanup
+			const renderedComponent = trackRendered(await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Browse questions' />))
 
 			pushHistoryUrl('#/zoltar?zoltarView=create')
 			await act(() => {
@@ -134,8 +126,7 @@ describe('app page titles', () => {
 		const scrollCalls = mockWindowScroll()
 		try {
 			window.history.replaceState(null, '', '#/zoltar?zoltarView=questions')
-			const renderedComponent = await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Browse questions' />)
-			cleanupRenderedComponent = renderedComponent.cleanup
+			const renderedComponent = trackRendered(await renderIntoDocument(<AppPageHeading formatDocumentTitle={formatAppDocumentTitle} pageTitle='Browse questions' />))
 
 			// Assigning location.hash or following a link opens an entry without state and fires popstate before hashchange.
 			window.history.pushState(null, '', '#/zoltar?zoltarView=create')

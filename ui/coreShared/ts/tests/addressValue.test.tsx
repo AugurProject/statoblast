@@ -11,30 +11,23 @@ import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 import { deniedClipboard, installClipboard } from './testUtils/clipboard.js'
 
 describe('AddressValue', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
 	let clipboardWriteText = mock(async () => undefined)
 
-	installDomTestLifecycle({
+	const { trackRendered } = installDomTestLifecycle({
 		beforeTest: domEnvironment => {
 			clipboardWriteText = mock(async () => undefined)
 			installClipboard({ writeText: clipboardWriteText }, domEnvironment.window.navigator)
-		},
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
 		},
 	})
 
 	/** Renders `address` and returns its copy button, unmounting it after the test. */
 	async function renderAddressCopyButton(address: string) {
-		const renderedComponent = await renderIntoDocument(<AddressValue address={address} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={address} />))
 		return within(document.body).getByRole('button', { name: `Copy address ${address}` })
 	}
 
 	test('renders a placeholder when no address is available', async () => {
-		const renderedComponent = await renderIntoDocument(<AddressValue address={undefined} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={undefined} />))
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('—')).not.toBeNull()
@@ -43,8 +36,7 @@ describe('AddressValue', () => {
 
 	test('opens the address on Etherscan independently of copying it', async () => {
 		const address = '0x0000000000000000000000000000000000000001'
-		const rendered = await renderIntoDocument(<AddressValue address={address} />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={address} />))
 		const link = within(document.body).getByRole('link')
 		expect(link.getAttribute('href')).toBe(`https://sepolia.etherscan.io/address/${address}`)
 		expect(link.getAttribute('target')).toBe('_blank')
@@ -60,19 +52,19 @@ describe('AddressValue', () => {
 
 	test('uses an explicit mainnet profile while the application is on Sepolia', async () => {
 		const address = '0x0000000000000000000000000000000000000001'
-		const rendered = await renderIntoDocument(<AddressValue address={address} explorerProfile={MAINNET_NETWORK_PROFILE} />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={address} explorerProfile={MAINNET_NETWORK_PROFILE} />))
 		expect(within(document.body).getByRole('link').getAttribute('href')).toBe(`https://etherscan.io/address/${address}`)
 	})
 
 	test('keeps address copying keyboard accessible inside a disabled transaction fieldset', async () => {
 		const address = '0x0000000000000000000000000000000000000001'
-		const rendered = await renderIntoDocument(
-			<fieldset disabled>
-				<AddressValue address={address} />
-			</fieldset>,
+		trackRendered(
+			await renderIntoDocument(
+				<fieldset disabled>
+					<AddressValue address={address} />
+				</fieldset>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 		const copy = within(document.body).getByRole('button', { name: `Copy address ${address}` })
 		expect(copy.matches(':disabled')).toBe(false)
 		copy.focus()
@@ -95,8 +87,7 @@ describe('AddressValue', () => {
 	test('keeps copying available when the network has no explorer', async () => {
 		const address = '0x0000000000000000000000000000000000000001'
 		const { transactionExplorerBaseUrl: _transactionExplorerBaseUrl, ...profileWithoutExplorer } = SEPOLIA_NETWORK_PROFILE
-		const rendered = await renderIntoDocument(<AddressValue address={address} explorerProfile={profileWithoutExplorer} />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={address} explorerProfile={profileWithoutExplorer} />))
 		const link = within(document.body).getByRole('link')
 		expect(link.getAttribute('aria-disabled')).toBe('true')
 		expect(link.getAttribute('href')).toBeNull()
@@ -109,8 +100,7 @@ describe('AddressValue', () => {
 
 	test('copies the full address when clicked and confirms it beside the unchanged button', async () => {
 		const address = '0x0000000000000000000000000000000000000001'
-		const renderedComponent = await renderIntoDocument(<AddressValue address={address} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={address} />))
 
 		const documentQueries = within(document.body)
 		const copyButton = documentQueries.getByRole('button', { name: `Copy address ${address}` })
@@ -145,8 +135,7 @@ describe('AddressValue', () => {
 		})
 		try {
 			const address = '0x1234567890abcdef1234567890abcdef12345678'
-			const rendered = await renderIntoDocument(<AddressValue address={address} />)
-			cleanupRenderedComponent = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<AddressValue address={address} />))
 			const text = document.querySelector('.address-value-text')
 			const full = document.querySelector('.address-value-full')
 			if (!(text instanceof HTMLElement) || !(full instanceof HTMLElement)) throw new Error('Address measurement elements are missing')
@@ -157,7 +146,6 @@ describe('AddressValue', () => {
 				expect(text.getAttribute('data-abbreviated')).toBe(String(width < 420))
 			}
 			await rendered.cleanup()
-			cleanupRenderedComponent = undefined
 			expect(disconnect).toHaveBeenCalled()
 		} finally {
 			Reflect.set(globalThis, 'ResizeObserver', previousObserver)
@@ -173,8 +161,7 @@ describe('AddressValue', () => {
 		})
 		try {
 			const address = '0x1234567890abcdef1234567890abcdef12345678'
-			const rendered = await renderIntoDocument(<AddressValue address={address} />)
-			cleanupRenderedComponent = rendered.cleanup
+			trackRendered(await renderIntoDocument(<AddressValue address={address} />))
 			const text = document.querySelector('.address-value-text')
 			const full = document.querySelector('.address-value-full')
 			const forms = [...document.querySelectorAll('.address-value-abbreviated')]
@@ -213,14 +200,15 @@ describe('AddressValue', () => {
 		try {
 			const slot = createRef<HTMLDivElement>()
 			const control = createRef<HTMLSpanElement>()
-			const rendered = await renderIntoDocument(
-				<div ref={slot}>
-					<span ref={control}>
-						<AddressValue address='0x1234567890abcdef1234567890abcdef12345678' widthConstraint={{ slot, control }} />
-					</span>
-				</div>,
+			const rendered = trackRendered(
+				await renderIntoDocument(
+					<div ref={slot}>
+						<span ref={control}>
+							<AddressValue address='0x1234567890abcdef1234567890abcdef12345678' widthConstraint={{ slot, control }} />
+						</span>
+					</div>,
+				),
 			)
-			cleanupRenderedComponent = rendered.cleanup
 			const text = rendered.container.querySelector('.address-value-text')
 			const full = rendered.container.querySelector('.address-value-full')
 			if (!(text instanceof HTMLElement) || !(full instanceof HTMLElement) || slot.current === null || control.current === null) throw new Error('Address layout is missing')
@@ -270,8 +258,7 @@ describe('AddressValue', () => {
 
 	test('always shows the start-and-end form when abbreviated, while keeping the complete copy target', async () => {
 		const address = '0x1234567890abcdef1234567890abcdef12345678'
-		const renderedComponent = await renderIntoDocument(<AddressValue abbreviated address={address} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue abbreviated address={address} />))
 		const copyButton = within(document.body).getByRole('button', { name: `Copy address ${address}` })
 		expect(document.querySelector('.address-value [aria-hidden="true"]')?.textContent).toBe('0x123456…345678')
 		expect(document.querySelector('.address-value .visually-hidden')?.textContent).toBe(address)
@@ -284,8 +271,7 @@ describe('AddressValue', () => {
 
 	test('keeps the full address readable by assistive technology when the explorer address is abbreviated', async () => {
 		const address = '0x1234567890abcdef1234567890abcdef12345678'
-		const renderedComponent = await renderIntoDocument(<AddressValue abbreviated address={address} />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue abbreviated address={address} />))
 		const value = document.querySelector('.address-value')
 		expect(value?.querySelector('.visually-hidden')?.textContent).toBe(address)
 		expect(value?.querySelector('[aria-hidden="true"]')?.textContent).toBe('0x123456…345678')
@@ -294,8 +280,7 @@ describe('AddressValue', () => {
 
 	test('keeps non-address values copyable without creating an invalid explorer URL', async () => {
 		const hash = '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef'
-		const renderedComponent = await renderIntoDocument(<AddressValue address={hash} compactAbbreviation />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<AddressValue address={hash} compactAbbreviation />))
 		const copyButton = within(document.body).getByRole('button', { name: `Copy address ${hash}` })
 		expect(document.querySelector('a[href]')).toBeNull()
 		expect(within(document.body).getByRole('link').getAttribute('aria-disabled')).toBe('true')

@@ -7,18 +7,10 @@ import { within } from './testUtils/queries'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('LoadingText', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders the default text and spinner when no child content is given', async () => {
-		const renderedComponent = await renderIntoDocument(<LoadingText />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<LoadingText />))
 
 		const documentQueries = within(document.body)
 		const wrapper = documentQueries.getByText('Loading…')
@@ -31,12 +23,13 @@ describe('LoadingText', () => {
 	})
 
 	test('applies custom classes and custom children', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<LoadingText className='compact'>
-				<span>Working</span>
-			</LoadingText>,
+		trackRendered(
+			await renderIntoDocument(
+				<LoadingText className='compact'>
+					<span>Working</span>
+				</LoadingText>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(document.body.querySelector('.loading-value.compact')).not.toBeNull()
 		expect(document.body.querySelector('.loading-value .spinner')).not.toBeNull()
@@ -44,25 +37,25 @@ describe('LoadingText', () => {
 	})
 
 	test('decorates messages explicitly marked as loading', async () => {
-		const renderedComponent = await renderIntoDocument(<LoadingAwareText loading>Loading collateral repair auction status…</LoadingAwareText>)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<LoadingAwareText loading>Loading collateral repair auction status…</LoadingAwareText>))
 
 		expect(within(document.body).getByRole('status').textContent).toContain('Loading collateral repair auction status…')
 		expect(document.body.querySelector('.loading-value .spinner')).not.toBeNull()
 	})
 
 	test('leaves messages unchanged unless loading is set, regardless of their wording', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<span>
-					<LoadingAwareText>Connect a wallet before submitting.</LoadingAwareText>
-				</span>
-				<span>
-					<LoadingAwareText>Loading collateral repair auction status…</LoadingAwareText>
-				</span>
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<span>
+						<LoadingAwareText>Connect a wallet before submitting.</LoadingAwareText>
+					</span>
+					<span>
+						<LoadingAwareText>Loading collateral repair auction status…</LoadingAwareText>
+					</span>
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(within(document.body).getByText('Connect a wallet before submitting.')).not.toBeNull()
 		expect(within(document.body).getByText('Loading collateral repair auction status…')).not.toBeNull()

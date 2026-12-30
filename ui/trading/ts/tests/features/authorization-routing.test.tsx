@@ -22,22 +22,22 @@ const balances: LiveBalances = {
 }
 
 describe('trading authorization routing', () => {
-	let cleanup: (() => Promise<void>) | undefined
-	installDomTestLifecycle({ afterTest: async () => cleanup?.(), url: 'http://localhost/#/market' })
+	const { trackRendered } = installDomTestLifecycle({ url: 'http://localhost/#/market' })
 
 	async function renderExit() {
-		const rendered = await renderIntoDocument(
-			<LivePositionControls
-				market={market}
-				nowSeconds={1n}
-				settings={DEFAULT_TRADE_SETTINGS}
-				ticket={positionTicket({ mode: 'exit' })}
-				wallet={{ connected: true, networkMismatchReason: undefined, actionLabel: 'Connect wallet', walletEthAttoEth: 10n ** 18n, walletEthState: 'ready', connect: async () => undefined }}
-				holdings={{ balances, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }}
-				externallyLocked={false}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<LivePositionControls
+					market={market}
+					nowSeconds={1n}
+					settings={DEFAULT_TRADE_SETTINGS}
+					ticket={positionTicket({ mode: 'exit' })}
+					wallet={{ connected: true, networkMismatchReason: undefined, actionLabel: 'Connect wallet', walletEthAttoEth: 10n ** 18n, walletEthState: 'ready', connect: async () => undefined }}
+					holdings={{ balances, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }}
+					externallyLocked={false}
+				/>,
+			),
 		)
-		cleanup = rendered.cleanup
 		return rendered.container
 	}
 

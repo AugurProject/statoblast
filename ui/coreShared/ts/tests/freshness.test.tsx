@@ -37,13 +37,7 @@ describe('freshness label', () => {
 })
 
 describe('freshness and skeleton components', () => {
-	let cleanup: (() => Promise<void>) | undefined
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanup?.()
-			cleanup = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('reserves an empty line before the first read and marks an in-place refresh without replacing the age', async () => {
 		const empty = await renderIntoDocument(<UpdatedAgo updatedAt={undefined} />)
@@ -51,8 +45,7 @@ describe('freshness and skeleton components', () => {
 		expect(empty.container.querySelector('.freshness-indicator[aria-hidden="true"]')).not.toBeNull()
 		await empty.cleanup()
 
-		const rendered = await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 20_000} refreshing />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 20_000} refreshing />))
 		const indicator = rendered.container.querySelector('.freshness-indicator')
 		expect(indicator?.getAttribute('data-state')).toBe('refreshing')
 		expect(indicator?.getAttribute('aria-busy')).toBe('true')
@@ -62,8 +55,7 @@ describe('freshness and skeleton components', () => {
 	})
 
 	test('marks old data as stale in words and state, not only with the dot colour', async () => {
-		const rendered = await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 180_000} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 180_000} />))
 		const indicator = rendered.container.querySelector('.freshness-indicator')
 		expect(indicator?.getAttribute('data-state')).toBe('stale')
 		expect(indicator?.textContent).toBe('Updated 3m ago (stale)')
@@ -71,8 +63,7 @@ describe('freshness and skeleton components', () => {
 	})
 
 	test('keeps recent data in the idle state', async () => {
-		const rendered = await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 20_000} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<UpdatedAgo updatedAt={Date.now() - 20_000} />))
 		const indicator = rendered.container.querySelector('.freshness-indicator')
 		expect(indicator?.getAttribute('data-state')).toBe('idle')
 		expect(indicator?.textContent).toBe('Updated 20s ago')
@@ -80,8 +71,7 @@ describe('freshness and skeleton components', () => {
 	})
 
 	test('skeleton rows are hidden from assistive technology behind one loading label', async () => {
-		const rendered = await renderIntoDocument(<SkeletonList label='Loading questions…' rows={4} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<SkeletonList label='Loading questions…' rows={4} />))
 		const list = rendered.container.querySelector('.skeleton-list')
 		expect(list?.getAttribute('role')).toBe('status')
 		expect(list?.textContent).toBe('Loading questions…')

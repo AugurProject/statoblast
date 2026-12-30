@@ -55,12 +55,8 @@ function hasButton(label: string) {
 }
 
 describe('live workflow safety boundary', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
 		},
 		url: `http://localhost/?demo=0#/market/${pool}`,
@@ -249,8 +245,7 @@ describe('live workflow safety boundary', () => {
 			await show(route, { selectedUniverseId: selectedUniverse })
 			await flush()
 		}
-		let rendered = await renderIntoDocument(liveTradingView(marketRoute))
-		cleanupRendered = rendered.cleanup
+		let rendered = trackRendered(await renderIntoDocument(liveTradingView(marketRoute)))
 		await waitForDom(() => document.body.textContent?.includes('Invalid timestamp') === true, 'initial market details')
 		for (const phrase of forbiddenLiveCopy) expect(document.body.textContent?.toLowerCase()).not.toContain(phrase.toLowerCase())
 		expect(document.body.textContent).not.toContain('2\u00a0nanoETH per gas')
@@ -277,7 +272,6 @@ describe('live workflow safety boundary', () => {
 		const unmountedConnectionChainRead = await startWalletChainRead(() => buttonByLabel('Change wallet').click())
 		const summariesBeforeUnmountedConnectionResolution = walletSummaries.length
 		await rendered.cleanup()
-		cleanupRendered = undefined
 		unmountedConnectionChainRead.resolve(configuration.chainId)
 		await settleAsyncWorkflow()
 		expect(walletSummaries).toHaveLength(summariesBeforeUnmountedConnectionResolution)
@@ -286,8 +280,7 @@ describe('live workflow safety boundary', () => {
 		const poolRoute = `security-pool/${pool}` as const
 		deferredWalletChainRead = createDeferred<number>()
 		walletChainReadStarted = createDeferred<undefined>()
-		rendered = await renderIntoDocument(liveTradingView(poolRoute, { recordSummary: false, walletConnectRequestNonce: 0 }))
-		cleanupRendered = rendered.cleanup
+		rendered = trackRendered(await renderIntoDocument(liveTradingView(poolRoute, { recordSummary: false, walletConnectRequestNonce: 0 })))
 		await flush()
 		await show(poolRoute, { recordSummary: false, walletConnectRequestNonce: 1 })
 		await walletChainReadStarted.promise

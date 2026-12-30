@@ -14,36 +14,30 @@ function requireButton(value: HTMLButtonElement | undefined, label: string) {
 }
 
 describe('ViewTabs', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('supports keyboard navigation and exposes panel linkage metadata', async () => {
 		let selectedValue = 'overview'
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<ViewTabs
-					ariaLabel='Example Tabs'
-					value={selectedValue}
-					onChange={value => {
-						selectedValue = value
-					}}
-					options={[
-						{ label: 'Overview', panelId: 'overview-panel', value: 'overview' },
-						{ label: 'Details', panelId: 'details-panel', value: 'details' },
-						{ disabled: true, label: 'Disabled', panelId: 'disabled-panel', value: 'disabled' },
-					]}
-				/>
-				<section id='overview-panel' role='tabpanel' />
-				<section id='details-panel' role='tabpanel' />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<ViewTabs
+						ariaLabel='Example Tabs'
+						value={selectedValue}
+						onChange={value => {
+							selectedValue = value
+						}}
+						options={[
+							{ label: 'Overview', panelId: 'overview-panel', value: 'overview' },
+							{ label: 'Details', panelId: 'details-panel', value: 'details' },
+							{ disabled: true, label: 'Disabled', panelId: 'disabled-panel', value: 'disabled' },
+						]}
+					/>
+					<section id='overview-panel' role='tabpanel' />
+					<section id='details-panel' role='tabpanel' />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const tabs = within(document.body).getAllByRole('tab') as HTMLButtonElement[]
 		const overviewTab = requireButton(tabs[0] as HTMLButtonElement, 'overview')
@@ -69,21 +63,22 @@ describe('ViewTabs', () => {
 
 	test('supports wrap-around and disabled-option skipping for keyboard navigation', async () => {
 		let selectedValue = 'overview'
-		const renderedComponent = await renderIntoDocument(
-			<ViewTabs
-				ariaLabel='Wrap Tabs'
-				value={selectedValue}
-				onChange={value => {
-					selectedValue = value
-				}}
-				options={[
-					{ label: 'Overview', value: 'overview' },
-					{ disabled: true, label: 'Paused', value: 'paused' },
-					{ label: 'Reports', value: 'reports' },
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ViewTabs
+					ariaLabel='Wrap Tabs'
+					value={selectedValue}
+					onChange={value => {
+						selectedValue = value
+					}}
+					options={[
+						{ label: 'Overview', value: 'overview' },
+						{ disabled: true, label: 'Paused', value: 'paused' },
+						{ label: 'Reports', value: 'reports' },
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const tabs = within(document.body).getAllByRole('button') as HTMLButtonElement[]
 		const overviewTab = requireButton(tabs[0], 'overview')
@@ -109,21 +104,22 @@ describe('ViewTabs', () => {
 
 	test('renders real links when href metadata is provided', async () => {
 		let selectedValue = 'overview'
-		const renderedComponent = await renderIntoDocument(
-			<ViewTabs
-				ariaLabel='Route Tabs'
-				semantics='navigation'
-				value='overview'
-				onChange={value => {
-					selectedValue = value
-				}}
-				options={[
-					{ href: '#/overview', label: 'Overview', value: 'overview' },
-					{ href: '#/details', label: 'Details', value: 'details' },
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ViewTabs
+					ariaLabel='Route Tabs'
+					semantics='navigation'
+					value='overview'
+					onChange={value => {
+						selectedValue = value
+					}}
+					options={[
+						{ href: '#/overview', label: 'Overview', value: 'overview' },
+						{ href: '#/details', label: 'Details', value: 'details' },
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const overviewLink = within(document.body).getByRole('link', { name: 'Overview' }) as HTMLAnchorElement
 		expect(overviewLink.tagName).toBe('A')
@@ -163,8 +159,7 @@ describe('ViewTabs', () => {
 			{ href: '#/overview', label: 'Overview', panelId: 'overview-panel', value: 'overview' },
 			{ disabled: true, href: '#/details', label: 'Details', panelId: 'details-panel', reason: 'Select a pool first.', value: 'details' },
 		]
-		const renderedTabs = await renderIntoDocument(<ViewTabs ariaLabel='Pool Tabs' semantics='tabs' value='overview' onChange={() => undefined} options={options} />)
-		cleanupRenderedComponent = renderedTabs.cleanup
+		const renderedTabs = trackRendered(await renderIntoDocument(<ViewTabs ariaLabel='Pool Tabs' semantics='tabs' value='overview' onChange={() => undefined} options={options} />))
 		const disabledTab = within(document.body).getByRole('tab', { name: 'Details' })
 		expect(disabledTab.getAttribute('aria-disabled')).toBe('true')
 		expect(disabledTab.getAttribute('aria-selected')).toBe('false')
@@ -174,8 +169,7 @@ describe('ViewTabs', () => {
 		expect(within(document.body).queryByRole('link', { name: 'Details' })).toBeNull()
 		await renderedTabs.cleanup()
 
-		const renderedNavigation = await renderIntoDocument(<ViewTabs ariaLabel='Route Tabs' semantics='navigation' value='overview' onChange={() => undefined} options={options} />)
-		cleanupRenderedComponent = renderedNavigation.cleanup
+		trackRendered(await renderIntoDocument(<ViewTabs ariaLabel='Route Tabs' semantics='navigation' value='overview' onChange={() => undefined} options={options} />))
 		const disabledLink = within(document.body).getByRole('link', { name: 'Details' })
 		expect(disabledLink.getAttribute('aria-disabled')).toBe('true')
 		expect(disabledLink.getAttribute('tabindex')).toBe('0')
@@ -187,8 +181,7 @@ describe('ViewTabs', () => {
 			{ label: 'Shares', panelId: 'shares-panel', value: 'shares' },
 			{ label: 'Reporting', panelId: 'reporting-panel', value: 'reporting' },
 		]
-		const rendered = await renderIntoDocument(<ViewTabs ariaLabel='Pool Tabs' semantics='tabs' value='price-oracle' onChange={() => undefined} options={options} />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<ViewTabs ariaLabel='Pool Tabs' semantics='tabs' value='price-oracle' onChange={() => undefined} options={options} />))
 		const tabs = within(document.body).getAllByRole('tab')
 		expect(tabs.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false'])
 		expect(tabs.map(tab => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
@@ -196,25 +189,26 @@ describe('ViewTabs', () => {
 
 	test('uses rendered grouped options for keyboard navigation', async () => {
 		let selectedValue = 'overview'
-		const renderedComponent = await renderIntoDocument(
-			<ViewTabs
-				ariaLabel='Grouped Tabs'
-				value={selectedValue}
-				onChange={value => {
-					selectedValue = value
-				}}
-				groups={[
-					{ ariaLabel: 'Primary tabs', values: ['overview'] },
-					{ ariaLabel: 'Secondary tabs', values: ['reports'] },
-				]}
-				options={[
-					{ label: 'Overview', value: 'overview' },
-					{ label: 'Hidden', value: 'hidden' },
-					{ label: 'Reports', value: 'reports' },
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ViewTabs
+					ariaLabel='Grouped Tabs'
+					value={selectedValue}
+					onChange={value => {
+						selectedValue = value
+					}}
+					groups={[
+						{ ariaLabel: 'Primary tabs', values: ['overview'] },
+						{ ariaLabel: 'Secondary tabs', values: ['reports'] },
+					]}
+					options={[
+						{ label: 'Overview', value: 'overview' },
+						{ label: 'Hidden', value: 'hidden' },
+						{ label: 'Reports', value: 'reports' },
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const overviewTab = within(document.body).getByRole('button', { name: 'Overview' })
 		const reportsTab = within(document.body).getByRole('button', { name: 'Reports' })
@@ -230,22 +224,23 @@ describe('ViewTabs', () => {
 	})
 
 	test('renders duplicate grouped values only once', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<ViewTabs
-				ariaLabel='Duplicate Grouped Tabs'
-				value='overview'
-				onChange={() => undefined}
-				groups={[
-					{ ariaLabel: 'Primary tabs', values: ['overview', 'reports'] },
-					{ ariaLabel: 'Repeated tabs', values: ['reports'] },
-				]}
-				options={[
-					{ label: 'Overview', value: 'overview' },
-					{ label: 'Reports', value: 'reports' },
-				]}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<ViewTabs
+					ariaLabel='Duplicate Grouped Tabs'
+					value='overview'
+					onChange={() => undefined}
+					groups={[
+						{ ariaLabel: 'Primary tabs', values: ['overview', 'reports'] },
+						{ ariaLabel: 'Repeated tabs', values: ['reports'] },
+					]}
+					options={[
+						{ label: 'Overview', value: 'overview' },
+						{ label: 'Reports', value: 'reports' },
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const reportsTabs = within(document.body).getAllByRole('button', { name: 'Reports' })
 		expect(reportsTabs).toHaveLength(1)
@@ -277,18 +272,19 @@ describe('ViewTabs', () => {
 		}
 
 		try {
-			const renderedComponent = await renderIntoDocument(
-				<ViewTabs
-					ariaLabel='Motion Tabs'
-					value='reports'
-					onChange={() => undefined}
-					options={[
-						{ label: 'Overview', value: 'overview' },
-						{ label: 'Reports', value: 'reports' },
-					]}
-				/>,
+			trackRendered(
+				await renderIntoDocument(
+					<ViewTabs
+						ariaLabel='Motion Tabs'
+						value='reports'
+						onChange={() => undefined}
+						options={[
+							{ label: 'Overview', value: 'overview' },
+							{ label: 'Reports', value: 'reports' },
+						]}
+					/>,
+				),
 			)
-			cleanupRenderedComponent = renderedComponent.cleanup
 
 			expect(requestedBehaviors).toEqual(['auto'])
 			expect(scrollIntoViewCalls).toBe(0)
@@ -321,20 +317,21 @@ describe('ViewTabs', () => {
 		}
 
 		try {
-			const renderedComponent = await renderIntoDocument(
-				<ViewTabs
-					ariaLabel='Responsive Tabs'
-					value='migration'
-					onChange={() => undefined}
-					options={[
-						{ label: 'Questions', value: 'questions' },
-						{ label: 'Create question', value: 'create' },
-						{ label: 'Fork universe', value: 'fork' },
-						{ label: 'Migrate REP', value: 'migration' },
-					]}
-				/>,
+			trackRendered(
+				await renderIntoDocument(
+					<ViewTabs
+						ariaLabel='Responsive Tabs'
+						value='migration'
+						onChange={() => undefined}
+						options={[
+							{ label: 'Questions', value: 'questions' },
+							{ label: 'Create question', value: 'create' },
+							{ label: 'Fork universe', value: 'fork' },
+							{ label: 'Migrate REP', value: 'migration' },
+						]}
+					/>,
+				),
 			)
-			cleanupRenderedComponent = renderedComponent.cleanup
 			expect(requestedScrollPositions).toEqual([])
 			const container = within(document.body).getByRole('group', { name: 'Responsive Tabs' })
 			const activeTab = within(container).getByRole('button', { name: 'Migrate REP' })
