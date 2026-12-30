@@ -420,12 +420,11 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 export const allowance = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return 0n
 	const total = totalCommitment(m)
-	const deficit = total - eligible(m, m.cons)
-	if (deficit === 0n) return 0n
-	const available = min(deficit, max(0n, total - m.demand))
+	const healthy = eligible(m, m.cons)
 	const lots = lotsOf(m, p)
 	const perLot = max(0n, p.k - support(m, p)) / lots
-	return lots * ((perLot * available) / deficit)
+	if (healthy >= m.demand) return lots * perLot
+	return lots * ((perLot * max(0n, total - m.demand)) / (total - healthy))
 }
 
 /** The free cut inside a complete takeover. It leaves the source its minimum and may be smaller than one. */

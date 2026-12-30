@@ -8,6 +8,7 @@ import {
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { leftoverRepOf } from '../../testSupport/leftoverRep'
+import { lockedForkCash } from '../../testSupport/lockedForkCash'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getUniverseData, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
@@ -172,10 +173,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const claims = 10n * unit
 		expect(childCash).toBe(5n * unit + 2n * lot)
 		await claim(context, [first.id])
-		// Only the owner chooses, and its commitment carries all the collateral the child has.
+		// Only the owner chooses, and its branch carries all the collateral the child has.
 		await e2e.choose(owner, child, YES)
-		expect(await owner.readContract({ ...target, functionName: 'lockedForkCash', args: [child] })).toBe(0n)
 		const grandchild = await e2e.startBranch(child, YES)
+		expect(await lockedForkCash(owner, target.address, child, [grandchild])).toBe(0n)
 		const deadline = await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [child] })
 		const second = await repairAuctionControls(fixture, { forks: context.forks, parent: child, outcome: YES, deadline })
 		const read = (functionName: 'inventoryAttoRep' | 'shortfallRawCollateral' | 'targetLots') => owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName })

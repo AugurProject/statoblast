@@ -22,6 +22,8 @@ type Stake = {
 	pledgeBps?: bigint
 	/** Whole REP added in the block before the fork, with no price report and no new commitment. */
 	late?: bigint
+	/** One accepted report values REP at this many times its price. The owner withdraws what that report frees, and the next report is right again. */
+	withdrawsAt?: bigint
 }
 /** `ask` is the REP a bid accepts per ETH of lot, as its ETH value after the fall, or an end of the range the auction allows: one REP grid unit, or one lot’s share. */
 type Bid = { by: 'attacker' | 'rival'; ask: 'most' | 'least' | number; share?: number }
@@ -60,12 +62,12 @@ const measure = (multiplierBps: bigint) => {
 		for (const client of [bidder, rival]) await wrapWeth(client, 5_000n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit, fixture.securityPool, 400n * unit)
 
-		const placedStakes: { client: WriteClient; choice: Stake['choice']; pledged: bigint; ours: boolean; late: bigint }[] = []
+		const placedStakes: { client: WriteClient; commitment: bigint; choice: Stake['choice']; pledged: bigint; ours: boolean; late: bigint; withdrawsAt: bigint | undefined }[] = []
 		for (const [ours, stakes] of [
 			[true, attacker],
 			[false, others],
 		] as const)
-			for (const { commitment, choice, pledgeBps = 10_000n, late = 0n } of stakes) {
+			for (const { commitment, choice, pledgeBps = 10_000n, late = 0n, withdrawsAt } of stakes) {
 				if (commitment === 0n) continue
 				const client = providers.pop()
 				if (client === undefined) throw new Error('Too many stakes')
@@ -73,12 +75,21 @@ const measure = (multiplierBps: bigint) => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(genesis), functionName: 'transfer', args: [client.account.address, pledged] }))
 				await fixture.deposit(pledged, client)
 				await fixture.authorize(commitment * unit, client)
-				placedStakes.push({ client, choice, pledged: pledged + late * unit, ours, late })
+				placedStakes.push({ client, commitment: commitment * unit, choice, pledged: pledged + late * unit, ours, late, withdrawsAt })
 			}
 		await fixture.mint(sold * unit)
 		const falseShares = await e2e.shareBalance(holder.account.address, genesis, NO)
 		await writeContractAndWait(holder, () => holder.writeContract({ ...e2e.shares(), functionName: 'safeTransferFrom', args: [holder.account.address, bidder.account.address, getShareId(genesis, NO), falseShares, '0x'] }))
 		if (reportedFallBps !== 0n) await fixture.refreshPrice(fixture.base.questionId, priceAfterFall(reportedFallBps), fixture.securityPool, 400n * unit)
+		for (const stake of placedStakes) {
+			if (stake.withdrawsAt === undefined) continue
+			const { client, commitment, pledged, withdrawsAt } = stake
+			await fixture.refreshPrice(fixture.base.questionId, unit / withdrawsAt, fixture.securityPool, 400n * unit)
+			// A withdrawal must leave the pool's safety buffer of 20%, rounded up.
+			stake.pledged = await owner.readContract({ abi: ledgerArtifact.abi, address: fixture.underwriterLedger, functionName: 'requiredRep', args: [commitment, 12_501n] })
+			await writeContractAndWait(client, () => client.writeContract({ abi: ledgerArtifact.abi, address: fixture.underwriterLedger, functionName: 'withdrawPrincipal', args: [pledged - stake.pledged, client.account.address] }))
+			await fixture.refreshPrice(fixture.base.questionId, unit, fixture.securityPool, 400n * unit)
+		}
 		const cashBefore = { attacker: await e2e.cash(bidder.account.address), rival: await e2e.cash(rival.account.address) }
 
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
@@ -144,7 +155,9 @@ const measure = (multiplierBps: bigint) => {
 		let kept = 0n
 		for (const stake of placedStakes) if (stake.ours && stake.choice === YES) kept += (await readOwnerCollateral(owner, ledger.address, stake.client.account.address)).principal
 		const [poolRep] = await owner.readContract({ ...ledger, functionName: 'totals' })
-		expect(await e2e.rep(yes, ledger.address)).toBe(poolRep)
+		// Rounding may leave one raw unit that no position owns.
+		expect((await e2e.rep(yes, ledger.address)) - poolRep).toBeLessThanOrEqual(1n)
+		expect(await e2e.rep(yes, ledger.address)).toBeGreaterThanOrEqual(poolRep)
 		expect(await e2e.rep(yes, coordinator.address)).toBe(0n)
 		const forfeited = placedStakes.filter(stake => stake.ours).reduce((total, stake) => total + stake.pledged, 0n) - kept
 		const value = (rep: bigint) => (rep * unit) / price
@@ -170,7 +183,7 @@ const branchNames = { [YES]: 'yes', [NO]: 'no' } as const
 /** The same scenario for the model, which takes asks in REP per unit of collateral. */
 function modelOf(multiplierBps: bigint, { attacker, others, bids, fallBps, sold }: Scenario) {
 	const repValue = 1 - Number(fallBps) / 10_000
-	const stakes = [attacker, others].flatMap((side, index) => side.map(({ commitment, choice, pledgeBps = 10_000n }): ModelStake => ({ size: Number(commitment), choice: choice && branchNames[choice], ours: index === 0, pledge: Number(pledgeBps) / 10_000 })))
+	const stakes = [attacker, others].flatMap((side, index) => side.map(({ commitment, choice, pledgeBps = 10_000n, late = 0n }): ModelStake => ({ size: Number(commitment), choice: choice && branchNames[choice], ours: index === 0, pledge: Number(pledgeBps) / 10_000, late: Number(late) })))
 	const pool = { multiplier: Number(multiplierBps) / 10_000, sold: Number(sold), repValue }
 	const { mostAsk } = falseBranchModel(pool, stakes, [])
 	return falseBranchModel(
@@ -186,6 +199,7 @@ const absent = (commitment: bigint) => ({ others: [{ commitment: 700n - commitme
 /** Needs REP worth 1.11 ETH per ETH paid, which leaves it 10% of the REP's value. */
 const rivalAsk = 1 / 0.9
 const rivalOnly = { bids: [{ by: 'rival', ask: rivalAsk }] } as const
+const rivalHalf = { bids: [{ by: 'rival', ask: rivalAsk, share: 0.5 }] } as const
 const contested = {
 	bids: [
 		{ by: 'attacker', ask: 'least', share: 0.995 },
@@ -280,9 +294,9 @@ const lateRep = (late: bigint) =>
 const bystander = (late: bigint) => ({ attacker: [{ commitment: 1n, choice: YES, late }], others: [{ commitment: 699n, choice: YES }, { commitment: 300n }] }) as const
 suite('REP added just before the fork earns no more leftover REP (#2208)', 20_000n, [
 	['control: a false choice with 1 more commitment on Yes', { ...lateRep(0n), ...nobody }, { net: -391, short: 239.7 }],
-	['the same with 15,000 late REP on Yes', { ...lateRep(15_000n), ...nobody }, { net: -391, short: 239.7 }],
-	['the same when a rival bids for half of the lots', { ...lateRep(15_000n), bids: [{ by: 'rival', ask: rivalAsk, share: 0.5 }] }, { net: -391.2, short: 119.3, rival: 13.4 }],
-	['the same when a rival bids for every lot', { ...lateRep(15_000n), ...rivalOnly }, { net: -391.4, short: 0, rival: 26.6 }],
+	['the same with 15,000 late REP on Yes', { ...lateRep(15_000n), ...nobody }, { net: -601.2, short: 29.5 }],
+	['the same when a rival bids for half of the lots', { ...lateRep(15_000n), bids: [{ by: 'rival', ask: rivalAsk, share: 0.5 }] }, { net: -601.2, short: 14.2, rival: 1.7 }],
+	['the same when a rival bids for every lot', { ...lateRep(15_000n), ...rivalOnly }, { net: -601.2, short: 0, rival: 3.3 }],
 	['control: a commitment of 1 with 30% absent', { ...bystander(0n), ...nobody }, { net: 0.9, short: 0 }],
 	['the same with 15,000 late REP', { ...bystander(15_000n), ...nobody }, { net: 0.9, short: 0 }],
 	['real commitment added late still earns its share, because it also backs claims', { attacker: [{ commitment: 7_125n, choice: YES }], others: [{ commitment: 699n, choice: YES }, { commitment: 300n }], ...nobody }, { net: 575.2, short: 0 }],
@@ -295,8 +309,64 @@ suite('REP added just before the fork earns no more leftover REP (#2208)', 20_00
 			],
 			others: [{ commitment: 698n, choice: YES }, { commitment: 300n }],
 		},
-		{ net: 4.8, short: 0, forSale: 6 },
+		{ net: 2.1, short: 0, forSale: 4.2 },
 	],
+])
+
+/** Two owners with 200 of commitment each and 200 of claims. After the fall the other owner pledges enough REP again, and the attacker does not. */
+const toppedUp = (times: bigint) => ({ attacker: [{ commitment: 200n, choice: NO }], others: [{ commitment: 200n, choice: YES, late: (times - 1n) * 422n }], sold: 200n, fallBps: 10_000n - 10_000n / times, reportedFallBps: 10_000n - 10_000n / times }) as const
+/** Two owners with 200 of commitment each and 300 of claims. One false report lets the attacker withdraw most of its REP. */
+const withdrawn = (withdrawsAt: bigint) => ({ attacker: [{ commitment: 200n, choice: NO, withdrawsAt }], others: [{ commitment: 200n, choice: YES }], sold: 300n }) as const
+/** An owner with `own` percent of the true side's commitment also puts `late` REP and 1 of commitment on the false branch. */
+const lateOnFalse = (own: bigint, late: bigint) =>
+	({
+		attacker: [
+			{ commitment: 1n, choice: NO, late },
+			{ commitment: own * 10n - 1n, choice: YES },
+		],
+		others: [{ commitment: 1_000n - own * 10n, choice: YES }],
+	}) as const
+suite('collateral follows the pledged REP that chose (#2123)', 20_000n, [
+	['a false choice with 422 REP against 4,000 REP for the same commitment', { attacker: [{ commitment: 200n, choice: NO }], others: [{ commitment: 200n, choice: YES, pledgeBps: 95_000n }], sold: 200n, ...nobody }, { net: -402, short: 19 }],
+	['the same after REP fell to a quarter', { attacker: [{ commitment: 200n, choice: NO }], others: [{ commitment: 200n, choice: YES, pledgeBps: 95_000n }], sold: 200n, fallBps: 7_500n, reportedFallBps: 7_500n, ...rivalOnly }, { net: -86.2, short: 0, rival: 2.1 }],
+	['REP at a third and the other owner topped up', { ...toppedUp(3n), ...rivalOnly }, { net: -90.4, short: 0, rival: 5.5 }],
+	['REP at a fifth and the other owner topped up', { ...toppedUp(5n), ...rivalOnly }, { net: -50.9, short: 0, rival: 3.7 }],
+	['control: no false report', { attacker: [{ commitment: 200n, choice: NO }], others: [{ commitment: 200n, choice: YES }], sold: 300n, ...rivalOnly }, { net: -271.1, short: 0, rival: 16.7 }],
+	['one report at twice the value of REP', { ...withdrawn(2n), ...rivalOnly }, { net: -147.8, short: 0, rival: 12.8 }],
+	['one report at five times the value of REP', { ...withdrawn(5n), ...rivalOnly }, { net: -45.3, short: 0, rival: 6.7 }],
+	['the same when the attacker is the only bidder', { ...withdrawn(5n) }, { net: -21, short: 0 }],
+	['one report at ten times the value of REP', { ...withdrawn(10n), ...rivalOnly }, { net: -19.3, short: 33.3 }],
+	['worse: a false choice with much more REP than the others moves more', { attacker: [{ commitment: 100n, choice: NO, pledgeBps: 42_750n }], others: [{ commitment: 900n, choice: YES }], ...nobody }, { net: -642.7, short: 257.3 }],
+	[
+		'better: much REP on the true branch keeps more there',
+		{
+			attacker: [{ commitment: 300n, choice: NO }],
+			others: [
+				{ commitment: 100n, choice: YES, pledgeBps: 42_750n },
+				{ commitment: 600n, choice: YES },
+			],
+			...nobody,
+		},
+		{ net: -451, short: 180.6 },
+	],
+	['70% of the true side and 15,000 late REP on the false one, no bids', { ...lateOnFalse(70n, 15_000n), ...nobody }, { net: -3804.4, short: 700.8 }],
+	['70% of the true side and 15,000 late REP on the false one, bids for half of the lots', { ...lateOnFalse(70n, 15_000n), ...rivalHalf }, { net: -4076.8, short: 350.4, rival: 38.9 }],
+	['70% of the true side and 15,000 late REP on the false one, bids for every lot', { ...lateOnFalse(70n, 15_000n), ...rivalOnly }, { net: -4349.2, short: 0, rival: 77.9 }],
+	['90% of the true side and 15,000 late REP on the false one, no bids', { ...lateOnFalse(90n, 15_000n), ...nobody }, { net: -801, short: 700.8 }],
+	['90% of the true side and 15,000 late REP on the false one, bids for half of the lots', { ...lateOnFalse(90n, 15_000n), ...rivalHalf }, { net: -1151.3, short: 350.4, rival: 38.9 }],
+	['90% of the true side and 15,000 late REP on the false one, bids for every lot', { ...lateOnFalse(90n, 15_000n), ...rivalOnly }, { net: -1501.6, short: 0, rival: 77.9 }],
+	['99% of the true side and 15,000 late REP on the false one, no bids', { ...lateOnFalse(99n, 15_000n), ...nobody }, { net: 550.6, short: 700.8 }],
+	['99% of the true side and 15,000 late REP on the false one, bids for half of the lots', { ...lateOnFalse(99n, 15_000n), ...rivalHalf }, { net: 165.2, short: 350.4, rival: 38.9 }],
+	['99% of the true side and 15,000 late REP on the false one, bids for every lot', { ...lateOnFalse(99n, 15_000n), ...rivalOnly }, { net: -220.2, short: 0, rival: 77.9 }],
+	['70% of the true side and 250 late REP on the false one, no bids', { ...lateOnFalse(70n, 250n), ...nobody }, { net: 9.8, short: 85.5 }],
+	['70% of the true side and 250 late REP on the false one, bids for half of the lots', { ...lateOnFalse(70n, 250n), ...rivalHalf }, { net: -23.8, short: 42.3, rival: 4.8 }],
+	['70% of the true side and 250 late REP on the false one, bids for every lot', { ...lateOnFalse(70n, 250n), ...rivalOnly }, { net: -56.7, short: 0, rival: 9.5 }],
+	['80% of the true side and 800 late REP on the false one, no bids', { ...lateOnFalse(80n, 800n), ...nobody }, { net: 60, short: 220.6 }],
+	['80% of the true side and 800 late REP on the false one, bids for half of the lots', { ...lateOnFalse(80n, 800n), ...rivalHalf }, { net: -38, short: 110.3, rival: 12.3 }],
+	['80% of the true side and 800 late REP on the false one, bids for every lot', { ...lateOnFalse(80n, 800n), ...rivalOnly }, { net: -136, short: 0, rival: 24.5 }],
+	['90% of the true side and 2,000 late REP on the false one, no bids', { ...lateOnFalse(90n, 2_000n), ...nobody }, { net: 189.3, short: 389.7 }],
+	['90% of the true side and 2,000 late REP on the false one, bids for half of the lots', { ...lateOnFalse(90n, 2_000n), ...rivalHalf }, { net: -6.1, short: 194.3, rival: 21.7 }],
+	['90% of the true side and 2,000 late REP on the false one, bids for every lot', { ...lateOnFalse(90n, 2_000n), ...rivalOnly }, { net: -200.4, short: 0, rival: 43.3 }],
 ])
 
 describe('the REP an attacker buys back is its own (#2125)', () => {

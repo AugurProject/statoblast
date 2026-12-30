@@ -1,7 +1,5 @@
 import { useId, useState } from 'preact/hooks'
 import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
-import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
-import { MetricField } from '@zoltar/ui-core-shared/components/MetricField.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import * as common from '@zoltar/ui-core-shared/copy/common.js'
@@ -104,7 +102,7 @@ function ForkQuestionPicker({ model, snapshot, disabled, forkQuestion }: { model
 	)
 }
 
-/** What a fork does to share holders here: the collateral no branch receives, and the rare step that lets shares pass through this universe. */
+/** What a fork does to share holders here: where the collateral goes, and the rare step that lets shares pass through this universe. */
 export function SecurityPoolForkShares({ model, actions, snapshot, forkQuestion }: { model: Model; actions: Pick<SecurityPoolActions, 'scope' | 'busy'>; snapshot: SecurityPoolAccountSnapshot | undefined; forkQuestion?: ForkQuestionTitle | undefined }) {
 	const disabled = actions.busy !== undefined
 	const questionErrorId = useId()
@@ -112,16 +110,6 @@ export function SecurityPoolForkShares({ model, actions, snapshot, forkQuestion 
 	return (
 		<SectionBlock title={pageCopy.sharesAndCollateral}>
 			<p className='detail'>{pageCopy.sharesExplanation}</p>
-			{model.lockedCollateral !== undefined && (
-				<>
-					<div className='workflow-metric-grid'>
-						<MetricField label={pageCopy.lockedCollateral}>
-							<CurrencyValue value={model.lockedCollateral} units={snapshot?.collateral.decimals ?? 18} suffix={snapshot?.collateral.symbol ?? ''} />
-						</MetricField>
-					</div>
-					{!model.lockedCollateralFinal && <p className='detail'>{pageCopy.lockedCollateralProjection}</p>}
-				</>
-			)}
 			<details className='statoblast-fork-question'>
 				<summary>{pageCopy.prepareQuestionDisclosure}</summary>
 				<p className='detail'>{pageCopy.prepareQuestionExplanation}</p>

@@ -22,9 +22,11 @@
 			</header>
 			<section id="carried-collateral">
 				<h2>Collateral a child receives</h2>
-				<p>An owner who chooses a branch always carries its own share of the collateral, weighted by its <a href="../reference/glossary.html#underwriting-commitment">commitment</a>. Owners who choose a branch also carry the collateral of owners who choose none, up to a limit: the collateral each unit of commitment carries may reach 60% of the <a href="../reference/glossary.html#security-multiplier">security multiplier</a>. At a 2× multiplier that is 1.2 units of collateral per unit of commitment.</p>
+				<p>Collateral follows pledged REP. If every owner chooses a branch, each branch receives the same part of the collateral as its part of the pledged REP. An owner that backs its <a href="../reference/glossary.html#underwriting-commitment">commitment</a> with little REP therefore moves little collateral. <strong>The design relies on the pool’s pledged REP being worth more than the collateral it backs.</strong></p>
+				<p>Suppose two owners each have 200 USDC of commitment in a pool that holds 200 USDC. One pledged 4,000 REP and the other 422. If they choose different branches, the first one’s branch receives about 181 USDC and the other branch 19.</p>
+				<p id="carried-limit">Owners who choose a branch also carry the collateral of owners who choose none, up to a limit: the collateral a branch receives may reach 60% of the <a href="../reference/glossary.html#security-multiplier">security multiplier</a> per unit of commitment that chose it. At a 2× multiplier that is 1.2 units of collateral per unit of commitment. The limit never cuts a branch below the part of the whole pool’s collateral that its own REP brings. An owner with little REP can still use this limit in full when most other owners choose no branch.</p>
 				<p>The limit exists because the protocol cannot tell which branch is true. An owner who chooses a false branch gives up its REP in the true one, and moving collateral worth more than that REP could make the choice profitable. The limit narrows that risk but <a href="#false-choice-pays">does not remove it</a>.</p>
-				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
+				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Everyone pledged the same REP per USDC of commitment. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
 				<p>A child can therefore open with more collateral than commitment. Until redemptions or new commitment close that gap, its owners cannot reduce commitments or withdraw surplus pledged REP, and nobody can buy new complete sets there. After that, these actions must still respect the <a href="./liquidations.html#safety-buffer">safety buffer</a>.</p>
 				<p><strong>Collateral above the limit stays locked in the parent permanently.</strong> Nobody can claim it. Paying it to parent shares would give value to shares that lose in the true branch, and the parent has no answer to tell them apart. If no owner chooses a branch, all collateral backing live questions is locked and each child depends on its auction.</p>
 			</section>
@@ -81,7 +83,7 @@
 						</tbody>
 					</table>
 				</div>
-				<p>The shares are not capped. <strong>A small owner who alone chooses a branch receives all the REP the auction does not sell there.</strong> This is the intended reward for choosing in time. Pledging more REP does not raise a share, because only commitment moves collateral into the branch. Adding commitment before the fork does raise it, even late, because that commitment also backs claims.</p>
+				<p>The shares are not capped. <strong>A small owner who alone chooses a branch receives all the REP the auction does not sell there.</strong> This is the intended reward for choosing in time. Pledging more REP does not raise a share, so REP added just before the fork cannot take leftover REP from the other owners. Adding commitment before the fork does raise it, even late, because that commitment also backs claims.</p>
 				<p>Every share joins its owner’s position when the branch activates. Nobody has to collect it, and it backs the position from then on.</p>
 				<h3 id="auction-schedule">When bidding is open</h3>
 				<p>Choices close at the <a href="../reference/glossary.html#branch-choice-cutoff">branch-choice cutoff</a>, and bidding ends exactly one week later. Bidding opens when someone starts the branch, which anyone can do from the cutoff on. <strong>Nothing extends a late start.</strong> A branch started an hour before the deadline has an hour of bidding, and one started after the deadline has none. Bidders should start the branch themselves as soon as choices close.</p>
@@ -93,7 +95,7 @@
 				<h3 id="thin-winners">Winning lots can stay thinly backed</h3>
 				<p><strong>Competition between bidders can leave winners with little REP behind their commitment.</strong> No rule keeps as much REP behind this commitment as before the fork. The REP that winners do not take goes to the <a href="#leftover-rep">owners who chose the branch</a>. A minimum would make bidders tie at it, so the earliest bid would win and competition could not set the price.</p>
 				<p>Price reports limit this risk only in part. A report can put a thinly backed winner into <a href="./liquidations.html">liquidation</a>, but nobody can take the lots over while the pool as a whole still covers its claims. The thin backing can last until the winner adds REP or <a href="./liquidations.html#rule">gives up the unbacked commitment</a>, the REP price recovers, or the pool falls short and a keeper takes the lots over.</p>
-				<p>If the branch forks again first, the winner has little REP to lose. It can choose a false branch and take collateral with it, as described <a href="#false-choice-pays">below</a>. The table shows what a false choice then gains in USDC over a true one. A bidder won every lot of the <a href="#rep-for-sale">example</a> at 1.11 REP. In the second fork it holds all the shares that win in the false branch, its lots are still as thin, and nobody bids in the true branch. The figures do not deduct the cost of the shares or of causing the second fork.</p>
+				<p>If the branch forks again first, the winner can choose a false branch and take collateral with it, as described <a href="#false-choice-pays">below</a>. The table shows what a false choice then gains in USDC over a true one. A bidder won every lot of the <a href="#rep-for-sale">example</a> at 1.11 REP. In the second fork it holds all the shares that win in the false branch, its lots are still as thin, and nobody bids in the true branch. The figures do not deduct the cost of the shares or of causing the second fork.</p>
 				<div class="table-scroll" role="region" aria-labelledby="thin-winners" tabindex="0">
 					<table>
 						<thead>
@@ -106,23 +108,23 @@
 						<tbody>
 							<tr>
 								<td>None</td>
-								<td>−63</td>
-								<td>−274</td>
+								<td>−165</td>
+								<td>−400</td>
 							</tr>
 							<tr>
 								<td>20%</td>
-								<td>−9</td>
-								<td>−162</td>
+								<td>−112</td>
+								<td>−288</td>
 							</tr>
 							<tr>
 								<td>40%</td>
-								<td>44</td>
-								<td>−49</td>
+								<td>−59</td>
+								<td>−175</td>
 							</tr>
 						</tbody>
 					</table>
 				</div>
-				<p>In this example the false choice pays after a fall of about a quarter if everyone chose a branch, and about a half if owners of 300 USDC chose none, because a true choice then also earns a share of their REP. Holders of the true outcome then receive 595 of their 799 USDC if everyone chose a branch, and 480 USDC if owners of 300 USDC chose none. Bids in the second auction would raise what they receive.</p>
+				<p>The winner moves little collateral because <a href="#carried-collateral">collateral follows pledged REP</a>: 101 USDC for 266 REP if everyone chose a branch. In this example the false choice then pays after a fall of about 62%, the same as for the pool as a whole. If owners of 300 USDC chose none, it pays after about 71%, because a true choice then also earns a share of their REP. Holders of the true outcome receive 698 of their 799 USDC if everyone chose a branch, and 480 USDC if owners of 300 USDC chose none. Bids in the second auction would raise what they receive.</p>
 				<h3 id="deep-fall">After a deep fall of the REP price, nobody repairs the branch</h3>
 				<p>Bidders stay away once the most REP a lot can receive is worth less than the lot costs. The holders of the branch’s winning outcome then bear the whole shortfall. The owners who chose the branch gain, because they share the unsold REP. The table shows the fall at which bidders who want to keep 10% stop bidding. The pool is the one in the example, and owners of 30% of the commitment choose No.</p>
 				<div class="table-scroll" role="region" aria-labelledby="deep-fall" tabindex="0">
@@ -171,6 +173,7 @@
 				<p><strong>Enough competing bids make a false choice pointless.</strong> In the <a href="#rep-for-sale">example</a>, the No owner collects 239.70 USDC in the No branch. If another bidder that wants to keep 10% bids for every lot, the false choice ends at least 365 USDC worse than a true one, or 522 USDC worse if owners of 30% chose no branch. If nobody else bids, it can buy all of that REP back for 239.70 USDC and comes out even. In a model of such pools, a false choice never beat a true one while another bidder that wants to keep 10% bid for the whole shortfall, <a href="#false-choice-after-a-fall">unless REP had fallen deeply</a>. The model covered multipliers from 1.3× to 3× and up to 60% of the commitment choosing no branch.</p>
 				<h3 id="few-bids">When few or no others bid</h3>
 				<p>An owner can use several accounts and choose both branches. If nobody bids in the true branch, it gets back part of the REP it gave up as <a href="#leftover-rep">leftover REP</a> and pays nothing for it. If other owners chose no branch, it can also buy their REP cheaply.</p>
+				<p id="large-owner">An owner with a large part of the Yes commitment can also add REP on No just before the fork. That REP moves collateral to No, and most of it comes back as leftover REP on Yes. In the example pool with everyone choosing a branch, an owner of 70% of the commitment that adds 250 REP gains 10 USDC, and an owner of 90% that adds 2,000 REP gains 189 USDC. The gain starts at about 62% of the commitment. If another bidder that wants to keep 10% bids for every lot, both lose, by 57 and 200 USDC.</p>
 				<p>The table shows what the false choice gains in USDC over a true one when nobody else bids. The owner chooses No with 300 of the 1,000 USDC of commitment in the example pool. The figures do not deduct the cost of the shares or of causing a fork.</p>
 				<div class="table-scroll" role="region" aria-labelledby="few-bids" tabindex="0">
 					<table>

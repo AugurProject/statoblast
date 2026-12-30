@@ -1,3 +1,4 @@
+import { lockedForkCash } from '../../testSupport/lockedForkCash'
 import { leftoverRepOf, sharedLeftoverRep } from '../../testSupport/leftoverRep'
 import { readOwnerCollateral, writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
@@ -52,7 +53,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		if (timestamp > now) await getAnvilWindowEthereum().advanceTime(timestamp - now)
 	}
 	const childId = (outcome: bigint) => owner.readContract({ ...zoltarTarget(), functionName: 'getChildUniverseId', args: [0n, outcome] })
-	const lockedForkCash = () => owner.readContract({ ...forkTarget(), functionName: 'lockedForkCash', args: [0n] })
+	const locked = async () => lockedForkCash(owner, forks, 0n, await Promise.all([1n, 2n].map(childId)))
 	const choose = (client: WriteClient, outcome: bigint) => writeContractAndWait(client, () => writeForkChoice(client, forkTarget().address, 0n, outcome))
 	const start = (outcome: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'startBranch', args: [0n, outcome] }))
 	const finalize = (child: bigint) => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'activateBranch', args: [child] }))
@@ -99,7 +100,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await expect(select(rep + 1n, commitment, forkTime + week)).rejects.toThrow('Fork position changed')
 		await expect(select(rep, commitment - 1n, forkTime + week)).rejects.toThrow('Fork position changed')
 		await select(rep, commitment, forkTime + week)
-		expect((await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })).chosenCommitment).toBe(commitment)
+		expect((await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })).chosenPledgedAttoRep).toBe(rep)
 	})
 
 	test('missing the choice cutoff cannot move the unchosen principal', async () => {
@@ -122,7 +123,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect((await alice.readContract({ ...ledger(capital), functionName: 'ownerAccount', args: [alice.account.address] })).freeAttoRep).toBe(0n)
 	})
 
-	test('branch cash uses cumulative chosen commitment and leaves only floor dust after all owners choose', async () => {
+	test('branch cash uses all REP that chose and leaves only floor dust after all owners choose', async () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 1n, buyer.account.address] }))
 		for (const sameBranch of [false, true]) {
 			for (const order of [
@@ -136,13 +137,11 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 					const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
 					const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })
 					expect(fork.cash).toBe(200n * E - 1n)
-					expect(branch.parentCash).toBe((fork.cash * branch.chosenCommitment) / fork.commitment)
+					expect(branch.parentCash).toBe((fork.cash * branch.chosenPledgedAttoRep) / fork.pledgedAttoRep)
 				}
 				const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
-				expect(fork.chosenCommitment).toBe(fork.commitment)
-				expect(await lockedForkCash()).toBe(0n)
-				const carried = await Promise.all([1n, 2n].map(async outcome => (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })).parentCash))
-				expect(fork.cash - carried.reduce((total, cash) => total + cash, 0n)).toBe(sameBranch ? 0n : 1n)
+				expect(fork.chosenPledgedAttoRep).toBe(fork.pledgedAttoRep)
+				expect(await locked()).toBe(sameBranch ? 0n : 1n)
 				await getAnvilWindowEthereum().anvilRevert(snapshot)
 			}
 		}
@@ -341,33 +340,32 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await choose(alice, 1n)
 		await moveTo(forkTime + 8n * week)
 		// At a 1.05x multiplier the limit is 0.63 of commitment, below Alice's own share of a full pool.
-		expect(await lockedForkCash()).toBe(100n * E)
+		expect(await locked()).toBe(100n * E)
 		await start(1n)
 		await moveTo(forkTime + 9n * week)
 		const child = await childId(1n)
 		await finalize(child)
 		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).parentCash).toBe(100n * E)
-		expect(await lockedForkCash()).toBe(100n * E)
+		expect(await locked()).toBe(100n * E)
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] }))[1]).toBe(100n * E)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 		expect(await collateralBalance(owner, root, forks)).toBe(0n)
 	})
 
-	test('chosen commitment carries unchosen collateral only up to the limit', async () => {
+	test('a branch carries unchosen collateral only up to the limit', async () => {
 		// Just under half the pool is used. Alice alone may carry 100 x 1.05 x 0.6 = 63.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 100n * E + 1n, buyer.account.address] }))
 		await choose(alice, 1n)
 		const branch = async (outcome: bigint) => (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })).parentCash
-		expect([await branch(1n), await lockedForkCash()]).toEqual([63n * E, 37n * E - 1n])
+		expect([await branch(1n), await locked()]).toEqual([63n * E, 37n * E - 1n])
 		// With both owners choosing, each half of the odd cash balance falls below the limit and rounds down.
 		await choose(bob, 2n)
 		const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
-		expect(fork.chosenCommitment).toBe(fork.commitment)
+		expect(fork.chosenPledgedAttoRep).toBe(fork.pledgedAttoRep)
 		const first = await branch(1n)
 		const second = await branch(2n)
 		expect([first, second]).toEqual([fork.cash / 2n, fork.cash / 2n])
-		expect(fork.cash - first - second).toBe(1n)
-		expect(await lockedForkCash()).toBe(0n)
+		expect(await locked()).toBe(1n)
 	})
 
 	test('a fork nobody chooses locks all of its collateral', async () => {
@@ -376,7 +374,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		const child = await childId(1n)
 		await finalize(child)
 		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).parentCash).toBe(0n)
-		expect(await lockedForkCash()).toBe(200n * E)
+		expect(await locked()).toBe(200n * E)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 	})
 })

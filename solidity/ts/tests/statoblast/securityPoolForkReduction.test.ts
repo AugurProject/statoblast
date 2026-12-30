@@ -91,16 +91,18 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await setBaselineSnapshot()
 	})
 
-	test('a small chosen commitment carries only its own share of a highly used pool', async () => {
+	test('a small chosen commitment carries the share of its pledged REP', async () => {
 		await choose(owner, 1n)
 		const child = await childId(1n)
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
 		const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })
-		expect(branch.parentCash).toBe(E)
+		// 10,000 of the 11,105.05 pledged REP chose this branch.
+		const carried = (200n * E * 1_000_000n) / 1_110_505n
+		expect(branch.parentCash).toBe(carried)
 		expect(branch.chosenCommitment).toBe(E)
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(E)
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(carried)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [forks] })).positionId).toBe(0n)
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [child] })
 		// The pool holds none of the unchosen 1,105.05 REP for claims. It belongs to the branch's only owner.
@@ -127,7 +129,9 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		const repBalance = (address: Address) => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [address] })
 		const initialBuyerRep = await repBalance(buyer.account.address)
 		expect(await repBalance(engine)).toBe(0n)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 20n * E, buyer.account.address] }))
+		// 10,105.05 of the 11,105.05 pledged REP chose this branch. Half of its claims are redeemed first.
+		const carried = (200n * E * 1_010_505n) / 1_110_505n
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		await writeContractAndWait(alice, () => alice.writeContract({ ...ledger(childCapital), functionName: 'tryExecuteReduction', args: [first.positionId] }))
 		const firstPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [first.positionId] })
 		const secondPosition = await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [second.positionId] })
@@ -138,8 +142,8 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		expect(firstPosition.rep).toBe(0n)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [alice.account.address] })).freeAttoRep).toBe((105n * E) / 100n + share)
 		expect(secondPosition.commitment).toBe(99n * E)
-		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe((909n * E) / 10n)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 180n * E, buyer.account.address] }))
+		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(carried / 2n)
+		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [child, 1n, 100n * E, buyer.account.address] }))
 		// Claims are paid in collateral only; redemptions never move REP.
 		expect(await repBalance(buyer.account.address)).toBe(initialBuyerRep)
 		expect(await repBalance(engine)).toBe(0n)

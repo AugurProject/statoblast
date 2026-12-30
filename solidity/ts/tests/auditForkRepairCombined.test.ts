@@ -36,7 +36,7 @@ describe('audit: sale limit, commitment shares, automatic backing and separate c
 			return owner.readContract({ abi: indexArtifact.abi, address: await owner.readContract({ ...ledger, functionName: 'commitmentIndex' }), functionName: 'accountOf', args: [positionId] })
 		}
 		const auctionOf = (child: bigint) => owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [child] })
-		/** Collateral that the chosen commitment carried into a branch. */
+		/** Source collateral that a branch carries. */
 		const cashOf = async (child: bigint) => (await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] }))[4]
 		/** The ledger owns every unit of REP it holds except less than one step (two units at 2x) of each sharing so far. */
 		const checkConservation = async (child: bigint, expectedRep: bigint, supply: bigint, cash: bigint) => {
@@ -76,9 +76,10 @@ describe('audit: sale limit, commitment shares, automatic backing and separate c
 		const forSale = await owner.readContract({ ...firstAuction, functionName: 'inventoryAttoRep' })
 		const lot = await owner.readContract({ ...firstAuction, functionName: 'lotRawCollateral' })
 		const shortfall = await owner.readContract({ ...firstAuction, functionName: 'shortfallRawCollateral' })
-		// The tiny false choice leaves about 1.14 of 799 missing. Those who did not choose Yes backed 239.7 of the claims with 663 REP, so 6.3 are for sale.
-		expect(forSale).toBe((2n * 663n * unit * shortfall * 1_000n) / (799n * unit * 300n))
-		expect(forSale / unit).toBe(6n)
+		// The false choice took collateral for only 3 REP, so less than one lot of collateral is missing. Those who did not choose
+		// Yes backed 300 of commitment with 663 REP, so the REP of two lots is for sale.
+		expect(shortfall).toBeLessThan(unit)
+		expect(forSale).toBe((2n * 663n * unit) / 300n)
 		const supply = await e2e.supply(first)
 		await wrapWeth(late, 10n * unit)
 		await approveToken(late, await e2e.collateral(), firstAuction.address)

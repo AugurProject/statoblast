@@ -111,15 +111,15 @@ const suite = (multiplierBps: bigint, cases: readonly Case[]) =>
 	})
 
 suite(20_000n, [
-	{ absent: 0n, fallBps: 0n, net: -62.5, trueChoice: 0, holdersPaid: 595.2 },
-	{ absent: 0n, fallBps: 2_000n, net: -9.3, trueChoice: 0, holdersPaid: 595.2 },
-	{ absent: 0n, fallBps: 4_000n, net: 44, trueChoice: 0, holdersPaid: 595.2 },
-	{ absent: 300n, fallBps: 0n, net: 21.3, trueChoice: 295.3, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 2_000n, net: 74.6, trueChoice: 236.2, holdersPaid: 480 },
-	{ absent: 300n, fallBps: 4_000n, net: 127.8, trueChoice: 177.2, holdersPaid: 480 },
+	{ absent: 0n, fallBps: 0n, net: -165.3, trueChoice: 0, holdersPaid: 697.9 },
+	{ absent: 0n, fallBps: 2_000n, net: -112, trueChoice: 0, holdersPaid: 697.9 },
+	{ absent: 0n, fallBps: 4_000n, net: -58.7, trueChoice: 0, holdersPaid: 697.9 },
+	{ absent: 300n, fallBps: 0n, net: -104.8, trueChoice: 295.3, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 2_000n, net: -51.5, trueChoice: 236.2, holdersPaid: 480 },
+	{ absent: 300n, fallBps: 4_000n, net: 1.8, trueChoice: 177.2, holdersPaid: 480 },
 ])
 suite(13_000n, [
-	{ absent: 300n, fallBps: 0n, net: -62.5, trueChoice: 177, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 2_000n, net: -9.3, trueChoice: 141.6, holdersPaid: 340.1 },
-	{ absent: 300n, fallBps: 4_000n, net: 44, trueChoice: 106.2, holdersPaid: 340.1 },
+	{ absent: 300n, fallBps: 0n, net: -79.4, trueChoice: 177, holdersPaid: 367.7 },
+	{ absent: 300n, fallBps: 2_000n, net: -26.1, trueChoice: 141.6, holdersPaid: 367.7 },
+	{ absent: 300n, fallBps: 4_000n, net: 27.2, trueChoice: 106.2, holdersPaid: 367.7 },
 ])

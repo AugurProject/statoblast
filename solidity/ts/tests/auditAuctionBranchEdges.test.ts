@@ -71,7 +71,7 @@ describe('audit: repair auctions of tiny amounts', () => {
 
 	test.each([
 		{ name: 'one raw unit', pledged: 100n, commitment: 1n, shortfall: 1n, forSale: 100n },
-		{ name: 'a few raw units', pledged: 100n, commitment: 40n, shortfall: 2n, forSale: 100n },
+		{ name: 'a few raw units', pledged: 150n, commitment: 40n, shortfall: 2n, forSale: 150n },
 	])('a shortfall of $name is sold in one lot when less than 100 price steps are for sale', async ({ pledged, commitment, shortfall, forSale }) => {
 		const context = await forkWith([chooser, { pledged, commitment, choice: NO }], 10n * unit, price)
 		await e2e.startBranch(context.genesis, YES)
@@ -133,15 +133,10 @@ describe('audit: REP for sale with uneven and commitment-less pledges', () => {
 		test(name, async () => {
 			const context = await forkWith(providers, minted)
 			const total = (choice: Provider['choice'] | 'any', field: 'pledged' | 'commitment') => providers.filter(provider => choice === 'any' || provider.choice === choice).reduce((sum, provider) => sum + (provider.commitment === 0n ? 0n : provider[field]), 0n)
-			// Collateral that the chosen commitment may carry: its own share, or more up to 60% of the security multiplier.
-			const cap = (commitment: bigint) => (commitment * 12n) / 10n
-			const decided = total(YES, 'commitment') + total(NO, 'commitment')
-			const carried = (commitment: bigint) => {
-				const own = (minted * commitment) / total('any', 'commitment')
-				const shared = minimumOf((minted * commitment) / decided, cap(commitment))
-				return own > shared ? own : shared
-			}
-			const shortfall = minted - carried(total(YES, 'commitment'))
+			// Collateral follows pledged REP. A branch carries its own share, or more up to 60% of the security multiplier.
+			const own = (minted * total(YES, 'pledged')) / total('any', 'pledged')
+			const shared = minimumOf((minted * total(YES, 'pledged')) / (total(YES, 'pledged') + total(NO, 'pledged')), (total(YES, 'commitment') * 12n) / 10n)
+			const shortfall = minted - (own > shared ? own : shared)
 			const unchosen = total('any', 'pledged') - total(YES, 'pledged')
 
 			const before = await context.supply()

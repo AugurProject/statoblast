@@ -132,7 +132,6 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const state = current?.state
 	const savedState = savedFork.value?.backend === backend && savedFork.value.key === presentationKey ? savedFork.value : undefined
 	const restoredState = useMemo(() => (state === undefined && savedState === undefined ? displayCache?.read() : undefined), [displayCache, state, savedState])
-	const lockedFork = state ?? savedState?.state
 	const displayedState = state ?? savedState?.state ?? restoredState?.value
 	const savedBranch = useMemo(() => (state === undefined ? branchCache?.read()?.value : undefined), [branchCache, key, state])
 	const questionKey = `${state?.blockHash}:${universeId}:${questionId}:${retry.value}:${questionRetry.value}`
@@ -246,8 +245,6 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		forkError: current?.error,
 		retryFork: () => retry.value++,
 		savedBranch,
-		lockedCollateral: lockedFork?.fork.frozen ? lockedFork.fork.lockedCash : undefined,
-		lockedCollateralFinal: lockedFork !== undefined && lockedFork.phase !== 'choosing' && lockedFork.phase !== 'inactive',
 		questionError: questionState?.error,
 		retryQuestion: () => questionRetry.value++,
 		outcome: current?.outcome,

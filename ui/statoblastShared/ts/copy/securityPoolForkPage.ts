@@ -27,9 +27,7 @@ export const completedStep = '✓\u00A0Done'
 export const formatMoveCommitment = (rep: string, collateral: string) => `Move ${rep} and ${collateral} to the selected branch. This is irreversible. While the branch holds more collateral than commitment, you can’t withdraw REP or lower your commitment there.`
 export const sharesAndCollateral = 'Shares and collateral'
 export const sharesExplanation =
-	'Shares of unresolved questions pay nothing in this universe. Migrate yours to the child universes from the question page. Collateral follows the branches that position owners choose, up to a limit. The rest stays locked here, and nobody can claim it. If a branch auction can’t raise what is missing, shares in that branch pay less.'
-export const lockedCollateral = 'Locked collateral'
-export const lockedCollateralProjection = 'Based on the choices so far. Final when the choice window closes.'
+	'Shares of unresolved questions pay nothing in this universe. Migrate yours to the child universes from the question page. Collateral follows the REP of position owners to the branches they choose, up to a limit. The rest stays locked here, and nobody can claim it. If a branch auction can’t raise what is missing, shares in that branch pay less.'
 export const prepareQuestionDisclosure = 'Prepare a question in this universe'
 export const prepareQuestionExplanation = 'Needed once, only if shares from an earlier universe must pass through this one. Anyone can send it.'
 export const forkQuestion = 'Question'

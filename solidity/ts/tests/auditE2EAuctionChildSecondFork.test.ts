@@ -2,14 +2,17 @@ import { writeForkChoice, readOwnerCollateral } from '../testSupport/capitalLens
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import {
+	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 } from '../types/contractArtifact'
 import { leftoverRepOf } from '../testSupport/leftoverRep'
+import { lockedForkCash } from '../testSupport/lockedForkCash'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../testSupport/simulator/utils/constants'
+import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { getChildUniverseId } from '../testSupport/simulator/utils/utilities'
 import { BRANCH_GAS, createE2E, NO, OUTCOMES, WEEK, YES } from './auditE2EHarness'
@@ -32,6 +35,9 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		// A second, still trading question keeps live claims through both forks.
 		await fixture.prepare()
 		await fixture.mint(10n * unit, q2)
+		// Both providers end up with 2,000 pledged REP, so each branch receives half of the collateral.
+		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(U0), functionName: 'transfer', args: [trader.account.address, 1_000n * unit] }))
+		await fixture.deposit(1_000n * unit, trader)
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		const owner = context.owner
 		const C = context.child
@@ -48,8 +54,8 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const targetLots = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'targetLots' })
 		const inventory = await owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'inventoryAttoRep' })
 		expect(targetLots).toBe(10n)
-		// The other provider's 1,000 REP chose No, and all of it is for sale here.
-		expect(inventory).toBe(1_000n * unit)
+		// The other provider's 2,000 REP chose No, and all of it is for sale here.
+		expect(inventory).toBe(2_000n * unit)
 		// The fork coordinator keeps the inventory; the auction only records its amount.
 		expect(await e2e.rep(C, context.forks)).toBe(inventory)
 		expect(await e2e.rep(C, context.auction)).toBe(0n)
@@ -222,17 +228,15 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 			q2Cash += got.cash
 			cashTable.push({ branch: name, ...got, settlementRepLeft: await e2e.rep(universe, settlement) })
 		}
-		// The idle winner's lots leave nothing behind: the chosen commitment carries their cash within its limit.
-		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [C] })
-		expect(locked).toBeLessThanOrEqual(1n)
-		expect(g1.parentCash + g2.parentCash + locked).toBeLessThanOrEqual(cash)
-		expect(cash - (g1.parentCash + g2.parentCash + locked)).toBeLessThanOrEqual(2n)
+		// The idle winner's lots leave nothing behind: the chosen REP carries their cash within the limit.
+		const locked = await lockedForkCash(owner, coordinator.address, C, [G1, G2])
+		expect(locked >= 0n && locked <= 1n).toBe(true)
 		expect(await e2e.shareBalance(trader.account.address, G1, YES, q2)).toBe(0n)
 		expect(q2Cash).toBe(g1.parentCash + g2.parentCash)
 
 		// ---- origin: both providers chose, so each child has its half and nothing is locked ----
 		const capital0 = await e2e.capital(U0)
-		expect(await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [U0] })).toBe(0n)
+		expect(await lockedForkCash(owner, coordinator.address, U0, [C, getChildUniverseId(U0, NO)])).toBe(0n)
 		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).parentCash
 		expect(reservedForNo).toBe(10n * unit)
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })

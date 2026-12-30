@@ -7,6 +7,7 @@ import {
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 } from '../types/contractArtifact'
+import { lockedForkCash } from '../testSupport/lockedForkCash'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../testSupport/simulator/utils/constants'
@@ -20,7 +21,7 @@ const LATE_PURCHASE = 300n * unit
 
 // Issue #2066. Two providers back the pool equally and only one chooses a branch. Complete sets used to recover
 // the passive half of the collateral in the parent while the child's repair auction raised the same half again,
-// which paid a late buyer twice. The chosen commitment now carries passive collateral up to 60% of the security
+// which paid a late buyer twice. The branch now carries passive collateral up to 60% of the security
 // multiplier (240 of collateral for 200 of commitment at 2x), and the rest stays locked in the parent.
 describe('complete sets bought just before a fork (#2066)', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -51,7 +52,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		// The owner chooses Yes. The passive provider never chooses.
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		const coordinator = await e2e.coordinator()
-		const locked = await owner.readContract({ ...coordinator, functionName: 'lockedForkCash', args: [source] })
+		const locked = await lockedForkCash(owner, coordinator.address, source, [child])
 		const [, , , , carried, , , auctionAddress] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] })
 		const exposure = () => owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [child] })
 		const preparingExposure = await exposure()

@@ -451,7 +451,7 @@
 							<td>
 								<a href="#i-branch-cash"><code>I-BRANCH-CASH</code></a>
 							</td>
-							<td>Cash follows chosen commitment</td>
+							<td>Cash follows chosen REP</td>
 							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
@@ -1703,9 +1703,9 @@
 				<h2>Fork choices</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-branch-cash">
-						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
+						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen REP</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, a branch with chosen commitment <code>k&gt;0</code> receives <code>max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
+							<div class="invariant-property">At a frozen source with cash <code>C</code>, pledged REP <code>R&gt;0</code>, multiplier <code>M</code> and total REP that chose a branch <code>S</code>, a branch with chosen REP <code>r&gt;0</code> and chosen commitment <code>k</code> receives <code>max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. All branches together never receive more than <code>C</code>. Grouping or reordering owners who make the same choices cannot change that amount.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

@@ -20,7 +20,7 @@ import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 /// @notice One owner choice and one shared migration per actual native fork.
 /// @dev No operation enumerates questions, owners, bidders or previous forks.
 /// Principal outside pledged positions and old vested income remain in the parent.
-/// Collateral above what the chosen commitment may carry stays locked in settlement: the parent cannot
+/// Collateral follows the pledged REP that chose. What no branch may carry stays locked in settlement: the parent cannot
 /// tell which shares are true, so paying it out there would give losing shares value. Each child's
 /// repair auction raises that shortfall for the branch's own claims instead.
 /// REP of owners who did not choose a child is for sale there. What is not sold goes to the owners who
@@ -33,10 +33,10 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	uint256 private constant FORK_CHOICE_TIME = 8 weeks;
 	/// @dev Branches recapitalize for this long after the choice deadline.
 	uint256 private constant FORK_RECAPITALIZATION_TIME = 1 weeks;
-	/// @notice Commitment that chose a branch carries unchosen commitment's collateral only while all the collateral it
-	/// carries stays within this share of the REP the security multiplier requires behind it.
+	/// @notice A branch carries collateral of owners who chose nothing only while all the collateral it carries stays within
+	/// this share of the REP the security multiplier requires behind the commitment that chose it.
 	/// @dev A false choice forfeits that REP to move the collateral. The remaining 40% is not the price fall at which a
-	/// false choice starts to pay: the limit never reduces the commitment's own share of the collateral.
+	/// false choice starts to pay: the limit never reduces the branch's own share of the collateral.
 	uint256 public constant CARRIED_COLLATERAL_LIMIT_BPS = 6_000;
 
 	/// @dev Each coordinator clone binds its security pool, Zoltar and the origin universe as ABI words.
@@ -63,7 +63,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 commitment;
 		uint256 cash;
 		uint256 units;
-		uint256 chosenCommitment;
+		uint256 chosenPledgedAttoRep;
 		bool frozen;
 		bool migrationPrepared;
 	}
@@ -314,34 +314,23 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		Branch storage branch = branchData[child];
 		branch.chosenPledgedAttoRep += rep;
 		branch.chosenCommitment += commitment;
-		forks[source].chosenCommitment += commitment;
+		forks[source].chosenPledgedAttoRep += rep;
 		choices[source][msg.sender] = Choice(outcome, true);
 		securityPool().underwriterLedger(child).importChoice(msg.sender, position, target);
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
 	}
 
-	/// @notice Source collateral no branch may carry. It stays locked in settlement and nobody can withdraw it.
-	/// Rounding can lock up to one more raw unit per chosen branch.
-	/// @dev A projection from the choices so far until the choice window closes, then final.
-	function lockedForkCash(uint256 source) external view returns (uint256) {
-		Fork storage fork = forks[source];
-		return fork.cash - _carriedCash(source, fork.chosenCommitment);
-	}
-
+	/// @dev Source collateral the branch carries, final once the choice window closes. It follows the pledged REP that chose
+	/// the branch, so a thinly backed owner moves little of it. What no branch carries stays locked in settlement. No branch
+	/// carries more than its share among all REP that chose, rounded down, so all branches stay within `fork.cash`.
+	/// No operation enumerates branches.
 	function _parentCash(Branch storage branch) private view returns (uint256) {
-		return _carriedCash(branch.parent, branch.chosenCommitment);
-	}
-
-	/// @dev Source collateral that moves with `commitment`, a part of the commitment that chose a branch. The result is
-	/// final once the choice window closes. Every term is linear in `commitment`, so each branch carries the same
-	/// collateral per unit of commitment and no operation enumerates branches.
-	function _carriedCash(uint256 source, uint256 commitment) private view returns (uint256) {
-		if (commitment == 0) return 0;
-		Fork storage fork = forks[source];
-		uint256 ownShare = Math.mulDiv(fork.cash, commitment, fork.commitment);
-		// The commitment that chose shares the whole collateral. Rounding down here keeps all branches within `fork.cash`.
-		uint256 chosenShare = Math.mulDiv(fork.cash, commitment, fork.chosenCommitment);
-		uint256 limit = Math.mulDiv(commitment, securityPool().underwriterLedger(source).securityMultiplierBps() * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
+		uint256 pledged = branch.chosenPledgedAttoRep;
+		if (pledged == 0) return 0;
+		Fork storage fork = forks[branch.parent];
+		uint256 ownShare = Math.mulDiv(fork.cash, pledged, fork.pledgedAttoRep);
+		uint256 chosenShare = Math.mulDiv(fork.cash, pledged, fork.chosenPledgedAttoRep);
+		uint256 limit = Math.mulDiv(branch.chosenCommitment, securityPool().underwriterLedger(branch.parent).securityMultiplierBps() * CARRIED_COLLATERAL_LIMIT_BPS, SecurityPoolUtils.BPS_DENOMINATOR * SecurityPoolUtils.BPS_DENOMINATOR);
 		return Math.max(ownShare, Math.min(chosenShare, limit));
 	}
 
