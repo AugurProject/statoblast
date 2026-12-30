@@ -66,6 +66,10 @@
 			"bun": "./ts/tests/testUtils/queries.ts",
 			"default": "./js/tests/testUtils/queries.js"
 		},
+		"./tests/testUtils/renderHook.js": {
+			"bun": "./ts/tests/testUtils/renderHook.tsx",
+			"default": "./js/tests/testUtils/renderHook.js"
+		},
 		"./tests/testUtils/renderIntoDocument.js": {
 			"bun": "./ts/tests/testUtils/renderIntoDocument.tsx",
 			"default": "./js/tests/testUtils/renderIntoDocument.js"

@@ -9,7 +9,7 @@ import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction
 import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transactionScope.js'
 import { useSecurityPoolAuction, type SecurityPoolAuctionParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolAuction.js'
 import type { SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capital, owner, token, unit } from './capitalFixture.js'
 import { auctionFixture, auctionAddress } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
@@ -71,7 +71,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	expect(last(state.requests).readReviewRows?.()).toContainEqual({ label: 'Number of lots', value: '0 → 2' })
 	state.values['lotRawCollateral'] = 2n * unit
 	state.values['targetLots'] = 5n
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction funding changed. Refresh and review the new amounts.')
 	expect(state.requests).toHaveLength(1)
 })
 
@@ -242,7 +242,7 @@ test('a direct repeat claim reviews adoption and rejects a change of effect befo
 	})
 	await act(() => state.hook.state().claimBid(firstBid(state, 'first claim')))
 	state.values['bids'] = [owner, false, true, 2n, 60n * unit]
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(firstBid(state, 'isolated win').repeatClaim).toBe('primary'))
 	expect(state.hook.state().claimAllReason).toContain('Claim bid')
@@ -250,7 +250,7 @@ test('a direct repeat claim reviews adoption and rejects a change of effect befo
 	expect(last(state.requests).reviewDescription).toContain('liquidation continues')
 	await last(state.requests).validateBeforeSubmit?.()
 	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], conservativePrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
-	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(firstBid(state, 'merge').repeatClaim).toBe('merge'))
 	await act(() => state.hook.state().claimBid(firstBid(state, 'merge')))
@@ -375,7 +375,7 @@ test('an auction disappearing before approval submission invalidates the request
 	await act(() => state.hook.state().approve(2n * unit))
 	const request = last(state.requests)
 	state.values['repairAuctions'] = zeroAddress
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow()
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 })
 
 test('#1371 excluded limits block collateral approval before a transaction is built', async () => {

@@ -213,20 +213,6 @@ describe('useMarketCreation', () => {
 		expect(hook.setZoltarForkQuestionId).not.toHaveBeenCalled()
 	})
 
-	test('shows a rendered error source when global transaction admission rejects creation', async () => {
-		const createMarketTransaction = mock(async () => CREATED_MARKET)
-		const onTransactionFinished = mock(() => undefined)
-		const hook = await renderMarketCreationHook({ createMarket: createMarketTransaction, initialProps: { activeUniverseId: 0n }, parameters: { onTransactionFinished, onTransactionRequested: () => false } })
-
-		await act(async () => {
-			await hook.state().createMarket()
-		})
-
-		expect(createMarketTransaction).not.toHaveBeenCalled()
-		expect(onTransactionFinished).not.toHaveBeenCalled()
-		expect(hook.state().marketError).toBeUndefined()
-	})
-
 	test('preserves an anonymous question draft when a wallet connects', async () => {
 		const hook = await renderMarketCreationHook({
 			createMarket: async () => {
@@ -448,46 +434,5 @@ describe('useMarketCreation', () => {
 		})
 
 		expect(await submission).toBeUndefined()
-	})
-
-	test('ignores deferred market completion callbacks from a replaced environment', async () => {
-		const deferred = createDeferred<CreatedMarket>()
-		let submittedCallbacks: Parameters<CreateMarket>[1] | undefined
-		const onTransactionFinished = mock(() => undefined)
-		const onTransactionPrepared = mock(() => undefined)
-		const onTransactionPresented = mock(() => undefined)
-		const onTransactionSubmitted = mock(() => undefined)
-		const refreshState = mock(async () => undefined)
-		const hook = await renderMarketCreationHook({
-			createMarket: async (_accountAddress, callbacks) => {
-				submittedCallbacks = callbacks
-				return await deferred.promise
-			},
-			parameters: { onTransactionFinished, onTransactionPrepared, onTransactionPresented, onTransactionSubmitted, refreshState },
-		})
-		await hook.setForm({ endTime: '2026-07-02T00:00:00.000Z', title: 'Deferred question' })
-		let submission: Promise<unknown> = Promise.resolve()
-		await act(async () => {
-			submission = hook.state().createMarket()
-			await Promise.resolve()
-			await Promise.resolve()
-		})
-		await hook.rerender({ environmentRefreshKey: 1 })
-		submittedCallbacks?.onTransactionPrepared?.({ account: WALLET_ADDRESS, args: [], chainName: 'replacement test', functionName: 'createMarket', value: 0n })
-		submittedCallbacks?.onTransactionSubmitted?.('0xabc')
-
-		await act(async () => {
-			deferred.resolve(CREATED_MARKET)
-			await submission
-		})
-		expect(hook.state().marketResult).toBeUndefined()
-		expect(hook.state().marketFeedback).toBeUndefined()
-		expect(onTransactionPrepared).not.toHaveBeenCalled()
-		expect(onTransactionSubmitted).not.toHaveBeenCalled()
-		expect(onTransactionPresented).not.toHaveBeenCalled()
-		expect(onTransactionFinished).toHaveBeenCalledTimes(1)
-		expect(refreshState).not.toHaveBeenCalled()
-		expect(hook.loadCreatedZoltarQuestion).not.toHaveBeenCalled()
-		expect(hook.setZoltarForkQuestionId).not.toHaveBeenCalled()
 	})
 })

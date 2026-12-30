@@ -66,7 +66,7 @@ test(
 					if (childLedger === undefined) throw new Error('Missing migrated child question')
 					const childDetails = await loadTradingDetails(parameters.createReadClient(), childLedger, owner)
 					expect(childDetails.shareBalances?.noAttoShares).toBe(redeemed.shareBalances?.noAttoShares)
-					await expect(migrateSharesFromUniverse(writer, pool.questionLedgerAddress, 'no', [1n])).rejects.toThrow()
+					await expect(migrateSharesFromUniverse(writer, pool.questionLedgerAddress, 'no', [1n])).rejects.toThrow('ShareToken has no new shares to migrate')
 					return true
 				},
 				getDeploymentSteps,

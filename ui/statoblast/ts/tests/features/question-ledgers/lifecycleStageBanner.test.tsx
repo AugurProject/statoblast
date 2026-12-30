@@ -8,23 +8,17 @@ import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/rende
 import { describe, expect, test } from 'bun:test'
 
 describe('LifecycleStageBanner', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('preserves lifecycle tone colors after the shared flat surface rule', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<LifecycleStageBanner flat stage={{ availableActions: [], blockedActions: [], key: 'resolved', label: 'Resolved', tone: 'success' }} />
-				<LifecycleStageBanner flat stage={{ availableActions: [], blockedActions: [], key: 'warning', label: 'Warning', tone: 'warning' }} />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<LifecycleStageBanner flat stage={{ availableActions: [], blockedActions: [], key: 'resolved', label: 'Resolved', tone: 'success' }} />
+					<LifecycleStageBanner flat stage={{ availableActions: [], blockedActions: [], key: 'warning', label: 'Warning', tone: 'warning' }} />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(document.body.querySelector('.lifecycle-stage-banner.flat.success')).not.toBeNull()
 		expect(document.body.querySelector('.warning-surface.lifecycle-stage-banner.flat')).not.toBeNull()
@@ -42,13 +36,14 @@ describe('LifecycleStageBanner', () => {
 	})
 
 	test('renders stage detail as plain text without a loading spinner for standard and warning stages', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<>
-				<LifecycleStageBanner stage={{ availableActions: [], blockedActions: [], detail: 'Loading reporting details…', key: 'reportingOpen', label: 'Reporting open', tone: 'success' }} />
-				<LifecycleStageBanner stage={{ availableActions: [], blockedActions: [], detail: 'Loading warning details.', key: 'warning', label: 'Warning', tone: 'warning' }} />
-			</>,
+		trackRendered(
+			await renderIntoDocument(
+				<>
+					<LifecycleStageBanner stage={{ availableActions: [], blockedActions: [], detail: 'Loading reporting details…', key: 'reportingOpen', label: 'Reporting open', tone: 'success' }} />
+					<LifecycleStageBanner stage={{ availableActions: [], blockedActions: [], detail: 'Loading warning details.', key: 'warning', label: 'Warning', tone: 'warning' }} />
+				</>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Loading reporting details…').classList.contains('detail')).toBe(true)
