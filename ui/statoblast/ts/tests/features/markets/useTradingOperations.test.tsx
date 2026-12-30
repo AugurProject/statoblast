@@ -143,6 +143,7 @@ describe('useTradingOperations', () => {
 			source.setRead('securityPoolOf', securityPool)
 			source.setRead('questionId', zeroHash)
 			source.setRead('purchasePreview', [0n, 0n, true])
+			source.setRead('aggregate3', undefined)
 			source.setRead('refreshSecurityPoolFees', undefined)
 			source.setRead('rawCollateralToAttoShares', 10n ** BigInt(collateralDecimals))
 			source.setRead('availableMintCapacity', 10_000_000n * 10n ** BigInt(collateralDecimals))

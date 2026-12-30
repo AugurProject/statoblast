@@ -142,13 +142,14 @@ contract SecurityPoolCollateralCustody {
 	// Purchase
 
 	/// @notice Collect collateral and the purchase fee before issuing complete sets.
-	/// @dev Checkpoint the old underwriting weights before pricing. Reserve the full
+	/// @dev Checkpoint the old underwriting weights and reserve final claims, which no
+	/// longer count as demand, before pricing. Reserve the full
 	/// purchase against healthy capacity, then reconcile demand to actual collateral state cash.
 	function mintCompleteSets(address trader, IQuestionLedger questionLedger, uint256 cash, address recipient, uint256 minimumShares, uint256 maximumFee) external onlySecurityPool operationLock returns (uint256 minted, uint256 fee) {
 		(QuestionSource memory source, ) = _question(address(questionLedger));
 		uint256 universeId = source.universeId;
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
-		_checkpointCapital(universeId, capital);
+		_checkpointCapital(universeId, capital, MaturedClaims.Reserve);
 		fee = _collectPurchase(trader, universeId, source.questionId, capital, cash, maximumFee);
 		_reserveCapacity(capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
@@ -329,7 +330,7 @@ contract SecurityPoolCollateralCustody {
 		require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		claimLedger.finalizeQuestion(_collateralStateId(universeId), questionId, securityPool().forkController().securityPoolTime(universeId));
-		_checkpointCapital(universeId, capital);
+		_checkpointCapital(universeId, capital, MaturedClaims.KeepPending);
 	}
 
 	/// @dev Owner operations enter through capital. Settlement operations instead
@@ -341,10 +342,10 @@ contract SecurityPoolCollateralCustody {
 		return _checkpointCollateralState(universeId, maturedClaims);
 	}
 
-	function _checkpointCapital(uint256 universeId, SecurityPoolUnderwriterLedger capital) private {
+	function _checkpointCapital(uint256 universeId, SecurityPoolUnderwriterLedger capital, MaturedClaims maturedClaims) private {
 		// An importing child has no live weights or accrual yet.
 		if (capital.importing()) return;
-		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId, MaturedClaims.KeepPending);
+		HoldingFeeCheckpoint memory result = _checkpointCollateralState(universeId, maturedClaims);
 		capital.checkpointFromSettlement(result);
 	}
 

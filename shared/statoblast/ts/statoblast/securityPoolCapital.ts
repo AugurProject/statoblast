@@ -1,5 +1,5 @@
 import { capitalLensReadAbi } from './securityPoolCapitalLensAbi.js'
-import { encodeFunctionData, formatUnits, parseAbi, zeroAddress, type AbiValue, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeFunctionData, formatUnits, parseAbi, zeroAddress, type AbiValue, type Address, type Hex, type PublicClient } from '@zoltar/core-shared/evm/ethereum'
 import type { SecurityPoolEconomicsConfig } from './securityPool.js'
 import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import type { SecurityPoolReporterBudget } from './securityPoolTakeover.js'
@@ -299,8 +299,19 @@ export async function loadSecurityPoolClaimableEarnings(
 	return { feesRawCollateral: account.feesRawCollateral + decodeUint(fees, 'Collateral earnings') }
 }
 
-/** All reads share one block. A position is only read when an owner is supplied. */
-export async function loadSecurityPoolCapitalSnapshot(parameters: { client: SecurityPoolReadClient; securityPool: Address; owner?: Address | undefined; universeId?: bigint; blockNumber?: bigint }): Promise<SecurityPoolCapitalSnapshot> {
+/**
+ * All reads share one block. A position is only read when an owner is supplied.
+ * Stored demand still counts questions that became final since the last checkpoint. With `reserveFinalClaims`, the snapshot
+ * is read after a simulated checkpoint that releases them, as purchases, withdrawals, takeovers and commitment changes do.
+ */
+export async function loadSecurityPoolCapitalSnapshot(parameters: {
+	client: SecurityPoolReadClient
+	reserveFinalClaims?: Pick<PublicClient, 'multicall'> & { multicallAddress: Address }
+	securityPool: Address
+	owner?: Address | undefined
+	universeId?: bigint
+	blockNumber?: bigint
+}): Promise<SecurityPoolCapitalSnapshot> {
 	const { client } = parameters
 	const securityPool = decodeAddress(parameters.securityPool, 'Security pool')
 	const owner = parameters.owner === undefined ? undefined : decodeAddress(parameters.owner, 'Owner')
@@ -308,12 +319,21 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 	if (!Number.isSafeInteger(chainId) || chainId <= 0 || block.number === undefined || block.hash === undefined) throw new Error('A confirmed block is required for capital accounting.')
 	const blockNumber = block.number
 	const read = (target: Address, functionName: string, args: readonly AbiValue[] = []) => client.readContract({ address: target, abi, functionName, args, blockNumber })
+	const readPoolValues = async (ledger: Address, calls: readonly { address: Address; functionName: string; args: readonly AbiValue[] }[]) => {
+		if (parameters.reserveFinalClaims === undefined) return await Promise.all(calls.map(call => read(call.address, call.functionName, call.args)))
+		// Position 0 does not exist, so the reduction attempt only runs the checkpoint. It reverts in an inactive universe, which leaves the stored state.
+		const [, ...results] = await parameters.reserveFinalClaims.multicall({ allowFailure: true, blockNumber, multicallAddress: parameters.reserveFinalClaims.multicallAddress, contracts: [{ address: ledger, functionName: 'tryExecuteReduction', args: [0n] }, ...calls].map(call => ({ ...call, abi })) })
+		return results.map(result => {
+			if (result.status !== 'success') throw result.error
+			return result.result
+		})
+	}
 	const universe = parameters.universeId === undefined ? read(securityPool, 'originUniverseId').then(value => decodeUint(value, 'Universe ID', 256)) : Promise.resolve(decodeUint(parameters.universeId, 'Universe ID', 256))
 	const readStates = async () => {
 		const universeId = await universe
 		const underwriterLedger = decodeAddress(await read(securityPool, 'underwriterLedger', [universeId]), 'Capital contract')
 		const lens = decodeAddress(await read(underwriterLedger, 'lens'), 'Capital lens')
-		const states = await Promise.all([read(lens, 'poolState', [underwriterLedger]), owner === undefined ? undefined : read(lens, 'ownerState', [underwriterLedger, owner])])
+		const states = await readPoolValues(underwriterLedger, [{ address: lens, functionName: 'poolState', args: [underwriterLedger] }, ...(owner === undefined ? [] : [{ address: lens, functionName: 'ownerState', args: [underwriterLedger, owner] }])])
 		return { universeId, underwriterLedger, states }
 	}
 	const readOutcomeRate = async () => {
@@ -400,7 +420,8 @@ export async function loadSecurityPoolCapitalSnapshot(parameters: { client: Secu
 			let liquidationTerms: SecurityPoolCapitalPosition['liquidationTerms']
 			let reporterBudget: SecurityPoolCapitalPosition['reporterBudget']
 			if (liquidationStarted !== 0n) {
-				const [trigger, repair, spare, , , reporter, budget] = decodeFields(await read(commitmentIndex, 'liquidationTerms', [account.positionId]), ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep', 'liquidationEpoch', 'started'], 'Invalid liquidation terms')
+				const [termsValue] = await readPoolValues(underwriterLedger, [{ address: commitmentIndex, functionName: 'liquidationTerms', args: [account.positionId] }])
+				const [trigger, repair, spare, , , reporter, budget] = decodeFields(termsValue, ['liquidation', 'conservative', 'spare', 'elapsed', 'paidAttoRep', 'reporter', 'reporterBudgetAttoRep', 'liquidationEpoch', 'started'], 'Invalid liquidation terms')
 				liquidationTerms = [decodeUint(trigger, 'Liquidation price'), decodeUint(repair, 'Price for required backing'), decodeUint(spare, 'Spare commitment')]
 				reporterBudget = { reporter: decodeAddress(reporter, 'Price reporter', true), attoRep: decodeUint(budget, 'Reporter fee budget', 96) }
 			}
