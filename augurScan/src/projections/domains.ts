@@ -58,7 +58,7 @@ const eventDomains: Readonly<Record<string, EventDomainDefinition>> = {
 	...definitions('risk', 'vault', ['RepairAuctionBidClaimed', 'RepairAuctionBidIsolated'], ['bidder']),
 	...definitions('risk', 'vault', ['ReporterFeePaid'], ['reporter']),
 	...definitions('risk', 'capital-position', ['UnbackedCommitmentRemoved', 'CommitmentTakenOver', 'UnclaimedAuctionPositionInstalled'], ['positionId', 'sourceId']),
-	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned']),
+	...definitions('risk', 'security-pool', ['QuestionRegistered', 'CompleteSetsFunded', 'UniversePrepared', 'ReductionExecuted', 'CapitalPriceAccepted', 'UnassignedFeesBurned', 'LeftoverRepShared']),
 	...definitions('risk', 'security-pool', ['SecurityPoolDeployed'], ['securityPool']),
 	...definitions('oracle', 'price-feed', ['SharedPriceFeedRegistered'], ['priceFeed']),
 	...definitions('fork', 'security-pool-branch', ['ForkFrozen', 'BranchChosen', 'BranchStarted', 'BranchActivated', 'ReporterForkFrozen'], ['universeId']),

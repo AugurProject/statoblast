@@ -235,14 +235,13 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.claimLocal(r2, source, YES, [winner.localIndex], winner.depositor)).toBe(entitlement)
 	})
 
-	test('#1866: burning non-chooser backing at branch start does not cut the inherited winner', async () => {
+	test('#1866: burning the backing of a branch that nobody chose does not cut the inherited winner', async () => {
 		const { base } = fixture
-		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
 		const source = fixture.poolFor(base.questionId).questionLedger
 		const [r2, r3, r4, r5, r6] = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5), e2e.account(6)]
 		await fixture.prepare()
-		// Passive providers pledge a majority of supply with the minimum commitment and never choose a branch.
+		// Providers pledge a majority of supply with the minimum commitment, and none of them ever chooses a branch.
 		for (const [provider, keep] of [
 			[fixture.other(), 0n],
 			[r2, 70n * K],
@@ -260,11 +259,10 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		await e2e.deposit(r4, source, INVALID, 40n * K)
 		const game0 = await e2e.gameOf(source)
 		const balances = await e2e.balances(game0)
-		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('non-chooser backing burn'))
-		await e2e.choose(owner, U0, YES)
+		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('unchosen backing burn'))
 		const A = await e2e.startAndActivateBranch(U0, YES)
 		const child = await e2e.materialize(source, A)
-		// The coordinator burned the non-chooser backing in A through Zoltar.
+		// No owner is left to share the unsold backing in A, so the coordinator burned it through Zoltar.
 		expect(await forkThreshold(A)).toBeLessThan(await nonDecisionOf(child.game))
 		await finalize(child.game, YES)
 
@@ -275,7 +273,7 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		expect(await e2e.claimInherited(r6, child.pool, YES, [winner])).toBe(entitlement)
 	})
 
-	test("#1866: another pool's deferred branch start does not cut a running ordinary game", async () => {
+	test("#1866: another pool's deferred burn of an unchosen branch does not cut a running ordinary game", async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		const U0 = base.genesisUniverse
@@ -309,11 +307,13 @@ describe('escalation game: REP burns never change winning payouts', () => {
 		const nonDecision = await nonDecisionOf(game)
 		expect(await forkThreshold(A)).toBeGreaterThanOrEqual(nonDecision)
 
-		// Anyone starts the second pool's branch into A long after A went live.
+		// Anyone starts and activates the second pool's branch into A long after A went live. Nobody chose it, so its backing is burned.
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: secondPool, functionName: 'forkController' }) }
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'freeze', args: [U0], gas: BRANCH_GAS }))
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [U0, BigInt(YES)], gas: BRANCH_GAS }))
 		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'startBranch', args: [U0, BigInt(YES)], gas: BRANCH_GAS }))
+		expect(await forkThreshold(A)).toBeGreaterThanOrEqual(nonDecision)
+		await writeContractAndWait(r6, () => r6.writeContract({ ...coordinator, functionName: 'activateBranch', args: [A], gas: BRANCH_GAS }))
 		expect(await forkThreshold(A)).toBeLessThan(nonDecision)
 
 		expect(await e2e.deposit(r2, child.pool, YES, 10n * K)).toBe(10n * K)

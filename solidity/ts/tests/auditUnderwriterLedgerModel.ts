@@ -62,7 +62,10 @@ export type ModelPosition = {
 	queued: boolean
 	rep: bigint
 	k: bigint
+	/** Exact health price. */
 	price: bigint
+	/** Price that the tree compares. It is a little below `price` from the sharing of leftover REP until the next change. */
+	key: bigint
 	remaining: bigint
 	order: bigint
 	/** Number of the last report before which nothing counts against this position. */
@@ -124,6 +127,8 @@ export type Model = {
 	auctionPositionFeesPerLot: bigint
 	auctionPositionFeesPerLotRemainder: bigint
 	auctionPositionUnallocatedDust: bigint
+	/** Fork REP that joined the imported positions by commitment. Less than one REP grid step stays unowned in the ledger. */
+	leftover: bigint
 	mintedToLedger: bigint
 	genesisSupply: bigint
 }
@@ -167,6 +172,7 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	auctionPositionFeesPerLot: 0n,
 	auctionPositionFeesPerLotRemainder: 0n,
 	auctionPositionUnallocatedDust: 0n,
+	leftover: 0n,
 	mintedToLedger: 0n,
 	genesisSupply,
 })
@@ -199,7 +205,7 @@ const capacity = (m: Model, members: ModelPosition[], price: bigint) => {
 	let partialCommitment = 0n
 	let count = 0n
 	for (const p of members) {
-		if (p.price >= price) covered += p.k
+		if (p.key >= price) covered += p.k
 		else {
 			partial += units(p)
 			partialCommitment += p.k
@@ -222,7 +228,7 @@ export const targetOf = (owner: ModelOwner) => (owner.target === 0n ? BPS : owne
 /** Whether REP backs less than the commitment at the last recorded report. */
 export const isShort = (m: Model, p: ModelPosition) => inTree(p) && p.price < m.repair
 /** Accepted reports that the index keeps. */
-const PRICE_HISTORY = 32
+export const PRICE_HISTORY = 32
 /** Number of reports that the index no longer keeps. */
 export const droppedReports = (m: Model) => Math.max(0, m.observations.length - PRICE_HISTORY)
 /** The last report since the position's last change that fully backed it, or zero. It ends the liquidation as a change would. */
@@ -283,7 +289,7 @@ const creditEarnings = (m: Model, eth: bigint) => {
 	}
 	requireModel(!m.importing, 'Commitment imports are open')
 	m.creditEvents++
-	const covered = live(m).filter(p => p.price >= m.repair)
+	const covered = live(m).filter(p => p.key >= m.repair)
 	const earning = covered.length === 0 ? live(m) : covered
 	const weight = earning.reduce((sum, p) => sum + p.k, 0n)
 	for (const p of earning) p.feesRawCollateral += (eth * p.k * SCALE) / weight
@@ -295,6 +301,39 @@ export const checkpoint = (m: Model) => {
 		creditEarnings(m, release(m, m.now))
 	}
 }
+/** Smallest REP amount that converts to backing without rounding. */
+export const REP_GRID = 21n
+export const leftoverDust = (m: Model) => m.leftover % REP_GRID
+/**
+ * Adopt the shares that the tree gave each position. They depend on its shape only through rounding, so each may differ from
+ * the exact share by less than one grid step per level. `rise` is the common rise of the tree's keys, which may not overstate any position.
+ */
+export const adoptLeftover = (m: Model, accounts: readonly { rep: bigint; maxHealthyPrice: bigint }[], rise: bigint) => {
+	const issues: string[] = []
+	const shared = m.leftover - leftoverDust(m)
+	const commitment = totalCommitment(m)
+	const levels = 2n * BigInt(m.positions.length.toString(2).length) + 1n
+	let sum = 0n
+	for (const [offset, p] of m.positions.entries()) {
+		const account = accounts[offset]
+		if (account === undefined) throw new Error('Position read missing')
+		const share = account.rep - p.rep
+		sum += share
+		if (share % REP_GRID !== 0n) issues.push(`LEFTOVER.grid[${p.id}]: ${share} is not a whole number of steps`)
+		if (abs(share * commitment - shared * p.k) >= levels * REP_GRID * commitment) issues.push(`LEFTOVER.share[${p.id}]: ${share} of ${shared} for ${p.k} of ${commitment}`)
+		p.rep = account.rep
+		p.price = maxHealthyPrice(p.rep, p.k)
+		p.key += rise
+		if (p.key > p.price || p.price - p.key > (2n * levels * REP_GRID * WAD) / MINC) issues.push(`LEFTOVER.key[${p.id}]: ${p.key} against ${p.price}`)
+	}
+	if (sum !== shared) issues.push(`LEFTOVER.sum: positions received ${sum} of ${shared}`)
+	return issues
+}
+/**
+ * How much a price between a position's key and its exact health price can overstate the pool's backing. The tree then adds all
+ * of the position's REP to the backing of the short ones, which is a little more than its own commitment needs.
+ */
+export const healthySlack = (m: Model, price: bigint) => live(m).reduce((sum, p) => sum + (p.key < price && price <= p.price ? support(m, p, price) - p.k : 0n), 0n)
 const settle = (m: Model, o: number) => {
 	const owner = ownerOf(m, o)
 	if (owner.positionId !== 0n) {
@@ -319,6 +358,7 @@ const applyRecovery = (m: Model, p: ModelPosition) => {
 }
 /** Every change to a live position ends here. `previous` is its health price before the change. */
 const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
+	p.key = p.price
 	if (p.queued && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.queued = false
@@ -326,7 +366,7 @@ const reinsert = (m: Model, p: ModelPosition, previous: bigint) => {
 	if (p.price >= m.repair) resolve(m, p)
 	else {
 		p.changed = m.observations.length
-		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= Math.max(p.resolved, droppedReports(m)) && liq > previous)) p.startThreshold = previous
+		if (p.pinned === 0 && p.startThreshold === 0n && p.price > previous && m.observations.some(({ liq }, index) => index >= Math.max(p.resolved, droppedReports(m)) && liq > previous)) p.startThreshold = previous === 0n ? 1n : previous
 	}
 }
 const indexReplace = (m: Model, id: bigint, rep: bigint, k: bigint, price = maxHealthyPrice(rep, k)) => {
@@ -346,7 +386,7 @@ const nextOrder = (m: Model) => m.positions.reduce((last, p) => max(last, p.orde
 const create = (m: Model, owner: number, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, order?: bigint) => {
 	requireModel(k !== 0n, 'Invalid commitment position')
 	const id = BigInt(m.positions.length + 1)
-	m.positions.push({ id, owner, queued, rep, k, price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, changed: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
+	m.positions.push({ id, owner, queued, rep, k, price, key: price, remaining, order: queued ? (order ?? nextOrder(m)) : 0n, resolved: m.observations.length, pinned: 0, startThreshold: 0n, changed: 0, paid: {}, feesRawCollateral: 0n, dust: 0n })
 	return id
 }
 type Preview = { status: 'NoRequest' | 'DemandExceedsHealthy' | 'EarlierRequests' | 'InsufficientSpare' | 'Ready'; reduction: bigint }
@@ -389,12 +429,11 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 export const allowance = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return 0n
 	const total = totalCommitment(m)
-	const deficit = total - eligible(m, m.cons)
-	if (deficit === 0n) return 0n
-	const available = min(deficit, max(0n, total - m.demand))
+	const healthy = eligible(m, m.cons)
 	const lots = lotsOf(m, p)
 	const perLot = max(0n, p.k - support(m, p)) / lots
-	return lots * ((perLot * available) / deficit)
+	if (healthy >= m.demand) return lots * perLot
+	return lots * ((perLot * max(0n, total - m.demand)) / (total - healthy))
 }
 
 /** The free cut inside a complete takeover. It leaves the source its minimum and may be smaller than one. */
@@ -422,11 +461,14 @@ const observe = (m: Model) => {
 		return
 	}
 	const shortageAt = (price: bigint) => max(0n, m.demand - eligible(m, price))
-	const [current, before, peak] = [m.demand - backed, shortageAt(previous), shortageAt(m.shortagePeak)]
+	const [current, before] = [m.demand - backed, shortageAt(previous)]
+	const peak = max(before, shortageAt(m.shortagePeak))
 	const age = min(m.now - m.shortageSince, 2n * HOUR)
 	// Shortage that a lower price removes keeps its age until a higher price brings it back.
-	if (m.repair > previous) m.shortageSince = m.now - (before * age + (min(current, peak) - before) * m.pausedAge) / current
-	else if (m.repair < previous && peak > current) m.pausedAge = ((before - current) * age + (peak - before) * m.pausedAge) / (peak - current)
+	// Leftover REP orders positions slightly below their exact price, so a higher price can shrink the shortage by dust.
+	const remaining = min(current, before)
+	if (m.repair > previous) m.shortageSince = m.now - (remaining * age + (min(current, peak) - remaining) * m.pausedAge) / current
+	else if (m.repair < previous && peak > remaining) m.pausedAge = ((before - remaining) * age + (peak - before) * m.pausedAge) / (peak - remaining)
 	m.shortagePeak = max(m.shortagePeak, m.repair)
 }
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
@@ -486,6 +528,7 @@ export type Operation =
 	| { c: 'installRepairAuction'; lots: bigint; repPerLot: bigint; commitmentPerLot: bigint }
 	| { c: 'setBid'; bid: bigint; o: number; lots: bigint }
 	| { c: 'importChoice'; o: number; rep: bigint; k: bigint; order: bigint; remaining: bigint; target: bigint }
+	| { c: 'shareLeftover'; amount: bigint }
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
 	| { c: 'export'; o: number }
@@ -578,19 +621,20 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	// The adapter reports no bidder for an unknown bid, including bid zero.
 	if (bid === undefined) return fail('Auction bid missing')
 	const owner = ownerOf(m, bid.owner)
-	// Before a fork, lots wait in their own position while the owner's position is liquidating (#2087).
+	// Lots wait in their own position while the owner's position or the lots are short (#2087). After a fork only the bidder may merge them (#2256).
+	const guarded = m.forkTime === 0n || caller !== bid.owner
 	const shortPosition = (id: bigint) => {
 		const position = findPosition(m, id)
 		return position !== undefined && isShort(m, position)
 	}
-	const ownerLiquidating = () => m.forkTime === 0n && shortPosition(owner.positionId)
+	const ownerLiquidating = () => guarded && shortPosition(owner.positionId)
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
 		if (ownerLiquidating()) return rest.id
 		const existing = findPosition(m, owner.positionId)
-		if (m.forkTime === 0n && isShort(m, rest)) {
+		if (guarded && isShort(m, rest)) {
 			// A repeat claim can use the bidder's existing surplus only with direct consent.
 			if (caller !== bid.owner) return rest.id
 			if (existing !== undefined) {
@@ -612,6 +656,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 			existing.k += rest.k
 			if (existing.queued) existing.remaining += rest.k
 			existing.price = maxHealthyPrice(existing.rep, existing.k)
+			existing.key = existing.price
 			resolve(m, existing)
 			rest.rep = 0n
 			rest.k = 0n
@@ -657,7 +702,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	m.auctionPositionLots -= bid.lots
 	const existing = findPosition(m, owner.positionId)
 	let id: bigint
-	const separate = existing !== undefined && m.forkTime === 0n && (lotsShort || ownerLiquidating())
+	const separate = existing !== undefined && guarded && (lotsShort || ownerLiquidating())
 	if (existing === undefined || separate) {
 		id = create(m, bid.owner, false, principal, k, source.price, 0n)
 		// Short lots keep the liquidation that the unclaimed position is in.
@@ -672,6 +717,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 		existing.rep += principal
 		existing.k += k
 		existing.price = maxHealthyPrice(existing.rep, existing.k)
+		existing.key = existing.price
 		if (existing.queued) existing.remaining += k
 		resolve(m, existing)
 	}
@@ -914,13 +960,15 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			m.mintedToLedger += op.rep
 			return undefined
 		}
+		case 'shareLeftover':
+			if (!m.importing || m.leftover !== 0n || m.auctionPositionId !== 0n || live(m).length === 0) throw new Error('MODEL: leftover REP is shared once, after the choices and before the auction position')
+			m.leftover = op.amount
+			m.mintedToLedger += op.amount
+			return undefined
 		case 'finishImport':
 			requireModel(m.importing, 'Commitment imports are sealed')
 			m.importing = false
 			m.demand = op.demand
-			if (!priceValid(m)) return undefined
-			if (m.forkTime === 0n) checkpoint(m)
-			observe(m)
 			return undefined
 		case 'fork':
 			// The mock sets the native fork time; the ledger freezes in the same or a later transaction.
@@ -948,447 +996,3 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			throw new Error('Unknown operation')
 	}
 }
-
-// Fixed model inputs cover price and queue transitions the random generator rarely combines.
-// Owner 0 is liquidating at 2 WAD, so its three healthy lots stay in a separate position.
-const parkedBid = (until: bigint): Operation[] => [
-	{ c: 'beginImport' },
-	{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, 2n * WAD, BPS), commitmentPerLot: MINC },
-	{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
-	{ c: 'importChoice', o: 0, rep: requiredRep(10n * MINC, WAD, BPS), k: 10n * MINC, order: 0n, remaining: 0n, target: BPS },
-	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, order: 0n, remaining: 0n, target: BPS },
-	{ c: 'finishImport', demand: 10n * MINC },
-	{ c: 'price', price: 2n * WAD, until },
-	{ c: 'materialize', o: 1, bid: 1n },
-]
-
-export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean; trace: (genesis: bigint) => Operation[] }[] = [
-	{
-		name: '#2097 takeover of a claimed bid uses the latest price after partial recovery',
-		requireSuccess: true,
-		trace: genesis => {
-			const until = genesis + DAY
-			return [
-				...parkedBid(until),
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'price', price: (5n * WAD) / 2n, until },
-				{ c: 'takeoverBid', o: 1, bid: 1n, k: 3n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 3n, liquidationEpoch: 2n } },
-			]
-		},
-	},
-	{
-		name: '#2097 a post-fork claim merges healthy parked lots into a liquidating position',
-		requireSuccess: true,
-		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }],
-	},
-	{
-		name: 'a transient adverse report restricts sales and withdrawals until two accepted bucket transitions',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * WAD, WAD, 12_000n) },
-				{ c: 'commit', o: 0, value: 10n * WAD },
-				{ c: 'demand', value: 7n * WAD },
-				{ c: 'price2', first: 3n * WAD, second: WAD, until },
-				// The next report itself advances one second.
-				{ c: 'time', dt: 2n * HOUR - 1n },
-				{ c: 'price', price: WAD, until },
-				{ c: 'time', dt: 2n * HOUR },
-				// Wall time alone cannot release the old peak.
-				{ c: 'demand', value: 7n * WAD + 1n },
-				{ c: 'withdraw', o: 0, to: 0, amount: WAD / 10n },
-				{ c: 'price', price: WAD, until },
-				{ c: 'demand', value: 7n * WAD + 1n },
-				{ c: 'withdraw', o: 0, to: 0, amount: WAD / 10n },
-				{ c: 'commit', o: 0, value: 7n * WAD },
-				{ c: 'syncDemand', value: 7n * WAD },
-				{ c: 'tryExecuteReduction', o: 0, id: 1n },
-			]
-		},
-	},
-	{
-		name: 'a complete repair uses subminimum spare and caps a fully vested reward at twice the remaining shortfall',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			const cap = (945n * MINC) / 1000n
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'seedDemand', value: (19n * MINC) / 2n },
-				{ c: 'price', price: (11n * WAD) / 10n, until },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'creditTimed', amount: WAD },
-				// The 0.0005 cut leaves a 0.0004725 REP shortfall. Probe one unit above the cap, then exactly at it.
-				{ c: 'takeover', o: 1, id: 1n, k: 10n * MINC, minimumTakeoverReward: cap + 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'takeover', o: 1, id: 1n, k: 10n * MINC, minimumTakeoverReward: cap, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'creditTimed', amount: WAD },
-			]
-		},
-	},
-	{
-		name: 'a minimum-sized transfer cannot raise the reward above the repair needed after the raw allowance',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			const commitment = (3n * MINC) / 2n
-			const cap = (21n * MINC) / 100n
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(commitment, WAD, BPS) },
-				{ c: 'commit', o: 0, value: commitment },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'seedDemand', value: (4n * MINC) / 5n },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'time', dt: 2n * HOUR },
-				// The allowance is 0.7 minimums, but only 0.5 can be cut before the transfer.
-				{ c: 'takeover', o: 1, id: 1n, k: commitment, minimumTakeoverReward: cap + 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'takeover', o: 1, id: 1n, k: commitment, minimumTakeoverReward: cap, maxOwn: MAX_UINT, bounds: undefined },
-			]
-		},
-	},
-	{
-		name: 'only the bidder can join a distressed isolated bid at a fresh price and its chosen target',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'beginImport' },
-				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
-				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 3n * WAD, BPS), k: MINC, order: 0n, remaining: 0n, target: 11_000n },
-				{ c: 'finishImport', demand: 0n },
-				{ c: 'price', price: 2n * WAD, until: genesis + 100n },
-				{ c: 'materialize', o: 1, bid: 1n },
-				// The combined pledge exactly covers the floor, but falls short of the chosen buffer.
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'target', o: 0, target: BPS },
-				{ c: 'time', dt: 101n },
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'materialize', o: 1, bid: 1n },
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'creditTimed', amount: WAD },
-			]
-		},
-	},
-	{
-		name: 'an empty account adopts its isolated bid unchanged and keeps previously released REP free',
-		trace: genesis => {
-			return [
-				{ c: 'beginImport' },
-				{ c: 'installRepairAuction', lots: 1n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
-				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'importChoice', o: 0, rep: requiredRep(MINC, 2n * WAD, BPS), k: MINC, order: 0n, remaining: 0n, target: BPS },
-				{ c: 'finishImport', demand: 0n },
-				{ c: 'price', price: 2n * WAD, until: genesis + 30n * DAY },
-				{ c: 'materialize', o: 1, bid: 1n },
-				{ c: 'commit', o: 0, value: 0n },
-				{ c: 'materialize', o: 1, bid: 1n },
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'deposit', o: 0, amount: requiredRep(MINC, WAD, BPS) },
-			]
-		},
-	},
-	{
-		name: 'a new pool shortage restarts vesting without counting the reward paid on the old clock',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'deposit', o: 2, amount: 50n * MINC },
-				{ c: 'seedDemand', value: 10n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'time', dt: HOUR / 2n },
-				{ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'syncDemand', value: 6n * MINC },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'time', dt: HOUR / 4n },
-				{ c: 'takeover', o: 2, id: 1n, k: MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-			]
-		},
-	},
-	{
-		name: 'a covered subminimum position can honor its queued withdrawal without paying a takeover reward',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			const principal = requiredRep(MINC, WAD, BPS)
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: principal },
-				{ c: 'commit', o: 0, value: MINC },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'seedDemand', value: MINC },
-				{ c: 'commit', o: 0, value: 0n },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'syncDemand', value: 0n },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'takeover', o: 1, id: 1n, k: MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'withdraw', o: 0, to: 0, amount: principal },
-			]
-		},
-	},
-	{
-		name: 'an exit requested after recovery ends the pinned clock and payouts of an earlier partial fill',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'seedDemand', value: 10n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'price', price: WAD, until },
-				{ c: 'commit', o: 0, value: 0n },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'creditTimed', amount: WAD },
-			]
-		},
-	},
-	{
-		name: 'a partial transfer keeps the source queued when its share of the cut is less than the queued reduction',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 20n * MINC },
-				{ c: 'deposit', o: 1, amount: 10n * MINC },
-				{ c: 'deposit', o: 2, amount: 50n * MINC },
-				{ c: 'seedDemand', value: 15n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				// A full 5-unit cut would clear the 4-unit request. The partial cut leaves it queued.
-				{ c: 'commit', o: 0, value: 16n * MINC },
-				{ c: 'time', dt: HOUR / 2n },
-				{ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'syncDemand', value: 14n * MINC },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'takeover', o: 2, id: 1n, k: 16n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: undefined },
-			]
-		},
-	},
-	{
-		name: 'a stranger can never cut a position, queued or not, at any price',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 20n * MINC },
-				{ c: 'deposit', o: 1, amount: requiredRep(20n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 1, value: 20n * MINC },
-				{ c: 'seedDemand', value: 38n * MINC },
-				{ c: 'commit', o: 0, value: 5n * MINC },
-				{ c: 'price', price: 2n * WAD, until: genesis + HOUR },
-				{ c: 'syncDemand', value: 10n * MINC },
-				{ c: 'settleFreeCut', o: 2, id: 2n },
-				{ c: 'takeover', o: 2, id: 2n, k: 20n * MINC, minimumTakeoverReward: 0n, maxOwn: MAX_UINT, bounds: undefined },
-				{ c: 'time', dt: 2n * HOUR },
-				{ c: 'settleFreeCut', o: 2, id: 1n },
-				// Purchases still use the last accepted price after it expires.
-				{ c: 'demand', value: 12n * MINC },
-				{ c: 'demand', value: 20n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'settleFreeCut', o: 2, id: 2n },
-				{ c: 'settleFreeCut', o: 2, id: 1n },
-				{ c: 'creditTimed', amount: WAD },
-			]
-		},
-	},
-	{
-		name: 'owner reductions queue without consuming peer allowances during a shortage',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(20n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 20n * MINC },
-				{ c: 'deposit', o: 1, amount: requiredRep(20n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 1, value: 20n * MINC },
-				{ c: 'seedDemand', value: 30n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'commit', o: 0, value: 0n },
-				{ c: 'creditTimed', amount: WAD },
-				{ c: 'commit', o: 0, value: 0n },
-				{ c: 'settleFreeCut', o: 1, id: 2n },
-				{ c: 'syncDemand', value: 19n * MINC },
-				{ c: 'settleFreeCut', o: 1, id: 2n },
-				{ c: 'settleFreeCut', o: 0, id: 1n },
-				{ c: 'creditTimed', amount: WAD },
-				{ c: 'syncDemand', value: 10n * MINC },
-				{ c: 'tryExecuteReduction', o: 0, id: 1n },
-			]
-		},
-	},
-	{
-		name: 'active pledges back new demand at the current conservative price',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: requiredRep(12n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 1, value: 12n * MINC },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'demand', value: 6n * MINC },
-				{ c: 'checkpoint', o: 0 },
-				{ c: 'settleFreeCut', o: 0, id: 2n },
-				{ c: 'settleFreeCut', o: 1, id: 2n },
-				{ c: 'price2', first: 2n * WAD, second: 3n * WAD, until },
-				// An improving report counts more of the remaining commitment without a settlement.
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'settleFreeCut', o: 0, id: 1n },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'settleFreeCut', o: 1, id: 2n },
-			]
-		},
-	},
-	{
-		name: 'auction lots earn on current backing before a claim and after each bidder cuts its own lots',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			return [
-				{ c: 'beginImport' },
-				{ c: 'installRepairAuction', lots: 4n, repPerLot: requiredRep(4n * MINC, WAD, BPS), commitmentPerLot: 4n * MINC },
-				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
-				{ c: 'setBid', bid: 3n, o: 0, lots: 1n },
-				{ c: 'finishImport', demand: 0n },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'creditTimed', amount: WAD },
-				{ c: 'checkpoint', o: 0 },
-				{ c: 'tryExecuteReduction', o: 0, id: 0n },
-				{ c: 'demand', value: 0n },
-				{ c: 'settleFreeCut', o: 0, id: 1n },
-				{ c: 'creditTimed', amount: WAD },
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'materialize', o: 0, bid: 3n },
-				{ c: 'materialize', o: 1, bid: 2n },
-				{ c: 'settleFreeCut', o: 0, id: 2n },
-				{ c: 'settleFreeCut', o: 0, id: 3n },
-				{ c: 'settleFreeCut', o: 0, id: 4n },
-				{ c: 'settleFreeCut', o: 1, id: 4n },
-				{ c: 'creditTimed', amount: WAD },
-			]
-		},
-	},
-	{
-		name: 'a recovery through price alone ends the first start, and no other report may be named',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			const bounds = (liquidationEpoch: bigint) => ({ maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch: 6n, liquidationEpoch })
-			const takeover = (liquidationEpoch: bigint): Operation => ({ c: 'takeover', o: 1, id: 1n, k: 2n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: bounds(liquidationEpoch) })
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, 2n * WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 2, amount: requiredRep(10n * MINC, WAD, BPS) },
-				{ c: 'commit', o: 2, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: 100n * MINC },
-				{ c: 'seedDemand', value: 20n * MINC },
-				// Both owners fall short at report two. Report four restores only owner 0, so the pool stays short.
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'price', price: 2n * WAD, until },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'price', price: 3n * WAD, until },
-				{ c: 'time', dt: HOUR },
-				// Later reports of the same shortage and reports that do not exist are refused.
-				takeover(6n),
-				takeover(3n),
-				takeover(7n),
-				takeover(5n),
-				// The paid fill pinned its start, so a later one may name any report.
-				takeover(1n),
-			]
-		},
-	},
-	{
-		name: 'a start older than every kept report stays open for a first and for a later paid fill',
-		trace: genesis => {
-			const until = genesis + 30n * DAY
-			const takeover = (expectedAcceptedPriceEpoch: bigint, liquidationEpoch: bigint): Operation => ({
-				c: 'takeover',
-				o: 1,
-				id: 1n,
-				k: MINC,
-				minimumTakeoverReward: 0n,
-				maxOwn: MAX_UINT,
-				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: BPS, expectedAcceptedPriceEpoch, liquidationEpoch },
-			})
-			const reports = Array.from({ length: PRICE_HISTORY }, (): Operation[] => [
-				{ c: 'time', dt: 480n },
-				{ c: 'price', price: 3n * WAD, until },
-			]).flat()
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(10n * MINC, 2n * WAD, BPS) },
-				{ c: 'commit', o: 0, value: 10n * MINC },
-				{ c: 'deposit', o: 1, amount: 100n * MINC },
-				{ c: 'seedDemand', value: 10n * MINC },
-				{ c: 'price', price: 3n * WAD, until },
-				...reports,
-				// Report two started the liquidation and has just left the history. Later reports of the shortage are still refused.
-				takeover(BigInt(PRICE_HISTORY) + 2n, 5n),
-				takeover(BigInt(PRICE_HISTORY) + 2n, 2n),
-				...reports,
-				// Every report since the paid fill is kept, so its start still applies.
-				takeover(2n * BigInt(PRICE_HISTORY) + 2n, 2n),
-				// A price recovery ends that start for good, also after its own report is gone.
-				{ c: 'price', price: WAD, until },
-				...reports,
-				{ c: 'price', price: 3n * WAD, until },
-				takeover(3n * BigInt(PRICE_HISTORY) + 4n, 2n),
-			]
-		},
-	},
-	{
-		name: 'a two-lot bid can be cut although a single lot supports less than the minimum',
-		trace: genesis => {
-			return [
-				{ c: 'beginImport' },
-				{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
-				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
-				{ c: 'setBid', bid: 2n, o: 1, lots: 2n },
-				{ c: 'finishImport', demand: 0n },
-				{ c: 'price', price: (3n * WAD) / 2n, until: genesis + 30n * DAY },
-				// Each lot supports less than the minimum. Grouping two lots also recovers one rounding unit.
-				{ c: 'materialize', o: 1, bid: 2n },
-				{ c: 'settleFreeCut', o: 1, id: 2n },
-				{ c: 'creditTimed', amount: WAD },
-				{ c: 'materialize', o: 0, bid: 1n },
-				{ c: 'settleFreeCut', o: 0, id: 3n },
-			]
-		},
-	},
-	{
-		name: '#1463 an owner exit with a sub-minimum deficit keeps its supported commitment and queues it',
-		trace: genesis => {
-			const commitment = 10n * MINC
-			const until = genesis + 30n * DAY
-			// A 5% price rise leaves owner 0 about half the economic minimum short. Demand leaves one minimum of
-			// spare that a cut could use, and keeps the queued exit from executing immediately.
-			return [
-				{ c: 'price', price: WAD, until },
-				{ c: 'deposit', o: 0, amount: requiredRep(commitment, WAD, 10_000n) },
-				{ c: 'commit', o: 0, value: commitment },
-				{ c: 'deposit', o: 1, amount: 2n * requiredRep(100n * MINC, WAD, 10_000n) },
-				{ c: 'commit', o: 1, value: 100n * MINC },
-				{ c: 'seedDemand', value: 109n * MINC },
-				{ c: 'price', price: WAD, until },
-				{ c: 'price', price: (WAD * 105n) / 100n, until },
-				{ c: 'commit', o: 0, value: 0n },
-			]
-		},
-	},
-]

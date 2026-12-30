@@ -118,3 +118,5 @@ export const fullAmount = 'Full takeover'
 export const useSmaller = 'Use smaller amount'
 export const useFull = 'Use full amount'
 export const estimatedReward = 'Estimated reward'
+
+export const timingUnavailable = 'Full reward time is unavailable. Refresh the pool before deciding when to take over.'

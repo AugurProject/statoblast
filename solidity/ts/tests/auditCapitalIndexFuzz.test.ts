@@ -135,7 +135,7 @@ const reinsert = (m: Model, p: Position, previousPrice: bigint) => {
 	if (p.price >= latestPrice(m)) resolve(m, p)
 	else {
 		p.changed = m.history.length
-		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= Math.max(p.boundary, dropped(m)) && report.price > previousPrice)) p.startThreshold = previousPrice
+		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= Math.max(p.boundary, dropped(m)) && report.price > previousPrice)) p.startThreshold = previousPrice === 0n ? 1n : previousPrice
 	}
 }
 const create = (m: Model, queued: boolean, rep: bigint, k: bigint, price: bigint, remaining: bigint, importedOrder = 0n) => {

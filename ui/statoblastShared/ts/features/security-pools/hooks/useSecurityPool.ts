@@ -1,3 +1,4 @@
+import { recordFlowRead } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
 import { statoblastPageCache } from '../../../protocol/statoblastPageCache.js'
 import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { useSignal } from '@preact/signals'
@@ -121,6 +122,7 @@ export function useSecurityPool({
 			}
 			const next = await read()
 			if (!current()) return
+			if (owner !== undefined) recordFlowRead('earnings_preview_degraded', next.claimableEarnings === undefined ? 'unavailable' : 'available')
 			snapshot.value = next
 			presentationSnapshot.value = next
 			displayedAt.value = Date.now()

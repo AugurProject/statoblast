@@ -1,7 +1,7 @@
 import { chmod, link, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { encodeAbiParameters, getAddress, keccak256 } from '@zoltar/bot-shared/ethereum'
 import type { ChaosProtocolIndex } from '../../src/monitoring/protocol-index.ts'
 import { loadDurableState, saveDurableState, type StateFilesystem } from '../../src/state/operator-state.ts'
@@ -164,6 +164,30 @@ function largeProtocolIndex(count: number) {
 }
 
 describe('protocol-index sidecar generations', () => {
+	test('reports cleanup failure without rejecting the committed state', async () => {
+		const path = await statePath()
+		await saveIndex(path)
+		const warning = spyOn(console, 'warn').mockImplementation(() => undefined)
+		try {
+			const filesystem: StateFilesystem = {
+				link,
+				mkdir,
+				open,
+				readFile,
+				readdir,
+				rename,
+				rm: async () => {
+					throw new Error('Cleanup unavailable')
+				},
+			}
+			await saveDurableState(path, initialDurableState(1, true, 'profile:index', address(22)), filesystem)
+			expect((await loadDurableState(path, 1)).protocolIndex).toBeUndefined()
+			expect(warning).toHaveBeenCalledTimes(1)
+		} finally {
+			warning.mockRestore()
+		}
+	})
+
 	test('round-trips more than ten thousand bids, deposits, and migration routes while the main journal stays bounded', async () => {
 		const path = await statePath()
 		const count = 10_257

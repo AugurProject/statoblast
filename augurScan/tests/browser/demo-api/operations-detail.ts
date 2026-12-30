@@ -146,7 +146,6 @@ export const demoOperationsDetail = (env: DemoEnvironment, path: string): unknow
 								// The auction's collateral is 6-decimal USDC, so raw amounts are USDC base units.
 								read_result: {
 									collateral: auctionCollateral,
-									opened: true,
 									finalized: true,
 									lotRawCollateral: (10n ** 6n).toString(),
 									targetLots: '3',

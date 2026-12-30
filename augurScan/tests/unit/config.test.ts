@@ -283,7 +283,7 @@ describe('network configuration', () => {
 		process.env['SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS'] = '0x1000000000000000000000000000000000000004'
 		expect((await loadNetworks())[0]?.contracts).toContainEqual(['0x1000000000000000000000000000000000000004', 'Uniswap V4 PoolManager', 'uniswapV4PoolManager'])
 		process.env['SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS'] = '0x1234'
-		expect(loadNetworks()).rejects.toThrow('SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS must be a complete 20-byte EVM address')
+		await expect(loadNetworks()).rejects.toThrow('SEPOLIA_UNISWAP_V4_POOL_MANAGER_ADDRESS must be a complete 20-byte EVM address')
 	})
 
 	test('selects networks and preserves an exact bigint start block', async () => {
@@ -309,7 +309,7 @@ describe('network configuration', () => {
 	test('rejects a negative history boundary', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_START_BLOCK'] = '-1'
-		expect(loadNetworks()).rejects.toThrow('must not be negative')
+		await expect(loadNetworks()).rejects.toThrow('must not be negative')
 	})
 
 	test('accepts an ordered comma-separated provider pool', async () => {
@@ -342,17 +342,17 @@ describe('network configuration', () => {
 	test('rejects a malformed Augur AMM factory address', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_AMM_FACTORY_ADDRESS'] = '0x1234'
-		expect(loadNetworks()).rejects.toThrow('SEPOLIA_AMM_FACTORY_ADDRESS must be a complete 20-byte EVM address')
+		await expect(loadNetworks()).rejects.toThrow('SEPOLIA_AMM_FACTORY_ADDRESS must be a complete 20-byte EVM address')
 	})
 
 	test('rejects non-HTTP RPC transports', async () => {
 		process.env['NETWORKS'] = 'sepolia'
 		process.env['SEPOLIA_RPC_URL'] = 'wss://provider.example'
-		expect(loadNetworks()).rejects.toThrow('must contain HTTP(S) URLs')
+		await expect(loadNetworks()).rejects.toThrow('must contain HTTP(S) URLs')
 	})
 
 	test('rejects unknown network selections instead of silently ignoring them', async () => {
 		process.env['NETWORKS'] = 'sepolia,sepollia'
-		expect(loadNetworks()).rejects.toThrow('NETWORKS contains unknown network: sepollia')
+		await expect(loadNetworks()).rejects.toThrow('NETWORKS contains unknown network: sepollia')
 	})
 })

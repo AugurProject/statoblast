@@ -1,7 +1,8 @@
+import { withFakeClock } from '../testUtils/fakeClock.js'
 import { expect, spyOn, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import { ProtocolAppFrame } from '../../app/components/ProtocolAppFrame.js'
-import { dismissFlowWarning, emitFlowAlert, showFlowWarning } from '../../lib/flowAlerts.js'
+import { dismissFlowWarning, emitFlowAlert, recordFlowRead, showFlowWarning } from '../../lib/flowAlerts.js'
 import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 
@@ -27,7 +28,7 @@ test('alerts only deliver fixed codes to an explicitly configured same-origin co
 })
 
 test('the shared shell announces each recovery action once and permits dismissal', async () => {
-	const codes = ['transaction_tracking_persistence_failed', 'trade_settings_persistence_mismatch', 'confirmed_report_missing_deposit'] as const
+	const codes = ['transaction_tracking_persistence_failed', 'trade_settings_persistence_mismatch', 'confirmed_report_missing_deposit', 'favorites_unsaved'] as const
 	for (const code of codes) dismissFlowWarning(code)
 	const view = lifecycle.trackRendered(
 		await renderIntoDocument(
@@ -43,7 +44,28 @@ test('the shared shell announces each recovery action once and permits dismissal
 		})
 	}
 	const messages = () => [...view.container.querySelectorAll('[role="alert"]')]
-	expect(messages().map(message => message.textContent)).toEqual([expect.stringContaining('Check your wallet'), expect.stringContaining('slippage and expiry'), expect.stringContaining('Locate deposits')])
+	expect(messages().map(message => message.textContent)).toEqual([expect.stringContaining('Check your wallet'), expect.stringContaining('slippage and expiry'), expect.stringContaining('Locate deposits'), expect.stringContaining('favorites or labels')])
 	for (const message of messages()) await act(() => message.querySelector('button')?.click())
 	expect(messages()).toHaveLength(0)
+})
+
+test('read alerts need five failures above five percent in a rolling ten-minute window', async () => {
+	await withFakeClock(async ({ advance }) => {
+		const alerts: unknown[] = []
+		window.addEventListener('zoltar:flow-alert', event => {
+			if (event instanceof CustomEvent) alerts.push(event.detail)
+		})
+		const code = 'earnings_preview_degraded'
+		for (let i = 0; i < 95; i++) recordFlowRead(code, 'available')
+		for (let i = 0; i < 5; i++) recordFlowRead(code, 'unavailable')
+		expect(alerts).toEqual([])
+		recordFlowRead(code, 'unavailable')
+		recordFlowRead(code, 'unavailable')
+		expect(alerts).toEqual([code])
+		await advance(600000)
+		for (let i = 0; i < 4; i++) recordFlowRead(code, 'unavailable')
+		expect(alerts).toEqual([code])
+		recordFlowRead(code, 'unavailable')
+		expect(alerts).toEqual([code, code])
+	})
 })

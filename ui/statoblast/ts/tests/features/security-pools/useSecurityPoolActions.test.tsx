@@ -1,3 +1,4 @@
+import { deploymentProgressJournal } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/deploymentProgress.js'
 import type { ReadClient, WriteClient } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
 import { formatUnits, getAddress } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
@@ -18,22 +19,11 @@ import { initialDeploymentDraft } from '@zoltar/ui-statoblast-shared/features/se
 import { renderHookWithProps } from '../../support/renderHook.js'
 import { capitalSnapshot, owner, securityPool, token, capital } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
+import { installDeploymentLocks } from './deploymentLocks.js'
 import { getZoltarContractAddresses } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { auctionFixture } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({
-	beforeTest: ({ window }) => {
-		let active: Promise<unknown> = Promise.resolve()
-		Object.defineProperty(window.navigator, 'locks', {
-			configurable: true,
-			value: {
-				request: (_name: string, callback: () => unknown) => {
-					const next = active.then(callback)
-					active = next.catch(() => undefined)
-					return next
-				},
-			},
-		})
-	},
+	beforeTest: installDeploymentLocks,
 	afterTest: resetActiveEnvironmentForTesting,
 })
 const parameters = { accountAddress: owner, onTransactionRequested: () => undefined, onTransactionSubmitted: () => undefined, onTransactionFinished: () => undefined, onTransactionPresented: () => undefined, refreshState: async () => undefined }
@@ -1445,4 +1435,16 @@ test('registration explains the question outcomes and fork threshold before sign
 	})
 	expect(requests).toHaveLength(1)
 	expect(hook.state().error).toContain('Only one-tick Yes and No questions can be registered.')
+})
+
+test('a stale deployment receipt waits for a concurrent replacement claim', async () => {
+	const old = deploymentProgressJournal(MAINNET_NETWORK_PROFILE, owner)
+	const draft = initialDeploymentDraft('0')
+	await old.claim(() => ({ draft, pending: { id: 'old', step: 'rules' } }))
+	const other = deploymentProgressJournal(MAINNET_NETWORK_PROFILE, owner)
+	const replace = other.claim(() => ({ draft, pending: { id: 'new', step: 'rules' } }))
+	await old.write({ draft, rules: token })
+	await replace
+	expect(old.current.value?.pending?.id).toBe('new')
+	expect(old.read()?.pending?.id).toBe('new')
 })

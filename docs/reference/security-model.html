@@ -67,7 +67,7 @@
 						<p>For each external token in the operation, balances change only as specified and transfers deliver exact raw units without invoking external callbacks or recipient hooks. The shared feed excludes hook-invoking collateral from its recovery guarantees. Allowances, transfers to the burn address and native conversion need to work only on paths that use them. Genesis REP additionally needs accurate <a href="./contracts/zoltar.html#read-surface">theoretical supply</a>, 18-decimal units and an inaccessible burn address.</p>
 						<p>Pool creation checks for token code, 6–18 decimals and separation from canonical REP. These checks cannot rule out fees, rebases, pauses, blacklisting or unauthorized minting. A native wrapper must convert one for one when wrapping or unwrapping.</p>
 						<p>For OpenOracle credits created by <code>depositFromPermit2</code>, the external Permit2 contract must enforce the signed witness, nonce and deadline and deliver the exact authorized amount before returning successfully. This condition covers every such credit in a backing claim, whoever initiated the deposit.</p>
-						<p class="assumption-failure"><strong>Without it</strong> — A transfer fee leaves the recipient short. A token that blocks the burn address can prevent auction finalization.</p>
+						<p class="assumption-failure"><strong>Without it</strong> — A transfer fee leaves the recipient short. A token that blocks the burn address leaves an auction’s surplus collateral stuck in the auction.</p>
 						<details>
 							<summary>Asset accounting · Verification · Lean 4</summary>
 							<p><code>def «A-EXACT-TRANSFERS» (stableBalances exactUnits noHooks usesAllowance allowanceWorks burns burnWorks usesGenesis genesisSound converts atParity viaPermit2 witnessValid replayPrevented timely delivered : Prop) : Prop := stableBalances ∧ exactUnits ∧ noHooks ∧ (usesAllowance → allowanceWorks) ∧ (burns → burnWorks) ∧ (usesGenesis → genesisSound) ∧ (converts → atParity) ∧ (viaPermit2 → witnessValid ∧ replayPrevented ∧ timely ∧ delivered)</code></p>
@@ -227,7 +227,7 @@
 
 			<section class="assumption-group" id="scenario-inputs">
 				<h2>Inputs to forecasts and economic bounds</h2>
-				<p class="assumption-group-intro">Each input affects only the named estimate. For example, an auction can finalize with no bids. Forecasting how much it will raise needs a model of bids, while calculating proceeds after closing uses the actual book and eligible quote.</p>
+				<p class="assumption-group-intro">Each input affects only the named estimate. For example, an auction can finalize with no bids. Forecasting how much it will raise needs a model of bids, while calculating proceeds after closing uses only the actual book.</p>
 				<ul class="assumption-grid">
 					<li id="a-rep-liquidity">
 						<h3><span class="assumption-id">A-REP-LIQUIDITY</span> External markets offer executable REP liquidity</h3>
@@ -391,7 +391,7 @@
 					</li>
 					<li id="excluded-guarantee-eg02">
 						<strong>EG02.</strong>
-						A Collateral Repair Auction may raise less than its repair target; the child then activates with migrated collateral plus accepted auction collateral.
+						A Collateral Repair Auction may raise less than its repair target; the child then activates with migrated collateral plus accepted auction collateral. After a <a href="../explanation/collateral-repair-auctions.html#deep-fall">deep fall of the REP price</a> it should be expected to raise nothing.
 					</li>
 					<li id="excluded-guarantee-eg03">
 						<strong>EG03.</strong>
@@ -424,6 +424,10 @@
 					<li id="excluded-guarantee-eg10">
 						<strong>EG10.</strong>
 						A security pool does not prevent a profit from <a href="../explanation/collateral-repair-auctions.html#late-purchases">complete sets bought just before a fork</a>. If owners split across branches, the buyer can be paid in more than one child, and earlier holders of the winning outcome can receive less than they would without the purchase.
+					</li>
+					<li id="excluded-guarantee-eg11">
+						<strong>EG11.</strong>
+						A fork does not guarantee that choosing a false branch loses money. The choice gives up the owner’s pledged REP in the true branch, but it also moves part of the pool’s collateral to the false one, where the owner can collect it with false-outcome shares. It can pay after a deep fall of the REP price, or when few others bid in the true branch’s Collateral Repair Auction. Holders of true-outcome shares then bear any shortfall that bids do not cover. See <a href="../explanation/collateral-repair-auctions.html#false-choice-pays">when choosing a false branch can pay</a>.
 					</li>
 				</ul>
 			</section>

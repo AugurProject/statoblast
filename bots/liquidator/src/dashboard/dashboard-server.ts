@@ -224,6 +224,7 @@ function publicOperatorSnapshot(value: unknown) {
 
 export function startDashboardServer(port: number, controller: DashboardController) {
 	return startBotDashboardServer({
+		guardMutations: true,
 		directory: import.meta.dir,
 		exposure: { password: controller.password, publicAuthority: controller.publicAuthority },
 		hostname: controller.hostname,
@@ -236,7 +237,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 			['<!-- operator-header -->', operatorHeader],
 		],
 		port,
-		route: async (request, { url }) => {
+		route: async (request, { url, mutationIsCurrent }) => {
 			if (request.method === 'GET' && url.pathname === '/api/state') {
 				try {
 					return json(publicOperatorSnapshot(await controller.getState()))
@@ -304,6 +305,7 @@ export function startDashboardServer(port: number, controller: DashboardControll
 					const value = await boundedDashboardJson(request)
 					const emergencyPause = url.pathname === '/api/paused' && typeof value === 'object' && value !== null && !Array.isArray(value) && Reflect.get(value, 'paused') === true
 					if (url.pathname !== '/api/network-connectivity' && url.pathname !== '/api/network-profile' && !emergencyPause && !(await controller.isNetworkConfigured())) throw new Error(CHAIN_CONFIGURATION_REQUIRED)
+					if (url.pathname === '/api/paused' && !emergencyPause && !mutationIsCurrent()) return json({ error: 'A newer pause superseded this request.' }, 409)
 					const result = await handler(value)
 					return url.pathname === '/api/network-profile' ? closingJson(result) : json(result)
 				} catch (error) {

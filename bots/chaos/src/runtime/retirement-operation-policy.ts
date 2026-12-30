@@ -18,7 +18,6 @@ const RECOVERY_OPERATIONS = [
 	'statoblast.auction.finalize-route',
 	'statoblast.auction.refund',
 	'statoblast.auction.settle-bids',
-	'statoblast.auction.start',
 	'statoblast.complete-set.redeem',
 	'statoblast.escalation.sweep-residual',
 	'statoblast.escalation.withdraw',
@@ -133,7 +132,6 @@ const RETIREMENT_OPERATION_ORDER = [
 	'trading.liquidity.remove',
 	'trading.complete-set.redeem',
 	'trading.position.exit',
-	'statoblast.auction.start',
 	'statoblast.auction.finalize-route',
 	'statoblast.escalation.sweep-residual',
 ] as const

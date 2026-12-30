@@ -94,6 +94,7 @@ function createOperations(universe: ZoltarUniverseSummary | undefined, universeE
 		zoltarQuestionLookupError: undefined,
 		zoltarQuestionLookupId: undefined,
 		zoltarQuestionPage: { pageIndex: 0, pageSize: 10, questionCount: 0n, questions: [] },
+		zoltarQuestionPageFailure: undefined,
 		zoltarQuestions: [],
 		zoltarQuestionsError: undefined,
 		zoltarUniverse: universe,

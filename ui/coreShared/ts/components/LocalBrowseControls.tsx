@@ -28,6 +28,7 @@ function LocalCollectionSwitcher({ collection, downloadedCount, favoritesCount, 
 
 type DiscoveryState = {
 	discoverNext: () => void
+	failedPageIndexes: readonly number[]
 	hasMore: boolean
 	hasScanned: boolean
 	loading: boolean
@@ -45,16 +46,18 @@ function DiscoverMoreButton({ disabled, emphasize, loading, onClick }: { disable
 	)
 }
 
-/** The first page loads automatically; users request only additional bounded pages. */
+/** The first page loads automatically; users request only additional bounded pages. A first page that failed does not hide the rest. */
 function DiscoveryControl({ discovery, disabled = false, emphasize = false, nounPlural }: { disabled?: boolean; discovery: DiscoveryState; emphasize?: boolean; nounPlural: string }) {
-	if (!discovery.hasScanned) return discovery.loading ? <LoadingText>{favoritesCopy.discovering}</LoadingText> : undefined
+	if (!discovery.hasScanned && discovery.failedPageIndexes.length === 0) return discovery.loading ? <LoadingText>{favoritesCopy.discovering}</LoadingText> : undefined
 	if (!discovery.hasMore) return undefined
 	return (
 		<div className='discovery-control'>
-			<p className='detail' role='status'>
-				{favoritesCopy.formatDiscoveredProgress(discovery.scannedItemCount.toString(), discovery.totalCount?.toString() ?? '', nounPlural)}
-			</p>
-			<DiscoverMoreButton disabled={disabled} emphasize={emphasize} loading={discovery.loading} onClick={discovery.discoverNext} />
+			{discovery.totalCount === undefined ? undefined : (
+				<p className='detail' role='status'>
+					{favoritesCopy.formatDiscoveredProgress(discovery.scannedItemCount.toString(), discovery.totalCount.toString(), nounPlural)}
+				</p>
+			)}
+			<DiscoverMoreButton disabled={disabled} emphasize={emphasize && discovery.hasScanned} loading={discovery.loading} onClick={discovery.discoverNext} />
 		</div>
 	)
 }

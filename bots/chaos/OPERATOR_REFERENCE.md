@@ -162,7 +162,7 @@ Every canonical mutating or special entry is classified as selectable random wor
 | Ecosystem | Supported permissionless families |
 | --- | --- |
 | Zoltar | Create binary, categorical, and scalar questions; approve REP; deploy child universes; fork universes; prepare, split, and continue REP migration; optional direct REP burn |
-| Statoblast | Deploy pools; deposit, withdraw, and redeem vault REP; update or redeem fees; create and redeem complete sets; redeem winning shares; wallet-funded escalation deposits and withdrawals; pool forks and vault migrations; collateral-repair-auction bid, refund, finalize, and settle; permissionless lifecycle maintenance |
+| Statoblast | Deploy pools; deposit, withdraw, and redeem vault REP; update or redeem fees; create and redeem complete sets; redeem winning shares; wallet-funded escalation deposits and withdrawals; pool forks and vault migrations; collateral-repair-auction bid, refund, finalize, and settle; collect the wallet's share of a fork branch's unsold REP; permissionless lifecycle maintenance |
 | OpenOracle | Wrap and unwrap WETH; report, randomly selected dispute, and lifecycle settlement; canonical WETH/REP ERC-20 deposit; WETH/REP withdrawal, self-recipient `withdrawTo`, both push-or-credit overloads, wallet-to-self internal allowance management, and dust initialization |
 | Trading | Create and initialize pairs; create, initialize, and seed canonical child-universe REP/WETH Uniswap V3 pools; enter and exit YES or NO; add and remove liquidity; exact-input and exact-output swaps with 1% quote protection; approvals; synchronization; complete-set redemption; fork share migration |
 

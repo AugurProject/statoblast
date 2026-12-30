@@ -2,6 +2,9 @@
 pragma solidity 0.8.39;
 
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
+import { CheckedCast } from '../../../CheckedCast.sol';
+import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolCapitalMath.sol';
 
 /// @dev Leaf-oriented AVL tree. Unique uint96 position IDs bound the number of
 /// live leaves below 2^96; AVL height is below 192 even at that numeric limit.
@@ -13,9 +16,12 @@ abstract contract SecurityPoolCommitmentTree {
 	uint256 internal backingMultiplierBps;
 	uint256 internal minimumPosition;
 	uint96 internal auctionId;
+	bool internal leftoverShared;
 	uint256 internal lotSize;
+	/// @dev How much the leftover REP of the fork raises the price key of every position that shares it.
+	uint256 internal leftoverPriceRise;
 
-	/// Leaves hold one position. An internal node defers fees owed to its whole
+	/// Leaves hold one position. An internal node defers fees and leftover REP owed to its whole
 	/// subtree and splits them by commitment when the tree below it changes.
 	struct Node {
 		uint256 backingUnits;
@@ -29,6 +35,8 @@ abstract contract SecurityPoolCommitmentTree {
 		uint96 positionId;
 		uint16 height;
 		uint96 members;
+		/// @dev Leftover REP of the fork, in REP grid steps, that this node's own amounts include and its children's do not yet.
+		uint128 leftoverSteps;
 		/// @dev Set only on a queued position's leaf.
 		uint256 targetCommitment;
 	}
@@ -208,26 +216,32 @@ abstract contract SecurityPoolCommitmentTree {
 			// for rounding the second conversion separately on every claim.
 			if (auction.commitment != 0 && auction.lowestMaxHealthyPrice < price) result.members += auction.commitment / lotSize - 1;
 		}
+		// Leftover steps that the ancestors owe to the subtree at the cursor.
+		uint256 steps;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (node.lowestMaxHealthyPrice >= price) {
+			if (_priceWith(node, steps) >= price) {
 				result.fullBacking += node.commitment;
 				break;
 			}
 			if (node.left == 0) {
-				result.units += node.backingUnits;
+				result.units += node.backingUnits + _unitsOf(steps);
 				result.members += node.members;
 				break;
 			}
+			steps += node.leftoverSteps;
+			uint256 leftSteps = _leftShare(node, steps);
 			Node storage right = nodes[node.right];
-			if (right.lowestMaxHealthyPrice < price) {
+			if (_priceWith(right, steps - leftSteps) < price) {
 				Node storage left = nodes[node.left];
-				result.units += left.backingUnits;
+				result.units += left.backingUnits + _unitsOf(leftSteps);
 				result.members += left.members;
 				cursor = node.right;
+				steps -= leftSteps;
 			} else {
 				result.fullBacking += right.commitment;
 				cursor = node.left;
+				steps = leftSteps;
 			}
 		}
 	}
@@ -240,19 +254,78 @@ abstract contract SecurityPoolCommitmentTree {
 		return group.fullBacking + Math.min(group.total - group.fullBacking, support);
 	}
 
-	/// @dev Move deferred fees before changing membership or commitments.
+	/// @dev Move deferred fees and leftover REP before changing membership or commitments.
 	function _push(uint256 id) private {
 		Node storage node = nodes[id];
+		if (node.left == 0) return;
 		uint256 fees = node.collateralFees;
-		if (node.left == 0 || fees == 0) return;
-		uint256 leftFees = _leftFees(node, fees);
-		_addFees(nodes[node.left], leftFees);
-		_addFees(nodes[node.right], fees - leftFees);
-		node.collateralFees = 0;
+		if (fees != 0) {
+			uint256 leftFees = _leftShare(node, fees);
+			_addFees(nodes[node.left], leftFees);
+			_addFees(nodes[node.right], fees - leftFees);
+			node.collateralFees = 0;
+		}
+		uint256 steps = node.leftoverSteps;
+		if (steps != 0) {
+			uint256 leftSteps = _leftShare(node, steps);
+			_addLeftover(nodes[node.left], leftSteps);
+			_addLeftover(nodes[node.right], steps - leftSteps);
+			node.leftoverSteps = 0;
+		}
 	}
 
-	function _leftFees(Node storage node, uint256 fees) private view returns (uint256) {
-		return fees == 0 ? 0 : Math.mulDiv(fees, nodes[node.left].commitment, node.commitment);
+	/// @dev The left child's part by commitment, rounded down. The right child takes the rest, so nothing is lost.
+	function _leftShare(Node storage node, uint256 amount) private view returns (uint256) {
+		return amount == 0 ? 0 : Math.mulDiv(amount, nodes[node.left].commitment, node.commitment);
+	}
+
+	// Leftover REP of a fork
+
+	/// @dev Share REP among all current positions by commitment, without visiting them. Every position gets the same REP
+	/// per unit of commitment, so every price key rises equally and the order of the tree does not change.
+	/// Whole REP grid steps convert to backing exactly. Less than one step stays unshared. Each level of the tree can round
+	/// a position down by less than one step, so the common rise allows for that and never overstates a position's backing.
+	/// Until a position next changes, its key can stay below its exact health price by about twice that allowance.
+	function _shareLeftover(uint256 amountAttoRep) internal {
+		Node storage pool = nodes[root];
+		uint256 steps = amountAttoRep / _repOf(1);
+		leftoverShared = true;
+		leftoverPriceRise = Math.saturatingSub(Math.mulDiv(_unitsOf(steps), 1e18, pool.commitment), Math.ceilDiv(_unitsOf(pool.height) * 1e18, minimumPosition));
+		_addLeftover(pool, steps);
+	}
+
+	function _repOf(uint256 steps) private view returns (uint256) {
+		return steps == 0 ? 0 : steps * SecurityPoolUtils.repairRepGrid(backingMultiplierBps);
+	}
+
+	/// @dev Exact, because the REP of a whole grid step converts without rounding.
+	function _unitsOf(uint256 steps) private view returns (uint256) {
+		return steps == 0 ? 0 : (_repOf(steps) * 10_000) / backingMultiplierBps;
+	}
+
+	/// @dev A subtree without steps has no price rise either, because the rise allows for every rounding.
+	function _addLeftover(Node storage node, uint256 steps) private {
+		if (steps == 0) return;
+		node.rep += _repOf(steps);
+		node.backingUnits += _unitsOf(steps);
+		node.lowestMaxHealthyPrice += leftoverPriceRise;
+		if (node.left != 0) node.leftoverSteps += CheckedCast.toUint128(steps);
+	}
+
+	function _priceWith(Node storage node, uint256 owedSteps) private view returns (uint256) {
+		return owedSteps == 0 ? node.lowestMaxHealthyPrice : node.lowestMaxHealthyPrice + leftoverPriceRise;
+	}
+
+	/// @dev A position's exact maximum healthy price, including leftover REP that its ancestors still hold.
+	function _healthPrice(uint256 leafId) internal view returns (uint256) {
+		if (!leftoverShared) return nodes[leafId].lowestMaxHealthyPrice;
+		(, uint256 steps) = _preview(leafId);
+		return _exactPrice(nodes[leafId], steps);
+	}
+
+	/// @dev The key is already exact in a pool that never shared leftover REP.
+	function _exactPrice(Node storage leaf, uint256 owedSteps) private view returns (uint256) {
+		return leftoverShared ? CapitalMath.maximumHealthyPriceOf(leaf.rep + _repOf(owedSteps), leaf.commitment, backingMultiplierBps) : leaf.lowestMaxHealthyPrice;
 	}
 
 	/// @dev Fees and commitment not yet credited. Each subtree takes its share of what is left, so the
@@ -276,15 +349,18 @@ abstract contract SecurityPoolCommitmentTree {
 	/// @dev Follow the health boundary down and credit every fully backed subtree beside it.
 	function _creditFullyBacked(uint256 price, FeeShare memory remaining) private {
 		uint256 cursor = root;
+		// Nonzero below any node that still holds leftover REP for its subtree.
+		uint256 steps;
 		while (cursor != 0) {
 			Node storage node = nodes[cursor];
-			if (node.lowestMaxHealthyPrice >= price) {
+			if (_priceWith(node, steps) >= price) {
 				_creditSubtree(node, remaining);
 				break;
 			}
 			if (node.left == 0) break;
+			steps += node.leftoverSteps;
 			Node storage right = nodes[node.right];
-			if (right.lowestMaxHealthyPrice < price) {
+			if (_priceWith(right, steps) < price) {
 				cursor = node.right;
 			} else {
 				_creditSubtree(right, remaining);
@@ -319,7 +395,8 @@ abstract contract SecurityPoolCommitmentTree {
 		while (depth != 0) _push(path[--depth]);
 	}
 
-	function _preview(uint256 leafId) private view returns (uint256 collateralFees) {
+	/// @dev Fees and leftover steps a leaf holds or is still owed by its ancestors.
+	function _preview(uint256 leafId) private view returns (uint256 collateralFees, uint256 steps) {
 		uint256[MAX_DEPTH] memory path;
 		uint256 depth;
 		uint256 cursor = leafId;
@@ -330,10 +407,12 @@ abstract contract SecurityPoolCommitmentTree {
 		while (true) {
 			Node storage node = nodes[cursor];
 			collateralFees += node.collateralFees;
+			steps += node.leftoverSteps;
 			if (depth == 0) break;
 			uint256 child = path[--depth];
-			uint256 leftFees = _leftFees(node, collateralFees);
-			collateralFees = child == node.left ? leftFees : collateralFees - leftFees;
+			uint256 leftFees = _leftShare(node, collateralFees);
+			uint256 leftSteps = _leftShare(node, steps);
+			(collateralFees, steps) = child == node.left ? (leftFees, leftSteps) : (collateralFees - leftFees, steps - leftSteps);
 			cursor = child;
 		}
 	}
@@ -357,10 +436,11 @@ abstract contract SecurityPoolCommitmentTree {
 		Node storage leaf = nodes[position.node];
 		account.owner = position.owner;
 		account.queued = position.queued;
-		account.maxHealthyPrice = leaf.lowestMaxHealthyPrice;
 		account.targetCommitment = leaf.targetCommitment;
-		account.feesRawCollateral = _preview(position.node);
-		account.rep = leaf.rep;
+		uint256 steps;
+		(account.feesRawCollateral, steps) = _preview(position.node);
+		account.rep = leaf.rep + _repOf(steps);
+		account.maxHealthyPrice = _exactPrice(leaf, steps);
 		account.commitment = leaf.commitment;
 	}
 

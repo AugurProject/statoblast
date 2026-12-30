@@ -30,6 +30,7 @@ test('deselected scopes remain in exposure accounting and persisted cursors surv
 })
 
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
+import { capitalOwnerStateFixture } from '../../../../tooling/testing/capitalLensFixture.ts'
 import { securityPoolClient } from '../support/security-pool-client.ts'
 
 test('authenticates factory, ledger, index and REP identity and pins every read including wallet funding', async () => {
@@ -195,6 +196,21 @@ test('targets a winning bid as its bidder position after the simulated claim of 
 	fixture.values['repairAuctionPositions'] = [{ bidder: fixture.bidder, positionId: 0n, claimed: true, principal: 18n, commitment: 20n, liquidationStarted: 100n, earnedRawCollateral: 0n }]
 	const claimed = await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)
 	expect(claimed.positions).toHaveLength(0)
+})
+
+test.each([0n, 100n])('skips a healthy win that a claim would leave beside a liquidating bidder position with fork time %p', async forkTime => {
+	const fixture = auctionFixture()
+	Object.assign(fixture.values, {
+		getForkTime: forkTime,
+		// The lens reads the wallet, so this ledger read answers only for the bidder.
+		ownerState: capitalOwnerStateFixture(fixture.values),
+		ownerAccount: { ...fixture.observation.snapshot.ownerAccount, positionId: 5n },
+		repairAuctionPositions: [{ bidder: fixture.bidder, positionId: 0n, claimed: false, principal: 18n, commitment: 20n, liquidationStarted: 0n, earnedRawCollateral: 0n }],
+	})
+	const load = async () => (await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).positions
+	expect(await load()).toHaveLength(0)
+	fixture.values['liquidationStarted'] = 0n
+	expect(await load()).toHaveLength(1)
 })
 
 test('rejects counterfeit auction links, runtime and bidder identity before exposing a target', async () => {

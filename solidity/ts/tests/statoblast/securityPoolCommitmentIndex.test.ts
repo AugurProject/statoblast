@@ -672,7 +672,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 				await replace(entry.id, rep, commitment, price)
 				applyRecovery(entry)
 				if (price >= latestPrice()) Object.assign(entry, { resolvedAfter: observations.length, startThreshold: 0n })
-				else if (entry.startThreshold === 0n && price > entry.price && latestPrice() > entry.price) entry.startThreshold = entry.price
+				else if (entry.startThreshold === 0n && price > entry.price && latestPrice() > entry.price) entry.startThreshold = entry.price === 0n ? 1n : entry.price
 				Object.assign(entry, { rep, commitment, price, changedAfter: observations.length })
 			}
 			const cutoff = step % 2 === 0 ? price : 0n
@@ -1092,6 +1092,23 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await account(2n)).toMatchObject({ commitment: 0n, rep: 0n })
 		expect(await account(3n)).toMatchObject({ commitment: 10n })
 		await validate()
+	})
+
+	test('fees reach every position that shared leftover REP backs, before anyone touches the tree', async () => {
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'beginImports' }))
+		// Eight positions of 1,000 with healthy prices from 100,000 to 170,000. Leftover REP then adds 100,000 to each.
+		const rep = (price: bigint) => (price * 1_000n * 10_500n) / 10_000n
+		for (let id = 1n; id <= 8n; id++) await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importPosition', args: [owner(Number(id)), rep(90_000n + id * 10_000n), 1_000n, (90_000n + id * 10_000n) * 10n ** 18n, 0n] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'shareLeftoverRep', args: [8n * rep(100_000n)] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'sealImports' }))
+		const expected = Array.from({ length: 8 }, () => 0n)
+		for (let short = 1; short <= 7; short++) {
+			await observe((195_000n + BigInt(short) * 10_000n) * 10n ** 18n)
+			await credit(BigInt(8 - short) * 10n)
+			for (let index = short; index < 8; index++) expected[index] = (expected[index] ?? 0n) + 10n
+			expect(await Promise.all(expected.map(async (_, index) => (await account(BigInt(index + 1))).feesRawCollateral))).toEqual(expected)
+		}
+		expect((await account(1n)).rep).toBe(rep(200_000n))
 	})
 
 	test('fork imports retain partial residual goals and their order without accepting active reduction intent', async () => {

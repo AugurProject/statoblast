@@ -273,6 +273,14 @@
 						</tr>
 						<tr>
 							<td>
+								<a href="#i-leftover-rep"><code>I-LEFTOVER-REP</code></a>
+							</td>
+							<td>Leftover REP shares</td>
+							<td>Conservation</td>
+							<td>Tested property</td>
+						</tr>
+						<tr>
+							<td>
 								<a href="#i-bid-refunds"><code>I-BID-REFUNDS</code></a>
 							</td>
 							<td>Bid and refund ownership</td>
@@ -443,7 +451,7 @@
 							<td>
 								<a href="#i-branch-cash"><code>I-BRANCH-CASH</code></a>
 							</td>
-							<td>Cash follows chosen commitment</td>
+							<td>Cash follows chosen REP</td>
 							<td>Conservation</td>
 							<td>Tested property</td>
 						</tr>
@@ -505,9 +513,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-funded-prefix"><code>I-FUNDED-PREFIX</code></a>
+								<a href="#i-winning-lots"><code>I-WINNING-LOTS</code></a>
 							</td>
-							<td>Longest fundable prefix</td>
+							<td>Winning lots</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -521,9 +529,9 @@
 						</tr>
 						<tr>
 							<td>
-								<a href="#i-closing-quote"><code>I-CLOSING-QUOTE</code></a>
+								<a href="#i-auction-price-independence"><code>I-AUCTION-PRICE-INDEPENDENCE</code></a>
 							</td>
-							<td>Closing observation</td>
+							<td>Auction price independence</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1146,7 +1154,7 @@
 					<details class="invariant-entry" id="i-branch-auction">
 						<summary><code>I-BRANCH-AUCTION</code><span class="invariant-title">Uniform branch auction and automatic owners</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Only unchosen provider REP is auction inventory; reporter escrow is excluded. The fork coordinator holds the inventory and the auction never holds REP: at branch settlement the coordinator moves the sold REP into capital custody and burns the rest, so sold plus burned REP equals the inventory. Winners pay the same grid-rounded REP-per-lot price, and every winning lot receives at least the REP that backs it at the closing conservative price. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
+							<div class="invariant-property">The auction inventory of a branch is provider REP pledged by owners who did not choose it, up to the <a href="./contracts/questionforker.html#repair-auctions">sale limit</a>; reporter escrow is excluded. The fork coordinator holds that REP until activation and the auction never holds REP. At activation the coordinator moves the sold REP and the <a href="./glossary.html#leftover-rep">leftover REP</a> into capital custody. It burns the leftover only if nobody chose the branch. Sold plus leftover REP equals the REP of owners who did not choose the branch, with or without an auction. Every lot costs the same collateral. Every winning lot receives the same REP, the highest winning ask, which never exceeds the inventory divided by the target lots. Winning principal and obligations enter aggregate accounting at closing even if a bidder delays activating individual controls.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1163,6 +1171,28 @@
 										>,
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts"><code>securityPoolCapitalAuction.test.ts</code></a>
 										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolEthOnlyAuction.test.ts"><code>securityPoolEthOnlyAuction.test.ts</code></a>
+									</dd>
+								</div>
+							</dl>
+						</div>
+					</details>
+					<details class="invariant-entry" id="i-leftover-rep">
+						<summary><code>I-LEFTOVER-REP</code><span class="invariant-title">Leftover REP shares</span></summary>
+						<div class="invariant-details">
+							<div class="invariant-property">A branch with chosen commitment <code>K&gt;0</code> and leftover <code>L</code> attoREP shares <code>G × ⌊L / G⌋</code> of it when it activates, where <code>G</code> is one step of the <a href="./contracts/questionforker.html#repair-auctions">REP grid</a>. The added REP of all positions sums to exactly that amount. A position with commitment <code>k</code> receives a whole number of steps, and differs from <code>L × k / K</code> by less than one step per level of the commitment tree. The rest, less than one step, stays in the ledger and backs nobody. Each share backs its position from activation on, before any later operation, takeover, price report or fork. Pledged REP does not change a share. Winning lots, later deposits and owners who did not choose the branch receive none.</div>
+							<dl class="invariant-metadata">
+								<div>
+									<dt>Type</dt>
+									<dd>Conservation</dd>
+								</div>
+								<div>
+									<dt>Enforcement status</dt>
+									<dd>Tested property</dd>
+								</div>
+								<div>
+									<dt>Primary evidence</dt>
+									<dd>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkLeftoverRep.test.ts"><code>auditForkLeftoverRep.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1185,7 +1215,7 @@
 									<dt>Primary evidence</dt>
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol"><code>SecurityPoolRepairAuction.sol</code></a>
-										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolAuctionSafetyBounds.test.ts"><code>securityPoolAuctionSafetyBounds.test.ts</code></a>
+										and <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionTimePriority.test.ts"><code>auditAuctionTimePriority.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1674,9 +1704,9 @@
 				<h2>Fork choices</h2>
 				<div class="invariant-list">
 					<details class="invariant-entry" id="i-branch-cash">
-						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen commitment</span></summary>
+						<summary><code>I-BRANCH-CASH</code><span class="invariant-title">Cash follows chosen REP</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">At a frozen source with cash <code>C</code> and commitment <code>K&gt;0</code>, multiplier <code>M</code> and total chosen commitment <code>S</code>, a branch with chosen commitment <code>k&gt;0</code> receives <code>max(⌊C × k / K⌋, min(⌊C × k / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. Grouping or reordering owners who make the same choices cannot change that amount.</div>
+							<div class="invariant-property">At a frozen source with cash <code>C</code>, pledged REP <code>R&gt;0</code>, multiplier <code>M</code> and total REP that chose a branch <code>S</code>, a branch with chosen REP <code>r&gt;0</code> and chosen commitment <code>k</code> receives <code>max(⌊C × r / R⌋, min(⌊C × r / S⌋, ⌊k × M × 0.6⌋))</code> before child funding adjustments. All branches together never receive more than <code>C</code>. Grouping or reordering owners who make the same choices cannot change that amount.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1831,7 +1861,7 @@
 					<details class="invariant-entry" id="i-claim-before-fork">
 						<summary><code>I-CLAIM-BEFORE-FORK</code><span class="invariant-title">Unclaimed auction bids block fork choice</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. A bidder with a healthy position can claim distressed lots early when the combined position meets the required backing at a fresh price. After the fork, claims no longer wait. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
+							<div class="invariant-property">Each repair-auction bid adds one to the bidder’s unclaimed count. A claim removes one when it settles a losing bid or credits winning lots to the bidder’s position. Before a fork, winning lots wait in a separate bid position if the bidder’s position is not fully backed, or if the lots are not and the bidder already has a position. The count stays unchanged until a later claim settles that position and credits any remaining lots. A bidder with a healthy position can claim distressed lots early when the combined position meets the required backing at a fresh price. After the fork, the bidder’s own claim always merges, while anyone else’s claim follows the same rule as before the fork. Settled bids cannot reduce the count again. Export requires the owner’s count to be zero, settles the owner’s accrued fees into the account, and then exports the position the owner holds at that moment. That position can differ from the credited lots, because ordinary position changes such as a takeover may move commitment between the claim and the export.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1857,10 +1887,10 @@
 			<section id="auction-clearing-and-ownership">
 				<h2>Auction clearing and ownership</h2>
 				<div class="invariant-list">
-					<details class="invariant-entry" id="i-funded-prefix">
-						<summary><code>I-FUNDED-PREFIX</code><span class="invariant-title">Longest fundable prefix</span></summary>
+					<details class="invariant-entry" id="i-winning-lots">
+						<summary><code>I-WINNING-LOTS</code><span class="invariant-title">Winning lots</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Sort eligible lots by bid minimum, then submission ID. For inventory <code>I</code>, grid-aligned closing floor <code>F</code> and the minimum <code>pⱼ</code> on the jth lot, a prefix of length <code>j</code> is fundable exactly when <code>j × max(F,pⱼ) ≤ I</code> and it fits the raise limit. The result is the longest such prefix. Raising the floor alone cannot increase the fill.</div>
+							<div class="invariant-property">Sort the lots bid by ask, then submission ID. With <code>T</code> lots for sale and <code>D</code> lots bid, the first <code>min(T, D)</code> win. Each receives the highest winning ask. An ask is at most <code>I / T</code> of the inventory <code>I</code>, so the inventory always covers the winning lots.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1882,7 +1912,7 @@
 					<details class="invariant-entry" id="i-net-proceeds">
 						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address. Gross cash, delivered cash and burn must reconcile even with a one-unit shortfall.</div>
+							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address, or stays in the auction if the token refuses that transfer. Gross cash equals delivered cash plus this difference, even with a one-unit shortfall.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1901,10 +1931,10 @@
 							</dl>
 						</div>
 					</details>
-					<details class="invariant-entry" id="i-closing-quote">
-						<summary><code>I-CLOSING-QUOTE</code><span class="invariant-title">Closing observation</span></summary>
+					<details class="invariant-entry" id="i-auction-price-independence">
+						<summary><code>I-AUCTION-PRICE-INDEPENDENCE</code><span class="invariant-title">Auction price independence</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Closing eligibility uses the close instant. A native fork of the child, before or after that instant, does not cancel the sale: bidding and preparation price reports continue to the fixed close, and winning lots join the child's own fork, whose choice window starts at branch activation. A final-day observation can qualify even if its short ordinary price window has expired by the time finalization runs.</div>
+							<div class="invariant-property">A collateral repair auction’s inventory, lots, bounds on asks, clearing and fills depend only on the recorded branch choices, pledged REP, commitments, collateral and bids. No price report can change them. A branch accepts no report before activation, and none once it has forked natively. A native fork of the child does not cancel the sale: bidding continues to the fixed close, and winning lots join the child’s own fork, whose choice window starts at branch activation.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1917,7 +1947,7 @@
 								<div>
 									<dt>Primary evidence</dt>
 									<dd>
-										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolCollateralRepairAuction.test.ts"><code>securityPoolCollateralRepairAuction.test.ts</code></a>
+										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionPriceIndependence.test.ts"><code>auditAuctionPriceIndependence.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1994,7 +2024,7 @@
 					<details class="invariant-entry" id="i-early-refund">
 						<summary><code>I-EARLY-REFUND</code><span class="invariant-title">Exact early refund eligibility</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now and the auction closed at its original maximum raise with floor zero. Once this most favorable close cannot include the bid, extensions of bidding, a higher floor, or a smaller raise limit cannot restore it.</div>
+							<div class="invariant-property">For an existing unsettled bid in an open auction, immediate early-refund eligibility is equivalent to receiving zero lots if bidding stopped now. Later bids cannot restore an excluded bid.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -2640,12 +2670,13 @@
 					<dt>Inventory</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolForkCoordinator.test.ts"><code>securityPoolForkCoordinator.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditE2EAuctionChildSecondFork.test.ts"><code>auditE2EAuctionChildSecondFork.test.ts</code></a
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditForkLeftoverRep.test.ts"><code>auditForkLeftoverRep.test.ts</code></a>
 					</dd>
 					<dt>Clearing</dt>
 					<dd>
 						<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionEngineFuzz.test.ts"><code>auditAuctionEngineFuzz.test.ts</code></a
-						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionClosingPriceTick.test.ts"><code>auditAuctionClosingPriceTick.test.ts</code></a>
+						>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditAuctionPriceIndependence.test.ts"><code>auditAuctionPriceIndependence.test.ts</code></a>
 					</dd>
 					<dt>Closing</dt>
 					<dd>

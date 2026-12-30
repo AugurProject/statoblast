@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { acquireExclusiveProcessLock, ProcessLockHeldError } from '../execution/process-lock.ts'
+import { basename, dirname, join, resolve } from 'node:path'
 import { isErrorCode } from '../infrastructure/error-code.ts'
 
 const OWNER_ONLY_FILE_MODE = 0o600
@@ -202,19 +203,30 @@ type RevisionedWriteOptions = {
  * instead requires the destination to still be absent.
  */
 export async function writeRevisionedFile(path: string, contents: string, options: RevisionedWriteOptions) {
-	const filesystem = options.filesystem ?? durableFilesystem
-	const { expectedRevision } = options
-	await writeFileAtomically(path, contents, {
-		beforeCommit:
-			expectedRevision === undefined
-				? undefined
-				: async () => {
-						const current = await readFileIfPresent(path, filesystem)
-						if ((current === undefined ? MISSING_FILE_REVISION : contentRevision(current)) !== expectedRevision) throw options.conflict()
-					},
-		filesystem,
+	// The destination inode changes on rename. Hold a stable lock across both comparison and replacement.
+	const destination = resolve(path)
+	const lockPath = join(dirname(destination), '.configuration-locks', createHash('sha256').update(basename(destination)).digest('hex') + '.lock')
+	const lock = await acquireExclusiveProcessLock(lockPath, 'Configuration', { destination }).catch(error => {
+		if (error instanceof ProcessLockHeldError) throw options.conflict()
+		throw error
 	})
-	return contentRevision(contents)
+	try {
+		const filesystem = options.filesystem ?? durableFilesystem
+		const { expectedRevision } = options
+		await writeFileAtomically(path, contents, {
+			beforeCommit:
+				expectedRevision === undefined
+					? undefined
+					: async () => {
+							const current = await readFileIfPresent(path, filesystem)
+							if ((current === undefined ? MISSING_FILE_REVISION : contentRevision(current)) !== expectedRevision) throw options.conflict()
+						},
+			filesystem,
+		})
+		return contentRevision(contents)
+	} finally {
+		await lock.release()
+	}
 }
 
 const pathWriteQueues = new Map<string, Promise<unknown>>()
