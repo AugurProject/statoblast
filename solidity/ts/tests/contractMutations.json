@@ -100,7 +100,7 @@
 		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
 		"from": "require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');",
 		"to": "require(true || securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');",
-		"test": "solidity/ts/tests/auditSettlementDustEscrow.test.ts",
+		"test": "solidity/ts/tests/security/settlementDustEscrow.test.ts",
 		"testName": "public finalizeQuestion collects its dust and a later fork still seals"
 	},
 	{
@@ -108,7 +108,7 @@
 		"file": "solidity/contracts/statoblast/questions/QuestionLedger.sol",
 		"from": "require(address(parent()) != address(0) && !activated, 'Ledger already activated');",
 		"to": "require(address(parent()) != address(0) && (true || !activated), 'Ledger already activated');",
-		"test": "solidity/ts/tests/auditE2EInheritedThresholdTie.test.ts",
+		"test": "solidity/ts/tests/security/inheritedThresholdTie.test.ts",
 		"testName": "tie children cannot report or settle, can fork right away, and grandchildren conserve REP and cash"
 	},
 	{

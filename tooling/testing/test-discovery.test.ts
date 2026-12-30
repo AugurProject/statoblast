@@ -154,7 +154,7 @@ describe('canonical test discovery', () => {
 	test('bytecode coverage finalizes a real worker after its last traced operation', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'zoltar-final-coverage-'))
 		try {
-			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage-attribution.test.ts'], {
+			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage/coverageAttribution.test.ts'], {
 				env: { ...Bun.env, SOLIDITY_BYTECODE_COVERAGE: '1', SOLIDITY_BYTECODE_COVERAGE_DIRECTORY: directory },
 				stdout: 'ignore',
 				stderr: 'pipe',

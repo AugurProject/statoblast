@@ -311,7 +311,6 @@ export function useEscalationGameFixture() {
 		claimCarriedDepositViaTestQuestionLedger,
 		claimLocalDepositViaTestQuestionLedger,
 		// Name still used by ../escalationMathParity.test.ts.
-		depositOnOutcomeViaTestQuestionLedger: depositOnOutcome,
 		claimWinningDepositAndReadClaimLog,
 		...carryHelpers,
 	}
