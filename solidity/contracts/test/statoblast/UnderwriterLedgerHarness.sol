@@ -8,6 +8,7 @@ import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 import { ICapitalFeeStreams } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../../statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol';
+import { OPEN_ORACLE_PERCENTAGE_PRECISION } from '../../statoblast/oracle/OraclePriceTypes.sol';
 import { WETH9 } from '../../statoblast/WETH9.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { Zoltar } from '../../Zoltar.sol';
@@ -46,6 +47,15 @@ contract UnderwriterLedgerSeededDemand is SecurityPoolUnderwriterLedger {
 	}
 }
 
+/// @dev Production index whose price error tests can choose after deployment. Production fixes it at initialization.
+contract UnderwriterLedgerAdjustableErrorIndex is SecurityPoolCommitmentIndex {
+	function setPriceError(uint256 chosenError) external {
+		require(msg.sender == SecurityPoolUnderwriterLedger(underwriterLedger()).securityPool(), 'Only security pool');
+		require(chosenError < OPEN_ORACLE_PERCENTAGE_PRECISION, 'Invalid oracle uncertainty');
+		priceError = uint24(chosenError);
+	}
+}
+
 /// @dev Clones the shared capital module implementations the way a security pool does.
 contract UnderwriterLedgerTestComponents {
 	address public immutable capitalImplementation;
@@ -74,7 +84,7 @@ contract UnderwriterLedgerTestComponents {
 
 contract UnderwriterLedgerHarness {
 	WETH9 public collateralToken;
-	uint256 public targetPriceErrorForDispute;
+	uint256 private targetPriceErrorForDispute;
 	address private reporter;
 	uint256 private reporterBudgetAttoRep;
 	uint256 public acceptedEpoch;
@@ -90,7 +100,7 @@ contract UnderwriterLedgerHarness {
 		zoltar = new UnderwriterLedgerZoltarMock();
 		token = zoltar.token();
 		ledger = components.createCapital(address(this), Zoltar(address(zoltar)), 1, 10_500, 1e15, _coordinator());
-		ledger.initialize(components.createIndex(address(ledger)), components.createStreams(address(ledger)));
+		ledger.initialize(components.createIndex(address(ledger)), components.createStreams(address(ledger)), 0);
 	}
 	/// @dev The ledger's fork authority; none unless a harness plays the fork coordinator.
 	function _coordinator() internal view virtual returns (address) {
@@ -137,6 +147,7 @@ contract UnderwriterLedgerHarness {
 	}
 	function setPriceError(uint256 priceError) external {
 		targetPriceErrorForDispute = priceError;
+		UnderwriterLedgerAdjustableErrorIndex(address(ledger.commitmentIndex())).setPriceError(priceError);
 	}
 	function forkController() external pure returns (address) {
 		return address(0);
@@ -197,7 +208,11 @@ contract UnderwriterLedgerHarness {
 	}
 	function finishImport(uint256 demand) external {
 		ledger.finishForkImport(demand);
-		ledger.recordActivationPrice();
+	}
+	/// @dev Every owner imported so far gets a share of `leftoverAttoRep` by commitment. Install auction lots afterwards.
+	function shareLeftoverRep(uint256 leftoverAttoRep) external {
+		zoltar.mint(address(ledger), leftoverAttoRep);
+		ledger.shareLeftoverRep(leftoverAttoRep);
 	}
 	/// @dev Populate the production import path, including custody.
 	/// Profiles exercise clustered keys and alternating healthy/unhealthy owners.

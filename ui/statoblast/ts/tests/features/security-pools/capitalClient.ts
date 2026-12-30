@@ -18,12 +18,20 @@ export const modules = {
 }
 const infrastructures = new WeakMap<NetworkProfile, ReturnType<typeof getInfraContractAddresses>>()
 /** The runtime of a repair auction clone that the fixture's fork coordinator created for `terms`. */
-/** The pool's minimum commitment defaults to the fixture snapshot's. */
+/** The pool's minimum commitment defaults to the fixture snapshot's, the old backing per collateral to the auction fixtures'. */
 export function auctionCloneCode(terms: { universeId: bigint; closesAt: bigint; inventoryAttoRep: bigint; shortfallRawCollateral: bigint; minimumCommitmentRawCollateral?: bigint }) {
 	const defaults = capitalSnapshot()
 	return boundCloneRuntimeCode(
 		fixtureInfrastructure().securityPoolRepairAuctionImplementation,
-		repairAuctionCloneBindings({ forkAuthority: modules.fork, securityPool, underwriterLedger: capital, collateralToken: defaults.collateralToken, minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral, securityMultiplierBps: defaults.securityMultiplierBps, ...terms }),
+		repairAuctionCloneBindings({
+			forkAuthority: modules.fork,
+			securityPool,
+			underwriterLedger: capital,
+			collateralToken: defaults.collateralToken,
+			minimumCommitmentRawCollateral: defaults.economics.minimumCommitmentRawCollateral,
+			securityMultiplierBps: defaults.securityMultiplierBps,
+			...terms,
+		}),
 	)
 }
 /** Deriving deployment addresses hashes large init codes, so the fixture derives them once per network profile. */
@@ -96,12 +104,17 @@ export function capitalClient(initial = capitalSnapshot()) {
 		multicall: createMulticallStub(async request =>
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
-				if (request.contracts.length === 3 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
+				if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
 					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
 					if (name === 'checkpoint') return undefined
 					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
+					if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
 					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral
-					if (name === 'liquidationTerms') return overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+					if (name === 'liquidationTerms') {
+						const terms = overrides[name] ?? scoped ?? [snapshot.liquidationPrice, snapshot.conservativePrice, snapshot.totalCommitmentRawCollateral > snapshot.demandRawCollateral ? snapshot.totalCommitmentRawCollateral - snapshot.demandRawCollateral : 0n, 0n, 0n, zeroAddress, 0n, 1n, 1n]
+						// The ledger reports the same start as the last of the index's terms.
+						return Array.isArray(terms) ? [...terms.slice(0, 8), scopedOverrides.get(`${capital}:liquidationStarted`) ?? terms[8]] : terms
+					}
 				}
 				if (!(name in overrides)) throw new Error(`Unexpected capital multicall ${name}`)
 				multicallBlocks.push(request.blockNumber)

@@ -71,7 +71,7 @@ describe('a price report with an attached takeover against native security pool 
 				}
 			},
 		}
-		const report = async () => <SecurityPoolPriceReport scope='universe' target={accountPriceTarget({ ...(await load(sponsor.account.address)), importing: false })} actions={actions} bidder={sponsor.account.address} />
+		const report = async () => <SecurityPoolPriceReport target={accountPriceTarget({ ...(await load(sponsor.account.address)), importing: false })} actions={actions} bidder={sponsor.account.address} />
 		const view = lifecycle.trackRendered(await renderIntoDocument(await report()))
 		const type = async (label: string, value: string) => {
 			const input = [...view.container.querySelectorAll('input')].find(candidate => candidate.labels?.[0]?.textContent?.includes(label))

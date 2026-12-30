@@ -182,7 +182,11 @@ async function recordCycleFailure(runtime: LiquidatorRuntime, deps: LiquidatorDe
 		message: cycleFailureMessage(disposition, runtime.settings.runtime.execute),
 		status: 'failed',
 	})
-	await saveDurableState(runtime.settings.runtime.stateFile, state).catch(() => undefined)
+	await saveDurableState(runtime.settings.runtime.stateFile, state).catch(saveError => {
+		const detail = `Failed to save liquidator cycle failure: ${errorMessage(saveError)}`
+		state.error = `${state.error}; ${detail}`
+		console.error(detail)
+	})
 }
 
 /**

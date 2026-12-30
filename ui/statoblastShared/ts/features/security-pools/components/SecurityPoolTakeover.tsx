@@ -1,3 +1,5 @@
+import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
+import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { getBrowserStorage } from '@zoltar/ui-core-shared/lib/browserStorage.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { formatUnits, type Address } from '@zoltar/core-shared/evm/ethereum'
@@ -24,7 +26,7 @@ import {
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { SectionBlock } from '@zoltar/ui-core-shared/components/SectionBlock.js'
 import { CurrencyValue } from '@zoltar/ui-core-shared/components/CurrencyValue.js'
-import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as index } from '../../../contractArtifact.js'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capital } from '../../../contractArtifact.js'
 import { securityPoolAmountOrUndefined, securityPoolUnsignedId } from '../lib/draft.js'
 import { SecurityPoolButton, SecurityPoolInput, type SecurityPoolActions } from './SecurityPoolControls.js'
 import { InlineHint } from '@zoltar/ui-core-shared/components/InlineHint.js'
@@ -111,9 +113,8 @@ function liquidationReview(snapshot: TakeoverSnapshot, expected: ReviewTarget, p
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
 		const blockNumber = block ?? (await client.getBlock()).number
 		if (typeof blockNumber !== 'bigint') throw new Error(currentStateCheckFailed)
-		const [epoch, position, [, totalCommitmentRawCollateral], { demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }] = await Promise.all([
+		const [epoch, [, totalCommitmentRawCollateral], { position, demandRawCollateral, liquidationTerms, liquidationElapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }] = await Promise.all([
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber }),
-			client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'accountOf', args: [positionId], blockNumber }),
 			client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'totals', blockNumber }),
 			readTakeoverTerms(client, snapshot, positionId, blockNumber),
 		])
@@ -348,6 +349,20 @@ export function SecurityPoolTakeover({
 		await actions.runSecurityPoolAction('takeOverSecurityPoolPosition', copy.takeOver, () => ({ ...buildSecurityPoolCapitalTakeOverWithBoundsRequest(selectedTakeover.leg), ...selectedTakeover.review }))
 	}
 	const duration = displayedSnapshot?.liquidationDuration
+	const missingTiming = useRef<{ key: string; snapshot: typeof snapshot; alerted: boolean } | undefined>(undefined)
+	useEffect(() => {
+		if (snapshot === undefined || fresh === undefined) return
+		if (!distressed || duration !== undefined) {
+			missingTiming.current = undefined
+			return
+		}
+		const key = `${snapshot.chainId}:${snapshot.commitmentIndex}:${snapshot.universeId}:${id}:${fresh.started}`
+		if (missingTiming.current?.key !== key) missingTiming.current = { key, snapshot, alerted: false }
+		else if (missingTiming.current.snapshot !== snapshot && !missingTiming.current.alerted) {
+			missingTiming.current.alerted = true
+			emitFlowAlert('liquidation_timing_unavailable')
+		}
+	}, [snapshot, fresh, distressed, duration, id])
 	const liveElapsed = preview === undefined ? undefined : preview.elapsed + elapsedSinceRead
 	const now = displayedSnapshot === undefined ? undefined : displayedSnapshot.timestamp + elapsedSinceRead
 	const fullRewardAt = displayedSnapshot === undefined || preview === undefined || duration === undefined || displayedSnapshot.timestamp < preview.elapsed ? undefined : displayedSnapshot.timestamp - preview.elapsed + duration
@@ -441,7 +456,7 @@ export function SecurityPoolTakeover({
 			{distressed && preview !== undefined && (
 				<div className='statoblast-liquidation-reward'>
 					<strong>{copy.takeoverReward}</strong>
-					{duration === undefined ? undefined : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration), String(Number(securityPoolReporterFeeBps) / 100))}</p>}
+					{duration === undefined ? <UserMessage tone='warning' announcement='polite' detail={copy.timingUnavailable} /> : <p className='detail'>{copy.formatRewardGrowth(formatDuration(duration), String(Number(securityPoolReporterFeeBps) / 100))}</p>}
 					<div className='statoblast-liquidation-timeline'>
 						<div>
 							<span>{copy.startedPoint}</span>
@@ -453,7 +468,7 @@ export function SecurityPoolTakeover({
 						</div>
 						<div>
 							<span>{copy.fullRewardPoint}</span>
-							{fullRewardAt === undefined ? undefined : <LiquidationTime timestamp={fullRewardAt} />}
+							{fullRewardAt === undefined ? common.metricUnavailablePlaceholder : <LiquidationTime timestamp={fullRewardAt} />}
 						</div>
 					</div>
 					{rewardProgress === undefined ? undefined : <progress aria-label={copy.takeoverReward} max={1} value={rewardProgress} />}

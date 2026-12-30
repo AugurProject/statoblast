@@ -24,13 +24,14 @@ export async function loadReportConditions(client: ReadClient, { snapshot, repor
 	if (priceSnapshot.feed !== snapshot.priceFeed || priceSnapshot.repToken !== snapshot.repToken) throw new Error('Price report feed does not match the security pool')
 	if (oracle.pendingReportId !== 0n) return { status: 'pending' as const }
 	if (reportAccount !== undefined && snapshot.timestamp < reportAccount.lastReportedAt + REPORT_INTERVAL_SECONDS) return { status: 'recent' as const }
-	const funding = quoteSecurityPoolPriceFunding(priceSnapshot, price, 0n, SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS)
+	const takeoverBatchGas = SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS
+	const funding = quoteSecurityPoolPriceFunding(priceSnapshot, price, 0n, takeoverBatchGas)
 	if (oracle.minimumRawCollateral === undefined) return { status: 'closed' as const }
 	const [uncertainty, callbackGas] = await Promise.all([
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: snapshot.priceFeed, functionName: 'targetPriceErrorForDispute', blockNumber }),
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: snapshot.priceFeed, functionName: 'getSettlementCallbackGasLimit', blockNumber }),
 	])
-	const settlementGas = reportSettlementGas(BigInt(callbackGas) + SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS)
+	const settlementGas = reportSettlementGas(BigInt(callbackGas) + takeoverBatchGas)
 	const settlementFeePerGas = maximumBaseFeePerGas + MAX_PRIORITY_FEE_PER_GAS
 	const settlementCost = settlementGas * settlementFeePerGas
 	// The operator's gas budget covers the padded gas limit that a settlement signs for.
@@ -60,5 +61,5 @@ export async function loadReportConditions(client: ReadClient, { snapshot, repor
 	if (observedTimestamp !== settlementTimestamp) throw new ConnectivityDegradedError('RPC endpoint ignores the eth_call time override needed to price a report')
 	if (typeof demandRawCollateral !== 'bigint' || typeof healthyCommitmentRawCollateral !== 'bigint') throw new Error('Invalid price report projection response')
 	const reported: ReportedPoolState = { ...prices, demandRawCollateral, healthyCommitmentRawCollateral, minimumReportRawCollateral: oracle.minimumRawCollateral, settlementTimestamp, validUntil: settlementTimestamp + oracle.validitySeconds }
-	return { status: 'open' as const, priceSnapshot, oracle, funding, settlementCostAttoEth, settlementBudgetAttoEth, uncertainty, maximumBaseFeePerGas, reported }
+	return { status: 'open' as const, priceSnapshot, oracle, takeoverBatchGas, funding, settlementCostAttoEth, settlementBudgetAttoEth, uncertainty, maximumBaseFeePerGas, reported }
 }

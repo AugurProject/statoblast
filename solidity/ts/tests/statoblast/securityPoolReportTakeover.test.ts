@@ -87,6 +87,17 @@ describe('Statoblast: report sponsor takeover priority', () => {
 			},
 		}
 	}
+	test('the commitment index derives the same price limits as the feed and the ledger', async () => {
+		const { sponsor, feed, intent } = await prepare()
+		const index = await sponsor.readContract({ ...capital(), functionName: 'commitmentIndex' })
+		const [liquidation, conservative] = await sponsor.readContract({ abi: commitmentArtifact.abi, address: index, functionName: 'liquidationTerms', args: [intent.positionId] })
+		expect(liquidation).toBeLessThan(4n * unit)
+		expect(conservative).toBeGreaterThan(4n * unit)
+		expect(await sponsor.readContract({ ...feed, functionName: 'liquidationPrice' })).toBe(liquidation)
+		expect(await sponsor.readContract({ ...feed, functionName: 'conservativePrice' })).toBe(conservative)
+		expect(await sponsor.readContract({ ...capital(), functionName: 'liquidationPrice' })).toBe(liquidation)
+		expect(await sponsor.readContract({ ...capital(), functionName: 'conservativePrice' })).toBe(conservative)
+	})
 	test('a competing settler executes the funded sponsor takeover before they can take it', async () => {
 		const { sponsor, feed, intent } = await prepare()
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
@@ -251,14 +262,12 @@ describe('Statoblast: report sponsor takeover priority', () => {
 	test.each([false, true])('an auction winner materialization rolls back with its failed takeover: %s', async failure => {
 		// Claims on the fork question are already final in the child, so live demand needs the second question.
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
-		await context.report()
-		await context.open()
-		await context.bid(context.owner, 2n, 4n * unit)
-		const winner = await context.bid(context.other, 3n, 4n * unit)
-		await context.closingQuote()
+		await context.bid(context.owner, 2n, 5n * unit)
+		const winner = await context.bid(context.other, 3n, 5n * unit)
 		await context.finalize()
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
-		// Fund the lots with enough backing so the reduction clears before the adverse report.
+		// A first report at the old price lets the owner's reduction clear before the adverse report.
+		await withdrawSettledReportFunding(context.owner, await context.report())
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...ledger, functionName: 'setCommitment', args: [5n * unit] }))
 		expect((await readOwnerCollateral(context.owner, ledger.address, context.owner.account.address))[1]).toBe(5n * unit)
 		const reportId = await context.report(5n * unit)

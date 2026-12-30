@@ -197,6 +197,15 @@ test('targets a winning bid as its bidder position after the simulated claim of 
 	expect(claimed.positions).toHaveLength(0)
 })
 
+test.each([0n, 100n])('skips a healthy win, which only its bidder can claim, with fork time %p', async forkTime => {
+	const fixture = auctionFixture()
+	Object.assign(fixture.values, {
+		getForkTime: forkTime,
+		repairAuctionPositions: [{ bidder: fixture.bidder, positionId: 0n, claimed: false, principal: 18n, commitment: 20n, liquidationStarted: 0n, earnedRawCollateral: 0n }],
+	})
+	expect((await loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).positions).toHaveLength(0)
+})
+
 test('rejects counterfeit auction links, runtime and bidder identity before exposing a target', async () => {
 	for (const mutation of [
 		(fixture: ReturnType<typeof auctionFixture>) => {

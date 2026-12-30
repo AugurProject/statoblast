@@ -98,11 +98,24 @@ export async function computeSimulationSnapshotKeyFromMetafile(metafile: { input
 }
 
 /**
+ * Hashes the files a worker bundle metafile lists exactly as they would run, compiled output included. A test process
+ * seeds from those files even when they are older than their sources, so state it saves must be keyed by them.
+ */
+export async function computeExecutedWorkerKeyFromMetafile(metafile: { inputs: Record<string, unknown> }, repositoryRoot: string, cwd: string = process.cwd()) {
+	const inputs = Object.keys(metafile.inputs)
+		.filter(inputPath => !inputPath.includes(':'))
+		.map(inputPath => path.relative(repositoryRoot, path.resolve(cwd, inputPath)).split(path.sep).join('/'))
+		.filter(inputPath => !inputPath.startsWith('..') && !inputPath.includes('node_modules/'))
+	const entries = await Promise.all([...inputs, 'bun.lock'].sort().map(async inputPath => [inputPath, sha256(await fs.readFile(path.join(repositoryRoot, inputPath)))]))
+	return sha256(JSON.stringify(entries))
+}
+
+/**
  * Bundles the worker in memory only to learn which files it is built from. Call it before anything in the process has
  * loaded tevm: once the runtime has resolved tevm's Node builds, Bun's in-process bundler can no longer produce the
  * browser bundle.
  */
-export async function computeSimulationSnapshotKey(appPaths: UiAppPaths) {
+async function readWorkerMetafile(appPaths: UiAppPaths) {
 	const result = await Bun.build({
 		entrypoints: [normalizeBundlerPath(appPaths.workerEntrypoint)],
 		metafile: true,
@@ -110,7 +123,11 @@ export async function computeSimulationSnapshotKey(appPaths: UiAppPaths) {
 		target: 'browser',
 	})
 	if (!result.success || result.metafile === undefined) throw new Error(`Failed to resolve the ${appPaths.appId} simulation worker sources: ${result.logs.map(log => log.message).join('\n')}`)
-	return await computeSimulationSnapshotKeyFromMetafile(result.metafile, appPaths.repositoryRoot)
+	return result.metafile
+}
+
+export async function computeSimulationSnapshotKey(appPaths: UiAppPaths) {
+	return await computeSimulationSnapshotKeyFromMetafile(await readWorkerMetafile(appPaths), appPaths.repositoryRoot)
 }
 
 export async function readSimulationSnapshotManifest(paths: SimulationSnapshotPaths): Promise<SimulationSnapshotManifest | undefined> {
@@ -315,12 +332,14 @@ function parseArguments(argv: readonly string[]) {
 	const appIds: UiAppId[] = []
 	const scenarios: string[] = []
 	let check = false
+	let executedKey = false
 	let force = false
 	let concurrency: number | undefined
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index]
 		if (argument === undefined) continue
 		if (argument === '--check') check = true
+		else if (argument === '--executed-key') executedKey = true
 		else if (argument === '--force') force = true
 		else if (argument === '--scenario') {
 			const scenario = argv[index + 1]
@@ -334,14 +353,21 @@ function parseArguments(argv: readonly string[]) {
 		} else if (isUiAppId(argument)) appIds.push(parseUiAppId(argument, 'simulation snapshots'))
 		else throw new Error(`Unknown argument ${argument}`)
 	}
-	return { appIds: appIds.length === 0 ? [...UI_APP_IDS] : appIds, check, concurrency, force, scenarios: scenarios.length === 0 ? undefined : scenarios }
+	return { appIds: appIds.length === 0 ? [...UI_APP_IDS] : appIds, check, concurrency, executedKey, force, scenarios: scenarios.length === 0 ? undefined : scenarios }
 }
 
 if (import.meta.main) {
-	const { appIds, check, concurrency, force, scenarios } = parseArguments(process.argv.slice(2))
+	const { appIds, check, concurrency, executedKey, force, scenarios } = parseArguments(process.argv.slice(2))
 	let stale = false
 	// Every key is computed before the first scenario seeds, since seeding loads tevm into this process.
 	const keys = new Map<UiAppId, string>()
+	if (executedKey) {
+		for (const appId of appIds) {
+			const appPaths = getUiAppPaths(appId)
+			console.log(await computeExecutedWorkerKeyFromMetafile(await readWorkerMetafile(appPaths), appPaths.repositoryRoot))
+		}
+		process.exit(0)
+	}
 	for (const appId of appIds) keys.set(appId, await computeSimulationSnapshotKey(getUiAppPaths(appId)))
 	for (const appId of appIds) {
 		const appPaths = getUiAppPaths(appId)

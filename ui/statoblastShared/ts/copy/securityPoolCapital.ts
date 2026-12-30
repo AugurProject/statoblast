@@ -182,3 +182,7 @@ export const stressTotal = 'Your total commitment'
 export const stressDeposit = 'Add REP to your existing position without changing your commitment. Extra REP alone earns no extra fees while fully backed.'
 export const stressIncrease = (deposit: boolean) => (deposit ? 'Deposit the extra REP, then enter the total commitment below. More fully backed commitment can earn a larger share of fees.' : 'Your deposited REP is enough for the total commitment below. More fully backed commitment can earn a larger share of fees.')
 export const stressRisk = 'These estimates do not change your position. Pledged REP is at risk. Withdrawing surplus REP or increasing demand can undo this protection.'
+
+export const accruedOnly = 'Accrued fees (preview unavailable)'
+export const durationUnavailable = 'Liquidation duration unavailable.'
+export const creditedOnly = 'Only credited fees are shown. The claim preview is unavailable. You can still claim all fees due.'

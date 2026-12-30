@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from 'bun:test'
-import { requestJson, requestWithTimeout, singleFlight, waitForProfileReconnect } from '../src/dashboard/polling.ts'
+import { dashboardMutationRevision, requestJson, requestWithTimeout, singleFlight, waitForProfileReconnect } from '../src/dashboard/polling.ts'
 
 describe('dashboard polling', () => {
 	test('serializes overlapping dashboard refreshes and preserves one trailing request', async () => {
@@ -173,4 +173,16 @@ describe('controlled dashboard deadlines', () => {
 			jest.useRealTimers()
 		}
 	})
+})
+
+test('background polls cannot authorize a stale operator decision', () => {
+	const client = dashboardMutationRevision()
+	const snapshot = (revision: string) => Response.json({}, { headers: { 'x-operator-revision': revision } })
+	const put = { method: 'PUT', headers: { 'content-type': 'application/json' } }
+	const revision = () => new Headers(client.prepare('/api/strategy', put)?.headers).get('x-operator-revision')
+	client.observe('/api/state', undefined, snapshot('first'))
+	client.observe('/api/state', undefined, snapshot('other-tab'))
+	expect(revision()).toBe('first')
+	client.observe('/api/strategy', put, snapshot('saved'))
+	expect(revision()).toBe('saved')
 })

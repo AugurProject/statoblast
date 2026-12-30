@@ -3,7 +3,7 @@ import { decodeFunctionData } from '@zoltar/bot-shared/ethereum'
 import { erc20Abi, securityPoolUnderwriterLedgerAbi, securityPoolRepairAuctionAbi, securityPoolForkCoordinatorAbi } from '@zoltar/bot-shared/contracts/abi'
 import { MAX_REPAIR_AUCTION_CLAIM_BATCH } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { auctionFixture } from '../support/security-pool-fixtures.ts'
-import { bidInCollateralRepairAuction, claimAuctionBids, startCollateralRepairAuction, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from '../../src/operations/statoblast/auctions.ts'
+import { bidInCollateralRepairAuction, claimAuctionBids, finalizeCollateralRepairAuctionRoute, refundLosingAuctionBids, settleAuctionBids } from '../../src/operations/statoblast/auctions.ts'
 import { address, snapshotFixture, planningOptionsFixture } from './fixture.ts'
 
 test('security pool auction bids exact collateral lots and chosen REP price on the grid', () => {
@@ -51,15 +51,16 @@ test('branch activation targets the fork controller', () => {
 	expect(decodeFunctionData({ abi: securityPoolForkCoordinatorAbi, data: step.data })).toMatchObject({ functionName: 'activateBranch', args: [2n] })
 })
 
-test('auction bids start from unrounded floor collateral before applying the REP grid', () => {
+test('auction bids default to the highest ask that can win and stay below one lot’s share', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
-	auction.maximumBidAttoRepPerLot = '21'
+	auction.maximumAdmissibleBidAttoRepPerLot = '21'
 	snapshot.auctions = [auction]
 	const bid = bidInCollateralRepairAuction
 	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 12n.toString() } })).eligible).toBe(true)
-	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 9n.toString() } })).eligible).toBe(false)
-	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('12')
+	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 3n.toString() } })).eligible).toBe(true)
+	expect(bid.evaluate(snapshot, planningOptionsFixture({ operationInputs: { minimumAttoRepPerLot: 24n.toString() } })).eligible).toBe(false)
+	expect(bid.buildPlan(snapshot, planningOptionsFixture({}))?.metadata['minimumAttoRepPerLot']).toBe('21')
 })
 
 test('auction bids have no per-bidder bid limit', () => {
@@ -126,17 +127,6 @@ test('auction bids approve collateral separately, enforce token balances, and cl
 	expect(operation.buildPlan(snapshot, options)).toBeUndefined()
 })
 
-test('#1331 unattended opening reserves a full day for competing bids', () => {
-	const snapshot = snapshotFixture()
-	const auction = auctionFixture()
-	auction.opened = false
-	auction.endTime = (BigInt(snapshot.anchor.timestamp) + 86_399n).toString()
-	snapshot.auctions = [auction]
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeUndefined()
-	auction.endTime = (BigInt(snapshot.anchor.timestamp) + 86_400n).toString()
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeDefined()
-})
-
 test('#1371 excluded bid prices do not produce an unattended approval or bid plan', () => {
 	const snapshot = snapshotFixture()
 	const auction = auctionFixture()
@@ -145,15 +135,4 @@ test('#1371 excluded bid prices do not produce an unattended approval or bid pla
 	snapshot.auctions = [auction]
 	const options = planningOptionsFixture({ maxEthSpendAttoEth: 2000n.toString(), operationInputs: { lots: '2', minimumAttoRepPerLot: 15n.toString() } })
 	expect(bidInCollateralRepairAuction.buildPlan(snapshot, options)).toBeUndefined()
-})
-
-test('auction opening requires a successful anchored simulation of inventory, universe and funding guards', () => {
-	const snapshot = snapshotFixture()
-	const auction = auctionFixture()
-	auction.opened = false
-	auction.openingExpectedSuccess = false
-	snapshot.auctions = [auction]
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeUndefined()
-	auction.openingExpectedSuccess = true
-	expect(startCollateralRepairAuction.buildPlan(snapshot, planningOptionsFixture())).toBeDefined()
 })

@@ -177,8 +177,8 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	decodeUint(requestedRawCollateral, 'Collateral for the report', 128)
 	const inventoryRawCollateral = (observation.minimumRepAttoRep * 10n ** 18n + price - 1n) / price
 	const required = inventoryRawCollateral > observation.minimumRawCollateral ? inventoryRawCollateral : observation.minimumRawCollateral
-	// The feed judges the report against exposure at settlement. Its minimum covers
-	// current exposure; the margin tolerates small growth while the report is pending.
+	// The feed judges the report's collateral against exposure at settlement, but its REP against
+	// the pledged REP at the request. The margin tolerates small growth of either until then.
 	if (requestedRawCollateral > 0n && requestedRawCollateral < required) throw new Error(`Requested report funding is below the required minimum ${required.toString()}.`)
 	const suggested = requestedRawCollateral === 0n ? required + required / SECURITY_POOL_REPORT_FUNDING_HEADROOM_DIVISOR : requestedRawCollateral
 	const amountRawCollateral = decodeUint(suggested > required ? suggested : required, 'Initial collateral report', 128)
@@ -194,9 +194,6 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	const bounty = operationsGas === 0n ? observation.nextBlockBounty : ((observation.nextBlockBounty - 101n) * paddedGas(callbackGas) + baseGas - 1n) / baseGas + 101n
 	decodeUint(bounty, 'Settlement bounty', 96)
 	return { price, amountRawCollateral, minimumRawCollateral: required, rep, wrap, bounty, requiredEth: wrap + bounty, coveredExposureRawCollateral, growthHeadroomRawCollateral }
-}
-export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolPriceSnapshot) {
-	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
 }
 // Anchor both sponsor paths to the reviewed block, including time spent waiting for a signature.
 export const SECURITY_POOL_REPORT_INCLUSION_SECONDS = 120n

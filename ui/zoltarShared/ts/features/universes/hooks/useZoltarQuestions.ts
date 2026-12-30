@@ -16,7 +16,7 @@ import { useRequestGuard } from '@zoltar/ui-core-shared/lib/requestGuard.js'
 import { normalizeQuestionId } from '@zoltar/ui-core-shared/lib/questionId.js'
 import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 
-import { buildQuestionPageFromQuestions, includesQuestionId, insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage } from '../lib/questionRegistry.js'
+import { buildQuestionPageFromQuestions, includesQuestionId, insertCreatedQuestion, mergeQuestionLists, reconcileQuestionPage, replaceQuestionList } from '../lib/questionRegistry.js'
 import type { MarketDetails, MarketDetailsPage } from '@zoltar/ui-core-shared/types/contracts.js'
 
 import type { UseZoltarUniverseDependencies } from './zoltarUniverseServices.js'
@@ -35,6 +35,7 @@ export function useZoltarQuestions(
 	const requestedQuestionPage = useRef<{ pageIndex: number; pageSize: number }>()
 	const zoltarQuestionCount = useSignal<bigint | undefined>(undefined)
 	const zoltarQuestionPage = useSignal<MarketDetailsPage | undefined>(undefined)
+	const zoltarQuestionPageFailure = useSignal<{ pageIndex: number; pageSize: number } | undefined>(undefined)
 	const zoltarQuestions = useSignal<MarketDetails[]>([])
 	const zoltarQuestionsError = useSignal<string | undefined>(undefined)
 	const zoltarQuestionLookupError = useSignal<string | undefined>(undefined)
@@ -61,6 +62,7 @@ export function useZoltarQuestions(
 		hasLoadedZoltarQuestions.value = false
 		zoltarQuestionCount.value = undefined
 		zoltarQuestionPage.value = undefined
+		zoltarQuestionPageFailure.value = undefined
 		zoltarQuestions.value = []
 	}
 	const isCurrentQuestionLoad = (generation: number, context: { environmentRefreshKey: number; zoltarDeployed: boolean }) => {
@@ -146,8 +148,8 @@ export function useZoltarQuestions(
 		await runQuestionLoad({
 			load: async readClient => await dependencies.loadAllZoltarQuestions(readClient),
 			onLoaded: questions => {
-				zoltarQuestions.value = questions
-				clearResolvedQuestionLookupError(questions)
+				zoltarQuestions.value = replaceQuestionList(zoltarQuestions.value, questions)
+				clearResolvedQuestionLookupError(zoltarQuestions.value)
 				hasLoadedZoltarQuestions.value = true
 				const currentQuestionPage = zoltarQuestionPage.value
 				if (currentQuestionPage !== undefined) {
@@ -162,6 +164,7 @@ export function useZoltarQuestions(
 		if (!isMounted.current) return
 		requestedQuestionPage.current = { pageIndex, pageSize }
 		if (!zoltarDeployed) return
+		zoltarQuestionPageFailure.value = undefined
 		await runQuestionLoad({
 			load: async readClient => await dependencies.loadZoltarQuestionPage(readClient, pageIndex, pageSize),
 			onLoaded: page => {
@@ -174,6 +177,9 @@ export function useZoltarQuestions(
 				clearResolvedQuestionLookupError(mergedQuestions)
 			},
 			errorFallback: marketCopy.questionPageLoadError,
+		}).catch((error: unknown) => {
+			zoltarQuestionPageFailure.value = { pageIndex, pageSize }
+			throw error
 		})
 	}
 
@@ -302,6 +308,7 @@ export function useZoltarQuestions(
 		loadZoltarQuestionPage: loadQuestionsPage,
 		loadZoltarQuestions: loadQuestions,
 		zoltarQuestionPage: zoltarQuestionPage.value,
+		zoltarQuestionPageFailure: zoltarQuestionPageFailure.value,
 		zoltarQuestionCount: zoltarQuestionCount.value,
 		zoltarQuestionLookupError: zoltarQuestionLookupError.value,
 		zoltarQuestionLookupId: zoltarQuestionLookupId.value,

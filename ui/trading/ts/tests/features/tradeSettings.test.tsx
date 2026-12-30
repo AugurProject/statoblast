@@ -1,3 +1,4 @@
+import { simulateFullStorage } from '@zoltar/ui-core-shared/tests/testUtils/domEnvironment.js'
 import { settingsHelp } from '../../copy/tradeSettings.js'
 import { protectionSummary } from '../../copy/tradeSettings.js'
 import { describe, expect, test } from 'bun:test'
@@ -23,6 +24,16 @@ test('discloses only the cutoffs that apply to the operation', () => {
 
 describe('trade settings storage', () => {
 	installDomTestLifecycle()
+
+	test('reports when protection settings only apply to this session', () => {
+		const restore = simulateFullStorage()
+		try {
+			expect(saveTradeSettings(DEFAULT_TRADE_SETTINGS)).toBe(false)
+		} finally {
+			restore()
+		}
+		expect(saveTradeSettings(DEFAULT_TRADE_SETTINGS)).toBe(true)
+	})
 
 	test('round-trips settings and falls back field by field on malformed storage', () => {
 		const settings: TradeSettings = { slippageBps: 125n, validityMinutes: 45n }

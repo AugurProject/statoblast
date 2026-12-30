@@ -554,7 +554,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await getAnvilWindowEthereum().advanceTime(61n)
 		const forkTime = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		// The lots are fully backed although the bidder's position is short, so only the bidder can claim them, which merges both.
+		await expect(strangerClaim(1n)).rejects.toThrow('Only the bidder can claim fully backed lots')
 		await materialize(1n)
+		expect(await isolated(1n)).toBe(0n)
 		expect(await unclaimed(first.account.address)).toBe(0n)
 		const { result } = await caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'exportChoice', args: [first.account.address], account: harness })
 		expect(result[0]).toMatchObject({ rep: 3n * REP, commitment: 4n * LOT })
@@ -615,6 +618,26 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await liquidationStarted(existing)).toBe(existingStart)
 		// Without carrying the payment, the same clock would reopen the whole penalty on REP that already paid it.
 		expect((await liquidationProgress(caller, index, existing)).paidAttoRep).toBe(paid)
+	})
+
+	test.each([
+		{ name: 'nobody claims', claimed: false, separatedFirst: false },
+		{ name: 'a stranger claims after the fork', claimed: true, separatedFirst: false },
+		{ name: 'a stranger claims separated lots after the fork', claimed: true, separatedFirst: true },
+	])('a frozen owner keeps its vesting fees when $name (#2256)', async ({ claimed, separatedFirst }) => {
+		await importChoice(first.account.address, active(4n * REP, 2n * LOT))
+		await importChoice(caller.account.address, active(20n * REP, 2n * LOT))
+		await activate(5n * LOT)
+		await setPrice((7n * ATTO_ETH_PER_ETH) / 2n)
+		if (separatedFirst) await strangerClaim(1n)
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 1_000_000n }))
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		if (claimed) await strangerClaim(1n)
+		await getAnvilWindowEthereum().advanceTime(2n * 86_400n)
+		const before = await collateralBalance(caller, harness, first.account.address)
+		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [first.account.address] }))
+		expect((await collateralBalance(caller, harness, first.account.address)) - before).toBeGreaterThan(499_000n)
 	})
 
 	test('a claim after a fork ends a funded remainder auction as it ends an unfunded one (#2092)', async () => {

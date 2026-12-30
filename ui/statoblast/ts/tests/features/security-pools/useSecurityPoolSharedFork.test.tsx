@@ -43,7 +43,6 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			const values: Record<string, unknown> = {
 				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
 				forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 5n * unit, true, true],
-				lockedForkCash: 4n * unit,
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
 				getRepToken: token,
@@ -162,7 +161,7 @@ test('the scalar fork diagram exposes every valid outcome in bounded pages', asy
 	expect(next?.getAttribute('aria-disabled') === 'true' || next?.disabled).toBe(true)
 })
 
-test('redesigned branch steps keep seven rows and show confirmed progress after reloading', async () => {
+test('redesigned branch steps keep six rows and show confirmed progress after reloading', async () => {
 	const fixture = await setup()
 	fixture.setChosen(true)
 	fixture.setStarted(true)
@@ -170,22 +169,53 @@ test('redesigned branch steps keep seven rows and show confirmed progress after 
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
 	const steps = () => [...view.container.querySelectorAll('.statoblast-fork-workflow > li')]
 	await waitFor(() => expect(steps().filter(step => step.getAttribute('data-done') === 'true')).toHaveLength(4))
-	expect(steps()).toHaveLength(7)
-	for (const index of [0, 1, 2, 5]) {
+	expect(steps()).toHaveLength(6)
+	for (const index of [0, 1, 2, 4]) {
 		expect(steps()[index]?.textContent).toContain('Done')
 		const button = steps()[index]?.querySelector('button')
 		expect(button?.disabled === true || button?.getAttribute('aria-disabled') === 'true').toBe(true)
 	}
 	expect(view.container.textContent?.match(/Recapitalization deadline/g)).toHaveLength(1)
-	expect(steps()[3]?.querySelector('.statoblast-price-summary')).not.toBeNull()
-	expect(steps()[4]?.querySelector('h4')?.textContent).toContain('auction')
+	expect(view.container.querySelector('.statoblast-price-summary')).toBeNull()
+	expect(steps()[3]?.querySelector('h4')?.textContent).toContain('auction')
+	expect(steps()[3]?.textContent).not.toContain('Bid for REP')
 })
 
-test('the choice page states that missing the deadline ends the commitment', async () => {
+test('the auction step invites bids without naming a collateral token until the branch is active', async () => {
+	const fixture = await setup()
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	await waitFor(() => expect(view.container.textContent).toContain('Optional. Bid for REP until the recapitalization deadline.'))
+	expect(view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]?.textContent).not.toContain('WETH')
+})
+
+test('the auction step stops inviting bids once the deadline has passed', async () => {
+	const fixture = await setup({ timestamp: 3_000n })
+	fixture.setChosen(true)
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	const step = () => view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]
+	await waitFor(() => expect(view.container.querySelectorAll('.statoblast-fork-workflow > li')[2]?.getAttribute('data-done')).toBe('true'))
+	expect(step()?.textContent).not.toContain('Bid for REP')
+})
+
+test('a started branch without an auction disables the auction step and says why', async () => {
+	const fixture = await setup({ timestamp: 2_500n }, { repairAuctions: zeroAddress })
+	fixture.setChosen(true)
+	fixture.setStarted(true)
+	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
+	const step = () => view.container.querySelectorAll('.statoblast-fork-workflow > li')[3]
+	await waitFor(() => expect(step()?.querySelector('.statoblast-fork-step-row')?.textContent).toContain('This branch has no repair auction.'))
+	expect(step()?.textContent).not.toContain('Bid for REP')
+	const button = step()?.querySelector('button')
+	expect(button?.disabled === true || button?.getAttribute('aria-disabled') === 'true').toBe(true)
+})
+
+test('the choice page states that missing the deadline loses the pledged REP and ends the commitment', async () => {
 	const fixture = await setup()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} />))
 	await waitFor(() => expect(view.container.textContent).toContain('your commitment ends'))
-	expect(view.container.textContent).toContain('claimants in every branch')
+	expect(view.container.textContent).toContain('you lose your pledged REP. In each branch, the repair auction sells it to replace any missing collateral, and the rest goes to the owners who chose that branch.')
 })
 
 test('a fork choice becomes neutral at the deadline and closes after verifying the block', async () => {
@@ -199,6 +229,7 @@ test('a fork choice becomes neutral at the deadline and closes after verifying t
 	await waitFor(() => expect(view.container.textContent).toContain('Ended · checking…'), { timeout: 3_000 })
 	expect(view.container.textContent).not.toContain('1s left')
 	await waitFor(() => expect(view.container.textContent).toContain('Branch choice closed'))
+	expect(view.container.textContent).toContain('Unmoved pledged REP is lost and the commitment ends. In each branch, the repair auction sells the REP to replace any missing collateral, and the rest goes to the owners who chose that branch.')
 	expect(view.container.textContent).not.toContain('Ended · checking…')
 })
 
@@ -248,6 +279,7 @@ test('one irreversible choice has an explicit review and rechecks the strict nat
 	if (request === undefined) throw new Error('Choice request missing')
 	expect(request.to).toBe(modules.fork)
 	expect(decodeFunctionData({ abi: parseAbi(['function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)']), data: request.data })).toEqual({ functionName: 'choose', args: [0n, 1n, 30n * unit, 10n * unit, 2_000n] })
+	expect(request.reviewDescription).toContain('You lose your pledged REP in other branches: the repair auction there sells it to replace any missing collateral, and the rest goes to the owners who chose that branch.')
 	expect(request.reviewDescription).toContain('This choice is irreversible.')
 	source.setSnapshot({ ...snapshot, timestamp: 2_000n })
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('no longer available')
@@ -270,8 +302,6 @@ test('a forked child whose own branch is not yet active waits for activation ins
 	expect(hook.state().chooseReason).toBe(waiting)
 	expect(hook.state().startReason).toBe(waiting)
 	expect(hook.state().finalizeReason).toBe(waiting)
-	// The locked amount is still a projection, because no choice window has run.
-	expect(hook.state().lockedCollateralFinal).toBe(false)
 })
 
 test('a viewer can prepare, start and activate a branch using their own wallet', async () => {
@@ -476,24 +506,6 @@ test('question preparation opens saved questions or a submitted decimal or hexad
 		})
 		await waitFor(() => expect(readId()).toBe(true))
 	}
-})
-
-test('locked collateral is a projection until choices close and uses collateral precision', async () => {
-	const fixture = await setup({}, { forks: [100n * unit, 20n * unit, 10_000_000n, 10_000_000n, 5n * unit, true, true], lockedForkCash: 4_000_000n })
-	const snapshot = capitalSnapshot({ ...fixture.snapshot, collateral: { address: token, symbol: 'USDC', decimals: 6 } })
-	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolSharedFork {...fixture.parameters} snapshot={snapshot} />))
-	const section = () => [...view.container.querySelectorAll('section')].find(candidate => candidate.querySelector('h3')?.textContent === 'Shares and collateral')
-	await waitFor(() => expect(section()?.querySelector('.currency-value')?.getAttribute('title')?.trim()).toBe('4 USDC'))
-	expect(section()?.textContent).toContain('Final when the choice window closes')
-	expect(fixture.hook.state()).toMatchObject({ lockedCollateral: 4_000_000n, lockedCollateralFinal: false })
-	fixture.source.setSnapshot({ ...fixture.snapshot, timestamp: 2_000n })
-	await fixture.hook.setProps({ snapshot: { ...fixture.snapshot, blockHash: `0x${'47'.repeat(32)}` } })
-	await waitFor(() => expect(fixture.hook.state().lockedCollateralFinal).toBe(true))
-})
-
-test('locked collateral stays hidden until the fork is frozen and its cash is known', async () => {
-	const { hook } = await setup({}, { forks: [0n, 0n, 0n, 0n, 0n, false, false], lockedForkCash: 0n })
-	expect(hook.state().lockedCollateral).toBeUndefined()
 })
 
 test('preparing a question waits for the choice deadline and a missing ledger', async () => {

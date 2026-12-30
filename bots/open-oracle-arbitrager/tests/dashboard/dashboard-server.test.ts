@@ -53,10 +53,10 @@ function startServer(controls: DashboardControls) {
 }
 
 /** Sends a same-origin JSON mutation to the dashboard. */
-function jsonRequest(origin: string, pathname: string, method: string, body: unknown) {
+async function jsonRequest(origin: string, pathname: string, method: string, body: unknown) {
 	const encoded = JSON.stringify(body)
 	if (encoded === undefined) throw new Error('Test request body must be JSON serializable')
-	return fetch(`${origin}${pathname}`, { body: encoded, headers: { 'content-type': 'application/json', origin }, method })
+	return fetch(`${origin}${pathname}`, { body: encoded, headers: { 'content-type': 'application/json', origin, 'x-operator-revision': (await fetch(origin + '/api/state')).headers.get('x-operator-revision') ?? '' }, method })
 }
 
 test('serves dashboard state and protects mutable controls with same-origin JSON requests', async () => {
@@ -797,4 +797,27 @@ test('#1480: explicit universe lookup is bounded, read-only, and same-origin pro
 	const rejected = await fetch(`${origin}/api/universe-lookup`, { method: 'POST', headers: { origin: 'https://other.example', 'content-type': 'application/json' }, body: JSON.stringify({ universeId: '456' }) })
 	expect(rejected.status).toBe(403)
 	expect(lookups).toHaveLength(1)
+})
+
+test('emergency pause supersedes a resume awaiting the network check', async () => {
+	const checking = Promise.withResolvers<void>()
+	const configured = Promise.withResolvers<boolean>()
+	const changes: boolean[] = []
+	const { origin } = startServer(
+		dashboardControls({
+			isNetworkConfigured: () => {
+				checking.resolve()
+				return configured.promise
+			},
+			setPaused: paused => {
+				changes.push(paused)
+			},
+		}),
+	)
+	const resume = jsonRequest(origin, '/api/paused', 'PUT', { paused: false })
+	await checking.promise
+	expect((await jsonRequest(origin, '/api/paused', 'PUT', { paused: true })).status).toBe(200)
+	configured.resolve(true)
+	expect((await resume).status).toBe(409)
+	expect(changes).toEqual([true])
 })

@@ -22,6 +22,7 @@ export function ZoltarQuestionsRoute() {
 			onZoltarForkQuestionIdChange={onForkQuestionIdChange}
 			requestContextKey={environmentRefreshKey}
 			zoltarQuestionPage={operations.zoltarQuestionPage}
+			zoltarQuestionPageFailure={operations.zoltarQuestionPageFailure}
 			zoltarQuestionsError={operations.zoltarQuestionsError}
 		/>
 	)

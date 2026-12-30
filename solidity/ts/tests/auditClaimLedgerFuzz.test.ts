@@ -7,13 +7,14 @@ import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEt
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
+import { fuzzDefault } from './auditFuzzBudget'
 
 // Stateful fuzz of SecurityPoolClaimLedger collateral accounting against an eager, per-question
 // reference model (no trees, no lazy fees, no prefix sums). The model predicts for EVERY
 // operation whether it must succeed and the exact resulting state; any difference fails.
 // Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditClaimLedgerFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? '6')
+const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? fuzzDefault('6', '2'))
 const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
 // Seeds 9100038 and 51312 (#1463, minimum outcome rate 1 attoETH) erode a question with a fee stream until the next mint
 // exceeds the settlement principal bound.

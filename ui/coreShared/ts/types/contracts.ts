@@ -123,6 +123,15 @@ export type MarketDetails = QuestionData & {
 	questionId: string
 }
 
+/** A registered question whose details the connected node could not return. */
+export type UnreadableQuestion = {
+	questionId: string
+	unreadable: true
+}
+
+/** One registry position: the question stored there, or only its ID when it could not be read. */
+export type RegistryQuestion = MarketDetails | UnreadableQuestion
+
 export type ForkQuestionDetails = Pick<MarketDetails, 'title' | 'description' | 'marketType'> & {
 	outcomeLabels: readonly string[]
 	outcomesComplete?: boolean | undefined
@@ -145,5 +154,5 @@ export type MarketDetailsPage = {
 	pageIndex: number
 	pageSize: number
 	questionCount: bigint
-	questions: MarketDetails[]
+	questions: RegistryQuestion[]
 }

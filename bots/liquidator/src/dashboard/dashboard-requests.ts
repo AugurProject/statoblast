@@ -1,9 +1,11 @@
-import { requestJson, requestWithTimeout } from '@zoltar/bot-shared/dashboard/polling'
+import { dashboardMutationRevision, requestJson, requestWithTimeout } from '@zoltar/bot-shared/dashboard/polling'
 
 /** Name of the error `api` throws when the bot answered with a failure status. */
 export const REQUEST_REJECTED = 'DashboardRequestRejected'
 /** Name of the error `api` throws when the bot answered with a body that is not the JSON the dashboard expects. */
 export const INVALID_RESPONSE = 'DashboardInvalidResponse'
+
+const mutationRevision = dashboardMutationRevision()
 
 /** Sends the request and decodes its JSON body; with a timeout the shared helper bounds the body read as well as the headers. */
 async function send(path: string, options: RequestInit | undefined, timeoutMilliseconds: number | undefined) {
@@ -23,7 +25,8 @@ async function send(path: string, options: RequestInit | undefined, timeoutMilli
  * message. The timeout covers reading the body as well as the response headers.
  */
 export async function api(path: string, options?: RequestInit, timeoutMilliseconds?: number): Promise<unknown> {
-	const { response, value } = await send(path, options, timeoutMilliseconds)
+	const { response, value } = await send(path, mutationRevision.prepare(path, options), timeoutMilliseconds)
+	mutationRevision.observe(path, options, response)
 	if (!response.ok) {
 		const error = typeof value === 'object' && value !== null ? Reflect.get(value, 'error') : undefined
 		const message = typeof error === 'string' ? error : `Request failed with HTTP ${response.status.toString()}`

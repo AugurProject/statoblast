@@ -17,7 +17,6 @@ for (const [entityType, contractKind] of [
 		const outputValues: Readonly<Record<string, readonly unknown[]>> = {
 			getOutcomeBalancesAttoRep: [[1n, 2n, 3n]],
 			clearing: [2n, 200n, 400n, 800n, true],
-			opened: [true],
 			isEscalationResolved: [false],
 			isPriceValid: [false],
 			priceFeed: [coordinator],
@@ -70,7 +69,6 @@ test('samples a complete auction state through tagged reads', async () => {
 		repGrid: 1n,
 		depositedRawCollateral: 400n,
 		bidCount: 3n,
-		opened: true,
 		finalized: true,
 		clearing: [2n, 200n, 400n, 800n, true],
 	}
@@ -92,7 +90,7 @@ test('samples a complete auction state through tagged reads', async () => {
 
 test('records the auction collateral token metadata so attoEth amounts use its decimals', async () => {
 	const token = getAddress('0x5555555555555555555555555555555555555555')
-	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, opened: true, finalized: false, clearing: [0n, 0n, 0n, 0n, false] }
+	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, finalized: false, clearing: [0n, 0n, 0n, 0n, false] }
 	const read: StateRead = async (_address, _abi, functionName) => metadata[functionName] ?? 1n
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'auction', entityIdentity: pool.toLowerCase(), address: pool }, read)
 	expect(snapshot.readStatus).toBe('success')

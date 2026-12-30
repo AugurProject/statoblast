@@ -89,11 +89,14 @@ export function saveTradeSettings(settings: TradeSettings) {
 		const storage = getBrowserStorage('localStorage')
 		const raw = serializeTradeSettings(settings)
 		storage?.setItem(TRADE_SETTINGS_STORAGE_KEY, raw)
-		if (storage?.getItem(TRADE_SETTINGS_STORAGE_KEY) !== raw) warnSettings()
-		else dismissFlowWarning(mismatch)
+		if (storage?.getItem(TRADE_SETTINGS_STORAGE_KEY) === raw) {
+			dismissFlowWarning(mismatch)
+			return true
+		}
 	} catch (error) {
 		// Storage can be full or blocked; the settings still apply for this session.
 		if (!(error instanceof DOMException)) throw error
-		warnSettings()
 	}
+	warnSettings()
+	return false
 }

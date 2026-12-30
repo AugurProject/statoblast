@@ -24,6 +24,8 @@ describe('native security pool report discovery', () => {
 				if (branch === 'child') {
 					const child = await prepareSecurityPoolCollateralRepairAuction(fixture)
 					expect(await child.owner.getCode({ address: fixture.poolFor(fixture.base.questionId, child.child, fixture.poolFor(fixture.base.questionId).questionLedger).questionLedger })).toBeUndefined()
+					// A branch accepts price reports only once it is active.
+					await child.finalize()
 					return { owner: child.owner, mock: child.mock, feed: child.feed, universeId: child.child }
 				}
 				const securityPool = await fixture.deploySecurityPool()
