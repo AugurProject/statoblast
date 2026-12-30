@@ -42,6 +42,7 @@
 				"tooling/contracts/check-trading-number-casts.mts",
 				"tooling/contracts/check-uniswap-deployment-artifact.mts",
 				"tooling/contracts/generate-bot-abis.mts",
+				"tooling/contracts/generate-runtime-code-hashes.mts",
 				"tooling/docs/build-doc-charts.mts",
 				"tooling/docs/build-doc-runtime.mts",
 				"tooling/docs/build-docs-index.mts",

@@ -152,7 +152,7 @@ test.skipIf(process.platform === 'win32')('browser cleanup escalates when Chromi
 	const pid = browser.pid
 	if (pid === undefined) throw new Error('Expected the cleanup fixture to have a process ID')
 	await expect(terminateBrowserProcess(browser, profilePath, { forceTimeoutMilliseconds: 1_000, gracefulTimeoutMilliseconds: 10 })).resolves.toBeUndefined()
-	expect(() => process.kill(pid, 0)).toThrow()
+	expect(() => process.kill(pid, 0)).toThrow('ESRCH')
 	expect(await Bun.file(profilePath).exists()).toBe(false)
 	await expect(withChromiumTestLock(async () => 'released', { port: await getAvailablePort() })).resolves.toBe('released')
 })
@@ -194,7 +194,7 @@ const withFakeChromiumFixture = async (prefix: string, run: (fixture: { executab
 
 const expectRecordedProcessReaped = async (pidPath: string) => {
 	const pid = Number((await readFile(pidPath, 'utf8')).trim())
-	expect(() => process.kill(pid, 0)).toThrow()
+	expect(() => process.kill(pid, 0)).toThrow('ESRCH')
 }
 
 test.skipIf(process.platform === 'win32')('stalled DevTools discovery times out and reaps Chromium', async () => {
@@ -295,6 +295,14 @@ test('default DevTools port polling continues beyond the former 300-attempt limi
 	})
 	expect(port).toBe(9222)
 	expect(probes).toBe(301)
+})
+
+test.skipIf(process.platform === 'win32')('a DevToolsActivePort file that Chromium has created but not yet filled is not read as port 0', async () => {
+	await withFakeDevToolsBrowser('zoltar-browser-empty-port-file-', 0, async ({ executablePath, fixtureRoot, server }) => {
+		await writeFile(executablePath, `#!/bin/sh\nfor argument in "$@"; do\n  case "$argument" in\n    --user-data-dir=*) profile="${'${argument#*=}'}" ;;\n  esac\ndone\n: > "$profile/DevToolsActivePort"\nsleep 0.3\nprintf '${server.port.toString()}\\n' > "$profile/DevToolsActivePort"\nexec sleep 60\n`)
+		const session = await createDevToolsSession(executablePath, 'http://127.0.0.1', viewport, { initializationTimeoutMilliseconds: 3_000, pollMilliseconds: 1, profileParentPath: fixtureRoot })
+		await session.close()
+	})
 })
 
 test.skipIf(process.platform === 'win32')('default initialization waits beyond the former page target retry limit', async () => {

@@ -241,7 +241,9 @@ const parseDevToolsTargets = (body: unknown): DevToolsTarget[] => {
 
 const readDevToolsPortFile = async (profilePath: string) => {
 	try {
-		return Number((await fs.readFile(path.join(profilePath, 'DevToolsActivePort'), 'utf8')).split('\n')[0])
+		// Chromium creates the file before writing it. Reading the empty file as port 0 made every later request fail until the launch timed out.
+		const port = /^(\d+)\n/.exec(await fs.readFile(path.join(profilePath, 'DevToolsActivePort'), 'utf8'))?.[1]
+		return port === undefined ? undefined : Number(port)
 	} catch (error) {
 		if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error
 		return undefined

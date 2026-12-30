@@ -169,7 +169,7 @@ describe('canonical test discovery', () => {
 			expect(hits).toBeGreaterThan(0)
 			expect(await readFile(join(directory, 'lcov.info'), 'utf8')).toMatch(new RegExp(`^SF:${source.replaceAll('.', '\\.')}\\n(?:(?!end_of_record).+\\n)*DA:${line},${hits}$`, 'm'))
 			await rm(join(directory, 'complete'))
-			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow()
+			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow(/ENOENT.*\/complete/)
 		} finally {
 			await rm(directory, { recursive: true, force: true })
 		}
