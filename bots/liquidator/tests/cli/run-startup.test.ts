@@ -6,46 +6,12 @@ import { initialRuntimeState, saveDurableState } from '../../src/state/operator-
 import { keccak256, privateKeyToAccount } from '@zoltar/bot-shared/ethereum'
 import { acquireFileProcessLock } from '@zoltar/bot-shared/execution/process-lock'
 import { isPlainRecord } from '@zoltar/core-shared/validation/guards'
+import { putJson, waitForJson } from '../../../shared/tests/support/dashboard-http.ts'
+import { waitFor } from '../../../shared/tests/support/wait-for.ts'
 
 const directories: string[] = []
 const servers: Bun.Server<unknown>[] = []
 const children: Bun.Subprocess[] = []
-
-// A cold `bun run.ts` child can take seconds to serve its dashboard on a loaded CI runner.
-const dashboardReadyTimeoutMilliseconds = 40_000
-
-/** Stops the child if it still runs and describes how it ended, including its stderr. */
-async function dashboardFailure(child: Bun.Subprocess, path: string, reason: string) {
-	if (child.exitCode === null && child.signalCode === null) child.kill()
-	const exitCode = await child.exited
-	const stderr = child.stderr instanceof ReadableStream ? await new Response(child.stderr).text() : ''
-	return new Error(`Liquidator ${reason} while waiting for ${path} (exit code ${exitCode.toString()}): ${stderr}`)
-}
-
-/** Polls a dashboard endpoint until it answers. Pass the child right after spawning it, so a crash fails fast with its stderr. */
-async function waitForJson(origin: string, path: string, child?: Bun.Subprocess) {
-	const deadline = Date.now() + dashboardReadyTimeoutMilliseconds
-	while (Date.now() < deadline) {
-		if (child !== undefined && (child.exitCode !== null || child.signalCode !== null)) throw await dashboardFailure(child, path, 'exited')
-		try {
-			const response = await fetch(`${origin}${path}`)
-			if (response.ok) return (await response.json()) as Record<string, unknown>
-		} catch (error) {
-			void error
-		}
-		await Bun.sleep(20)
-	}
-	if (child !== undefined) throw await dashboardFailure(child, path, `did not become ready within ${dashboardReadyTimeoutMilliseconds.toString()} ms`)
-	throw new Error(`Dashboard did not become ready within ${dashboardReadyTimeoutMilliseconds.toString()} ms at ${path}`)
-}
-
-async function waitForRpcMethod(methods: string[], method: string) {
-	for (let attempt = 0; attempt < 700; attempt++) {
-		if (methods.includes(method)) return
-		await Bun.sleep(20)
-	}
-	throw new Error(`Liquidator did not call ${method}`)
-}
 
 afterEach(async () => {
 	for (const child of children.splice(0)) {
@@ -120,10 +86,6 @@ async function startupFailure(child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>, d
 	const exitCode = await Promise.race([child.exited, Bun.sleep(30_000).then(() => undefined)])
 	if (exitCode === undefined) throw new Error(`Liquidator did not exit after ${description} failed`)
 	return { exitCode, output: `${await new Response(child.stdout).text()}${await new Response(child.stderr).text()}` }
-}
-
-async function putJson(origin: string, endpoint: string, body: unknown) {
-	return fetch(`${origin}${endpoint}`, { body: JSON.stringify(body), headers: await mutationHeaders(origin), method: 'PUT' })
 }
 
 test('keeps the dashboard available until initial chain and RPC settings are saved', async () => {
@@ -318,7 +280,7 @@ test('pins deployment bytecode to the observed block without scanning an undeplo
 	Object.assign(runtime, { pollMilliseconds: 1_000, stateFile: join(directory, 'state.json'), ui: false })
 	const { child } = await startLiquidatorWith(directory, configuration)
 
-	await waitForRpcMethod(methods, 'eth_getCode')
+	await waitFor(() => methods.includes('eth_getCode'), 'the liquidator to call eth_getCode', 15_000)
 	expect(methods).toContain('eth_getBlockByNumber')
 	const deploymentCheckIndex = methods.indexOf('eth_getCode')
 	await Bun.sleep(100)
@@ -331,8 +293,3 @@ test('pins deployment bytecode to the observed block without scanning an undeplo
 	expect(summaries[0]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} Sepolia unknown: ProcessedMs=\d+/)
 	expect(summaries[0]).toContain('status=waiting')
 })
-
-async function mutationHeaders(origin: string) {
-	const state = await fetch(origin + '/api/state')
-	return { 'content-type': 'application/json', origin, 'x-operator-revision': state.headers.get('x-operator-revision') ?? '' }
-}

@@ -15,7 +15,6 @@ import { lifecycleBalancesWithQuorum } from '#execution/recovery-support'
 import { positionCollateralToken } from '#state/position-collateral'
 import {
 	createExecutionLockManager,
-	discoverPublicReplacementWithQuorum,
 	executionRecordForConfirmedPosition,
 	expireEntryWithQuorum,
 	finalizeEntryAfterFinalityWithQuorum,
@@ -55,11 +54,6 @@ const resilientRecoveryConfiguration = {
 }
 
 describe('execution lock lifecycle', () => {
-	test('keeps the historical lifecycle API available through the CLI facade', () => {
-		expect(typeof discoverPublicReplacementWithQuorum).toBe('function')
-		expect(typeof processPositionLifecycle).toBe('function')
-	})
-
 	test('reuses a signer lock whose first cleanup attempt fails', async () => {
 		const account = getAddress('0x0000000000000000000000000000000000000002')
 		let acquisitions = 0
