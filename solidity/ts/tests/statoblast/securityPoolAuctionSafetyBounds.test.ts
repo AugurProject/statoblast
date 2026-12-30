@@ -15,17 +15,6 @@ import { useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('collateral repair auction safety bounds', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
-	test('#1363 an opening-week quote cannot authorize closing', async () => {
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
-		await context.bid(context.owner, 1n)
-		await context.finalize()
-		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })
-		expect(clearing.filledLots).toBe(0n)
-		expect(clearing.soldAttoRep).toBe(0n)
-	})
-
 	test('#1331 opening cannot compress a week of bidding into its last seconds', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
 		await context.mock.setTime(context.deadline - DAY + 1n)

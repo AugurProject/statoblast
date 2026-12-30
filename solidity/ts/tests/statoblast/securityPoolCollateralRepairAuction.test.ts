@@ -141,14 +141,6 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(lots * lot - shortfall).toBeLessThan(lots)
 	})
 
-	test('#1331 opening cannot compress the competitive bidding period to seconds', async () => {
-		const context = await prepare()
-		await context.mock.setTime(context.deadline - 600n)
-		await context.report()
-		await context.mock.setTime(context.deadline - 2n)
-		await expect(context.open()).rejects.toThrow('requires one day of bidding')
-	})
-
 	test('#1331 exactly one full day of bidding remains available at the opening boundary', async () => {
 		const context = await prepare()
 		await context.mock.setTime(context.deadline - DAY - 600n)
@@ -234,7 +226,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(firstFill.principalAttoRep * secondFill.usedRawCollateral).toBe(secondFill.principalAttoRep * firstFill.usedRawCollateral)
 		expect((await readAuction()).auction?.bids[0]?.fill?.filledLots).toBe(2n)
 		const totalsBefore = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })
-		expect(totalsBefore[1]).toBe(205n * unit)
+		expect(totalsBefore.commitment).toBe(205n * unit)
 		expect(await context.balance(context.capital)).toBe(1_000n * unit + 30n * unit)
 		// Unclaimed lots stay in the shared auction position: the account shows only its own position until the bid is claimed.
 		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).slice(0, 2)).toEqual(base.slice(0, 2))
@@ -242,7 +234,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(unclaimedFirst).toMatchObject({ bidder: first.bidder, principal: firstFill.principalAttoRep, commitment: 2n * unit, claimed: false })
 		// Anyone may claim.
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
-		const virtual = [base[0] + firstFill.principalAttoRep, base[1] + 2n * unit]
+		const virtual = [base.principal + firstFill.principalAttoRep, base.commitment + 2n * unit]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).toEqual(totalsBefore)
 		const account = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'ownerAccount', args: [first.bidder] })
 		// The lots merged into the bidder's existing position, which keeps the owner's own health target.
@@ -259,12 +251,12 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
-		expect((await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [collateralStateId, fixture.base.questionId] }))[1]).toBe(10n * unit)
+		expect((await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [collateralStateId, fixture.base.questionId] })).cash).toBe(10n * unit)
 		expect(await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isCashFunded', args: [collateralStateId] })).toBe(true)
 		expect(await context.owner.readContract({ ...(await settlementOf(context.owner, fixture.securityPool)), functionName: 'availableMintCapacity', args: [context.child] })).toBe(205n * unit)
 		await approveToken(context.owner, context.token, context.capital)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'depositAndSetHealthTarget', args: [unit, 12_000n] }))
-		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder))[0]).toBe((virtual[0] ?? 0n) + unit)
+		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).principal).toBe((virtual[0] ?? 0n) + unit)
 		expect((await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'ownerAccount', args: [first.bidder] })).targetHealthFactorBps).toBe(12_000n)
 		const walletBefore = await context.balance(context.owner.account.address)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'withdrawPrincipal', args: [unit, context.owner.account.address] }))
@@ -372,6 +364,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await context.mock.setTime(context.deadline)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'priceValidUntil' })).toBeLessThan(context.deadline)
 		await context.finalize()
+		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })).toMatchObject({ filledLots: 0n, soldAttoRep: 0n })
 		expect((await context.other.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })).filledLots).toBe(0n)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'refundBid', args: [bid.id, context.other.account.address] }))
 		expect(await collateralBalance(context.other, fixture.securityPool, context.other.account.address)).toBe(before)
@@ -432,7 +425,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(await context.balance(context.other.account.address)).toBe(before)
 		expect(await context.other.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(0n)
 		const e2e = createE2E(fixture)
-		expect((await e2e.collateralStateQuestionClaim(context.child, fixture.base.questionId))[1]).toBe(5n * unit)
+		expect((await e2e.collateralStateQuestionClaim(context.child, fixture.base.questionId)).cash).toBe(5n * unit)
 	})
 
 	test('a partial fill burns the unsold REP and leaves the remaining deficit with the claims', async () => {
