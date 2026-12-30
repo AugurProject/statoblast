@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData } from '@zoltar/core-shared/evm/ethereum'
-import { createE2E, YES, NO } from '../auditE2EHarness'
+import { createE2E, YES, NO } from '../forkLifecycleHarness'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('exact escalation curve crossing (#1535)', () => {

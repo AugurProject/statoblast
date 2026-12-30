@@ -17,7 +17,7 @@ import { openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, YES } from '../auditE2EHarness'
+import { createE2E, YES } from '../forkLifecycleHarness'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 

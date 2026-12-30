@@ -29,7 +29,7 @@ import { isIgnorableLogDecodeError } from '../logDecodeErrors'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { advancePastOrdinaryEscalationDeadline, ordinaryEscalationPrincipals } from '../residualCaptureHelpers'
+import { advancePastOrdinaryEscalationDeadline, ordinaryEscalationPrincipals } from './ordinaryEscalation'
 import { escalationDepositId, getCanonicalEventIdentity, replayZoltarEvents, type ReplayLog } from './eventReplayModel'
 
 function createReplayLog(overrides: Partial<ReplayLog> = {}): ReplayLog {

@@ -11,7 +11,7 @@ import { writeContractAndWait, type WriteClient } from '../../testSupport/simula
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { addRepToMigrationBalance, forkUniverse, getUniverseData, getZoltarForkThreshold, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, WEEK, YES } from '../forkLifecycleHarness'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 

@@ -4,7 +4,7 @@ import { approveToken, overrideGenesisTheoreticalSupply } from '../../testSuppor
 import { addRepToMigrationBalance, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { createE2E, secondLargest, NO, YES } from '../auditE2EHarness'
+import { createE2E, secondLargest, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 

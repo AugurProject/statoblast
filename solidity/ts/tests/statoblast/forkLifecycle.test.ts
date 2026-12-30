@@ -5,7 +5,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { loadSecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, YES, NO, WEEK } from '../auditE2EHarness'
+import { createE2E, YES, NO, WEEK } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('Security pool fork schedules and incoming branch stages', () => {

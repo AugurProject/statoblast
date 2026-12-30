@@ -236,8 +236,8 @@ jobs:
           SOLIDITY_BYTECODE_COVERAGE_DIRECTORY: ${{ runner.temp }}/solidity-trace-smoke
         run: |
           bun ./tooling/testing/bun-test.mts --preload ./tooling/testing/finalize-solidity-coverage.mts \
-            solidity/ts/tests/coverage-attribution.test.ts \
-            solidity/ts/tests/coverageHelpers.test.ts \
+            solidity/ts/tests/coverage/coverageAttribution.test.ts \
+            solidity/ts/tests/coverage/coverageHelpers.test.ts \
             solidity/ts/tests/auditTradingMathFuzz.test.ts
           test -f "${SOLIDITY_BYTECODE_COVERAGE_DIRECTORY}/complete"
           test -s "${SOLIDITY_BYTECODE_COVERAGE_DIRECTORY}/coverage-summary.json"

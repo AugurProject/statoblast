@@ -75,7 +75,7 @@ import {
 	type ModelPosition,
 	type Operation,
 	type TakeoverResult,
-} from './auditUnderwriterLedgerModel'
+} from './underwriterLedgerModel'
 
 // Seeded stateful fuzz of the capital layer against an independent naive reference model.
 //

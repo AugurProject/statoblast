@@ -9,7 +9,7 @@ import { boundCloneInitCode } from '../../testSupport/boundClones'
 import { getQuestionLedgerImplementationAddress, questionLedgerCloneBindings } from '../../testSupport/evm/questionLedgerAddressDerivation'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
-import { BRANCH_GAS, createE2E, NO, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf, settlementOf } from '../../testSupport/securityPoolModules'
 

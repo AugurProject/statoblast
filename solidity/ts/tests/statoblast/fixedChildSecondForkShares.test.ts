@@ -4,7 +4,7 @@ import { DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, NO, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const HOUR = DAY / 24n

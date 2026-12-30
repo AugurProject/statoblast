@@ -3,7 +3,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } fr
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createE2E, NO, YES } from './auditE2EHarness'
+import { createE2E, NO, YES } from './forkLifecycleHarness'
 import { useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // A report that would tie the leader is trimmed by one attoREP. Only the first report has a
