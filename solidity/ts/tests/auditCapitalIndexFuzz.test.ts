@@ -1,4 +1,6 @@
-import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger, seedReplay, shrinkingEnabled } from './auditFuzzBudget'
+import { shrinkTrace } from './auditFuzzShrink'
+import { sendRawAt } from '../testSupport/rawTransactions'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -484,22 +486,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		return admin
 	}
 	const latest = async () => (await client().getBlock()).timestamp
-	const transact = async (call: Call, next: bigint) => {
-		const ethereum = node.getAnvilWindowEthereum()
-		await ethereum.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${next.toString(16)}`] })
-		const transaction = { from: call.from, to: call.to, data: call.data, value: '0x0', gas: '0x1000000', gasPrice: '0x0' }
-		const hash = await ethereum.requestRaw({ method: 'eth_sendTransaction', params: [transaction] })
-		for (let attempt = 0; attempt < 20_000; attempt++) {
-			const receipt = await ethereum.request({ method: 'eth_getTransactionReceipt', params: [hash] })
-			if (typeof receipt === 'object' && receipt !== null && 'status' in receipt) {
-				if (receipt.status === '0x1') return
-				await ethereum.request({ method: 'eth_call', params: [transaction, 'latest'] })
-				throw new Error('Transaction reverted without a replayable reason')
-			}
-			await new Promise(resolve => setTimeout(resolve, 0))
-		}
-		throw new Error('Transaction receipt missing')
-	}
+	const transact = (call: Call, next: bigint) => sendRawAt(node.getAnvilWindowEthereum(), call, next)
 	const deployContract = async (data: `0x${string}`) => {
 		const receipt = await client().waitForTransactionReceipt({ hash: await client().sendTransaction({ data }) })
 		if (receipt.contractAddress === undefined || receipt.contractAddress === null) throw new Error('Fuzz deployment failed')
@@ -633,7 +620,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 
 	const within = (actual: bigint, scaled: bigint, dust: bigint) => abs(actual * SCALE - scaled) <= (dust + 1n) * SCALE
 
-	const run = async (seed: number, steps: number, fixed: Operation[] | undefined) => {
+	const run = async (seed: number, steps: number, fixed: readonly Operation[] | undefined) => {
 		await reset()
 		const random = createRandom(seed)
 		const wide = random.chance(0.5)
@@ -742,18 +729,11 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		return { failure: undefined, trace }
 	}
 	const shrink = async (seed: number, steps: number, trace: Operation[], tag: string) => {
-		let current = trace
-		let attempts = 0
-		for (let chunk = Math.max(1, Math.floor(current.length / 2)); chunk >= 1 && attempts < 500; chunk = Math.floor(chunk / 2)) {
-			for (let start = 0; start < current.length && attempts < 500; ) {
-				attempts++
-				const outcome = await run(seed, steps, [...current.slice(0, start), ...current.slice(start + chunk)])
-				if (outcome.failure !== undefined && outcome.failure.tag === tag) current = outcome.trace.slice(0, outcome.failure.step + 1)
-				else start += chunk
-			}
-			if (chunk === 1) break
+		const reproduce = async (candidate: Operation[]) => {
+			const outcome = await run(seed, steps, candidate)
+			return outcome.failure?.tag === tag ? outcome.trace.slice(0, outcome.failure.step + 1) : undefined
 		}
-		return current
+		return shrinkTrace(trace, reproduce, attempts => attempts < 500)
 	}
 
 	test('zero pooled backing shares fees by commitment even when one position retains one raw unit', async () => {
@@ -924,11 +904,11 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const outcome = await run(seed, steps, undefined)
 		if (outcome.failure === undefined) return
 		const failing = outcome.trace.slice(0, outcome.failure.step + 1)
-		const minimal = process.env['AUDIT_FUZZ_SHRINK'] === '0' ? failing : await shrink(seed, steps, failing, outcome.failure.tag)
+		const minimal = shrinkingEnabled() ? await shrink(seed, steps, failing, outcome.failure.tag) : failing
 		const replay = await run(seed, steps, minimal)
 		const report = [
 			`seed ${seed} step ${outcome.failure.step} tag ${outcome.failure.tag}`,
-			`Replay: AUDIT_FUZZ_SEEDS=1 AUDIT_FUZZ_SEED_START=${seed} AUDIT_FUZZ_STEPS=${steps} bun ./tooling/testing/bun-test.mts solidity/ts/tests/auditCapitalIndexFuzz.test.ts`,
+			seedReplay('auditCapitalIndexFuzz', seed, steps),
 			...outcome.failure.issues.slice(0, 10),
 			`minimal sequence (${minimal.length} operations):`,
 			...minimal.map((op, position) => `  ${position}: ${stringify(op)}`),
@@ -1012,7 +992,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 					const message = error instanceof Error ? error.message : String(error)
 					actual = ['Empty fee stream', 'Checkpoint fees before funding', 'Future fee checkpoint', 'Fee time moved backwards'].find(reason => message.includes(reason)) ?? `UNKNOWN: ${message.slice(0, 160)}`
 				}
-				const context = `seed ${seed} duration ${target.duration}\n${trace.join('\n')}`
+				const context = `seed ${seed} duration ${target.duration}\n${seedReplay('auditCapitalIndexFuzz', seed)}\n${trace.join('\n')}`
 				expect(`${actual}\n${context}`).toBe(`${expected}\n${context}`)
 				const releasedRawCollateral = integral(releasedThrough)
 				const fundedEth = streams.reduce((sum, stream) => sum + stream.eth, 0n)
