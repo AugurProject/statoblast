@@ -318,13 +318,13 @@ describe('operator settings persistence', () => {
 		const path = join(directory, 'settings.json')
 		expect(await loadOperatorSettings(path)).toBeUndefined()
 		await writeFile(path, 'not json', { encoding: 'utf8', mode: 0o600 })
-		expect(loadOperatorSettings(path)).rejects.toThrow('not valid JSON')
+		await expect(loadOperatorSettings(path)).rejects.toThrow('not valid JSON')
 		await saveOperatorSettings(path, settings(undefined))
 		const parsed = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
 		await writeFile(path, JSON.stringify({ ...parsed, unexpected: true }), { encoding: 'utf8', mode: 0o600 })
-		expect(loadOperatorSettings(path)).rejects.toThrow('Unknown operator configuration field')
+		await expect(loadOperatorSettings(path)).rejects.toThrow('Unknown operator configuration field')
 		await writeFile(path, JSON.stringify({ ...parsed, version: 6 }), { encoding: 'utf8', mode: 0o600 })
-		expect(loadOperatorSettings(path)).rejects.toThrow('unsupported version')
+		await expect(loadOperatorSettings(path)).rejects.toThrow('unsupported version')
 	})
 
 	test('bounds coordinator-free event discovery to the latest 0 through 256 blocks', () => {
