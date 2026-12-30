@@ -40,7 +40,6 @@ export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>([
 		['bots/chaos/tests/runtime/dashboard-controller.test.ts', 1655],
 		['bots/liquidator/tests/dashboard/dashboard-refresh.test.ts', 2022],
 		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1542],
-		['shared/core/ts/evm/ethereum.test.ts', 3118],
 		['ui/openoracle/ts/tests/features/open-oracle/openOracleRouteSection.test.tsx', 1845],
 		['ui/statoblast/ts/tests/features/open-oracle/useOpenOracleOperations.test.tsx', 2368],
 		['ui/statoblast/ts/tests/features/reporting/reportingSection.test.tsx', 1526],
