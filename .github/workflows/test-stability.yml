@@ -40,7 +40,6 @@ jobs:
         env:
           AUDIT_FUZZ_SEEDS: '48'
           AUDIT_FUZZ_SECONDS: '120'
-          AUDIT_FUZZ_ROUNDS: '100'
           FUZZ_SUITE: ${{ matrix.suite }}
         run: |
           # The run number makes each run's seeds new, while a rerun of the same run repeats them.

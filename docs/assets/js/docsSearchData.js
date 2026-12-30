@@ -952,7 +952,7 @@ window.statoblastDocsSearch = [
     "fragment": "test-evidence",
     "heading": "Capital and underwriting",
     "path": "reference/invariants.html",
-    "text": "Custody domains escalationGameForkThreshold.test.ts , statoblastInvariant.test.ts , auditReporterLedgerFuzz.test.ts Owner totals auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalAuction.test.ts Health securityPoolHealthPolicy.test.ts , securityPoolCapitalTakeoverBounds.test.ts Shared capacity statoblastInvariant.test.ts Commitment reduction securityPoolCapitalSetCommitment.test.ts , securityPoolCapitalLifecycle.test.ts Auction continuity securityPoolCapitalIssueRegressions.test.ts , securityPoolUnderwriterLedger.test.ts Loss isolation auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalTakeoverBounds.test.ts Fees securityPoolCapitalFeeStreams.test.ts , forkFeeConservation.test.ts , childPoolFeeClock.test.ts Donations statoblastInvariant.test.ts , pairRouter.integration.test.ts"
+    "text": "Custody domains escalationGameForkThreshold.test.ts , statoblastInvariant.test.ts , auditReporterLedgerFuzz.test.ts Owner totals auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalAuction.test.ts Health securityPoolHealthPolicy.test.ts , securityPoolCapitalTakeoverBounds.test.ts Shared capacity statoblastInvariant.test.ts Commitment reduction securityPoolCapitalSetCommitment.test.ts , securityPoolCapitalLifecycle.test.ts Auction continuity securityPoolUnderwriterLedger.test.ts Loss isolation auditUnderwriterLedgerFuzz.test.ts , securityPoolCapitalTakeoverBounds.test.ts Fees securityPoolCapitalFeeStreams.test.ts , forkFeeConservation.test.ts , childPoolFeeClock.test.ts Donations statoblastInvariant.test.ts , pairRouter.integration.test.ts"
   },
   {
     "fragment": "test-evidence",
