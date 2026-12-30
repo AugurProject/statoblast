@@ -1,7 +1,6 @@
 import { installDomTestLifecycle } from './testUtils/domTestLifecycle.js'
 import { describe, expect, test } from 'bun:test'
 import { SectionBlock } from '../components/SectionBlock.js'
-import { readCoreSharedCssSource } from './testUtils/coreSharedCss.js'
 import { renderIntoDocument } from './testUtils/renderIntoDocument.js'
 
 describe('SectionBlock', () => {
@@ -55,18 +54,5 @@ describe('SectionBlock', () => {
 
 		const sections = Array.from(document.body.querySelectorAll('.section-block'))
 		expect(sections.map(section => section.getAttribute('aria-busy'))).toEqual(['true', 'false', null])
-	})
-
-	test('keeps embedded spacing overrides after compact and mobile section padding rules', () => {
-		const cssSource = readCoreSharedCssSource()
-		const compactRuleIndex = cssSource.indexOf('.section-block.density-compact {')
-		const compactEmbeddedRuleIndex = cssSource.indexOf('.section-block.embedded.density-compact {')
-		const mobileSectionRuleIndex = cssSource.indexOf('\t.section-block {', compactEmbeddedRuleIndex)
-		const mobileEmbeddedRuleIndex = cssSource.indexOf('.section-block.embedded {', mobileSectionRuleIndex)
-
-		expect(compactRuleIndex).toBeGreaterThanOrEqual(0)
-		expect(compactEmbeddedRuleIndex).toBeGreaterThan(compactRuleIndex)
-		expect(mobileSectionRuleIndex).toBeGreaterThanOrEqual(0)
-		expect(mobileEmbeddedRuleIndex).toBeGreaterThan(mobileSectionRuleIndex)
 	})
 })

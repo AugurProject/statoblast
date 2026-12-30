@@ -41,23 +41,18 @@ describe('submitted transaction receipts', () => {
 		await expect(waitForSubmittedTransactionReceipt(replacementClient('cancelled'), originalHash, { allowRevertedReceipt: true })).rejects.toThrow('Transaction was canceled in the wallet before confirmation.')
 	})
 
-	test('marks a cancelled replacement receipt as known before rejecting it', async () => {
+	test.each([
+		['cancelled', 'Transaction was canceled in the wallet before confirmation.'],
+		['replaced', 'Transaction was replaced in the wallet before confirmation.'],
+	] as const)('reports a %s replacement and marks its receipt as known before rejecting it', async (reason, message) => {
+		const onTransactionSubmitted = mock(() => undefined)
 		const onTransactionReplaced = mock(() => undefined)
 		const onKnownReceipt = mock(() => undefined)
 
-		await expect(waitForSubmittedTransactionReceipt(replacementClient('cancelled'), originalHash, { onKnownReceipt, onTransactionReplaced })).rejects.toThrow('Transaction was canceled in the wallet before confirmation.')
+		await expect(waitForSubmittedTransactionReceipt(replacementClient(reason, onTransactionSubmitted), originalHash, { onKnownReceipt, onTransactionReplaced })).rejects.toThrow(message)
 
-		expect(onTransactionReplaced).toHaveBeenCalledWith(replacementHash, 'cancelled')
-		expect(onKnownReceipt).toHaveBeenCalledTimes(1)
-	})
-
-	test('marks a changed-call replacement receipt as known before rejecting it', async () => {
-		const onTransactionReplaced = mock(() => undefined)
-		const onKnownReceipt = mock(() => undefined)
-
-		await expect(waitForSubmittedTransactionReceipt(replacementClient('replaced'), originalHash, { onKnownReceipt, onTransactionReplaced })).rejects.toThrow('Transaction was replaced in the wallet before confirmation.')
-
-		expect(onTransactionReplaced).toHaveBeenCalledWith(replacementHash, 'replaced')
+		expect(onTransactionSubmitted).toHaveBeenCalledWith(replacementHash, 'pending', originalHash)
+		expect(onTransactionReplaced).toHaveBeenCalledWith(replacementHash, reason)
 		expect(onKnownReceipt).toHaveBeenCalledTimes(1)
 	})
 })

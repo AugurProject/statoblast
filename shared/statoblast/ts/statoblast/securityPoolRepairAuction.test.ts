@@ -448,9 +448,13 @@ describe('security pool collateral repair auction SDK', () => {
 	})
 })
 
-test('opening rejects an unaffordable default lot even when an intermediate lot count is viable', async () => {
+test.each([
 	// One 20-attoETH lot needs 21 attoREP and would fit; default rounding selects one 60-attoETH lot.
-	const snapshot = await load(fixture({ shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n, lotRawCollateral: 15n, targetLots: 4n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }, { opened: false }))
+	['even when an intermediate lot count is viable', { shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n, lotRawCollateral: 15n, targetLots: 4n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }],
+	['instead of searching lower REP grid bands', { shortfallRawCollateral: 58n, minimumCommitmentRawCollateral: 5n, lotRawCollateral: 6n, targetLots: 10n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 42n }],
+	['instead of retrying the commitment minimum', { shortfallRawCollateral: 61n, minimumCommitmentRawCollateral: 20n, lotRawCollateral: 21n, targetLots: 3n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }],
+])('opening rejects an unaffordable default lot %s', async (_case, terms) => {
+	const snapshot = await load(fixture(terms, { opened: false }))
 	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
 	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
 })
@@ -463,18 +467,6 @@ test('#1634 opening coverage must include the final rounded lot product', async 
 test('#1652 preflight identifies cumulative escrow exhaustion before bid ranking', async () => {
 	const snapshot = await load(fixture({ depositedRawCollateral: (1n << 128n) - 1n, maximumAdmissibleBidAttoRepPerLot: 0n }))
 	expect(() => quoteSecurityPoolAuctionBid(snapshot, bidTerms)).toThrow('Total bid collateral')
-})
-
-test('opening rejects an unaffordable default lot instead of searching lower REP grid bands', async () => {
-	const snapshot = await load(fixture({ shortfallRawCollateral: 58n, minimumCommitmentRawCollateral: 5n, lotRawCollateral: 6n, targetLots: 10n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 42n }, { opened: false }))
-	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
-	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
-})
-
-test('opening rejects an unaffordable default lot instead of retrying the commitment minimum', async () => {
-	const snapshot = await load(fixture({ shortfallRawCollateral: 61n, minimumCommitmentRawCollateral: 20n, lotRawCollateral: 21n, targetLots: 3n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }, { opened: false }))
-	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
-	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
 })
 
 test('#1634 final coverage also reserves the branch chosen commitment', async () => {

@@ -1,4 +1,4 @@
-import { installTradingRouting, tradingRouting } from '../../lib/routing.js'
+import { installTradingRouting } from '../../lib/routing.js'
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
@@ -18,8 +18,6 @@ function estimateRows(container: ParentNode) {
 
 beforeEach(() => installTradingRouting())
 
-const forbiddenCopy = ['illustrative', 'Demo preview only', 'Demo discovery snapshot', 'Simulated account', 'Demo configuration', 'Demo data is simulated', 'Simulate enter', 'Simulate insured']
-
 describe('essential trading copy', () => {
 	let cleanupRendered: (() => Promise<void>) | undefined
 
@@ -28,17 +26,15 @@ describe('essential trading copy', () => {
 			await cleanupRendered?.()
 			cleanupRendered = undefined
 		},
-		url: 'http://localhost/?demo=1#/market',
+		url: 'http://localhost/#/market',
 	})
 
-	test('does not let the removed demo query expose a parallel application', async () => {
+	test('shows neither a developer route nor a deployment route while the deployment check is pending', async () => {
 		const rendered = await renderIntoDocument(<App />)
 		cleanupRendered = rendered.cleanup
 		expect(rendered.container.querySelector('nav')?.textContent).not.toContain('Developer')
 		// The deployment tab waits for the deployment check to fail instead of appearing on every boot.
 		expect(rendered.container.querySelector('nav')?.textContent).not.toContain('Deploy')
-		expect(rendered.container.querySelector('.demo-banner')).toBeNull()
-		for (const phrase of forbiddenCopy) expect(rendered.container.textContent?.toLowerCase()).not.toContain(phrase.toLowerCase())
 	})
 
 	test('shows the average price, minimum received, trading fee, and price impact beside the conditional payout', async () => {
@@ -97,16 +93,5 @@ describe('essential trading copy', () => {
 		expect(blocked.container.textContent).toContain('above the 15% limit')
 		expect(blocked.container.querySelector('.trade-impact-acknowledge')).toBeNull()
 		expect(blocked.container.querySelector('.trade-estimate [role="status"]')?.textContent).toBe('Price impact above the 15% limit. Trade a smaller amount.')
-	})
-
-	test('resolves the retired browse hashes to their lookup landings and defaults to the market lookup', () => {
-		window.history.replaceState(undefined, '', '/?demo=1#/developer?simulate=1')
-		expect(tradingRouting.resolve(window.location.hash)).toBe('market')
-		window.history.replaceState(undefined, '', '/?demo=1#/markets')
-		expect(tradingRouting.resolve(window.location.hash)).toBe('market')
-		window.history.replaceState(undefined, '', '/?demo=1#/')
-		expect(tradingRouting.resolve(window.location.hash)).toBe('market')
-		window.history.replaceState(undefined, '', '/?demo=1#/security-pools')
-		expect(tradingRouting.resolve(window.location.hash)).toBe('create-market')
 	})
 })

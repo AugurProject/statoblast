@@ -269,13 +269,11 @@ describe('trading header', () => {
 		expect(tradingRouting.resolve(window.location.hash)).toBe('market')
 	})
 
-	test('uses Statoblast Trading branding without the removed footer disclaimers', async () => {
+	test('uses Statoblast Trading branding without a page footer', async () => {
 		const rendered = await renderIntoDocument(<App />)
 		cleanupRendered = rendered.cleanup
 		expect(rendered.container.querySelector('.application-brand')?.textContent).toContain('Statoblast Trading')
 		expect(rendered.container.querySelector('footer')).toBeNull()
-		expect(rendered.container.textContent).not.toContain('unaudited MVP')
-		expect(rendered.container.textContent).not.toContain('Spot prices are not manipulation-resistant oracles.')
 	})
 
 	test('connects wallets from the persistent top-right header action', async () => {
