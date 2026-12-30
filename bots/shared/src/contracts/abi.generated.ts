@@ -5212,7 +5212,7 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x13300f02a97403ca36e9e2a3f28ca733375d281262597ff85413e15c477b6fb3', runtimeCodeLength: 20721, immutableReferences: { '35981': [{ length: 32, start: 11760 }] } },
+	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x97460bcf4742b44c7262d18e073fd8dd5f69fb1c975a47ce527f0acc36759d67', runtimeCodeLength: 20721, immutableReferences: { '35981': [{ length: 32, start: 11760 }] } },
 	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x4a1d78933f192b643c3e5edc8a88a7165e8630cefc1d0e3c73e1a81d5b65ef47', runtimeCodeLength: 18114, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x2c9689ffb770c233e5dd85b9e7279894bbfc9307b7375e20ad9dcb842fca1f4c', runtimeCodeLength: 3085, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {

@@ -182,10 +182,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_creditOwner(owner);
 	}
 
-	/// @dev Also used before takeovers can materialize bids or change weights.
+	/// @dev Also used before takeovers can materialize bids or change weights. Takeovers and cuts compare
+	/// backing with demand, so a question that became final after the last price must leave demand first.
 	function _prepareOpenOperation() private {
 		_requireOpen();
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint(MaturedClaims.Reserve);
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.

@@ -262,7 +262,7 @@ window.statoblastDocsSearch = [
     "fragment": "mature-claims",
     "heading": "Mature claims",
     "path": "reference/contracts/questionledger.html",
-    "text": "Redemption and SecurityPoolCollateralCustody.finalizeQuestion(universeId, questionId) first reserve a mature question’s payout, which removes it from underwriting demand. Anyone may finalize. Accepting a price, or a fork child activating with a valid price, first reserves all mature questions in the universe together before measuring the pool’s shortfall. Further demand reductions immediately affect free cut allowances . A fully funded universe reserves mature questions at par. Below the inherited funding target, purchases and ordinary holding fees stop, and each reserve takes the current rate. A fork seals mature claims at the source’s current rate. A reserve keeps the rate it was made at. Within a universe, no call adds collateral for existing claims; a later fork’s child can still be funded up to the inherited target. Tokens sent directly to the contracts change neither payouts nor demand. Redeeming or reserving every remaining claim clears the funding restriction on purchases."
+    "text": "Redemption and SecurityPoolCollateralCustody.finalizeQuestion(universeId, questionId) first reserve a mature question’s payout, which removes it from underwriting demand. Anyone may finalize. Accepting a price, or a fork child activating with a valid price, first reserves all mature questions in the universe together before measuring the pool’s shortfall. Takeovers, settleFreeCut , setCommitment and setHealthTarget do the same, so a question that became final after the last price no longer counts. Further demand reductions immediately affect free cut allowances . A fully funded universe reserves mature questions at par. Below the inherited funding target, purchases and ordinary holding fees stop, and each reserve takes the current rate. A fork seals mature claims at the source’s current rate. A reserve keeps the rate it was made at. Within a universe, no call adds collateral for existing claims; a later fork’s child can still be funded up to the inherited target. Tokens sent directly to the contracts change neither payouts nor demand. Redeeming or reserving every remaining claim clears the funding restriction on purchases."
   },
   {
     "fragment": "fee-custody-and-vesting",
@@ -1960,7 +1960,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-market.html",
-    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0x634A1d4E1a81CA2E45579fd7467ea765C86A79f3 , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
+    "text": "Trading is an exchange for Statoblast outcome shares: a trading pool swaps the Yes and No shares of exactly one question ledger, and a question ledger without one has no market yet. In the UI, creating the trading pool is called creating a market . To practise without a wallet, run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes&simScenario=deployed#/create-market . That simulator scenario has one question ledger, at 0xBf409535f4E8C716837739d76245f331398969a3 , and no trading pool; the screenshots below come from it. For a live network, follow Configure the Trading UI , and if the UI opens the deployment screen, complete Deploy the Trading contracts first. Fund the wallet with the deposit plus gas."
   },
   {
     "fragment": "find-pool",
@@ -1990,7 +1990,7 @@ window.statoblastDocsSearch = [
     "fragment": "before-you-start",
     "heading": "Before you start",
     "path": "tutorials/trading-first-trade.html",
-    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0x634A1d4E1a81CA2E45579fd7467ea765C86A79f3 . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
+    "text": "Run bun run app:serve:trading and open http://localhost:4163/?simulate=1&genesis=yes#/market/0xBf409535f4E8C716837739d76245f331398969a3 . No wallet extension or live funds are needed. For a live network, see Configure the Trading UI ."
   },
   {
     "fragment": "choose",

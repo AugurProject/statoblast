@@ -105,8 +105,9 @@ export function capitalClient(initial = capitalSnapshot()) {
 			request.contracts.map(contract => {
 				const name = getContractFunctionName(contract)
 				if (request.contracts.length === 4 && getContractFunctionName(request.contracts[2]) === 'liquidationTerms') {
-					if (getContractFunctionName(request.contracts[0]) !== 'checkpoint') throw new Error('Expected checkpoint before takeover terms')
-					if (name === 'checkpoint') return undefined
+					const inactive = snapshot.forkTime !== 0n || snapshot.importing
+					if (getContractFunctionName(request.contracts[0]) !== (inactive ? 'checkpoint' : 'tryExecuteReduction')) throw new Error('Expected takeover terms after the checkpoint a takeover runs')
+					if (name === 'checkpoint' || name === 'tryExecuteReduction') return undefined
 					const scoped = scopedOverrides.get(`${contract.address}:${name}`)
 					if (name === 'accountOf') return typeof scoped === 'function' ? Reflect.apply(scoped, undefined, [contract.args]) : scoped
 					if (name === 'demandRawCollateral') return overrides[name] ?? scoped ?? snapshot.demandRawCollateral

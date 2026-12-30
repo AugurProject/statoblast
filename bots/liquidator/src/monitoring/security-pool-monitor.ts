@@ -1,7 +1,7 @@
 import { projectedIncomeDelaySeconds } from '#core/security-pool-strategy'
 import { loadReportAccount, loadSponsoredOperationReport } from './security-pool-report.ts'
 import { loadPendingSecurityPoolAuctionExposure } from './security-pool-pending-auction.ts'
-import { loadSecurityPoolCheckpoint, projectHoldingFees, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
+import { loadSecurityPoolCheckpoint, projectHoldingFees, reserveFinalClaimsCall, type SecurityPoolHoldingFees } from './security-pool-checkpoint.ts'
 import { verifySecurityPoolCustody } from './security-pool-identity.ts'
 import { authenticateSecurityPoolAuction, loadSecurityPoolAuctionPosition, securityPoolAuctionPage, type SecurityPoolAuctionTarget, type SecurityPoolTarget } from './security-pool-auction.ts'
 import type { OperatorSettings } from '#config/settings'
@@ -77,7 +77,7 @@ export type SecurityPoolObservation = {
 	chosenChildUniverseId?: bigint
 	approvedUniverse: boolean
 	snapshot: SecurityPoolCapitalSnapshot
-	/** Fees the next ledger call deducts from `snapshot.demandRawCollateral`, which stays the stored value. */
+	/** Fees the next ledger call deducts from `snapshot.demandRawCollateral`, which excludes final questions but still includes these fees. */
 	holdingFees: SecurityPoolHoldingFees
 	acceptedPriceEpoch: bigint
 	knownPositionCount: bigint
@@ -109,12 +109,14 @@ export function securityPoolPositionPage(scope: SecurityPoolScope, lastPositionI
 	return { ids, nextScope: { ...scope, nextPositionId: next > end ? 1n : next, sweepEnd: next > end ? 0n : end } }
 }
 
-async function loadSecurityPoolPosition(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, id: bigint): Promise<SecurityPoolPosition> {
+async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Address, snapshot: SecurityPoolCapitalSnapshot, id: bigint, finalClaimsPending: boolean): Promise<SecurityPoolPosition> {
 	const blockNumber = snapshot.blockNumber
+	const quote = { address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id] } as const
 	const [rawAccount, started, terms] = await Promise.all([
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'accountOf', args: [id], blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'liquidationStarted', args: [id], blockNumber }),
-		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'liquidationTerms', args: [id], blockNumber }),
+		// The allowance depends on demand, and a takeover reserves final claims before it computes the allowance.
+		finalClaimsPending ? client.multicall({ contracts: [reserveFinalClaimsCall(snapshot.underwriterLedger), quote], allowFailure: false, blockNumber, multicallAddress }).then(values => values[1]) : client.readContract({ ...quote, blockNumber }),
 	])
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	const account = record(rawAccount, 'Security pool position')
@@ -162,7 +164,11 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	const owner = wallet ?? getAddress('0x0000000000000000000000000000000000000001')
 	const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool: scope.address, universeId: scope.universeId, owner, blockNumber })
 	await verifySecurityPoolCustody(client, snapshot, settings.deployment.zoltar)
-	const { claimableFeesRawCollateral, holdingFees } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
+	const { claimableFeesRawCollateral, holdingFees, finalDemandRawCollateral } = await loadSecurityPoolCheckpoint(client, snapshot, settings.deployment.multicall3)
+	const stored = { ...snapshot }
+	// A takeover first releases the demand of final questions, so plan without it.
+	snapshot.demandRawCollateral -= finalDemandRawCollateral
+	const finalClaimsPending = finalDemandRawCollateral > 0n
 	snapshot.accruedFeesRawCollateral = claimableFeesRawCollateral
 	let chosenChildUniverseId: bigint | undefined
 	if (snapshot.forkChoiceExported) {
@@ -190,7 +196,7 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		if (typeof id !== 'bigint') continue
 		if (id === 0n || id > uint(lastPositionId)) throw new Error('Security pool position is outside the authenticated registry')
 		if (id === auctionPosition[1]) continue
-		const position = await loadSecurityPoolPosition(client, snapshot, id)
+		const position = await loadSecurityPoolPosition(client, settings.deployment.multicall3, snapshot, id, finalClaimsPending)
 		if (position.owner === zeroAddress) throw new Error('Security pool registry position has no owner')
 		positions.push(position)
 	}
@@ -204,7 +210,7 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		for (const candidate of targets ?? bids.ids.map(bidId => ({ auction: auction.address, bidId }))) {
 			if (typeof candidate === 'bigint') continue
 			if (candidate.auction !== auction.address) throw new Error('Auction target controller changed')
-			const position = await loadSecurityPoolAuctionPosition(client, settings.deployment.multicall3, snapshot, auction, candidate.bidId)
+			const position = await loadSecurityPoolAuctionPosition(client, settings.deployment.multicall3, snapshot, auction, candidate.bidId, finalClaimsPending)
 			if (position === undefined) continue
 			if ('bidder' in candidate && candidate.bidder !== position.owner) throw new Error('Auction target bidder changed')
 			positions.push(position)
@@ -226,7 +232,7 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 	page.nextScope.reductionObservations = [...reductionObservations.values()].slice(-256)
 	const horizon = settings.securityPoolPolicy.takeoverIncomeHorizonSeconds
 	if (horizon > 0 && snapshot.economics.annualFeeBps > 0n && snapshot.demandRawCollateral - holdingFees.accruedRawCollateral > snapshot.healthyCommitmentRawCollateral && positions.some(position => position.liquidationStarted > 0n)) {
-		const projection = await projectHoldingFees(client, snapshot, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
+		const projection = await projectHoldingFees(client, stored, settings.deployment.multicall3, horizon, projectedIncomeDelaySeconds)
 		if (projection) holdingFees.projection = projection
 	}
 	const hasPriceFeed = snapshot.priceFeed !== zeroAddress
