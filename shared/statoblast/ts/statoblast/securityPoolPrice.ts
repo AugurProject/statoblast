@@ -195,9 +195,6 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	decodeUint(bounty, 'Settlement bounty', 96)
 	return { price, amountRawCollateral, minimumRawCollateral: required, rep, wrap, bounty, requiredEth: wrap + bounty, coveredExposureRawCollateral, growthHeadroomRawCollateral }
 }
-export function buildSecurityPoolPricePreparationRequest(snapshot: SecurityPoolPriceSnapshot) {
-	return { account: snapshot.owner, to: snapshot.factory, value: 0n, data: encodeFunctionData({ abi, functionName: 'ensurePriceFeed', args: [snapshot.securityPool, snapshot.universeId] }) }
-}
 // Anchor both sponsor paths to the reviewed block, including time spent waiting for a signature.
 export const SECURITY_POOL_REPORT_INCLUSION_SECONDS = 120n
 

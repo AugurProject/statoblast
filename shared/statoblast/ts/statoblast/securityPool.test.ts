@@ -100,8 +100,8 @@ describe('shared capital security pool deployment', () => {
 
 	test('validates explicit universe, security multiplier and oracle priority fee without a seed pool', () => {
 		for (const universeId of [-1n, 1n << 256n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, universeId } })).toThrow('Origin universe')
-		for (const securityMultiplierBps of [0n, 10_000n, 10_001n, 10_499n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps } })).toThrow('Security multiplier must be at least 105%.')
-		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps: 10_500n } })).not.toThrow()
+		for (const securityMultiplierBps of [0n, 10_000n, 10_500n, 12_999n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps } })).toThrow('Security multiplier must be at least 130%.')
+		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, securityMultiplierBps: 13_000n } })).not.toThrow()
 		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, reportPriorityFeeAttoEthPerGas: 0n } })).toThrow('positive')
 	})
 

@@ -13,7 +13,7 @@ import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/rend
 import { capital, owner, token, unit } from './capitalFixture.js'
 import { auctionFixture, auctionAddress } from './auctionFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
-const abi = parseAbi(['function open()', 'function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
+const abi = parseAbi(['function submitBid(uint256 lots,uint256 minimumAttoRepPerLot,uint256 maximumCash,uint256 deadline) returns (uint256)', 'function claimRepairAuctionBids(uint256[] bidIds) returns (uint96[])', 'function refundBid(uint256 bidId,address recipient) returns (uint256)'])
 async function setup(configure: (fixture: Awaited<ReturnType<typeof auctionFixture>>) => void = () => undefined) {
 	const fixture = await auctionFixture()
 	configure(fixture)
@@ -66,7 +66,7 @@ test('auction bidding sends only the reviewed collateral bid without REP approva
 	expect(state.requests).toHaveLength(1)
 	expect(last(state.requests)).toMatchObject({ account: owner, to: auctionAddress, value: 0n })
 	expect(decodeFunctionData({ abi, data: last(state.requests).data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 3_000n] })
-	expect(last(state.requests).reviewDescription).toContain('claim the bid to add them to your position')
+	expect(last(state.requests).reviewDescription).toContain('No REP price is checked. Claim the bid after closing to add the lots to your position.')
 	await last(state.requests).validateBeforeSubmit?.()
 	expect(last(state.requests).readReviewRows?.()).toContainEqual({ label: 'Number of lots', value: '0 → 2' })
 	state.values['lotRawCollateral'] = 2n * unit
@@ -185,6 +185,10 @@ test('integer lots and price grid are checked before sending, with no bid health
 		state.hook.state().setRep('0.000000000000000001')
 	})
 	expect(state.hook.state().bidReason).toContain('price-grid')
+	await act(() => state.hook.state().setRep('1'))
+	expect(state.hook.state().bidReason).toBeUndefined()
+	await act(() => state.hook.state().setRep('101'))
+	expect(state.hook.state().bidReason).toContain('Ask for at most 100 REP per lot.')
 	await act(() => {
 		state.hook.state().setRep('5')
 	})

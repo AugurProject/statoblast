@@ -82,26 +82,20 @@ describe('Statoblast: funded fork choice imports', () => {
 		expect(await position(2n)).toMatchObject({ commitment: 100n * E, targetCommitment: 60n * E, queued: true })
 	})
 
-	test('a fresh child price is cached during import without starting liquidation observations', async () => {
+	test('sealing the import observes no price, and the first price after it starts the liquidation clock', async () => {
 		const imported = { rep: 126n * E, commitment: 100n * E, targetCommitment: 0n, reductionOrder: 0n }
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [buyer.account.address, imported, 12_000n] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, imported.rep] }))
-		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(now + 100_000n)] }))
-		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'conservativePrice' })).toBe(2n * E)
 		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(1n)
 		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [1n] })).toBe(0n)
 		await getAnvilWindowEthereum().advanceTime(3601n)
 		await finish()
+		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(1n)
+		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [1n] })).toBe(0n)
+		const until = (await owner.getBlock()).timestamp + 100_000n
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(until)] }))
 		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(2n)
 		expect(await owner.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [1n] })).toBe((await owner.getBlock()).timestamp)
-	})
-	test('an expired preparation price does not block activation or start a liquidation clock', async () => {
-		const now = (await owner.getBlock()).timestamp
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(now + 20n)] }))
-		await getAnvilWindowEthereum().advanceTime(21n)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finishImport', args: [0n] }))
-		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(1n)
 	})
 	test('a fork import preserves a partial reduction stop and keeps all collateral behind the residual', async () => {
 		const imported = { rep: 126n * E, commitment: 100n * E, targetCommitment: 60n * E, reductionOrder: 1n }
@@ -116,9 +110,7 @@ describe('Statoblast: funded fork choice imports', () => {
 		expect(await position(1n)).toMatchObject({ rep: 126n * E, commitment: 60n * E, queued: false })
 		expect((await account(buyer.account.address)).targetHealthFactorBps).toBe(12_000n)
 	})
-	test.each([false, true])('fees after activation follow backing once the child has a valid accepted price (expired=%s)', async expired => {
-		const until = (await owner.getBlock()).timestamp + 1_000n
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(until)] }))
+	test.each([false, true])('fees after activation follow backing once the child has accepted its first price (priced=%s)', async priced => {
 		// At a price of 2 the first owner backs half of its commitment and the second backs all of it.
 		for (const [holder, rep] of [
 			[buyer.account.address, 105n * E],
@@ -127,14 +119,15 @@ describe('Statoblast: funded fork choice imports', () => {
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, { rep, commitment: 100n * E, targetCommitment: 0n, reductionOrder: 0n }, 10_000n] }))
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, rep] }))
 		}
-		if (expired) await getAnvilWindowEthereum().setTime(until + 1n)
 		await finish()
+		const until = (await owner.getBlock()).timestamp + 1_000n
+		if (priced) await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [2n * E, Number(until)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundResolutionFees', value: E }))
 		await getAnvilWindowEthereum().advanceTime(4n * 86_400n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'checkpoint' }))
-		// A child without a valid price measures no backing, so all positions share the fees until its first report.
-		if (expired) expect((await position(1n)).feesRawCollateral).toBeGreaterThan(0n)
-		else expect((await position(1n)).feesRawCollateral).toBe(0n)
+		// A child without a price measures no backing, so all positions share the fees until its first report.
+		if (priced) expect((await position(1n)).feesRawCollateral).toBe(0n)
+		else expect((await position(1n)).feesRawCollateral).toBeGreaterThan(0n)
 		expect((await position(2n)).feesRawCollateral).toBeGreaterThan(0n)
 	})
 })

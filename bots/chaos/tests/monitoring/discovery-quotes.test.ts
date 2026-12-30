@@ -145,20 +145,6 @@ describe('auction and escalation quotes', () => {
 	})
 })
 
-test.each(['requires one day of bidding', 'no saleable lots', 'quote is not funded and fresh'])('auction discovery rejects an anchored opening revert: %s', async reason => {
-	const fake = refundBackfillClient(false, { auctionOpened: false, auctionOpeningError: new Error(`execution reverted: ${reason}`) })
-	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
-	expect(snapshot.auctions[0]?.openingExpectedSuccess).toBe(false)
-})
-
-test('auction discovery distinguishes a successful opening from a provider failure', async () => {
-	const fake = refundBackfillClient(false, { auctionOpened: false })
-	const snapshot = await discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: fake.client, deployments: snapshotFixture().deployments, wallet: undefined })
-	expect(snapshot.auctions[0]?.openingExpectedSuccess).toBe(true)
-	const failed = refundBackfillClient(false, { auctionOpened: false, auctionOpeningError: new Error('Read provider unavailable') })
-	await expect(discoverEcosystemSnapshot({ anchorBlockNumber: 10n, client: failed.client, deployments: snapshotFixture().deployments, wallet: undefined })).rejects.toThrow('Read provider unavailable')
-})
-
 test('#1506: purchase discovery uses additional capacity without subtracting existing question cash', async () => {
 	const { pools, deployments, wallet } = snapshotFixture()
 	const pool = pools[0]

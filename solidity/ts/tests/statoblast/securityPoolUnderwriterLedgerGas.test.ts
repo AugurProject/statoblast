@@ -1,14 +1,20 @@
 import { decodeEventLog, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
+import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
-async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint) {
+async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint, leftover = 0n) {
 	const sender = fixture.client()
 	await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'beginImport' }))
 	for (let start = 0; start < count; start += 8) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'importChoices', args: [BigInt(start), 8n, alternating] }))
+	if (leftover !== 0n) {
+		// The cost of sharing does not depend on the number of owners.
+		const hash = await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'shareLeftoverRep', args: [leftover] }))
+		expect((await sender.waitForTransactionReceipt({ hash })).gasUsed).toBeLessThan(400_000n)
+	}
 	await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'finishImport', args: [demand] }))
 }
 
@@ -176,15 +182,20 @@ describe('Statoblast: production capital reduction gas', () => {
 
 describe('Statoblast: production bounded takeover gas', () => {
 	const fixture = useCapitalTestFixture()
-	for (const alternating of [false, true]) {
-		test(`${alternating ? 'alternating health' : 'clustered health'} at 64 and 512 owners executes a fully funded takeover with estimated gas`, async () => {
+	for (const [alternating, shared] of [
+		[false, false],
+		[true, false],
+		[false, true],
+		[true, true],
+	] as const) {
+		test(`${alternating ? 'alternating health' : 'clustered health'}${shared ? ' after leftover REP was shared' : ''} at 64 and 512 owners executes a fully funded takeover with estimated gas`, async () => {
 			const ethereum = fixture.getAnvilWindowEthereum()
 			const buyer = fixture.client(1)
 			const baseline = await ethereum.anvilSnapshot()
 			const measurements: { owners: number; estimate: bigint; used: bigint }[] = []
 			for (const count of [64, 512]) {
 				if (count === 512) await ethereum.anvilRevert(baseline)
-				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E)
+				await importOwners(fixture, count, alternating, BigInt(count) * 20n * E, shared ? BigInt(count) * 10n ** 12n : 0n)
 				await fixture.fundOwners()
 				await fixture.deposit(1, 100n * E)
 				await writeContractAndWait(buyer, () => buyer.writeContract({ ...fixture.capital, functionName: 'setHealthTarget', args: [15_000n] }))
@@ -231,7 +242,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const used = (await buyer.waitForTransactionReceipt({ hash })).gasUsed
 				expect(estimate).toBeGreaterThan(used)
 				// A mature full fill closes the source and inserts a funded receiver.
-				expect(estimate).toBeLessThan(5_500_000n)
+				expect(estimate).toBeLessThan(SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS - 100_000n)
 				expect((await fixture.position(id)).rep).toBe(0n)
 				expect((await fixture.position(id)).commitment).toBe(0n)
 				const receiver = await fixture.owner(1)
@@ -251,7 +262,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 			const large = measurements[1]
 			if (small === undefined || large === undefined) throw new Error('Missing production takeover gas populations')
 			expect(large.estimate).toBeLessThan(small.estimate * 3n + 250_000n)
-			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionTakeoverGas: measurements, alternating })
+			if (process.env['COMMITMENT_REPORT_GAS'] === '1') console.log({ productionTakeoverGas: measurements, alternating, shared })
 		})
 	}
 })

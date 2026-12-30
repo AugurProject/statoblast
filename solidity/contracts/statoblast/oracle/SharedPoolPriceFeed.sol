@@ -192,7 +192,7 @@ contract SharedPoolPriceFeed {
 		return minimumReportCollateral() + Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 	}
 
-	/// @notice Auction inventory needs a challenged REP-side budget as well as
+	/// @notice Pledged REP needs a challenged REP-side budget as well as
 	/// the collateral liability budget. Neither budget may be inferred from the other
 	/// using an unchallenged proposed price.
 	function minimumToken2ReportAttoRep() public view returns (uint256) {
@@ -470,16 +470,14 @@ contract SharedPoolPriceFeed {
 	}
 
 	function _validateSettledReport(uint256 reportId, uint256 amount1, uint256 amount2) private view returns (PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) {
-		// Before activation, closing is anchored to the native recap deadline.
-		// A later callback must reject the candidate without replacing its frozen quote.
+		// A report still pending when the universe forks must not replace its last quote.
 		if (!securityPool().forkController().isPriceReportingOpen(universeId())) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
 		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
 		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
 		// REP pledged after the report opened does not count: anyone can add it just before settlement, and
-		// commitment growth is already bounded by the collateral check above. The lower of both minimums always
-		// covers repair auction inventory, which is fixed before a branch's first report and gone at activation.
+		// commitment growth is already bounded by the collateral check above.
 		if (amount2 < reports[reportId].requiredAttoRep && amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
 		// Profitability keeps amount1 above the nonzero collateral floor.

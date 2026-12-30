@@ -16,43 +16,243 @@
 				<ul>
 					<li><strong>Full repair:</strong> bidders contribute 30 USDC, so the child reaches its 100 USDC target.</li>
 					<li><strong>Partial repair:</strong> bidders contribute 12 USDC, so the child operates with 82 USDC and remains impaired.</li>
-					<li><strong>No demand:</strong> no qualifying bid contributes USDC, so the child remains at 70 USDC.</li>
+					<li><strong>No demand:</strong> nobody bids, so the child remains at 70 USDC. That is what to expect after a <a href="#deep-fall">deep fall of the REP price</a>.</li>
 				</ul>
 				<p><strong>The auction repairs collateral and never selects truth.</strong> It sells REP belonging to an already-defined child universe. The child resumes with only the collateral that migration and accepted bids actually provide.</p>
 			</header>
 			<section id="carried-collateral">
 				<h2>Collateral a child receives</h2>
-				<p>An owner who chooses a branch always carries its own share of the collateral, weighted by its <a href="../reference/glossary.html#underwriting-commitment">commitment</a>. Owners who choose a branch also carry the collateral of owners who choose none, up to a limit: the collateral each unit of commitment carries may reach 60% of the <a href="../reference/glossary.html#security-multiplier">security multiplier</a>. At a 2× multiplier that is 1.2 units of collateral per unit of commitment.</p>
-				<p>The limit exists because the protocol cannot tell which branch is true. An owner who chooses a false branch forfeits its REP there, and moving collateral worth more than that REP could make the choice profitable. The limit leaves room for a 40% fall in the REP price.</p>
-				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
+				<p>Collateral follows pledged REP. If every owner chooses a branch, each branch receives the same part of the collateral as its part of the pledged REP. An owner that backs its <a href="../reference/glossary.html#underwriting-commitment">commitment</a> with little REP therefore moves little collateral. <strong>The design relies on the pool’s pledged REP being worth more than the collateral it backs.</strong></p>
+				<p>Suppose two owners each have 200 USDC of commitment in a pool that holds 200 USDC. One pledged 4,000 REP and the other 422. If they choose different branches, the first one’s branch receives about 181 USDC and the other branch 19.</p>
+				<p id="carried-limit">Owners who choose a branch also carry the collateral of owners who choose none, up to a limit: the collateral a branch receives may reach 60% of the <a href="../reference/glossary.html#security-multiplier">security multiplier</a> per unit of commitment that chose it. At a 2× multiplier that is 1.2 units of collateral per unit of commitment. The limit never cuts a branch below the part of the whole pool’s collateral that its own REP brings. An owner with little REP can still use this limit in full when most other owners choose no branch.</p>
+				<p>The limit exists because the protocol cannot tell which branch is true. An owner who chooses a false branch gives up its REP in the true one, and moving collateral worth more than that REP could make the choice profitable. The limit narrows that risk but <a href="#false-choice-pays">does not remove it</a>.</p>
+				<p>Suppose a pool with a 2× multiplier holds 310 USDC. Everyone pledged the same REP per USDC of commitment. Owners of 200 USDC of commitment choose a branch and the owners of the other 110 USDC choose none. The child receives 240 USDC instead of 200, and its auction tries to raise the missing 70 USDC.</p>
 				<p>A child can therefore open with more collateral than commitment. Until redemptions or new commitment close that gap, its owners cannot reduce commitments or withdraw surplus pledged REP, and nobody can buy new complete sets there. After that, these actions must still respect the <a href="./liquidations.html#safety-buffer">safety buffer</a>.</p>
 				<p><strong>Collateral above the limit stays locked in the parent permanently.</strong> Nobody can claim it. Paying it to parent shares would give value to shares that lose in the true branch, and the parent has no answer to tell them apart. If no owner chooses a branch, all collateral backing live questions is locked and each child depends on its auction.</p>
 			</section>
 			<section id="late-purchases">
 				<h2>Complete sets bought just before a fork</h2>
 				<p>When owners split across branches, each child receives part of the collateral and can sell REP to repair the rest. A <a href="../reference/glossary.html#complete-set">complete set</a> contains the winning share in every child, so someone who buys complete sets just before the fork can be paid in more than one child and make a profit. The purchase adds claims to repair but no bids or REP, so earlier holders can receive less when either runs out.</p>
-				<p>Suppose a pool backs 80 USDC of claims on the question that forks, and someone buys 240 USDC of complete sets of another question just before the fork. Half the commitment chooses Yes and half chooses No, so each child receives 160 USDC. Nobody bids in the No child. If the Yes auction raises the missing 160 USDC, the buyer collects 240 USDC there and 120 in No, a gain of 120 USDC before fees. If bids raise only 40 USDC, the buyer still gains 30, but earlier Yes holders receive 50 USDC instead of 80.</p>
+				<p>Suppose a pool backs 80 USDC of claims on the question that forks, and someone buys 240 USDC of complete sets of another question just before the fork. Half the pledged REP chooses Yes and half chooses No, so each child receives 160 USDC. Nobody bids in the No child. If the Yes auction raises the missing 160 USDC, the buyer collects 240 USDC there and 120 in No, a gain of 120 USDC before fees. If bids raise only 40 USDC, the buyer still gains 30, but earlier Yes holders receive 50 USDC instead of 80.</p>
 			</section>
 			<section id="security-pool-auctions">
 				<h2>Shared security pool auctions</h2>
-				<p>A <a href="./statoblast.html#question-security-pools">security pool</a> shares backing across several questions. It holds one auction for the branch’s combined collateral shortfall. Only the REP of providers who did not choose the branch can be sold; chosen providers’ backing is excluded. A fixed one-question security pool uses this same auction. Reporter escrow is never auction inventory.</p>
-				<p>The auction rounds equal lots up so a full fill can cover the entire deficit. It prefers larger lots when smaller ones would add too much REP through rounding. The <a href="../reference/contracts/questionforker.html#repair-auctions">contract reference</a> gives the lot-size and rounding limits.</p>
-				<p>A bidder commits collateral for whole lots and sets a minimum REP per lot. The opening price helps size the lots. Bidders can ask for less REP than a lot would need at that price because the auction checks backing at closing. Winning lots join the bidder’s own <a href="../reference/glossary.html#vault">vault</a>, with commitment equal to the accepted collateral. A bid chooses no health target; the winner may raise its vault’s health target afterwards, and until then the vault’s existing target, or 100%, applies.</p>
-				<p>Lower REP-per-lot bids offer more collateral for the same REP, so they rank first. At closing, every winning lot must also receive at least the REP that backs it at the closing conservative price, rounded up to the auction’s REP price grid, the step between valid REP-per-lot prices. The auction accepts the largest number of lots that fit both its collateral target and the available REP when each lot receives the larger of the marginal winner’s minimum and that closing requirement.</p>
-				<p>At the same limit, earlier bids fill first. A later bid with a lower minimum still ranks ahead of them, even though every winning lot receives at least the closing requirement.</p>
-				<p>The auction only records how much REP it may sell; the security pool's <a href="../reference/contracts/questionforker.html#branch-choices">fork coordinator</a> keeps that REP. When the branch activates, the coordinator moves the sold REP into the branch’s capital and burns every REP the auction did not sell, however the sale ended: full repair, partial fill, no bids, cancellation or an auction that never opened. If no feasible lot exists, no REP is sold. The coordinator creates no auction when the branch has no live claims or no shortfall; the unchosen REP is then burned when the branch starts. A shortfall below the minimum commitment still gets an auction, for a single lot of the minimum commitment. The branch keeps only the shortfall, and the auction burns the rest of the winning lot’s collateral, so bidders should price that into their REP bid. Until the branch activates, all of the unchosen REP the auction may sell counts toward the branch’s <a href="../reference/open-oracle.html#shared-report-coverage">price-report minimums</a>, so even a small shortfall requires reports on that branch to commit 1% of that REP.</p>
-				<p>Outcome claims are backed by collateral only: a buyer needs only collateral to buy a complete set, and a redemption pays only collateral. The auction has no reserve price, so thin demand can sell REP cheaply. If the inventory runs out before the shortfall is covered, claim holders redeem for less collateral. The design accepts this: REP that nobody buys for a small amount of collateral would be of little value to claim holders, and a universe whose REP is that illiquid is already insecure.</p>
+				<p>A <a href="./statoblast.html#question-security-pools">security pool</a> shares backing across several questions. It holds one auction for the branch’s combined collateral shortfall. A fixed one-question security pool uses this same auction. REP staked on reports is never for sale.</p>
+				<p><strong>The auction never reads a REP price.</strong> A child’s REP is a new token that few people trade during a fork, so a price report would be least reliable when the auction needs it.</p>
+				<h3 id="rep-for-sale">What is for sale</h3>
+				<p>If the branch is short of collateral, the auction offers REP pledged by owners who did not choose it, whether they chose another branch or none. It splits the shortfall into equal lots. Every lot costs the same collateral, so bidders compete on how little REP they accept.</p>
+				<p id="sale-limit"><strong>A small shortfall sells only part of that REP.</strong> Owners who did not choose the branch held part of the pool’s commitment, and that commitment backed the same part of the claims. If the shortfall is 10% of the claims they backed, the auction sells 20% of their REP: twice the part that is missing. If it is half or more, all their REP is for sale. The rest goes straight to the <a href="#leftover-rep">owners who chose the branch</a>. Without this limit, someone could cause a shortfall of 1 USDC and buy all the unchosen REP for 1 USDC when nobody else bids.</p>
+				<p>A shortfall below the minimum commitment is sold as a single lot of the minimum commitment. The branch keeps only the shortfall and the auction burns the rest of the collateral paid, so bidders should price that in. So that a small lot can still sell, the sale includes at least twice the REP that these owners pledged per lot of the minimum commitment, or all of their REP if that is less. If the unchosen commitment is at most two minimum commitments, one lot can buy all of its REP.</p>
+				<p>Suppose a pool with a 2× <a href="../reference/glossary.html#security-multiplier">security multiplier</a> and a minimum commitment of 1 USDC has 1,000 USDC of commitment and 799 complete sets, and REP is worth 1 USDC. The pool values REP 5% below its reported price, so each owner pledges 2 / 0.95 = 2.105 REP per USDC. Owners of 700 USDC choose Yes and an owner of 300 USDC chooses No. The Yes branch receives 559.30 USDC and is short of 239.70. The No owner gives up 631.58 REP there. Its commitment backed 239.70 USDC of claims, and all of that is missing, so all of its REP is for sale, in 239 lots of about 1 USDC.</p>
+				<h3 id="bids-and-clearing">Bids and clearing</h3>
+				<p>A bidder commits collateral for whole lots and states its ask: the REP per lot it accepts. The ask can be as low as the bidder likes. It can be at most one lot’s equal share of the REP for sale, 2.64 REP in the example. A buyer of few lots therefore never gets more than the share of those lots.</p>
+				<p>Lower asks rank first, and equal asks fill in order of submission. The auction fills lots in that order until the shortfall is covered or the bids run out. Every winning lot receives the same REP: the highest winning ask. Bidders therefore compete until the REP they accept is worth little more than the lot costs. At a REP price of 1 USDC, a bidder that wants to keep 10% asks for about 1.11 REP.</p>
+				<p>The <a href="../reference/contracts/questionforker.html#repair-auctions">contract reference</a> gives the lot-size and rounding rules.</p>
+				<h3 id="leftover-rep">Who receives the REP that is not sold</h3>
+				<p><strong>REP that the auction does not sell goes to the owners who chose the branch.</strong> They share this <a href="../reference/glossary.html#leftover-rep">leftover REP</a> in proportion to the commitment each brought to the branch. If the branch has no live claims or no shortfall, there is no auction and they share all the REP of the owners who did not choose it. Auction winners get no share for their lots. REP is burned only if nobody chose the branch.</p>
+				<p>What the Yes owners share in the example depends on the bids:</p>
+				<div class="table-scroll" role="region" aria-labelledby="leftover-rep" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Bids</th>
+								<th scope="col">REP per winning lot</th>
+								<th scope="col">Shortfall left</th>
+								<th scope="col">REP the Yes owners share</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>200 lots at 1.11 REP and 39 at 1.30</td>
+								<td>1.30</td>
+								<td>None</td>
+								<td>321</td>
+							</tr>
+							<tr>
+								<td>200 lots at 1.11 REP</td>
+								<td>1.11</td>
+								<td>39 USDC</td>
+								<td>410</td>
+							</tr>
+							<tr>
+								<td>None</td>
+								<td>None sold</td>
+								<td>239.70 USDC</td>
+								<td>632</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>The shares are not capped. <strong>A small owner who alone chooses a branch receives all the REP the auction does not sell there.</strong> This is the intended reward for choosing in time. Pledging more REP does not raise a share, so REP added just before the fork cannot take leftover REP from the other owners. Adding commitment before the fork does raise it, even late, because that commitment also backs claims.</p>
+				<p>Every share joins its owner’s position when the branch activates. Nobody has to collect it, and it backs the position from then on.</p>
+				<h3 id="auction-schedule">When bidding is open</h3>
+				<p>Choices close at the <a href="../reference/glossary.html#branch-choice-cutoff">branch-choice cutoff</a>, and bidding ends exactly one week later. Bidding opens when someone starts the branch, which anyone can do from the cutoff on. <strong>Nothing extends a late start.</strong> A branch started an hour before the deadline has an hour of bidding, and one started after the deadline has none. Bidders should start the branch themselves as soon as choices close.</p>
+				<p>Whatever happens, the auction closes on time. Anyone can then activate the branch, which gives the winners and the owners who chose the branch their REP.</p>
+				<h3 id="winning-lots">Winning lots</h3>
+				<p>Winning lots join the bidder’s own <a href="../reference/glossary.html#vault">vault</a>, with commitment equal to the accepted collateral. A bid chooses no health target. The winner may raise its vault’s target after the branch’s first price report. Until then the vault’s existing target, or 100%, applies.</p>
+				<p id="winner-top-up"><strong>Winning lots may be underbacked.</strong> The auction does not check that the REP it sells backs the commitment at today’s price. In the example, full backing takes about 2.11 REP per lot at an unchanged price, so a winner that accepted 1.11 REP has to add about 1 REP per lot. A bidder should count that REP as part of what a bid needs. Without it, the first price report can put the lots into <a href="./liquidations.html">liquidation</a>, where they usually earn no fees. If the pool as a whole is short of backing, a keeper may take them over for part of their REP. The branch accepts its first price report only after it activates, and a report needs several minutes to settle. A winner can claim and deposit REP before then. The first report cannot start a liquidation if the pledged REP backs the whole commitment at the reported price.</p>
+				<p>Outcome claims are backed by collateral only: a buyer needs only collateral to buy a complete set, and a redemption pays only collateral. If bids do not cover the shortfall, claim holders redeem for less collateral.</p>
+				<h3 id="thin-winners">Winning lots can stay thinly backed</h3>
+				<p><strong>Competition between bidders can leave winners with little REP behind their commitment.</strong> No rule keeps as much REP behind this commitment as before the fork. The REP that winners do not take goes to the <a href="#leftover-rep">owners who chose the branch</a>. A minimum would make bidders tie at it, so the earliest bid would win and competition could not set the price.</p>
+				<p>Price reports limit this risk only in part. A report can put a thinly backed winner into <a href="./liquidations.html">liquidation</a>, but nobody can take the lots over while the pool as a whole still covers its claims. The thin backing can last until the winner adds REP or <a href="./liquidations.html#rule">gives up the unbacked commitment</a>, the REP price recovers, or the pool falls short and a keeper takes the lots over.</p>
+				<p>If the branch forks again first, the winner can choose a false branch and take collateral with it, as described <a href="#false-choice-pays">below</a>. The table shows what a false choice then gains in USDC over a true one. A bidder won every lot of the <a href="#rep-for-sale">example</a> at 1.11 REP. In the second fork it holds all the shares that win in the false branch, its lots are still as thin, and nobody bids in the true branch. The figures do not deduct the cost of the shares or of causing the second fork.</p>
+				<div class="table-scroll" role="region" aria-labelledby="thin-winners" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">REP price fall after the first auction</th>
+								<th scope="col">Everyone chose a branch</th>
+								<th scope="col">Owners of 300 USDC chose none in the second fork</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>None</td>
+								<td>−165</td>
+								<td>−400</td>
+							</tr>
+							<tr>
+								<td>20%</td>
+								<td>−112</td>
+								<td>−288</td>
+							</tr>
+							<tr>
+								<td>40%</td>
+								<td>−59</td>
+								<td>−175</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>The winner moves little collateral because <a href="#carried-collateral">collateral follows pledged REP</a>: 101 USDC for 266 REP if everyone chose a branch. In this example the false choice then pays after a fall of about 62%, the same as for the pool as a whole. If owners of 300 USDC chose none, it pays after about 71%, because a true choice then also earns a share of their REP. Holders of the true outcome receive 698 of their 799 USDC if everyone chose a branch, and 480 USDC if owners of 300 USDC chose none. Bids in the second auction would raise what they receive.</p>
+				<h3 id="deep-fall">After a deep fall of the REP price, nobody repairs the branch</h3>
+				<p>Bidders stay away once the most REP a lot can receive is worth less than the lot costs. The holders of the branch’s winning outcome then bear the whole shortfall. The owners who chose the branch gain, because they share the unsold REP. The table shows the fall at which bidders who want to keep 10% stop bidding. The pool is the one in the example, and owners of 30% of the commitment choose No.</p>
+				<div class="table-scroll" role="region" aria-labelledby="deep-fall" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Security multiplier</th>
+								<th scope="col">Everyone else chose Yes</th>
+								<th scope="col">Another 30% chose no branch</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>1.3×</td>
+								<td>35%</td>
+								<td>35%</td>
+							</tr>
+							<tr>
+								<td>2×</td>
+								<td>58%</td>
+								<td>70%</td>
+							</tr>
+							<tr>
+								<td>3×</td>
+								<td>72%</td>
+								<td>80%</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>The fall counts from the price at which owners last had exactly the required REP, so a fall before the fork counts too.</p>
+				<h3 id="refunds-and-claims">Refunds and claims</h3>
 				<p>A bid must be competitive when submitted. If later bids permanently rule it out, the bidder can recover its entire collateral before closing. Bids that could still win remain binding. See the <a href="../reference/contracts/questionforker.html#clearing-and-refunds">auction reference</a> for refunds.</p>
-				<p>Choices close at the <a href="../reference/glossary.html#branch-choice-cutoff">branch-choice cutoff</a> and bidding one week later, even if preparation starts late. Opening requires a fresh funded price and at least one full day to bid. Closing uses the accepted price only if its <a href="../reference/open-oracle.html#integration-terms">settlement-eligibility timestamp</a> is on the final day and it still covers the auction’s exposure. The report must also be settled before the close: the feed rejects a later settlement even if the report was already eligible. A higher closing price raises the required REP per lot, which can reduce the number of fills. The <a href="../reference/contracts/questionforker.html#repair-auctions">auction reference</a> lists cancellation conditions.</p>
-				<p>Without an accepted final-day price, the auction sells nothing and refunds every bid. Each dispute restarts a report’s settlement period, so one dispute near the close can push the only final-day report past it. Bidders should make sure that a report is funded early on the final day and settled as soon as it is eligible. Once one is accepted, a later report that misses the close does not cancel the sale.</p>
 				<p>Winning backing and commitments count at closing. Until claimed, the lots share one auction position. Unclaimed lots cannot receive a <a href="./liquidations.html#rule">free cut</a>. After a claim, the bidder can cut its own position. Anyone can claim a bid. If the lots and the vault are fully backed, the lots join the bidder’s vault and pledge the bidder’s free REP in that pool before a fork.</p>
 				<p>Claiming before an adverse observation lets that REP protect the lots. Once the lots are in <a href="./liquidations.html">liquidation</a>, claiming them keeps the current auction’s clock running. The latest accepted repair price applies to the lots before and after the claim. Idle REP stays free.</p>
 				<p>If you already have a position, a distressed win stays separate so a keeper can take it over without drawing a reward from your other REP. Before a fork, the batch actions <strong>Claim all bids</strong> and <strong>Claim available bids</strong> skip repeat claims for these wins while they remain in liquidation. Claim the individual bid again to combine the positions once their pledges together meet your health target at a fresh price and your main position is fully backed. You can add REP to your main position first. If you have closed it, claiming again moves the bid into your account with its auction intact. You can then deposit REP or request an exit.</p>
 				<p>Because anyone may claim the bids in any order, bidders should treat all their free REP as at risk. They can withdraw it before the first winning bid is claimed, but someone else’s claim may come first.</p>
 				<p id="claims-and-commitment-changes">A claim can also change the effect of a <code>setCommitment</code> transaction that has been sent but has not yet run. The call takes the new total and applies it to the position as it stands when the transaction runs. Suppose a bidder with 200 USDC committed has won another 190 USDC and sends 250 USDC, intending to add 50. If anyone claims the winning bid first, the position holds 390 USDC and the same call asks to reduce it to 250 USDC. With a fresh price and enough spare capacity the reduction happens at once. Otherwise the reduction <a href="../reference/contracts/securitypoolfactory.html#withdrawals-and-commitment-reduction">queues</a>, and the owner cannot change or cancel it. The call itself takes no REP, but the position can still be liquidated while it waits. To avoid this, wait until every winning bid has joined your vault, including any lots kept separate during liquidation, then read the resulting commitment and set a new total. The contract accepts this risk rather than reject a total when the commitment has changed: a tiny takeover could otherwise make a distressed owner’s exit fail again and again.</p>
-				<p>The app claims up to 16 bids per transaction. If your main position is not fully backed, even healthy lots wait in a separate position so other claims in the batch can proceed. Claim again after both positions recover to collect fees and join any remainder. A fork ends parent takeovers and lets claims finish before export. Merging lots after a fork closes any liquidation on the receiving position.</p>
+				<p>The app claims up to 16 bids per transaction. If your main position is not fully backed, even healthy lots wait in a separate position so other claims in the batch can proceed. Claim again after both positions recover to collect fees and join any remainder. A fork ends parent takeovers. From then on the bidder can always merge its own lots, whatever backs them, so claims can finish before export. Someone else’s claim still leaves them separate when they or the main position are not fully backed, because the merged position could lose its share of the fees still being paid out. Merging lots after a fork closes any liquidation on the receiving position.</p>
 				<p>Until it claims, the bidder’s vault shows only its own position; the unclaimed lots and their earnings are reported per bid. The protocol counts each bidder’s unclaimed bids, including losing ones, and the bidder cannot choose a branch in a later fork of this universe while that count is above zero. Requiring the claim, rather than moving lots during every vault operation, keeps the cost of each operation independent of how many bids the bidder placed, so there is no limit on bids per address.</p>
 				<p>A cash deficit puts the branch into runoff. Existing claims can settle, redeeming pro rata for less collateral than full backing, while new purchases and ordinary holding fees remain closed. Anyone can finalize a question with a settled outcome. Its unpaid claims then leave underwriting demand at the current rate, so providers need not wait for holders to redeem. Nothing adds collateral to the remaining claims in this branch after the auction closes, though after a later fork a new child’s own auction can raise collateral toward the original full backing. Purchases reopen once no live claims remain.</p>
+			</section>
+			<section id="false-choice-margin">
+				<h2 id="false-choice-pays">When choosing a false branch can pay</h2>
+				<p>An owner who chooses a false branch moves collateral there. It can collect that collateral with false-outcome shares, which can be cheap to buy because they lose in the true branch. In return it gives up its REP in the true branch. Whether this pays depends mostly on the bids in the true branch’s auction.</p>
+				<p><strong>Enough competing bids make a false choice pointless.</strong> In the <a href="#rep-for-sale">example</a>, the No owner collects 239.70 USDC in the No branch. If another bidder that wants to keep 10% bids for every lot, the false choice ends at least 365 USDC worse than a true one, or 522 USDC worse if owners of 30% chose no branch. If nobody else bids, it can buy all of that REP back for 239.70 USDC and comes out even. In a model of such pools, a false choice never beat a true one while another bidder that wants to keep 10% bid for the whole shortfall, <a href="#false-choice-after-a-fall">unless REP had fallen deeply</a>. The model covered multipliers from 1.3× to 3× and up to 60% of the commitment choosing no branch.</p>
+				<h3 id="few-bids">When few or no others bid</h3>
+				<p>An owner can use several accounts and choose both branches. If nobody bids in the true branch, it gets back part of the REP it gave up as <a href="#leftover-rep">leftover REP</a> and pays nothing for it. If other owners chose no branch, it can also buy their REP cheaply. In both cases below, the owner holds all the No shares. The figures do not deduct the cost of the shares or of causing a fork.</p>
+				<p id="large-owner">An owner with a large part of the pool’s commitment can also gain by adding REP on No just before the fork. That REP moves collateral to No, and most of it comes back as leftover REP on Yes. Suppose an owner holds 70% of the example pool’s commitment. It puts 1 USDC of that on No and the rest on Yes, where all other owners are. If nobody else bids, adding 250 REP to the No position gains 10 USDC. An owner of 90% that adds 2,000 REP gains 189 USDC. The gain starts at about 62% of the commitment. If another bidder that wants to keep 10% bids for every lot, both owners lose, by 57 and 200 USDC.</p>
+				<p>The table shows another case: what a false choice gains in USDC over a true one when nobody else bids. The owner chooses No with 300 of the 1,000 USDC of commitment in the example pool.</p>
+				<div class="table-scroll" role="region" aria-labelledby="few-bids" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Commitment that chose a branch</th>
+								<th scope="col">Part of the Yes commitment the owner also holds</th>
+								<th scope="col">No fall of the REP price</th>
+								<th scope="col">20% fall</th>
+								<th scope="col">40% fall</th>
+								<th scope="col">55% fall</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>100%</td>
+								<td>10% or less</td>
+								<td>0</td>
+								<td>0</td>
+								<td>0</td>
+								<td>0</td>
+							</tr>
+							<tr>
+								<td>100%</td>
+								<td>30%</td>
+								<td>0</td>
+								<td>0</td>
+								<td>0</td>
+								<td>41*</td>
+							</tr>
+							<tr>
+								<td>100%</td>
+								<td>60%</td>
+								<td>0</td>
+								<td>38*</td>
+								<td>88*</td>
+								<td>126*</td>
+							</tr>
+							<tr>
+								<td>100%</td>
+								<td>100%</td>
+								<td>240*</td>
+								<td>240*</td>
+								<td>240*</td>
+								<td>240*</td>
+							</tr>
+							<tr>
+								<td>70%</td>
+								<td>None</td>
+								<td>361</td>
+								<td>289</td>
+								<td>217</td>
+								<td>162</td>
+							</tr>
+							<tr>
+								<td>70%</td>
+								<td>60%</td>
+								<td>144</td>
+								<td>115</td>
+								<td>126*</td>
+								<td>180*</td>
+							</tr>
+							<tr>
+								<td>70%</td>
+								<td>100%</td>
+								<td>342*</td>
+								<td>342*</td>
+								<td>342*</td>
+								<td>342*</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p><strong>In the cases marked *, the owner does best by not bidding, and holders of Yes shares bear the whole shortfall.</strong> That is 240 USDC if everyone chose a branch and 342 USDC if owners of 30% chose none. In the other cases the owner buys the REP and holders are paid in full.</p>
+				<p>Bids for only part of the lots help less. Suppose others who want to keep 10% bid for half of the lots. While REP keeps its value, that removes the gain of an owner with up to 60% of the Yes commitment. An owner with all of it still gains 106 USDC if everyone chose a branch and 152 USDC if owners of 30% chose none. After a 55% fall, an owner with none of it still gains 49 USDC in the second case. Bids for a quarter of the lots leave a gain of 129 USDC there even without a fall.</p>
+				<h3 id="false-choice-after-a-fall">After a deep fall</h3>
+				<p>After a deep enough fall, the REP given up is worth less than the collateral moved, so a false choice pays without buying anything back. If everyone chose a branch, that takes a fall of 42% at a 1.3× multiplier, 62% at 2× and 75% at 3×. <a href="#deep-fall">Bidders have stopped bidding</a> by then.</p>
+				<p><strong>If some owners chose no branch, a false choice can pay even while others still bid for every lot.</strong> The collateral of those owners follows the choices as well, so the false choice moves more of it. In the model this starts at a fall of 44% at 1.5×, 58% at 2× and 72% at 3×. At 1.3× bidders stop first.</p>
+				<p>Security pools need a multiplier of at least 1.3× for this reason. At lower multipliers the REP is worth little more than the collateral.</p>
 			</section>
 		</main>
 		<script src="../assets/js/responsiveDocs.js"></script>

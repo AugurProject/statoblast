@@ -6,7 +6,8 @@ const minimum = (a: bigint, b: bigint) => (a < b ? a : b)
 type Economics = { annualBps: bigint; purchasePeriod: bigint }
 type Stream = { weight: bigint; principal: bigint; rate: bigint }
 type Position = { rep: bigint; commitment: bigint }
-type UniverseCollateralState = { cash: bigint; shares: Map<bigint, bigint>; positions: Map<string, Position> }
+/** `unsold` is REP whose owners chose another branch or none. Activation shares it by the commitments in `chosen`; `dust` is what no share holds. */
+type UniverseCollateralState = { cash: bigint; shares: Map<bigint, bigint>; positions: Map<string, Position>; chosen: Map<string, bigint>; unsold: bigint; dust: bigint }
 const sum = (values: Iterable<bigint>) => Array.from(values).reduce((a, b) => a + b, 0n)
 function required<T>(value: T | undefined) {
 	if (value === undefined) throw new Error('Missing accounting entry')
@@ -19,7 +20,7 @@ function spend(shares: Map<bigint, bigint>, question: bigint, amount: bigint) {
 }
 
 export function accountingModel(origin: bigint, purchaseFee: bigint, economics?: Economics, securityMultiplierBps = 20_000n) {
-	const root: UniverseCollateralState = { cash: 0n, shares: new Map(), positions: new Map() }
+	const root: UniverseCollateralState = { cash: 0n, shares: new Map(), positions: new Map(), chosen: new Map(), unsold: 0n, dust: 0n }
 	const collateralStates = new Map([[origin, root]])
 	const collateralState = (id: bigint) => required(collateralStates.get(id))
 	/** Frozen universes and the cash no child received, which stays locked in settlement. */
@@ -131,11 +132,12 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		}
 	}
 	const capital = (id: bigint) => {
-		const positions = [...collateralState(id).positions.values()]
-		return { rep: sum(positions.map(p => p.rep)), commitment: sum(positions.map(p => p.commitment)) }
+		const { positions: held, dust } = collateralState(id)
+		const positions = [...held.values()]
+		return { rep: sum(positions.map(p => p.rep)) + dust, commitment: sum(positions.map(p => p.commitment)) }
 	}
-	// Child REP is reusable across siblings. Cash is partitioned once by chosen
-	// commitment: each provider's own share, or a share of passive providers' cash
+	// Child REP is reusable across siblings. Cash is partitioned once by the pledged
+	// REP that chose: each branch's own share, or a share of passive providers' cash
 	// too up to 60% of the security multiplier. The rest (and dust) stays locked.
 	const fork = (source: bigint, choices: Map<bigint, string[]>) => {
 		if (economics) throw new Error('Fork allocation requires equal share weights')
@@ -150,16 +152,19 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 				positions.set(owner, required(remaining.get(owner)))
 				remaining.delete(owner)
 			}
-			children.set(id, { cash: 0n, positions, shares: new Map(parent.shares) })
+			const chosen = new Map([...positions].map(([owner, { commitment }]) => [owner, commitment] as const))
+			// The same REP exists in every branch, so each one offers all that did not choose it.
+			children.set(id, { cash: 0n, positions, shares: new Map(parent.shares), chosen, unsold: capital(source).rep - sum([...positions.values()].map(position => position.rep)), dust: 0n })
 		}
 		const commitmentOf = (state: UniverseCollateralState) => sum([...state.positions.values()].map(position => position.commitment))
-		const chosen = sum([...children.values()].map(commitmentOf))
+		const pledgedOf = (state: UniverseCollateralState) => sum([...state.positions.values()].map(position => position.rep))
+		const chosen = sum([...children.values()].map(pledgedOf))
 		let rest = parent.cash
 		for (const [id, child] of children) {
 			const commitment = commitmentOf(child)
 			if (commitment !== 0n) {
-				const own = (parent.cash * commitment) / capital(source).commitment
-				const carried = minimum((parent.cash * commitment) / chosen, (commitment * securityMultiplierBps * 6_000n) / 100_000_000n)
+				const own = (parent.cash * pledgedOf(child)) / pledgedOf(parent)
+				const carried = minimum((parent.cash * pledgedOf(child)) / chosen, (commitment * securityMultiplierBps * 6_000n) / 100_000_000n)
 				child.cash = own > carried ? own : carried
 			}
 			rest -= child.cash
@@ -169,18 +174,21 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 	}
 	// Uniform lots, one bid per new provider. Enumerate affordable lots in
 	// stable price order instead of reproducing the on-chain auction tree.
-	const repair = (id: bigint, inventory: bigint, lot: bigint, floor: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
+	const repair = (id: bigint, lot: bigint, bids: { owner: string; lots: bigint; limit: bigint }[]) => {
 		const child = collateralState(id)
 		if (lot <= 0n || locked.has(id)) throw new Error('Invalid repair')
+		const inventory = child.unsold
 		const deficit = sum(child.shares.values()) - child.cash
 		const fills = new Map<string, bigint>()
 		let filled = 0n
-		let price = floor
+		let price = 0n
+		const lots = ceil(deficit, lot)
 		for (const bid of [...bids].sort((a, b) => Number(a.limit - b.limit))) {
+			if (bid.limit * lots > inventory) throw new Error('Ask above the share of one lot')
 			if (fills.has(bid.owner) || child.positions.has(bid.owner)) throw new Error('Expected one bid per new provider')
 			const next = bid.limit > price ? bid.limit : price
 			let count = 0n
-			while (count < bid.lots && filled * lot < deficit && (filled + 1n) * next <= inventory) {
+			while (count < bid.lots && filled * lot < deficit) {
 				count++
 				filled++
 				price = next
@@ -191,8 +199,25 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		const gross = filled * lot
 		const net = gross > deficit ? deficit : gross
 		child.cash += net
+		child.unsold -= filled * price
 		repairs += net
-		return { fills, gross, surplus: gross - net, sold: filled * price, burned: inventory - filled * price }
+		return { fills, gross, surplus: gross - net, sold: filled * price }
+	}
+	// Owners who chose the branch share what it did not sell. It is burned only if nobody chose the branch.
+	const activate = (id: bigint) => {
+		const child = collateralState(id)
+		const amount = child.unsold
+		const total = sum(child.chosen.values())
+		child.unsold = 0n
+		if (total === 0n) return { burned: amount }
+		child.dust = amount
+		for (const [owner, chosen] of child.chosen) {
+			const { rep, commitment } = required(child.positions.get(owner))
+			const share = (amount * chosen) / total
+			child.positions.set(owner, { rep: rep + share, commitment })
+			child.dust -= share
+		}
+		return { burned: 0n }
 	}
 	const custody = () => {
 		let settlement = holdingFees
@@ -201,5 +226,23 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		return { settlement, fees, traderDelta: payouts - purchases - fees }
 	}
 	const position = (id: bigint, owner: string) => collateralState(id).positions.get(owner) ?? { rep: 0n, commitment: 0n }
-	return { unvested, accrue, holdingFees: () => holdingFees, liquidation, position, underwrite, mint, redeem, capital, fork, repair, custody, locked: (id: bigint) => required(locked.get(id)), shares: (id: bigint, q: bigint) => required(collateralState(id).shares.get(q)), cash: (id: bigint) => collateralState(id).cash }
+	return {
+		unvested,
+		accrue,
+		holdingFees: () => holdingFees,
+		liquidation,
+		position,
+		underwrite,
+		mint,
+		redeem,
+		capital,
+		fork,
+		repair,
+		activate,
+		unsold: (id: bigint) => collateralState(id).unsold,
+		custody,
+		locked: (id: bigint) => required(locked.get(id)),
+		shares: (id: bigint, q: bigint) => required(collateralState(id).shares.get(q)),
+		cash: (id: bigint) => collateralState(id).cash,
+	}
 }

@@ -22,7 +22,7 @@ jobs:
       matrix:
         suite:
           - auditAuctionEngineFuzz
-          - auditAuctionSecurityPoolFloorFuzz
+          - auditAuctionSecurityPoolFuzz
           - auditCapitalIndexFuzz
           - auditClaimLedgerFuzz
           - auditReporterLedgerFuzz

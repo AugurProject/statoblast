@@ -10,13 +10,13 @@ import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRe
 const LOT = 10n ** 15n
 const TARGET = 100n
 const GRID = 10n ** 12n
-const FLOOR = 10n ** 16n
+const ASK = 10n ** 16n
 const honestAccount = 0xb001n
 const attackerAccount = 0xb002n
 
-// #1256: bids at the health floor cannot be outranked. Under pro-rata sharing a last-block
-// bid many times the target took almost the whole fill. Equal limits now fill in
-// submission order, so earlier floor bids keep their lots.
+// #1256: a bid at the lowest limit anyone may ask cannot be outranked. Under pro-rata sharing a last-block
+// bid many times the target took almost the whole fill. Equal limits fill in
+// submission order, so earlier bids keep their lots.
 describe('collateral repair auction equal-limit bids fill in submission order', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
 	let client: WriteClient
@@ -42,7 +42,7 @@ describe('collateral repair auction equal-limit bids fill in submission order', 
 
 	const startAuction = async () => {
 		const now = (await client.getBlock()).timestamp
-		const args = [now + 2n * DAY, TARGET * FLOOR * 10n, LOT, TARGET, GRID] as const
+		const args = [now + 2n * DAY, TARGET * ASK * 10n, LOT, TARGET, GRID] as const
 		const { result: auction } = await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args })
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args }))
 		const fund = async (bidder: WriteClient, lots: bigint) => {
@@ -51,18 +51,18 @@ describe('collateral repair auction equal-limit bids fill in submission order', 
 		}
 		const bid = async (bidder: WriteClient, lots: bigint) => {
 			await fund(bidder, lots)
-			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, FLOOR, MAX_UINT256, MAX_UINT256] }))
+			await writeContractAndWait(bidder, () => bidder.writeContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [lots, ASK, MAX_UINT256, MAX_UINT256] }))
 			return await client.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'bidCount' })
 		}
 		const finalize = async () => {
 			await getAnvilWindowEthereum().advanceTime(3n * DAY)
-			await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finalize', args: [auction, FLOOR / GRID] }))
+			await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'finalize', args: [auction] }))
 		}
 		const filled = async (bidId: bigint) => (await client.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'previewBid', args: [bidId] })).filledLots
 		return { auction, fund, bid, finalize, filled }
 	}
 
-	test('a late oversized floor bid fills only what earlier floor bids leave', async () => {
+	test('a late oversized bid fills only what earlier equal bids leave', async () => {
 		const { bid, finalize, filled } = await startAuction()
 		const first = await bid(honest, 60n)
 		const late = await bid(attacker, 10_000n)
@@ -71,11 +71,11 @@ describe('collateral repair auction equal-limit bids fill in submission order', 
 		expect(await filled(late)).toBe(TARGET - 60n)
 	})
 
-	test('a floor bid after equal demand that already covers the target is refused', async () => {
+	test('a bid after equal demand that already covers the target is refused', async () => {
 		const { auction, fund, bid, finalize, filled } = await startAuction()
 		const first = await bid(honest, TARGET)
 		await fund(attacker, 10_000n)
-		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, FLOOR, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
+		await expect(attacker.simulateContract({ abi: auctionArtifact.abi, address: auction, functionName: 'submitBid', args: [10_000n, ASK, MAX_UINT256, MAX_UINT256] })).rejects.toThrow('Better bids already exclude this bid')
 		await finalize()
 		expect(await filled(first)).toBe(TARGET)
 	})
@@ -85,8 +85,8 @@ describe('collateral repair auction equal-limit bids fill in submission order', 
 		await finalize()
 		const clearing = await client.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'clearing' })
 		expect(clearing.filledLots).toBe(1n)
-		expect(clearing.attoRepPerLot).toBe(FLOOR)
-		expect(clearing.soldAttoRep).toBe(FLOOR)
+		expect(clearing.attoRepPerLot).toBe(ASK)
+		expect(clearing.soldAttoRep).toBe(ASK)
 		expect(clearing.soldAttoRep).toBe(clearing.filledLots * clearing.attoRepPerLot)
 	})
 })

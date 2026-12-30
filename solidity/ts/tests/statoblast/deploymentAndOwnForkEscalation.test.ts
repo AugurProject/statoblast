@@ -80,11 +80,11 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			])
 			return await fixture.owner().simulateContract({ ...factory(), functionName: 'deploySecurityPool', args: [configuration] })
 		}
-		for (const securityMultiplierBps of [0n, 10_000n, 10_001n, 10_002n, 10_499n]) await expect(simulateOrigin({ securityMultiplierBps })).rejects.toThrow('Multiplier must be at least 10500 BPS')
+		for (const securityMultiplierBps of [0n, 10_000n, 10_002n, 10_500n, 12_999n]) await expect(simulateOrigin({ securityMultiplierBps })).rejects.toThrow('Multiplier must be at least 13000 BPS')
 		await expect(simulateOrigin({ universeId: 999999n })).rejects.toThrow('Universe REP token missing')
 		await expect(simulateOrigin({ priorityFee: 0n })).rejects.toThrow('Initial priority fee zero')
 
-		for (const securityMultiplierBps of [10_500n, 15_000n]) {
+		for (const securityMultiplierBps of [13_000n, 15_000n]) {
 			const created = await fixture.deploySecurityPool(undefined, undefined, { securityMultiplierBps })
 			await fixture.register(fixture.base.questionId, created)
 			const native = await fixture.owner().readContract({ ...securityPool(created), functionName: 'getQuestionLedger', args: [fixture.base.questionId, fixture.base.genesisUniverse] })

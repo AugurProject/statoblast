@@ -20,8 +20,8 @@ type ModuleMockScope = {
 type ResolveModuleSpecifier = (specifier: string) => string
 
 /**
- * Bun's `mock.module` installs a process-wide replacement that `mock.restore()` does not undo, so a
- * module mock left behind by one test file leaks into every later file that runs in the same process.
+ * Bun's `mock.module` installs a replacement that `mock.restore()` does not undo, so a module mock
+ * left behind by one test or `describe` stays active for the rest of the test file.
  * Bun also rewrites the live bindings of modules that already imported the target, which means the
  * actual exports have to be captured before the first replacement and re-registered afterwards.
  *

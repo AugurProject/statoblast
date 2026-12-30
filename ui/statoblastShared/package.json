@@ -401,6 +401,10 @@
 			"bun": "./ts/features/security-pools/hooks/useSecurityPoolPrice.ts",
 			"default": "./js/features/security-pools/hooks/useSecurityPoolPrice.js"
 		},
+		"./features/security-pools/hooks/useLiquidationTarget.js": {
+			"bun": "./ts/features/security-pools/hooks/useLiquidationTarget.ts",
+			"default": "./js/features/security-pools/hooks/useLiquidationTarget.js"
+		},
 		"./features/security-pools/components/SecurityPoolRepairAuction.js": {
 			"bun": "./ts/features/security-pools/components/SecurityPoolRepairAuction.tsx",
 			"default": "./js/features/security-pools/components/SecurityPoolRepairAuction.js"
@@ -428,6 +432,10 @@
 		"./protocol/securityPoolPrice.js": {
 			"bun": "./ts/protocol/securityPoolPrice.ts",
 			"default": "./js/protocol/securityPoolPrice.js"
+		},
+		"./protocol/securityPoolReportTakeover.js": {
+			"bun": "./ts/protocol/securityPoolReportTakeover.ts",
+			"default": "./js/protocol/securityPoolReportTakeover.js"
 		},
 		"./protocol/wethFunding.js": {
 			"bun": "./ts/protocol/wethFunding.ts",

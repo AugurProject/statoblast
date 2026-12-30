@@ -122,7 +122,7 @@ test('walletless fork page shows public context and keeps personal reads and tra
 	expect(view.container.querySelectorAll('.statoblast-branch-recapitalization')).toHaveLength(1)
 	expect(view.container.querySelector('.statoblast-branch-recapitalization')?.textContent).toContain('Recapitalization deadline')
 	const steps = [...view.container.querySelectorAll('.statoblast-fork-workflow > li')]
-	expect(steps).toHaveLength(7)
+	expect(steps).toHaveLength(6)
 	for (const step of steps) {
 		expect(step.textContent).toContain('Connect a wallet')
 		expect(step.querySelector('button')?.disabled).toBe(true)
@@ -331,7 +331,7 @@ test('an unforked pool with an expired price can fund a price report from its RE
 	})
 	const button = (label: string) => [...view.container.querySelectorAll('button')].find(button => button.textContent === label)
 	await waitFor(() => expect(button(priceCopy.wrap)?.disabled).toBe(false))
-	expect(button(priceCopy.scopes.universe.request)?.disabled).toBe(true)
+	expect(button(priceCopy.request)?.disabled).toBe(true)
 	expect(view.container.textContent).toContain(priceCopy.insufficientCollateral)
 })
 
@@ -419,7 +419,7 @@ test('Capital links to REP price and does not mount its form', async () => {
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-pool-state')?.textContent).toContain('Active'))
 	expect(view.container.querySelector('a[href$="/price"]')?.textContent).toContain(poolTabLabels.price)
-	expect(view.container.textContent).not.toContain(priceCopy.scopes.universe.request)
+	expect(view.container.textContent).not.toContain(priceCopy.request)
 	expect(source.reads.some(read => read.name === 'isPriceReportingOpen')).toBe(false)
 })
 

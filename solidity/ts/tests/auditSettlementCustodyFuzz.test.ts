@@ -157,7 +157,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 					const finalAfter = random.int(2) === 0 ? collateralState.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
-						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, parentCash: contribution, auctionCash: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
+						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, collateralFromParent: contribution, collateralFromAuction: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
 						async () => {
 							const collateralStateId = await client.readContract({ ...custodyTarget, functionName: 'collateralStateIds', args: [childId] })
 							universes.push({ id: childId, collateralStateId, isSealed: false, depth: universe.depth + 1, children: 0 })

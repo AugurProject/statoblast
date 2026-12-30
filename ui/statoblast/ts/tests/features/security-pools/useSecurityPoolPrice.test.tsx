@@ -1,7 +1,7 @@
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { expect, mock, spyOn, test } from 'bun:test'
 import { act } from 'preact/test-utils'
-import { createWalletClient, custom, decodeFunctionData, maxUint256, parseAbi, publicActions, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { createWalletClient, custom, decodeFunctionData, maxUint256, parseAbi, publicActions } from '@zoltar/core-shared/evm/ethereum'
 import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { createDeferred } from '@zoltar/ui-core-shared/tests/testUtils/deferred.js'
@@ -10,7 +10,7 @@ import { unscopedTransaction } from '@zoltar/ui-core-shared/transactions/transac
 import { transactionSteps } from '@zoltar/ui-core-shared/transactions/transactionSteps.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
 import { mockTransactionHash } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
-import { accountPriceTarget, branchPriceTarget, useSecurityPoolPrice, type SecurityPoolPriceParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolPrice.js'
+import { accountPriceTarget, useSecurityPoolPrice, type SecurityPoolPriceParameters } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolPrice.js'
 import type { SecurityPoolAccountSnapshot, SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
 import * as priceCopy from '@zoltar/ui-statoblast-shared/copy/securityPoolPrice.js'
 import { createReviewedClient } from '@zoltar/ui-statoblast-shared/protocol/reviewedClient.js'
@@ -18,19 +18,13 @@ import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/rend
 import { capital, capitalSnapshot, owner, securityPool, token, unit } from './capitalFixture.js'
 import { priceFixture, priceFeed, priceOracle, priceWeth } from './priceFixture.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })
-const abi = parseAbi([
-	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
-	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
-	'function approve(address spender,uint256 amount) returns (bool)',
-	'function deposit() payable',
-])
-/** Without an account the hook prices the fixture's fork branch; with one, the account's own universe. */
-async function setup(configure: (fixture: ReturnType<typeof priceFixture>) => void = () => undefined, account?: SecurityPoolAccountSnapshot) {
+const abi = parseAbi(['function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)', 'function approve(address spender,uint256 amount) returns (bool)', 'function deposit() payable'])
+/** The fixture's price feed belongs to child universe 42 unless an account names another one. */
+async function setup(configure: (fixture: ReturnType<typeof priceFixture>) => void = () => undefined, account: SecurityPoolAccountSnapshot = capitalSnapshot({ universeId: 42n })) {
 	const fixture = priceFixture()
 	configure(fixture)
-	const fork = await fixture.fork()
-	if (account !== undefined) fixture.set(priceFeed, 'universeId', account.universeId)
-	const target = account === undefined ? branchPriceTarget(fork) : accountPriceTarget(account)
+	fixture.set(priceFeed, 'universeId', account.universeId)
+	const target = accountPriceTarget(account)
 	if (target === undefined) throw new Error('Missing price target')
 	const requests: SecurityPoolTransaction[] = []
 	const labels: string[] = []
@@ -45,11 +39,11 @@ async function setup(configure: (fixture: ReturnType<typeof priceFixture>) => vo
 			requests.push(await build())
 		},
 	}
-	const parameters: SecurityPoolPriceParameters = account === undefined ? { scope: 'branch', target, actions } : { scope: 'universe', target, actions, bidder: owner }
+	const parameters: SecurityPoolPriceParameters = { target, actions, bidder: owner }
 	const hook = await renderHookWithProps(useSecurityPoolPrice, parameters)
 	lifecycle.trackRendered(hook)
 	await waitFor(() => expect(hook.state().loading).toBe(false))
-	return { ...fixture, fork, target, actions, requests, labels, actionIds, hook }
+	return { ...fixture, target, actions, requests, labels, actionIds, hook }
 }
 const usdc = MAINNET_NETWORK_PROFILE.usdcAddress
 
@@ -65,21 +59,6 @@ function lastRequest(requests: SecurityPoolTransaction[]) {
 	if (request === undefined) throw new Error('Missing transaction')
 	return request
 }
-test('price preparation blocks before start and creates only one explicit preparation transaction', async () => {
-	const state = await setup(f => {
-		f.values['priceFeed'] = zeroAddress
-		f.values['sharedPriceFeeds'] = zeroAddress
-		f.values['isPriceReportingOpen'] = false
-	})
-	expect(state.hook.state().prepareReason).toBeUndefined()
-	await act(() => state.hook.state().prepare())
-	expect(state.requests).toHaveLength(1)
-	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data })).toEqual({ functionName: 'ensurePriceFeed', args: [securityPool, 42n] })
-	await state.hook.setProps({ target: { ...state.target, started: false } })
-	expect(state.hook.state().prepareReason).toContain('Start branch migration')
-	await expect(state.hook.state().prepare()).rejects.toThrow('Start branch migration')
-	expect(state.requests).toHaveLength(1)
-})
 test('wrapping and editable approvals remain independent from requesting a funded report', async () => {
 	const state = await setup()
 	await act(() => state.hook.state().setPrice('2'))
@@ -195,7 +174,7 @@ test('persistent older report selection survives pending-report and transient sn
 	expect(state.hook.state()).toMatchObject({ priceInput: '2', reportInput: '9' })
 	await state.hook.setProps({ target: state.target })
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
-	await state.hook.setProps({ target: { ...state.target, owner: token } })
+	await state.hook.setProps({ target: { ...state.target, owner: token }, bidder: token })
 	expect(state.hook.state()).toMatchObject({ priceInput: '', reportInput: '' })
 })
 test('settlement and recovery remain independent after funding closes', async () => {
@@ -314,7 +293,7 @@ test('an older report remains readable on a cold open while its RPC reads are un
 		},
 	}))
 	installActiveEnvironmentForTesting({ ...state.backend, createReadClient: () => failedClient })
-	const restored = await renderHookWithProps(useSecurityPoolPrice, { scope: 'branch', target: state.target, actions: state.actions })
+	const restored = await renderHookWithProps(useSecurityPoolPrice, { target: state.target, actions: state.actions })
 	lifecycle.trackRendered(restored)
 	await act(() => restored.state().setReportId('9'))
 	await waitFor(() => expect(restored.state().error).toContain('RPC unavailable'))
@@ -367,40 +346,27 @@ test('high-base-fee recovery follows the exact candidate simulation and rechecks
 	await waitFor(() => expect(state.hook.state().recoverReason).toContain('RPC unavailable'))
 })
 
-test('new report funding stops one challenge period before the fixed preparation cutoff', async () => {
-	const state = await setup()
-	await act(() => state.hook.state().setPrice('2'))
-	await act(() => state.hook.state().approve('rep', 4n * unit))
-	const request = lastRequest(state.requests)
-	state.source.setSnapshot(capitalSnapshot({ timestamp: 2_700n }))
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Too little time')
-	await act(() => state.hook.state().refresh())
-	await waitFor(() => expect(state.hook.state().snapshot?.timestamp).toBe(2_700n))
-	expect(state.hook.state().requestReason).toContain('Too little time')
-	expect(state.hook.state().fundingReason).toContain('Too little time')
-})
-
-test.each(['collateral', 'rep'] as const)('the %s approval review names the exact selected allowance and branch feed spender', async tokenKind => {
+test.each(['collateral', 'rep'] as const)('the %s approval review names the exact selected allowance and feed spender', async tokenKind => {
 	const state = await setup()
 	await act(() => state.hook.state().setPrice('2'))
 	const amount = 9_125_000_000_000_000_000n
 	await act(() => state.hook.state().approve(tokenKind, amount))
 	const request = lastRequest(state.requests)
 	expect(state.labels.at(-1)).toBe(tokenKind === 'collateral' ? 'Approve collateral for report' : 'Approve REP for report')
-	expect(request.reviewDescription).toContain(tokenKind === 'collateral' ? '9.125 WETH' : '9.125 branch REP')
+	expect(request.reviewDescription).toContain(tokenKind === 'collateral' ? '9.125 WETH' : '9.125 REP')
 	expect(request.reviewDescription).toContain(priceFeed)
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'approve', args: [priceFeed, amount] })
 })
 
 test('reports use the connected sponsor while another capital account is selected', async () => {
 	const state = await setup()
-	await state.hook.setProps({ target: { ...state.target, owner: token }, bidder: state.fork.owner, actions: { ...state.actions, ownerReason: 'Connect the selected owner account.' } })
+	await state.hook.setProps({ target: { ...state.target, owner: token }, bidder: owner, actions: { ...state.actions, ownerReason: 'Connect the selected owner account.' } })
 	await waitFor(() => expect(state.hook.state().loading).toBe(false))
 	await act(() => state.hook.state().setPrice('2'))
 	expect(state.hook.state().fundingReason).toBeUndefined()
-	expect(state.hook.state().snapshot?.owner).toBe(state.fork.owner)
+	expect(state.hook.state().snapshot?.owner).toBe(owner)
 	await act(() => state.hook.state().approve('rep', 4n * unit))
-	expect(lastRequest(state.requests).account).toBe(state.fork.owner)
+	expect(lastRequest(state.requests).account).toBe(owner)
 })
 
 test('a sponsor change during fresh price validation invalidates the reviewed action', async () => {
@@ -448,28 +414,26 @@ test("another environment never compares against the previous one's price", asyn
 		fixture.values['lastSettlementTimestamp'] = 1n
 	})
 	expect(state.hook.state().comparisonPrice).toBe(900n * unit)
-	// The other environment's branch read never answers, so only the reset can remove the old reference.
+	// The other environment's read never answers, so only the reset can remove the old reference.
 	const pendingClient = { ...state.backend.createReadClient(), readContract: () => new Promise<never>(() => undefined) }
 	installActiveEnvironmentForTesting({ ...state.backend, createReadClient: () => pendingClient })
 	await state.hook.setProps({ actions: state.actions })
 	expect(state.hook.state().comparisonPrice).toBeUndefined()
 })
 
-test('an open account funds its own universe price with no preparation step or branch deadline', async () => {
+test('an open account funds its own universe price at any later time', async () => {
 	const state = await setup(undefined, capitalSnapshot())
 	expect(state.hook.state().snapshot?.universeId).toBe(0n)
-	expect(state.hook.state().reportingDeadline).toBeUndefined()
 	await act(() => state.hook.state().setPrice('2'))
 	state.setWeth((21n * unit) / 10n)
 	state.setAllowances(9n * unit, 8n * unit)
-	// A branch would refuse this late report; the account's universe has no activation cutoff.
 	state.source.setSnapshot(capitalSnapshot({ timestamp: 2_700n }))
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(state.hook.state().snapshot?.timestamp).toBe(2_700n))
 	expect(state.hook.state().requestReason).toBeUndefined()
 	await act(() => state.hook.state().request())
 	const request = lastRequest(state.requests)
-	expect(state.labels).toEqual([priceCopy.scopes.universe.request])
+	expect(state.labels).toEqual([priceCopy.request])
 	expect(request.account).toBe(owner)
 	expect(request.reviewDescription).toContain('renews the shared price for this universe')
 	expect(request.reviewDescription).not.toContain('branch')
@@ -493,17 +457,17 @@ test('a forked universe stops new reports for itself but still settles the pendi
 	)
 	await waitFor(() => expect(state.hook.state().report?.reportId).toBe(9n))
 	await act(() => state.hook.state().setPrice('2'))
-	expect(state.hook.state().requestReason).toBe(priceCopy.scopes.universe.closed)
+	expect(state.hook.state().requestReason).toBe(priceCopy.closed)
 	expect(state.hook.state().settleReason).toBeUndefined()
 	await act(() => state.hook.state().settle())
 	expect(state.requests).toHaveLength(1)
 })
 
-test('a universe still importing its fork sends reporters to the branch, which knows the activation deadline', async () => {
+test('a branch still importing its fork accepts no report before it activates', async () => {
 	const state = await setup(undefined, capitalSnapshot({ importing: true }))
 	await act(() => state.hook.state().setPrice('2'))
-	expect(state.hook.state().requestReason).toBe(priceCopy.scopes.universe.waitForStart)
-	await expect(state.hook.state().request()).rejects.toThrow(priceCopy.scopes.universe.waitForStart)
+	expect(state.hook.state().requestReason).toBe(priceCopy.waitForActivation)
+	await expect(state.hook.state().request()).rejects.toThrow(priceCopy.waitForActivation)
 	expect(state.requests).toHaveLength(0)
 })
 
@@ -511,10 +475,7 @@ test('with nothing to price, the report waits for a target instead of loading fo
 	const state = await setup()
 	await state.hook.setProps({ target: undefined })
 	expect(state.hook.state().loading).toBe(false)
-	expect(state.hook.state().refreshReason).toBe(priceCopy.scopes.branch.missingTarget)
-	await state.hook.setProps({ scope: 'universe' })
-	expect(state.hook.state().loading).toBe(false)
-	expect(state.hook.state().refreshReason).toBe(priceCopy.scopes.universe.missingTarget)
+	expect(state.hook.state().refreshReason).toBe(priceCopy.missingTarget)
 })
 
 test('a collateral approval over an existing allowance is one approval with the requested amount', async () => {
@@ -526,11 +487,11 @@ test('a collateral approval over an existing allowance is one approval with the 
 	await act(() => state.hook.state().setPrice('1'))
 	await act(() => state.hook.state().approve('collateral', 2_000_000n))
 	await lastRequest(state.requests).validateBeforeSubmit?.()
-	expect(state.actionIds).toEqual(['approveSecurityPoolPriceCollateral:universe'])
+	expect(state.actionIds).toEqual(['approveSecurityPoolPriceCollateral'])
 	expect(decodeFunctionData({ abi, data: lastRequest(state.requests).data }).args).toEqual([priceFeed, 2_000_000n])
 })
 
-test('an attached takeover survives a block reload and clears with the pool, and a fork branch never offers one', async () => {
+test('an attached takeover survives a block reload and clears with the pool', async () => {
 	const account = capitalSnapshot()
 	const state = await setup(undefined, account)
 	const plain = async () => {
@@ -542,7 +503,7 @@ test('an attached takeover survives a block reload and clears with the pool, and
 		state.hook.state().takeover.setAttached(true)
 		state.hook.state().takeover.setPosition('7')
 	})
-	expect(state.hook.state().takeover).toMatchObject({ available: true, attached: true, positionInput: '7' })
+	expect(state.hook.state().takeover).toMatchObject({ attached: true, positionInput: '7' })
 	// Settlement must also pay for the takeover's gas.
 	expect(state.hook.state().funding?.bounty).toBeGreaterThan(plainBounty)
 	// A failed pool read is reported instead of an endless check.
@@ -556,6 +517,4 @@ test('an attached takeover survives a block reload and clears with the pool, and
 	expect(state.hook.state().takeover).toMatchObject({ attached: true, positionInput: '7' })
 	await state.hook.setProps({ target: { ...state.target, owner: token }, displayTarget: undefined, bidder: token })
 	expect(state.hook.state().takeover).toMatchObject({ attached: false, positionInput: '' })
-	const branch = await setup()
-	expect(branch.hook.state().takeover).toMatchObject({ available: false, ready: false })
 })

@@ -37,7 +37,7 @@ function address(value: Address, label: string) {
 	if (!isAddress(value) || value.toLowerCase() === zeroAddress) throw new Error(`${label} must be a nonzero address.`)
 }
 
-export const minimumSecurityMultiplierBps = 10_500n
+export const minimumSecurityMultiplierBps = 13_000n
 const maximumFeeBps = 10_000n
 const minimumOutcomeRate = 10n ** 15n
 const outcomeRateScale = 10n ** 18n
@@ -186,7 +186,6 @@ export {
 	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,
-	buildSecurityPoolPricePreparationRequest,
 	/** @internal Production callers attach takeovers. Tests also send other operation batches. */
 	buildSecurityPoolPriceOperationsRequest,
 	buildSecurityPoolPriceRequest,
@@ -196,10 +195,7 @@ export {
 } from './securityPoolPrice.js'
 export {
 	loadSecurityPoolAuctionSnapshot,
-	securityPoolAuctionOpeningReason,
 	quoteSecurityPoolAuctionBid,
-	securityPoolAuctionCurrentBackingPerLot,
-	buildSecurityPoolAuctionOpenRequest,
 	buildSecurityPoolAuctionBidRequest,
 	buildSecurityPoolAuctionMaterializeRequest,
 	buildSecurityPoolAuctionClaimAllRequest,

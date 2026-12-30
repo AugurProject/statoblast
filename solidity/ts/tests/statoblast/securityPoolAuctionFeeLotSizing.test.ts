@@ -1,3 +1,4 @@
+import { leftoverRepOf } from '../../testSupport/leftoverRep'
 import { describe, expect, test } from 'bun:test'
 import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
@@ -28,16 +29,12 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(lot).toBe((shortfall + lots - 1n) / lots)
 		expect(lots * lot - shortfall).toBeLessThan(lots)
 
-		await context.report(unit, 100n * unit)
-		await context.open()
-		expect(await read({ ...auction, functionName: 'targetLots' })).toBe(lots)
 		const grid = await read({ ...auction, functionName: 'repGrid' })
 		const price = 6n * unit - ((6n * unit) % grid)
 		const ownerLots = lots / 3n
 		const firstOtherLots = lots / 4n
 		const secondOtherLots = lots - ownerLots - firstOtherLots
 		const bids = [await context.bid(context.owner, ownerLots, price), await context.bid(context.other, firstOtherLots, price), await context.bid(context.other, secondOtherLots, price)]
-		await context.closingQuote()
 
 		const forksBefore = await collateralBalance(context.owner, fixture.securityPool, context.forks)
 		const burnedBefore = await burnedCollateralBalance(context.owner, fixture.securityPool)
@@ -56,9 +53,8 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 
 		const preview = await read({ ...auction, functionName: 'previewSettlement' })
 		expect(preview).toMatchObject({
-			quoteEligible: true,
 			gross: { filledLots: lots, raisedRawCollateral: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true },
-			burnedAttoRep: inventory - price * lots,
+			unsoldAttoRep: inventory - price * lots,
 			netRawCollateral: shortfall,
 			surplusRawCollateral: lots * lot - shortfall,
 			remainingShortfallRawCollateral: 0n,
@@ -78,17 +74,21 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const childCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [childCollateralStateId, fixture.base.questionId] })).cash).toBe(targetCash)
 		expect(await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
-		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(0n)
 		expect((await burnedCollateralBalance(context.owner, fixture.securityPool)) - burnedBefore).toBe(raisedRawCollateral - shortfall)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.forks)).toBe(forksBefore)
 		expect(await collateralBalance(context.owner, fixture.securityPool, context.auction)).toBe(0n)
 
-		// REP: sold inventory enters capital custody and the full repair burns the unsold rest.
+		// REP: the whole inventory enters capital custody. What the full repair leaves unsold belongs to the branch's only owner.
 		expect(await context.balance(context.auction)).toBe(0n)
-		expect((await context.balance(context.capital)) - capitalRepBefore).toBe(soldAttoRep)
+		expect((await context.balance(context.capital)) - capitalRepBefore).toBe(inventory)
 		expect(await context.balance(context.forks)).toBe(forksRepBefore - inventory)
 		expect(await context.balance(settlement)).toBe(settlementRepBefore)
-		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore - (inventory - soldAttoRep))
+		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore)
+		expect(await leftoverRepOf(context.owner, context.capital, context.owner.account.address)).toBe(inventory - soldAttoRep)
 		expect((await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).commitment).toBeGreaterThanOrEqual(targetCash)
+		// The first price report reserves the fork question's final claims, which leaves no demand.
+		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(targetCash)
+		await context.report(unit, 100n * unit)
+		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(0n)
 	})
 })

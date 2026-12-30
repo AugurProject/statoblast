@@ -150,7 +150,7 @@ test('headless deployment forwards termination and removes its temporary bundle'
 			const temporaryRoot = ${JSON.stringify(testRoot)}
 			process.exitCode = await runHeadlessTestnetDeployment([], {
 				temporaryRoot,
-				spawnChild: () => Bun.spawn([process.execPath, '-e', \`await Bun.write(\${JSON.stringify(marker)}, String(process.pid)); await new Promise(() => {})\`]),
+				spawnChild: () => Bun.spawn([process.execPath, '-e', \`await Bun.write(\${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 60_000)\`]),
 				spawnVerification: () => ({ exited: Promise.resolve(0), kill() {} }),
 			})
 		`

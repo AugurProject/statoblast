@@ -1,11 +1,10 @@
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { buildSecurityPoolPricePreparationRequest, buildSecurityPoolPriceRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { buildSecurityPoolPriceRequest, loadSecurityPoolPriceSnapshot, quoteSecurityPoolPriceFunding } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
@@ -22,7 +21,7 @@ import { approveToken, getChildUniverseId } from '../../testSupport/simulator/ut
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
-describe('Statoblast: child security pool price preparation', () => {
+describe('Statoblast: first price of a child security pool', () => {
 	const fixture = useSecurityPoolFixture()
 	// A universe's claim ledger records whether its holding fees accrue; a branch has no collateral state before it activates.
 	const feesEnabled = async (universeId: bigint) => {
@@ -48,10 +47,8 @@ describe('Statoblast: child security pool price preparation', () => {
 		if (useSdk) {
 			const missing = await loadSecurityPoolPriceSnapshot({ client: owner, securityPool: fixture.securityPool, owner: owner.account.address, universeId: child })
 			expect(missing.observation).toBeUndefined()
-			await writeContractAndWait(owner, () => owner.sendTransaction(buildSecurityPoolPricePreparationRequest(missing)))
-		} else {
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
 		}
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
 		const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
 		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'underwriterLedger', args: [child] })
 		await addRepToMigrationBalance(owner, source, 100n * unit)
@@ -70,17 +67,28 @@ describe('Statoblast: child security pool price preparation', () => {
 			await fixture.base.mockWindow.setTime(forkTime + 56n * DAY)
 			await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [source, 1n] }))
 		}
+		const activate = async (at = forkTime + 63n * DAY) => {
+			await fixture.base.mockWindow.setTime(at)
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
+		}
 		const balance = (address: Address) => owner.readContract({ abi: tokenArtifact.abi, address, functionName: 'balanceOf', args: [owner.account.address] })
-		return { owner, source, child, forks, feed, capital, token, weth, bounty, request, start, balance, deadline: forkTime + 63n * DAY }
+		return { owner, source, child, forks, feed, capital, token, weth, bounty, request, start, activate, balance, deadline: forkTime + 63n * DAY }
 	}
 
-	test('the SDK authenticates a production child feed before and after preparation and settlement', async () => {
+	test('the SDK authenticates a production child feed before and after activation and settlement', async () => {
 		const context = await prepare(fixture.base.questionId, true)
 		const load = () => loadSecurityPoolPriceSnapshot({ client: context.owner, securityPool: fixture.securityPool, owner: context.owner.account.address, universeId: context.child })
 		const closed = await load()
 		expect(closed).toMatchObject({ feed: context.feed, repToken: context.token, reportingOpen: false })
 		expect(closed.observation?.minimumRawCollateral).toBeUndefined()
+		// Neither starting the branch nor its activation time opens the feed. Only activation does.
 		await context.start()
+		expect((await load()).reportingOpen).toBe(false)
+		await fixture.base.mockWindow.setTime(context.deadline)
+		const due = await load()
+		expect(due.reportingOpen).toBe(false)
+		expect(due.observation?.minimumRawCollateral).toBeUndefined()
+		await context.activate()
 		const open = await load()
 		expect(open.reportingOpen).toBe(true)
 		expect(open.observation?.collateralToken).toBe(context.weth)
@@ -95,16 +103,12 @@ describe('Statoblast: child security pool price preparation', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(context.owner, reportId)
 		expect((await load()).observation?.lastPrice).toBe(unit)
-		await fixture.base.mockWindow.setTime(context.deadline)
-		const expired = await load()
-		expect(expired.reportingOpen).toBe(false)
-		expect(expired.observation?.minimumRawCollateral).toBeUndefined()
-		expect(expired.observation?.lastPrice).toBe(unit)
 	})
 
-	test('a sponsor can price a started child without materializing any child question or enabling fees', async () => {
+	test('a sponsor can price an activated child without materializing any child question', async () => {
 		const context = await prepare()
 		await context.start()
+		await context.activate()
 		const wethBefore = await context.balance(context.weth)
 		const repBefore = await context.balance(context.token)
 		const report = await context.request()
@@ -112,59 +116,24 @@ describe('Statoblast: child security pool price preparation', () => {
 		await openOracleSettle(context.owner, report)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
-		expect(await feesEnabled(context.child)).toBe(false)
-		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'clocks', args: [context.child] })).ready).toBe(false)
 		await expect(context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, context.child] })).rejects.toThrow('Question pool unavailable')
 		await withdrawSettledReportFunding(context.owner, report)
 		expect(await context.balance(context.weth)).toBe(wethBefore)
 		expect(await context.balance(context.token)).toBe(repBefore)
 	})
 
-	test('an expired preparation quote enables fees at activation and a late candidate is refunded', async () => {
-		const context = await prepare()
-		await context.start()
-		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
-		const report = await context.request()
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(context.owner, report)
-		const expiry = await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'priceValidUntil' })
-		expect(expiry).toBeGreaterThan(context.deadline)
-		const wethBefore = await context.balance(context.weth)
-		const repBefore = await context.balance(context.token)
-		const late = await context.request(2n * unit)
-		await fixture.base.mockWindow.setTime(context.deadline)
-		await openOracleSettle(context.owner, late)
-		await withdrawSettledReportFunding(context.owner, late)
-		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'reportOutcome', args: [late] })).toBe(2n)
-		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'lastPrice' })).toBe(unit)
-		expect(await context.balance(context.weth)).toBe(wethBefore)
-		expect(await context.balance(context.token)).toBe(repBefore)
-		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
-		await fixture.base.mockWindow.setTime(expiry + 1n)
-		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'isPriceValid' })).toBe(false)
-		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
-		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'priceValidUntil' })).toBe(expiry)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
-		expect(await feesEnabled(context.child)).toBe(true)
-	})
-
-	test('a still-fresh preparation quote enables holding fees when the branch actually activates', async () => {
+	test('holding fees start when the branch actually activates and need no price', async () => {
 		const context = await prepare(fixture.secondQuestionId)
 		await context.start()
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
-		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).parentCash
-		await fixture.base.mockWindow.setTime(context.deadline - 1_000n)
-		const report = await context.request()
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(context.owner, report)
-		await fixture.base.mockWindow.setTime(context.deadline + 100n)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
+		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).collateralFromParent
+		await context.activate(context.deadline + 100n)
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect(collateralStateId).not.toBe(0n)
 		const cash = async () => (await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })).rawCash
-		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isPriceValid' })).toBe(true)
+		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'isPriceValid' })).toBe(false)
 		expect(await feesEnabled(context.child)).toBe(true)
 		expect(await cash()).toBe(before)
 		await fixture.base.mockWindow.advanceTime(100n)
@@ -172,19 +141,21 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect(await cash()).toBeLessThan(before)
 	})
 
-	test('direct requests cannot bypass branch start or a native fork', async () => {
+	test('direct requests cannot bypass branch activation or a native fork', async () => {
 		const context = await prepare()
+		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
+		await context.start()
+		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
+		// The time for activation has come, but nobody has activated the branch yet.
+		await fixture.base.mockWindow.setTime(context.deadline)
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
 		const sourceFeed = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [context.source] })
 		await expect(context.owner.simulateContract({ abi: feedArtifact.abi, address: sourceFeed, functionName: 'requestSecurityPoolPrice', args: [unit, 10n * unit, context.bounty, MAX_UINT256], value: context.bounty })).rejects.toThrow('Security pool reporting window closed')
 	})
 
-	test('a child that natively forked before activation still closes with fees disabled', async () => {
+	test('a child that natively forked before activation closes with fees disabled and accepts no price', async () => {
 		const context = await prepare()
 		await context.start()
-		const report = await context.request()
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(context.owner, report)
 		const threshold = await getZoltarForkThreshold(context.owner, context.child)
 		await addRepToMigrationBalance(context.owner, context.source, threshold)
 		await splitMigrationRep(context.owner, context.source, threshold, [1])
@@ -197,34 +168,13 @@ describe('Statoblast: child security pool price preparation', () => {
 		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'clocks', args: [context.child] })).ready).toBe(true)
 		expect(await feesEnabled(context.child)).toBe(false)
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
-	})
-
-	test('a child that forked before activating with a valid price records it without reserving the fork question', async () => {
-		const context = await prepare()
-		await context.start()
-		const activation = await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkRecapitalizationDeadline', args: [context.source] })
-		// Settle the price shortly before activation so it is still valid then.
-		await fixture.base.mockWindow.setTime(activation - 600n)
-		const report = await context.request()
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(context.owner, report)
-		const threshold = await getZoltarForkThreshold(context.owner, context.child)
-		await addRepToMigrationBalance(context.owner, context.source, threshold)
-		await splitMigrationRep(context.owner, context.source, threshold, [1])
-		await forkUniverse(context.owner, context.child, fixture.base.questionId)
-		await fixture.base.mockWindow.setTime(activation)
-		const capital = { abi: capitalArtifact.abi, address: context.capital }
-		expect(await context.owner.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(true)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
-		const index = await context.owner.readContract({ ...capital, functionName: 'commitmentIndex' })
-		expect(await context.owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'latestObservationEpoch' })).toBe(1n)
 		// The fork question is final in the child, but its claims stay active for the child's own fork seal.
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const [, frozenStateId] = await context.owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'scaledQuestion', args: [collateralStateId, fixture.base.questionId] })
 		expect(frozenStateId).toBe(0n)
-		expect(await context.owner.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBeGreaterThan(0n)
+		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBeGreaterThan(0n)
 	})
 
 	test('a direct report cannot spend above its signed funding budget when the required funding grows', async () => {

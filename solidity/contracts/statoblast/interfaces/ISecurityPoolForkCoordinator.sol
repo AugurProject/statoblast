@@ -36,7 +36,7 @@ interface ISecurityPoolForkCoordinator {
 		uint256 outcome;
 		uint256 chosenPledgedAttoRep;
 		uint256 chosenCommitment;
-		uint256 parentCash;
+		uint256 collateralFromParent;
 		SecurityPoolRepairAuction repairAuction;
 		uint48 inheritedTime;
 		uint48 activatedAt;
@@ -56,7 +56,6 @@ interface ISecurityPoolForkCoordinator {
 	function inheritedFixedOutcome(uint256 universeId, uint256 questionId) external view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter);
 	function fixedQuestionFinalAfter(uint256 universeId, uint256 questionId) external view returns (uint48);
 	function repairAuctions(uint256 universeId) external view returns (SecurityPoolRepairAuction);
-	function repairAuctionExposure(uint256 universeId) external view returns (uint256 commitment, uint256 rep);
 
 	/// @dev Security pool only.
 	function activateOrigin() external;

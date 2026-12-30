@@ -243,8 +243,6 @@ export function fakeClient(anchorBlockNumber: bigint, blockHash = hash(99), grap
 }
 export interface RefundBackfillOverrides {
 	auctionRefundAttoEth?: bigint
-	auctionOpened?: boolean
-	auctionOpeningError?: Error
 	purchaseShares?: bigint
 	sharedExposure?: bigint
 	auctionFinalized?: boolean
@@ -274,10 +272,6 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 	const implementation = {
 		async simulateContract(parameters: { functionName: string; blockNumber?: bigint; args?: readonly AbiValue[] }) {
 			expect(parameters.blockNumber).toBe(10n)
-			if (parameters.functionName === 'open') {
-				if (overrides.auctionOpeningError !== undefined) throw overrides.auctionOpeningError
-				return { result: undefined }
-			}
 			if (parameters.functionName === 'claimRepairAuctionBids') {
 				expect(parameters.args).toEqual([[1n]])
 				return { result: [0n] }
@@ -338,8 +332,6 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 					return parameters.args?.[0]
 				case 'rawCollateralToAttoShares':
 					return overrides.purchaseShares ?? 0n
-				case 'opened':
-					return overrides.auctionOpened ?? true
 				case 'frozen':
 				case 'importing':
 				case 'forkChoiceExported':
@@ -350,13 +342,11 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 				case 'acceptedPrice':
 				case 'conservativePrice':
 				case 'liquidationPrice':
-				case 'openingConservativePrice':
 					return 10n ** 18n
 				case 'closesAt':
 					return 2000n
 				case 'repGrid':
 				case 'lotRawCollateral':
-				case 'minimumCollateralAttoRepPerLot':
 					return 1n
 				case 'acceptedExposureLimitRawCollateral':
 				case 'maximumBidAttoRepPerLot':

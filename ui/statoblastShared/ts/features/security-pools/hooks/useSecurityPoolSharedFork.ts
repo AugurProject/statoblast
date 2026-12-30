@@ -30,7 +30,6 @@ import type { SecurityPoolActions } from '../components/SecurityPoolControls.js'
 import * as copy from '../../../copy/securityPoolSharedFork.js'
 import { connect } from '../../../copy/securityPool.js'
 import * as pageCopy from '../../../copy/securityPoolForkPage.js'
-import { branchPriceTarget } from './useSecurityPoolPrice.js'
 import { statoblastDisplayCache } from '../../../protocol/statoblastPageCache.js'
 import { forkDisplayCache } from '../../../protocol/forkDisplayCache.js'
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
@@ -44,9 +43,7 @@ export type SecurityPoolSharedForkParameters = {
 }
 
 function branchDisplayCache(profile: NetworkProfile, pool: Address, owner: Address, universeId: bigint, outcomeIndex?: bigint) {
-	return statoblastDisplayCache(profile, { universeId, owner, page: `fork-branch:${pool.toLowerCase()}:${outcomeIndex ?? 'chosen'}` }, value =>
-		decodeStoredValue(value, read => ({ securityPool: pool, owner, universeId: read.bigint('universeId'), blockHash: read.string('blockHash'), started: read.boolean('started'), reportingDeadline: read.optional('reportingDeadline', read.bigint) })),
-	)
+	return statoblastDisplayCache(profile, { universeId, owner, page: `fork-branch:${pool.toLowerCase()}:${outcomeIndex ?? 'chosen'}` }, value => decodeStoredValue(value, read => ({ securityPool: pool, universeId: read.bigint('universeId'), started: read.boolean('started') })))
 }
 
 export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = snapshot, actions, openUniverse, bidder }: SecurityPoolSharedForkParameters) {
@@ -98,7 +95,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 			void read()
 				.then(({ state, outcome, claims }) => {
 					if (abort.signal.aborted || getActiveBackend() !== backend) return
-					const child = branchPriceTarget(state)
+					const child = state.branch === undefined ? undefined : { securityPool: state.securityPool, universeId: state.branch.universeId, started: state.branch.started }
 					const block = { number: state.blockNumber, timestamp: state.timestamp }
 					if (state.forkTime > 0n) {
 						const { chainId, securityPool, owner, universeId, timestamp, forkTime, choiceDeadline, activationDeadline, choice, branch } = state
@@ -112,7 +109,7 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 							choiceDeadline,
 							activationDeadline,
 							choice,
-							branch: branch === undefined ? undefined : { universeId: branch.universeId, outcomeIndex: branch.outcomeIndex, prepared: branch.prepared, started: branch.started, ready: branch.ready, parentCash: branch.parentCash },
+							branch: branch === undefined ? undefined : { universeId: branch.universeId, outcomeIndex: branch.outcomeIndex, prepared: branch.prepared, started: branch.started, ready: branch.ready, collateralFromParent: branch.collateralFromParent },
 						}
 						displayCache?.write(display, block)
 						if (outcomeIndex !== undefined && choice.recorded && choice.outcomeIndex === outcomeIndex) forkDisplayCache(profile, securityPool, owner, universeId).write(display, block)
@@ -135,7 +132,6 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 	const state = current?.state
 	const savedState = savedFork.value?.backend === backend && savedFork.value.key === presentationKey ? savedFork.value : undefined
 	const restoredState = useMemo(() => (state === undefined && savedState === undefined ? displayCache?.read() : undefined), [displayCache, state, savedState])
-	const lockedFork = state ?? savedState?.state
 	const displayedState = state ?? savedState?.state ?? restoredState?.value
 	const savedBranch = useMemo(() => (state === undefined ? branchCache?.read()?.value : undefined), [branchCache, key, state])
 	const questionKey = `${state?.blockHash}:${universeId}:${questionId}:${retry.value}:${questionRetry.value}`
@@ -249,8 +245,6 @@ export function useSecurityPoolSharedFork({ snapshot, presentationSnapshot = sna
 		forkError: current?.error,
 		retryFork: () => retry.value++,
 		savedBranch,
-		lockedCollateral: lockedFork?.fork.frozen ? lockedFork.fork.lockedCash : undefined,
-		lockedCollateralFinal: lockedFork !== undefined && lockedFork.phase !== 'choosing' && lockedFork.phase !== 'inactive',
 		questionError: questionState?.error,
 		retryQuestion: () => questionRetry.value++,
 		outcome: current?.outcome,

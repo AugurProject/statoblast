@@ -40,7 +40,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		if (result === undefined) throw new Error('Bid position missing')
 		return result
 	}
-	const materialize = (id: bigint) => writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[id]] }))
+	const materialize = (id: bigint, client = caller) => writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[id]] }))
 	const setPrice = async (price: bigint, seconds = 100_000n) => {
 		const now = (await caller.getBlock()).timestamp
 		return writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [price, Number(now + seconds)] }))
@@ -545,7 +545,11 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await getAnvilWindowEthereum().advanceTime(61n)
 		const forkTime = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		// A stranger's claim leaves short lots separate after a fork; the bidder's own claim merges them.
 		await materialize(1n)
+		expect(await isolated(1n)).not.toBe(0n)
+		await materialize(1n, first)
+		expect(await isolated(1n)).toBe(0n)
 		expect(await unclaimed(first.account.address)).toBe(0n)
 		const { result } = await caller.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'exportChoice', args: [first.account.address], account: harness })
 		expect(result.choice).toMatchObject({ rep: 3n * REP, commitment: 4n * LOT })
@@ -608,6 +612,26 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await liquidationProgress(caller, index, existing)).paidAttoRep).toBe(paid)
 	})
 
+	test.each([
+		{ name: 'nobody claims', claimed: false, separatedFirst: false },
+		{ name: 'a stranger claims after the fork', claimed: true, separatedFirst: false },
+		{ name: 'a stranger claims separated lots after the fork', claimed: true, separatedFirst: true },
+	])('a frozen owner keeps its vesting fees when $name (#2256)', async ({ claimed, separatedFirst }) => {
+		await importChoice(first.account.address, active(4n * REP, 2n * LOT))
+		await importChoice(caller.account.address, active(20n * REP, 2n * LOT))
+		await activate(5n * LOT)
+		await setPrice((7n * ATTO_ETH_PER_ETH) / 2n)
+		if (separatedFirst) await materialize(1n)
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'fundFees', value: 1_000_000n }))
+		const forkTime = (await caller.getBlock()).timestamp
+		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
+		if (claimed) await materialize(1n)
+		await getAnvilWindowEthereum().advanceTime(2n * 86_400n)
+		const before = await collateralBalance(caller, harness, first.account.address)
+		await writeContractAndWait(first, () => first.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [first.account.address] }))
+		expect((await collateralBalance(caller, harness, first.account.address)) - before).toBeGreaterThan(499_000n)
+	})
+
 	test('a claim after a fork ends a funded remainder auction as it ends an unfunded one (#2092)', async () => {
 		// The imported position becomes unhealthy above price 6, the lots above 2.
 		await importChoice(first.account.address, active(6n * REP, 2n * LOT))
@@ -623,7 +647,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await liquidationStarted(existing)).not.toBe(0n)
 		const forkTime = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [forkTime] }))
-		await materialize(1n)
+		await materialize(1n, first)
 		expect(await isolated(1n)).toBe(0n)
 		expect((await position(existing)).commitment).toBe(3n * LOT)
 		expect(await liquidationStarted(existing)).toBe(0n)
