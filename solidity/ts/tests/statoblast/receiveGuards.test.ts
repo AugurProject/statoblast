@@ -1,3 +1,4 @@
+import { getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -16,7 +17,7 @@ describe('Security pool question ETH custody boundaries', () => {
 		const target = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const services = await owner.readContract({ ...target, functionName: 'collateralCustody' })
 		const coordinator = await owner.readContract({ ...target, functionName: 'forkController' })
-		const supply = await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' })
+		const supply = await getShareTokenSupplyAttoShares(owner, pool)
 		const settlement = await settlementOf(owner, fixture.securityPool)
 		const quote = () => owner.readContract({ ...settlement, functionName: 'previewRedemptionNow', args: [pool, supply] })
 		const before = await quote()
@@ -25,7 +26,7 @@ describe('Security pool question ETH custody boundaries', () => {
 			expect(await owner.getBalance({ address: to })).toBe(0n)
 		}
 		expect(await quote()).toBeLessThanOrEqual(before)
-		expect(await owner.readContract({ abi: poolArtifact.abi, address: pool, functionName: 'shareTokenSupplyAttoShares' })).toBe(supply)
+		expect(await getShareTokenSupplyAttoShares(owner, pool)).toBe(supply)
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'redeemCompleteSet', args: [supply, 0n, MAX_UINT256] }))
 	})
 

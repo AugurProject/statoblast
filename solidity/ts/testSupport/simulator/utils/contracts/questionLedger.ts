@@ -1,4 +1,4 @@
-import { statoblast_questions_QuestionLedger_QuestionLedger } from '../../../../types/contractArtifact'
+import { statoblast_questions_QuestionLedger_QuestionLedger, statoblast_securityPool_SecurityPool_SecurityPool, statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody } from '../../../../types/contractArtifact'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { SystemState } from '../../types/statoblastTypes'
 import type { QuestionOutcome } from '../../types/types'
@@ -57,27 +57,17 @@ export const redeemCompleteSet = async (client: WriteClient, questionLedgerAddre
 		}),
 	)
 
-export const getSettlementRawCollateral = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
-	requireBigInt(
-		await client.readContract({
-			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-			functionName: 'settlementRawCollateral',
-			address: questionLedgerAddress,
-			args: [],
-		}),
-		'Complete set collateral amount',
-	)
+/** The claim ledger's cash, supply and checkpoint time for the question of `questionLedgerAddress`. */
+export const readQuestionSnapshot = async (client: ReadClient, questionLedgerAddress: Address, blockNumber?: bigint) => {
+	const at = blockNumber === undefined ? {} : { blockNumber }
+	const securityPool = await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'securityPool', address: questionLedgerAddress, args: [], ...at })
+	const custody = await client.readContract({ abi: statoblast_securityPool_SecurityPool_SecurityPool.abi, functionName: 'collateralCustody', address: securityPool, args: [], ...at })
+	return await client.readContract({ abi: statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody.abi, functionName: 'snapshotQuestion', address: custody, args: [questionLedgerAddress], ...at })
+}
 
-export const getShareTokenSupplyAttoShares = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> =>
-	requireBigInt(
-		await client.readContract({
-			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-			functionName: 'shareTokenSupplyAttoShares',
-			address: questionLedgerAddress,
-			args: [],
-		}),
-		'Share token supply',
-	)
+export const getSettlementRawCollateral = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> => (await readQuestionSnapshot(client, questionLedgerAddress)).questionCash
+
+export const getShareTokenSupplyAttoShares = async (client: ReadClient, questionLedgerAddress: Address): Promise<bigint> => (await readQuestionSnapshot(client, questionLedgerAddress)).outcomeSupplyAttoShares
 
 export const getSystemState = async (client: ReadClient, questionLedgerAddress: Address): Promise<SystemState> =>
 	requireSystemState(

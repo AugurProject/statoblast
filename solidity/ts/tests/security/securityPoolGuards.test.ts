@@ -1,3 +1,4 @@
+import { getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { writeForkChoice } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, getCreate2Address, keccak256, parseAbi, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
@@ -36,7 +37,7 @@ describe('security pool capacity, reentrancy, threshold and token address guards
 		const before = await fixture.owner().getBlockNumber()
 		await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'attack', args: [6n * unit, 6n * unit], value: 20n * unit, gas: 15_000_000n }))
 		expect(await fixture.owner().readContract({ abi: parseAbi(['function reentryRevertReason() view returns (string)']), address: receiver, functionName: 'reentryRevertReason' })).toBe('Settlement operation active')
-		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBeGreaterThan(0n)
+		expect(await getShareTokenSupplyAttoShares(fixture.owner(), pool().address)).toBeGreaterThan(0n)
 		expect(await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' })).toBe(6n * unit)
 		expect((await fixture.owner().getLogs({ address: pool().address, fromBlock: before + 1n })).length).toBeGreaterThan(0)
 	})

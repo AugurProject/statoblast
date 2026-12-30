@@ -360,7 +360,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 			frozen.rawCash -= result.payout;
 			frozen.units -= ClaimUnits.unwrap(result.burned);
 		}
-		_reduceQuestionAndFeeRate(collateralStateId, state, outcomeShares, result.burned);
+		_reduceQuestionAndFeeRate(collateralStateId, questionId, state, outcomeShares, result.burned);
 		_storeQuestion(collateralStateId, questionId, state, 0);
 		_syncFeeMode(collateralStateId, collateralState);
 		rawCash = result.payout;
@@ -370,11 +370,13 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 
 	/// @dev Update the aggregate fee-rate tree in storage and reduce the question
 	/// in memory. The caller persists that question after the tree update.
-	function _reduceQuestionAndFeeRate(uint64 collateralStateId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
+	function _reduceQuestionAndFeeRate(uint64 collateralStateId, uint256 questionId, WeightedQuestion memory state, uint256 outcomeShares, ClaimUnits unitsBurned) private {
 		uint256 oldRate = state.unitsPerSecond;
 		SettlementMath.applyRedemption(state, outcomeShares, unitsBurned);
 		// The end stays fixed, so the aggregate tree needs just one net decrease.
-		if (oldRate != 0) _changeFeeRate(collateralStateId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		if (oldRate == 0) return;
+		_changeFeeRate(collateralStateId, state.feeEnd, oldRate - state.unitsPerSecond, DECREASE_BALANCE);
+		emit FeeStreamReplaced(collateralStateId, questionId, uint128(state.unitsPerSecond), state.feeEnd);
 	}
 
 	/// @notice Effective stream after applying the shared horizon, budget and end grid.

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture, unit, securityPoolEconomics } from './securityPoolFixture'
 import {
+	statoblast_questions_QuestionLedger_QuestionLedger as questionLedgerArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as engineArtifact,
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
@@ -30,5 +32,28 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		expect([expectedEnd, expectedEnd - granularity]).toContain(BigInt(question.feeEnd))
 		expect(BigInt(question.feeEnd)).toBeLessThan(fixture.secondEndTime)
 		expect(question.scaledFeeCashPerSecond * (BigInt(question.feeEnd) - BigInt(timestamp))).toBeLessThanOrEqual(budget * 1_000_000_000n)
+	})
+
+	test('a fee stream that ended since the last checkpoint can still be refreshed', async () => {
+		await fixture.prepare()
+		await fixture.mint(unit, fixture.secondQuestionId)
+		const client = fixture.owner()
+		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const claimLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
+		const collateralStateId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
+		const readQuestion = async () => (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.secondQuestionId] }))[0]
+		const feeEnd = BigInt((await readQuestion()).feeEnd)
+		expect(feeEnd).toBeLessThan(fixture.secondEndTime)
+		// Nothing charges fees between the purchase and the refresh, so the last fee checkpoint is older than the end.
+		await fixture.base.mockWindow.setTime(feeEnd + 3_600n)
+		await writeContractAndWait(client, () => client.writeContract({ abi: questionLedgerArtifact.abi, address: fixture.poolFor(fixture.secondQuestionId).questionLedger, functionName: 'refreshSecurityPoolFees' }))
+		const [cash, , escrow, timestamp] = await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })
+		const [, , owed] = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] })
+		expect(BigInt(timestamp)).toBeGreaterThan(feeEnd)
+		expect(escrow).toBe(0n)
+		expect(owed).toBeGreaterThan(0n)
+		expect(cash + owed).toBe(unit)
+		// Whatever budget rounding left is the only fee that can still be charged.
+		expect((await readQuestion()).outcomeSupplyAttoShares).toBeGreaterThan(0n)
 	})
 })

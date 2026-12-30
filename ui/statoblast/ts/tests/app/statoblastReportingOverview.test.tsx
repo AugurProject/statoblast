@@ -36,7 +36,6 @@ function details(overrides: Partial<ActiveReportingDetails> = {}): ActiveReporti
 		parentWithdrawalEnabled: false,
 		questionLedgerAddress: zeroAddress,
 		questionOutcome: 'none',
-		settlementRawCollateral: 0n,
 		settlementState: 'locked',
 		sides: [side('yes', rep(3n), true), side('no', rep(8n)), side('invalid', 0n)],
 		startBondAttoRep: rep(1n),
