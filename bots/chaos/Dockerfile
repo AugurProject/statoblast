@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS shared-builder
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS shared-builder
 
 WORKDIR /source
 
@@ -27,7 +27,7 @@ RUN cd solidity \
 	&& bun tsc --project tsconfig-compile.json \
 	&& bun ./js/compile.js
 
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 
 ENV BUN_ENV=production
 ENV ZOLTAR_BOT_CONTAINER=true
