@@ -7,17 +7,19 @@ import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, YES } from '../auditE2EHarness'
+import { createE2E, YES } from '../forkLifecycleHarness'
 import { backedAsk, prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -26,7 +28,7 @@ const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
 // removable without a reward, so a question that is already final must not shrink it or enable a takeover.
-describe('Statoblast: takeover demand excludes matured claims', () => {
+describe('Statoblast: demand excludes matured claims', () => {
 	const fixture = useSecurityPoolFixture()
 	const e2e = createE2E(fixture)
 	const capitalAt = (address: `0x${string}`) => ({ abi: capitalArtifact.abi, address })
@@ -126,11 +128,108 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			// Accepting the price reserved the winners in full, and finalizing afterwards changes nothing.
 			expect(await Promise.all(resolved.map(redemption))).toEqual(payouts)
 			for (const questionId of resolved) {
-				const reserve = (await e2e.collateralStateQuestion(universe, questionId))[1]
+				const reserve = (await e2e.collateralStateQuestion(universe, questionId)).frozenStateId
 				expect(reserve).not.toBe(0n)
 				await writeContractAndWait(reporter, () => reporter.writeContract({ ...services, functionName: 'finalizeQuestion', args: [universe, questionId] }))
-				expect((await e2e.collateralStateQuestion(universe, questionId))[1]).toBe(reserve)
+				expect((await e2e.collateralStateQuestion(universe, questionId)).frozenStateId).toBe(reserve)
 			}
+			expect(await demand()).toBe((await e2e.collateralStateTotals(universe)).rawCash)
+		})
+
+	// The price is accepted before the first question is final, so its claims are still demand at that observation.
+	for (const path of ['takeover', 'batch takeover', 'free cut', 'lower commitment'] as const)
+		test(`#2116 a ${path} does not count a question that resolved after the adverse price`, async () => {
+			const universe = fixture.base.genesisUniverse
+			const [admin, victim, keeper, reporter] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3)]
+			for (const to of [victim, keeper]) await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 1_000n * unit] }))
+			await fixture.prepare(2_000n * unit, 100n * unit)
+			const capital = capitalAt(fixture.underwriterLedger)
+			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] })
+			await fixture.deposit(pledged, victim)
+			await fixture.authorize(100n * unit, victim)
+			await fixture.deposit(1_000n * unit, keeper)
+			await fixture.mint(100n * unit, fixture.base.questionId)
+			await fixture.mint(48n * unit, fixture.secondQuestionId)
+			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+			await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+			await fixture.refreshPrice(fixture.secondQuestionId, 8n * unit)
+			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+			const backing = async () => {
+				const index = await admin.readContract({ ...capital, functionName: 'commitmentIndex' })
+				return await admin.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [await admin.readContract({ ...capital, functionName: 'conservativePrice' })] })
+			}
+			// The pool is short when the price lands, and the question is final and the reward vested 60 days later.
+			expect(await demand()).toBeGreaterThan(await backing())
+			await fixture.base.mockWindow.advanceTime(60n * DAY)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			const before = await principalOf(capital, victim)
+			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const terms = bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))
+			const request = { commitment: before.commitment, minimumReward: 0n, maximumOwnAttoRep: 1_000n * unit, bounds: terms }
+			if (path === 'takeover' || path === 'batch takeover') {
+				const takeover = () =>
+					path === 'takeover'
+						? keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, request.commitment, request.minimumReward, request.maximumOwnAttoRep, terms] })
+						: keeper.writeContract({ ...capital, functionName: 'takeOverBatch', args: [[{ positionId: before.positionId, request }]] })
+				await expect(writeContractAndWait(keeper, takeover)).rejects.toThrow('Backing already covers demand')
+				expect(await principalOf(capital, victim)).toEqual(before)
+			} else {
+				if (path === 'free cut') await cutOwn(capital, victim, before.positionId)
+				else await writeContractAndWait(victim, () => victim.writeContract({ ...capital, functionName: 'setCommitment', args: [25n * unit] }))
+				// The pledge backs a quarter of the commitment at this price, up to price rounding, and the owner keeps all of it.
+				const after = await principalOf(capital, victim)
+				expect(after).toEqual({ ...before, commitment: after.commitment })
+				expect(after.commitment - 25n * unit).toBeGreaterThanOrEqual(0n)
+				expect(after.commitment - 25n * unit).toBeLessThan(100n)
+				expect(await demand()).toBeLessThan(await backing())
+				expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
+			}
+		})
+
+	// The price stays valid for a few minutes, so a question can become final while owners and buyers still act on it.
+	for (const path of ['withdrawal', 'purchase'] as const)
+		test(`a ${path} does not count a question that resolved while the price is valid`, async () => {
+			const universe = fixture.base.genesisUniverse
+			const [admin, victim, reporter] = [fixture.owner(), fixture.other(), e2e.account(3)]
+			await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [victim.account.address, 1_000n * unit] }))
+			await fixture.prepare(3_000n * unit, 100n * unit)
+			const capital = capitalAt(fixture.underwriterLedger)
+			await fixture.deposit(await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] }), victim)
+			await fixture.authorize(100n * unit, victim)
+			await fixture.mint(100n * unit, fixture.base.questionId)
+			await fixture.mint(48n * unit, fixture.secondQuestionId)
+			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+			await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+			const settlement = await settlementOf(admin, fixture.securityPool)
+			const claimLedger = await admin.readContract({ ...settlement, functionName: 'claimLedger' })
+			const [question] = await admin.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'scaledQuestion', args: [await admin.readContract({ ...settlement, functionName: 'collateralStateIds', args: [universe] }), fixture.base.questionId] })
+			const finalAfter = BigInt(question.finalAfter)
+			await fixture.base.mockWindow.setTime(finalAfter - 600n)
+			await fixture.refreshPrice(fixture.secondQuestionId, 8n * unit)
+			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+			const backing = async () => (await admin.readContract({ ...capital, functionName: 'totals' }))[2]
+			await fixture.base.mockWindow.setTime(finalAfter + 2n)
+			expect(await admin.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(true)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			// The app reads the pool as the next transaction will see it. Stored state still counts the question.
+			const load = (reserve: boolean) => loadSecurityPoolCapitalSnapshot({ client: admin, securityPool: fixture.securityPool, owner: admin.account.address, ...(reserve ? { reserveFinalClaims: { multicall: admin.multicall, multicallAddress: getInfraContractAddresses().multicall3 } } : {}) })
+			expect(await load(false)).toMatchObject({ availableMintCapacityRawCollateral: 0n, withdrawableAttoRep: 0n })
+			const next = await load(true)
+			expect(next.demandRawCollateral).toBeLessThan(await backing())
+			expect(next.availableMintCapacityRawCollateral).toBeGreaterThan(unit)
+			expect(next.withdrawableAttoRep).toBeGreaterThan(unit)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			if (path === 'withdrawal') {
+				const before = await principalOf(capital, admin)
+				await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [unit, admin.account.address] }))
+				expect(await principalOf(capital, admin)).toEqual({ ...before, rep: before.rep - unit })
+			} else {
+				await fixture.mint(unit, fixture.secondQuestionId)
+			}
+			expect(await demand()).toBeLessThan(await backing())
 			expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
 		})
 
@@ -148,7 +247,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				const capital = capitalAt(context.capital)
 				const settlement = await settlementOf(owner, fixture.securityPool)
 				const ledger = await e2e.claimLedger()
-				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] }))[0]
+				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
 				const payoutBefore = await payout()
 				if (funded) expect(payoutBefore).toBe(await payout(context.source))
 				else expect(payoutBefore).toBeLessThan(await payout(context.source))
@@ -162,8 +261,8 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				if (!byBid) await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 				const { positionId } = await owner.readContract({ ...capital, functionName: 'ownerAccount', args: [other.account.address] })
 				const unclaimed = await owner.readContract({ ...capital, functionName: 'unclaimedAuctionPosition' })
-				const pledged = 3n * unclaimed[3]
-				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed[1] : positionId)
+				const pledged = 3n * unclaimed.repPerLot
+				const liquidationEpoch = await liquidationEpochOf(owner, context.capital, byBid ? unclaimed.positionId : positionId)
 
 				const keeper = e2e.account(2)
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
@@ -224,7 +323,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 			await context.report(price)
 
 			const ledger = await e2e.claimLedger()
-			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] }))[0]
+			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
 			const [childPayout, sourcePayout] = [await payout(context.child), await payout(context.source)]
 			if (funded) expect(childPayout).toBe(sourcePayout)
 			else expect(childPayout).toBeLessThan(sourcePayout)
@@ -263,7 +362,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint', args: [] }))
 		const state = async () => ({
 			demand: await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }),
-			cash: (await e2e.collateralStateTotals(context.child))[0],
+			cash: (await e2e.collateralStateTotals(context.child)).rawCash,
 			funded: await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [stateId] }),
 			mintCapacity: await owner.readContract({ ...settlement, functionName: 'availableMintCapacity', args: [context.child] }),
 			payout: await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [stateId, fixture.secondQuestionId, 10n * unit] }),
@@ -273,7 +372,7 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 		expect(before.demand).toBe(before.cash)
 		const collateral = await e2e.collateral()
 		await approveToken(other, collateral, settlement.address)
-		await expect(writeContractAndWait(other, () => other.writeContract({ abi: removedDonationAbi, address: settlement.address, functionName: 'topUp', args: [context.child, 10n * unit] }))).rejects.toThrow()
+		await expect(writeContractAndWait(other, () => other.writeContract({ abi: removedDonationAbi, address: settlement.address, functionName: 'topUp', args: [context.child, 10n * unit] }))).rejects.toThrow(/^execution reverted$/)
 		for (const recipient of [settlement.address, context.capital, ledger.address]) await writeContractAndWait(other, () => other.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [recipient, 10n * unit] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'checkpoint', args: [] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...settlement, functionName: 'finalizeQuestion', args: [context.child, fixture.secondQuestionId] }))

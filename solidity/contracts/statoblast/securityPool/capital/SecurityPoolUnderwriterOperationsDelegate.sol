@@ -190,7 +190,8 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		// A covered pool needs no new underwriter. Its uncovered commitment is cut through settleFreeCut.
 		require(source.spare < source.commitment - source.supported, 'Backing already covers demand');
 		require(source.owner != receiver, 'Cannot take over own position');
-		plan.cut = CapitalMath.takeoverCut(source.commitment, source.rep, source.supported, minimum, source.spare);
+		// The spare is below the uncovered commitment, so it bounds the cut. The cut leaves at least the minimum commitment.
+		plan.cut = Math.min(source.spare, Math.saturatingSub(source.commitment, minimum));
 		// A size floor may reduce the cut, but must never increase the reward.
 		uint256 shortfall = CapitalMath.repairShortfall(source.rep, source.commitment - source.spare, source.price, multiplier);
 		// An owner who funded the report cannot use the fee to free its own pledge.
@@ -256,7 +257,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		require(!importing, 'Auction capital unavailable');
 		ISecurityPoolRepairAuctionCapital.BidPosition memory bid = _repairAuction(forkAuthority(), universeId()).claimBid(bidId);
 		address bidder = bid.bidder;
-		require(bidder != address(0), 'Auction bid missing');
 		OwnerState storage state = owners[bidder];
 		Owner storage account = state.account;
 		uint96 isolated = isolatedBidPosition[bidId];

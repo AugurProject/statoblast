@@ -28,6 +28,21 @@ test('finds the retained ancestor of a reorganization deeper than the confirmati
 	expect(headerReads).toEqual([139n, 100n, 71n])
 })
 
+test('checks the nearest sparse anchor far below the checkpoint', async () => {
+	const hash = `0x${'4'.repeat(64)}` as const
+	const headerReads: bigint[] = []
+	const ancestor = await findSparseCanonicalAncestor(
+		199n,
+		async () => ({ number: 100n, hash }),
+		async number => {
+			headerReads.push(number)
+			return hash
+		},
+	)
+	expect(ancestor).toEqual({ number: 100n, hash })
+	expect(headerReads).toEqual([100n])
+})
+
 test('reports no ancestor when no stored anchor survives', async () => {
 	const ancestor = await findSparseCanonicalAncestor(
 		10n,
@@ -74,7 +89,7 @@ test('stops an ancestor search when indexing is aborted', async () => {
 		},
 		controller.signal,
 	)
-	await expect(search).rejects.toThrow()
+	await expect(search).rejects.toThrow('The operation was aborted')
 	expect(reads).toBe(3)
 })
 

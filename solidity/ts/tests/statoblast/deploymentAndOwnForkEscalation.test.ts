@@ -1,5 +1,5 @@
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
-import { expectedWinningClaim } from '../auditE2EHarness'
+import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
@@ -258,7 +258,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			// The two winners' payouts are consecutive intervals of one curve over the whole side.
 			expect(payout).toBe(expectedWinningClaim(amount, index === 0 ? amount : threshold, threshold, threshold).payout)
 			paid += payout
-			expect((await readOwnerCollateral(owner, capital, sender.account.address))[0]).toBe(0n)
+			expect((await readOwnerCollateral(owner, capital, sender.account.address)).principal).toBe(0n)
 		}
 		const remaining = await escrow()
 		expect(paid + remaining).toBe(originalEscrow)

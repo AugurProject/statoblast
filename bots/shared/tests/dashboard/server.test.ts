@@ -80,6 +80,30 @@ describe('bot dashboard server', () => {
 		expect(await authenticated.json()).toEqual({ ok: true })
 	})
 
+	test('accepts the loopback and the configured public authority on a container bind, but never a mix of the two', async () => {
+		const password = 'correct horse battery staple'
+		const reached: string[] = []
+		const server = await startServer({
+			exposure: { password, publicAuthority: 'dashboard.example' },
+			hostname: '0.0.0.0',
+			route: async request => {
+				reached.push(request.headers.get('host') ?? '')
+				return Response.json({ ok: true })
+			},
+		})
+		const loopback = `http://127.0.0.1:${server.port}`
+		const publicOrigin = 'http://dashboard.example'
+		expect((await fetch(loopback)).status).toBe(401)
+		const authorization = `Basic ${Buffer.from(`operator:${password}`).toString('base64')}`
+		expect((await fetch(loopback, { headers: { authorization } })).status).toBe(200)
+		expect((await fetch(loopback, { headers: { authorization, host: 'dashboard.example' } })).status).toBe(200)
+
+		const mutate = (headers: Record<string, string>) => fetch(`${loopback}/api/paused`, { body: '{"paused":true}', headers: { authorization, 'content-type': 'application/json', origin: publicOrigin, ...headers }, method: 'PUT' })
+		expect((await mutate({ host: 'dashboard.example' })).status).toBe(200)
+		expect((await mutate({})).status).toBe(403)
+		expect(reached).toEqual(['dashboard.example'])
+	})
+
 	test('allows passwordless access through an explicitly loopback-published container port', async () => {
 		const authenticated = await startServer({ hostname: '0.0.0.0', loopbackPublished: true })
 		expect((await fetch(`http://127.0.0.1:${authenticated.port}`)).status).toBe(200)

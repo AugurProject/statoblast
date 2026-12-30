@@ -44,37 +44,31 @@ function createUniverse(overrides: Partial<ZoltarUniverseSummary> = {}): ZoltarU
 
 installTestRouting()
 describe('UniverseBrowser', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	async function renderGenesisRoot(url: string, activeGenesis: 'yes' | 'no') {
 		window.history.replaceState({}, '', url)
 		setRuntimeNetworkProfile(getGenesisNetworkProfile(SEPOLIA_NETWORK_PROFILE, activeGenesis))
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseBrowser activeUniverseId={0n} universe={createUniverse({ childUniverses: [], hasForked: false, lineage: undefined, universeId: 0n })} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseBrowser activeUniverseId={0n} universe={createUniverse({ childUniverses: [], hasForked: false, lineage: undefined, universeId: 0n })} />))
 	}
 
 	test('allows an outcome with unknown deployment status without inventing a description', async () => {
 		let selected = false
-		const view = await renderIntoDocument(
-			<OutcomeUniverseList
-				outcomes={[
-					{
-						key: 'yes',
-						label: 'Yes',
-						onSelect: () => {
-							selected = true
+		const view = trackRendered(
+			await renderIntoDocument(
+				<OutcomeUniverseList
+					outcomes={[
+						{
+							key: 'yes',
+							label: 'Yes',
+							onSelect: () => {
+								selected = true
+							},
 						},
-					},
-				]}
-			/>,
+					]}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = view.cleanup
 		const open = within(view.container).getByRole('button', { name: 'Open Yes universe' })
 		expect(open.hasAttribute('disabled')).toBe(false)
 		expect(open.hasAttribute('aria-describedby')).toBe(false)
@@ -85,7 +79,7 @@ describe('UniverseBrowser', () => {
 	})
 
 	test('marks bounded ancestry without inventing a genesis entry (#1750)', async () => {
-		cleanupRenderedComponent = (
+		trackRendered(
 			await renderIntoDocument(
 				<UniverseBrowser
 					activeUniverseId={yesUniverseId}
@@ -96,15 +90,15 @@ describe('UniverseBrowser', () => {
 						],
 					})}
 				/>,
-			)
-		).cleanup
+			),
+		)
 		const trail = document.querySelector('nav[aria-label="Universe lineage"]')
 		expect(trail?.querySelector('[aria-label="Earlier generations omitted"]')?.textContent).toBe('…')
 		expect(trail?.textContent).not.toContain('Genesis')
 	})
 
 	test('shows the lineage trail, fork status, and child universes with their deployment state', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse()} actions={<button type='button'>Migrate REP</button>} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse()} actions={<button type='button'>Migrate REP</button>} />))
 		const queries = within(document.body)
 		const trail = document.body.querySelector('nav[aria-label="Universe lineage"]')
 		if (!(trail instanceof HTMLElement)) throw new Error('Expected the lineage trail')
@@ -120,7 +114,7 @@ describe('UniverseBrowser', () => {
 
 	test('uses the complete fork question presentation when related universes are already loaded', async () => {
 		const question = createMarketDetails({ description: 'Use the certified result and ignore preliminary tallies.' })
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse({ forkQuestionDetails: question })} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse({ forkQuestionDetails: question })} />))
 		expect(within(document.body).getByRole('heading', { name: 'Fork question' })).toBeTruthy()
 		for (const text of [question.title, question.description, question.questionId, 'Starts', 'End time', 'YesNoInvalid']) expect(document.body.textContent).toContain(text)
 		expect(within(document.body).getAllByRole('link', { name: 'Open' })).toHaveLength(1)
@@ -129,13 +123,13 @@ describe('UniverseBrowser', () => {
 	test('keeps normal fork ancestry without repeating the historical fork choices on descendants', async () => {
 		window.history.replaceState({}, '', '?genesis=no#/zoltar?universe=11')
 		setRuntimeNetworkProfile(getGenesisNetworkProfile(SEPOLIA_NETWORK_PROFILE, 'no'))
-		cleanupRenderedComponent = (
+		trackRendered(
 			await renderIntoDocument(
 				<UniverseNamesProvider universe={createUniverse()}>
 					<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse()} />
 				</UniverseNamesProvider>,
-			)
-		).cleanup
+			),
+		)
 		const queries = within(document.body)
 		expect(queries.getByRole('link', { name: 'Augur v2 › No' })).toBeTruthy()
 		expect(queries.queryByRole('button', { name: 'Open Augur v2 › No' })).toBeNull()
@@ -173,7 +167,7 @@ describe('UniverseBrowser', () => {
 	}
 
 	test('labels the theoretical REP supply and child details without disclosure controls', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse()} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseBrowser activeUniverseId={yesUniverseId} universe={createUniverse()} />))
 		const field = within(document.body).getByText('Theoretical REP supply').parentElement
 		expect(field?.textContent).toContain('1.00 REP')
 		expect(field?.closest('details')).toBeNull()
@@ -182,7 +176,7 @@ describe('UniverseBrowser', () => {
 	})
 
 	test('explains that an unforked universe has no children yet and hides the trail at Genesis', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseBrowser activeUniverseId={0n} universe={createUniverse({ childUniverses: [], hasForked: false, lineage: [{ outcomeLabel: undefined, universeId: 0n }], universeId: 0n })} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseBrowser activeUniverseId={0n} universe={createUniverse({ childUniverses: [], hasForked: false, lineage: [{ outcomeLabel: undefined, universeId: 0n }], universeId: 0n })} />))
 		const queries = within(document.body)
 		expect(document.body.querySelector('nav[aria-label="Universe lineage"]')).toBeNull()
 		expect(queries.getByRole('heading', { name: 'Augur v2 › Yes' })).toBeTruthy()
@@ -292,13 +286,7 @@ describe('bounded universe overview', () => {
 })
 
 describe('UniverseSwitcher', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	for (const leaf of ['Yes', 'Alpha', 'Alpha › Beta']) {
 		test(`shows the ${leaf} descendant on its own row while retaining canonical ancestry`, async () => {
@@ -310,7 +298,7 @@ describe('UniverseSwitcher', () => {
 					{ outcomeLabel: leaf, universeId: alphaUniverseId },
 				],
 			})
-			cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />)).cleanup
+			trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />))
 			const label = `Augur v2 › Yes › Yes › ${leaf}`
 			const link = within(document.body).getByRole('link', { name: `Universe: ${label}, forked. Browse universes` })
 			expect(link.getAttribute('title')).toBe(label)
@@ -325,7 +313,7 @@ describe('UniverseSwitcher', () => {
 			window.history.replaceState({}, '', `?genesis=${outcome === 'yes' ? 'no' : 'yes'}#/zoltar?universe=21`)
 			setRuntimeNetworkProfile(getGenesisNetworkProfile(SEPOLIA_NETWORK_PROFILE, outcome))
 			const universe = createUniverse({ universeId: alphaUniverseId, parentUniverseId: yesUniverseId, lineage: undefined, outcomeLabel: 'Alpha', relatedUniversesLoaded: false })
-			cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />)).cleanup
+			trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />))
 			const root = outcome === 'yes' ? 'Augur v2 › Yes' : 'Augur v2 › No'
 			const link = within(document.body).getByRole('link', { name: `Universe: ${root} · Alpha, forked. Browse universes` })
 			expect(link.getAttribute('title')).toBe(`${root} · Alpha`)
@@ -344,7 +332,7 @@ describe('UniverseSwitcher', () => {
 				{ outcomeLabel: 'Alpha', universeId: alphaUniverseId },
 			],
 		})
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={universe} />))
 		const link = within(document.body).getByRole('link', { name: 'Universe: Augur v2 › Yes · Alpha, forked. Browse universes' })
 		expect(link.querySelector('.universe-switcher-label-parent')?.textContent).toBe('Augur v2 › Yes ·')
 		expect(link.querySelector('.universe-switcher-label-leaf')?.textContent).toBe('Alpha')
@@ -352,7 +340,7 @@ describe('UniverseSwitcher', () => {
 	})
 
 	test('links directly to the browser for the active universe without a dropdown or child list', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={yesUniverseId} browseHref='#/zoltar?zoltarView=universes&simulate=1&universe=999' universe={createUniverse()} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={yesUniverseId} browseHref='#/zoltar?zoltarView=universes&simulate=1&universe=999' universe={createUniverse()} />))
 		const link = within(document.body).getByRole('link', { name: 'Universe: Augur v2 › Yes › Yes, forked. Browse universes' })
 		expect(link.getAttribute('href')).toBe('#/zoltar?zoltarView=universes&simulate=1&universe=11')
 		expect(link.querySelector('.universe-switcher-badge')?.textContent).toBe('Forked')
@@ -362,13 +350,13 @@ describe('UniverseSwitcher', () => {
 	})
 
 	test('shows no fork badge for a universe that has not forked', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={yesUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={createUniverse({ hasForked: false, forkTime: 0n })} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={yesUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={createUniverse({ hasForked: false, forkTime: 0n })} />))
 		const link = within(document.body).getByRole('link', { name: 'Universe: Augur v2 › Yes › Yes. Browse universes' })
 		expect(link.querySelector('.universe-switcher-badge')).toBeNull()
 	})
 
 	test('falls back to a short id while the active summary loads', async () => {
-		cleanupRenderedComponent = (await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={createUniverse()} />)).cleanup
+		trackRendered(await renderIntoDocument(<UniverseSwitcher activeUniverseId={alphaUniverseId} browseHref='#/zoltar?zoltarView=universes' universe={createUniverse()} />))
 		const link = within(document.body).getByRole('link', { name: 'Universe: Universe 0x15. Browse universes' })
 		expect(link.getAttribute('title')).toBe('Universe 0x15')
 		expect(link.getAttribute('href')).toContain('universe=21')
@@ -378,23 +366,16 @@ describe('UniverseSwitcher', () => {
 })
 
 describe('UniverseNamesProvider', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('names universe links inside the provider by lineage', async () => {
-		cleanupRenderedComponent = (
+		trackRendered(
 			await renderIntoDocument(
 				<UniverseNamesProvider universe={createUniverse()}>
 					<UniverseBrowser activeUniverseId={alphaUniverseId} universe={createUniverse({ childUniverses: [], hasForked: false, lineage: [...(createUniverse().lineage ?? []), { outcomeLabel: 'Alpha', universeId: alphaUniverseId }], parentUniverseId: yesUniverseId, universeId: alphaUniverseId })} />
 				</UniverseNamesProvider>,
-			)
-		).cleanup
+			),
+		)
 		const parentField = within(document.body).getByText('Parent universe').parentElement
 		expect(parentField?.querySelector('a')?.textContent).toBe('Augur v2 › Yes › Yes')
 	})

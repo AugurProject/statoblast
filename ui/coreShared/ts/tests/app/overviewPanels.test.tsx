@@ -14,8 +14,6 @@ import { describe, expect, mock, test } from 'bun:test'
 
 installTestRouting()
 describe('OverviewPanels', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
 	const connectedAccount: AccountState = {
 		address: '0x1234567890123456789012345678901234567890',
 		chainId: '0xaa36a7',
@@ -77,27 +75,23 @@ describe('OverviewPanels', () => {
 		const { repPrices: repPricesOverride, ...propOverrides } = overrides
 		const repPrices = 'repPrices' in overrides && repPricesOverride === undefined ? undefined : { ...baseRepPrices, ...repPricesOverride }
 
-		const renderedComponent = await renderIntoDocument(
-			<OverviewPanels
-				{...baseProps}
-				{...propOverrides}
-				accountState={{
-					...baseProps.accountState,
-					...propOverrides.accountState,
-				}}
-				repPrices={repPrices}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<OverviewPanels
+					{...baseProps}
+					{...propOverrides}
+					accountState={{
+						...baseProps.accountState,
+						...propOverrides.accountState,
+					}}
+					repPrices={repPrices}
+				/>,
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		return within(document.body)
 	}
 
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle()
 
 	test('omits universe context and REP balances for an app without a universe', async () => {
 		await renderOverviewPanels({ activeUniverseId: undefined, accountState: connectedAccount, repPrices: undefined, showWethBalance: true })
@@ -308,8 +302,7 @@ describe('OverviewPanels', () => {
 		expect(documentQueries.getByText('Wrong network (Base)')).not.toBeNull()
 		expect(document.body.querySelector('.account-menu-controls .wallet-chip.is-danger')).not.toBeNull()
 
-		await cleanupRenderedComponent?.()
-		cleanupRenderedComponent = undefined
+		await cleanupRendered()
 		documentQueries = await renderOverviewPanels({
 			accountState: { ...connectedAccount, chainId: '0xcc6b' },
 		})
@@ -365,8 +358,7 @@ describe('OverviewPanels', () => {
 		await renderOverviewPanels({ accountState: connectedAccount })
 		openAccountMenu()
 		expect([...document.body.querySelectorAll('.account-menu-metrics [data-wallet-asset]')].map(asset => asset.getAttribute('data-wallet-asset'))).toEqual(['ETH', 'REP'])
-		await cleanupRenderedComponent?.()
-		cleanupRenderedComponent = undefined
+		await cleanupRendered()
 
 		await renderOverviewPanels({ accountState: connectedAccount, showWethBalance: true })
 		openAccountMenu()
@@ -559,13 +551,13 @@ describe('OverviewPanels', () => {
 		expect(document.body.querySelector('.header-toolbar-controls .toolbar-field-value')?.textContent).toBe('Augur v2 › Yes (0x0)')
 		expect(document.body.querySelector('.header-toolbar-controls .toolbar-field-value > span')?.getAttribute('title')).toBe('Augur v2 › Yes (0x0)')
 		expect(document.body.querySelector('.header-toolbar-controls .wallet-button')?.textContent).toBe('Connect wallet')
-		await cleanupRenderedComponent?.()
+		await cleanupRendered()
 
 		const childUniverseId = 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdn
 		await renderOverviewPanels({ activeUniverseId: childUniverseId })
 		expect(document.body.querySelector('.header-toolbar-controls .toolbar-field-value')?.textContent).toBe('Universe 0x123456…abcd')
 		expect(document.body.querySelector('.header-toolbar-controls .toolbar-field-value > span')?.getAttribute('title')).toBe(`Universe 0x${childUniverseId.toString(16)}`)
-		await cleanupRenderedComponent?.()
+		await cleanupRendered()
 
 		await renderOverviewPanels({
 			accountState: { ...connectedAccount, ethBalanceAttoEth: 2n * 10n ** 18n, wethBalanceAttoEth: 10n ** 18n },

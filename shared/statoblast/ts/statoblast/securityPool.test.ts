@@ -115,7 +115,12 @@ describe('shared capital security pool deployment', () => {
 
 test('deployment rejects missing collateral and a zero or oversized report stake floor', () => {
 	expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, collateralToken: zeroAddress } })).toThrow('Collateral token')
-	for (const minimumReportCollateral of [0n, 1n << 128n]) expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, minimumReportCollateral } })).toThrow()
+	for (const [minimumReportCollateral, expectedError] of [
+		[0n, 'Report collateral floor must be positive.'],
+		[1n << 128n, 'Report collateral floor is out of range.'],
+	] as const) {
+		expect(() => buildSecurityPoolDeploymentRequest({ ...base, origin: { ...origin, minimumReportCollateral } })).toThrow(expectedError)
+	}
 })
 
 test('#1725 minimum purchase fee must fit an empty fee stream', () => {

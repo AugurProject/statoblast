@@ -54,13 +54,7 @@ function balancesFor(selectedMarket: LiveMarket, multiplier: bigint): LiveBalanc
 }
 
 describe('live balance selection', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/?demo=0#/market',
 	})
 
@@ -86,8 +80,7 @@ describe('live balance selection', () => {
 			usePortfolioRefreshEffects({ route: 'portfolio', configuration, account, selected: undefined, visibleMarkets: markets, marketRevision: markets, selectedUniverseId: '1', walletContextInvalidated: false, accountRef, queries, services, portfolioBalanceRequests, balanceRequests })
 			return <div />
 		}
-		const rendered = await renderIntoDocument(<Probe markets={[market, secondMarket]} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Probe markets={[market, secondMarket]} />))
 		await waitForDom(() => state?.portfolioBalanceState === 'ready', 'portfolio balances')
 		expect(state?.portfolioBalanceState).toBe('ready')
 		expect(state?.portfolioEntries[1]?.error).toContain('Second pool unavailable')
@@ -134,8 +127,7 @@ describe('live balance selection', () => {
 					await Promise.resolve()
 				})
 			}
-			const rendered = await renderIntoDocument(<Probe markets={[market]} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<Probe markets={[market]} />))
 			await settle()
 			await act(() => {
 				render(<Probe markets={[market, secondMarket]} />, rendered.container)
@@ -208,8 +200,7 @@ describe('live balance selection', () => {
 			})
 			return null
 		}
-		const rendered = await renderIntoDocument(<Harness route={initialRoute} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness route={initialRoute} />))
 		await flush()
 		const current = () => {
 			if (controller === undefined) throw new Error('Controller has not rendered')

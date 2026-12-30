@@ -16,7 +16,7 @@ type GameDeployment = { escalationGameAddress: Address; testQuestionLedgerAddres
 // unclaimed deposits, however small, can delay it, make it dearer or leave it short.
 describe('Escalation Game: aggregate settlement with tiny deposits', () => {
 	const fixture = useEscalationGameFixture()
-	const { reportBond, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, resumeEscalationFromFork, depositOnOutcomeViaProofTestQuestionLedger, claimCarriedDepositViaTestQuestionLedger, claimLocalDepositViaTestQuestionLedger } = fixture
+	const { readGame, reportBond, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, resumeEscalationFromFork, depositOnOutcome, claimCarriedDepositViaTestQuestionLedger, claimLocalDepositViaTestQuestionLedger } = fixture
 	const abi = statoblast_escalation_EscalationGame_EscalationGame.abi
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
@@ -26,15 +26,15 @@ describe('Escalation Game: aggregate settlement with tiny deposits', () => {
 		client = fixture.client
 	})
 
-	const deposit = (game: GameDeployment, outcome: QuestionOutcome, amount: bigint) => depositOnOutcomeViaProofTestQuestionLedger(game.testQuestionLedgerAddress, client.account.address, outcome, amount)
+	const deposit = (game: GameDeployment, outcome: QuestionOutcome, amount: bigint) => depositOnOutcome(game.testQuestionLedgerAddress, client.account.address, outcome, amount)
 	const continueFrom = async (source: GameDeployment) => {
 		const child = await deployForkContinuationEscalationGame(-FRESH_FORK_RESPONSE_PERIOD, { source: source.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		return child
 	}
-	const finalize = async (game: GameDeployment) => await mockWindow.setTime((await client.readContract({ abi, address: game.escalationGameAddress, functionName: 'getEscalationGameEndDate' })) + DAY)
-	const custody = (game: GameDeployment) => client.readContract({ abi, address: game.escalationGameAddress, functionName: 'getDisputeBackingAttoRep' })
-	const reserve = (game: GameDeployment) => client.readContract({ abi, address: game.escalationGameAddress, functionName: 'winningReserveAttoRep' })
+	const finalize = async (game: GameDeployment) => await mockWindow.setTime((await readGame(game.escalationGameAddress, 'getEscalationGameEndDate')) + DAY)
+	const custody = (game: GameDeployment) => readGame(game.escalationGameAddress, 'getDisputeBackingAttoRep')
+	const reserve = (game: GameDeployment) => readGame(game.escalationGameAddress, 'winningReserveAttoRep')
 	const settle = async (game: GameDeployment) => await client.getTransactionReceipt({ hash: await writeContractAndWait(client, () => client.writeContract({ abi, address: game.escalationGameAddress, functionName: 'settleGame' })) })
 
 	/** A final continuation whose sides each total the same, split into `pieces` one-attoREP deposits plus the rest. */

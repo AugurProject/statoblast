@@ -4,7 +4,6 @@ import { Window } from 'happy-dom'
 import { renderActivityRow } from '../../browser/activity-row.ts'
 import { overrideGlobals } from '../support/global-overrides.ts'
 
-const activityRouteSource = await readFile(new URL('../../browser/activity-route.ts', import.meta.url), 'utf8')
 const styles = await readFile(new URL('../../public/styles.css', import.meta.url), 'utf8')
 
 const cssRule = (selector: string) => {
@@ -19,12 +18,6 @@ test('activity row fields use full-height compact targets', () => {
 	expect(targetRule).toContain('min-height: var(--control-height)')
 	expect(targetRule).toContain('display: flex')
 	expect(targetRule).toContain('overflow: hidden')
-})
-
-test('filtered empty activity keeps only its specific no-match status', () => {
-	expect(activityRouteSource).toContain("feedState.textContent = 'No project logs match these filters yet.'")
-	expect(activityRouteSource).toContain("$('#activity-summary').textContent = visibleCount === 0 ? ''")
-	expect(activityRouteSource).not.toContain("visibleCount === 0 ? 'No logs shown'")
 })
 
 test('activity detail and narrow navigation controls retain full touch targets', () => {

@@ -20,7 +20,7 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await expect(withdraw()).rejects.toThrow('Owner collateral too low')
 		await fixture.refreshPrice(fixture.base.questionId, unit / 4n)
 		await withdraw()
-		expect((await readOwnerCollateral(owner, capital.address, owner.account.address))[0]).toBe(70n * unit)
+		expect((await readOwnerCollateral(owner, capital.address, owner.account.address)).principal).toBe(70n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, unit)
 		const [, , backed] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })

@@ -28,12 +28,10 @@ function positionControls(networkMismatchReason: string | undefined) {
 }
 
 describe('trading balance notices during a network mismatch', () => {
-	let cleanup: (() => Promise<void>) | undefined
-	installDomTestLifecycle({ afterTest: async () => cleanup?.(), url: 'http://localhost/#/market' })
+	const { trackRendered } = installDomTestLifecycle({ url: 'http://localhost/#/market' })
 
 	test('hides the balance failure while the wallet is on another chain and restores the retry once it is back', async () => {
-		const rendered = await renderIntoDocument(positionControls('Switch to Browser simulation.'))
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(positionControls('Switch to Browser simulation.')))
 
 		expect(rendered.container.textContent).toContain('Switch to Browser simulation')
 		expect(rendered.container.textContent).not.toContain('Balance refresh failed.')

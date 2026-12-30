@@ -6,11 +6,16 @@ import { generatedCacheKey, projectQuery } from './query-projects.mts'
 
 test('query exposes registry-owned cache and artifact inputs', async () => {
 	const query = await projectQuery()
-	expect(query.setupProjectPaths).toContain('bots/chaos')
+	expect(query.setupProjectPaths).toEqual(
+		expect.arrayContaining([
+			...['core', 'zoltar', 'openOracle', 'statoblast', 'trading'].map(name => `shared/${name}`),
+			...['coreShared', 'zoltarShared', 'statoblastShared', 'zoltar', 'statoblast', 'trading', 'openoracle'].map(name => `ui/${name}`),
+			...['shared', 'chaos', 'open-oracle-arbitrager', 'liquidator'].map(name => `bots/${name}`),
+		]),
+	)
 	expect(new Set(query.setupProjectPaths).size).toBe(query.setupProjectPaths.length)
 	expect(query.componentArtifactOutputs).toContain('ui/trading/ts/generated/contractArtifact.ts')
-	expect(query.uiArtifactOutputs).toContain('ui/coreShared/js')
-	expect(query.uiArtifactOutputs).toContain('ui/trading/dist')
+	expect(query.uiArtifactOutputs).toEqual(['ui/coreShared/js', 'ui/zoltarShared/js', 'ui/statoblastShared/js', 'ui/zoltar/js', 'ui/zoltar/dist', 'ui/statoblast/js', 'ui/statoblast/dist', 'ui/openoracle/js', 'ui/openoracle/dist', 'ui/trading/js', 'ui/trading/dist'])
 	expect(query.dependencyCacheKey).toHaveLength(64)
 	expect(query.generatedCacheKey).toHaveLength(64)
 })

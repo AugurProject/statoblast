@@ -243,6 +243,7 @@ describe('shared bot primitives', () => {
 	})
 
 	test('requires independent quorum observations to agree', () => {
+		expect(() => quorumValue('head', [{ endpoint: 'https://one.example', value: 1n }], 2)).toThrow('at least two')
 		expect(
 			quorumValue(
 				'head',
@@ -497,7 +498,7 @@ describe('shared bot primitives', () => {
 		try {
 			if (server.port === undefined) throw new Error('Stalled RPC did not expose a port')
 			const client = createPublicClient({ transport: http(`http://127.0.0.1:${server.port.toString()}`, { timeoutMilliseconds: 25 }) })
-			await expect(client.getChainId()).rejects.toThrow()
+			await expect(client.getChainId()).rejects.toThrow('The operation timed out')
 		} finally {
 			server.stop(true)
 		}
@@ -1121,7 +1122,7 @@ describe('shared bot primitives', () => {
 		try {
 			if (redirect.port === undefined) throw new Error('Redirecting RPC did not expose a port')
 			const client = createPublicClient({ transport: http(`http://127.0.0.1:${redirect.port.toString()}`) })
-			await expect(client.getChainId()).rejects.toThrow()
+			await expect(client.getChainId()).rejects.toThrow('UnexpectedRedirect')
 			expect(forwardedRequests).toBe(0)
 		} finally {
 			redirect.stop(true)

@@ -6,35 +6,19 @@ import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilN
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
+import { auditFuzzSeeds, fuzzFailures } from './auditFuzzBudget'
+import { createXorshiftRandom } from './auditFuzzRandom'
 import { createCollateralStateWithFees, createChildCollateralStateWithSourceFees } from './statoblast/claimLedgerFees'
 
 // Property test: SecurityPoolClaimLedger lifecycles over mint/fee/finality/freeze/redeem and three
 // fork levels. Every valid redemption succeeds, and draining leaves no live or frozen cash or units.
 // The default run is short. To cover more seeds, for example:
-//   RECOVERY_FUZZ_FIRST_SEED=1 RECOVERY_FUZZ_SEEDS=24 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
-
-const makeRandom = (seed: number) => {
-	let state = BigInt(seed) * 0x9e3779b97f4a7c15n + 1n
-	const next = () => {
-		state ^= (state << 13n) & 0xffffffffffffffffn
-		state ^= state >> 7n
-		state ^= (state << 17n) & 0xffffffffffffffffn
-		return state & 0xffffffffffffffffn
-	}
-	return {
-		int: (maxExclusive: number) => Number(next() % BigInt(maxExclusive)),
-		big: (maxInclusive: bigint) => (maxInclusive <= 0n ? 0n : ((next() << 64n) | next()) % (maxInclusive + 1n)),
-		pick: <T>(items: readonly T[]): T => {
-			const item = items[Number(next() % BigInt(items.length))]
-			if (item === undefined) throw new Error('empty pick')
-			return item
-		},
-	}
-}
+//   AUDIT_FUZZ_SEEDS=24 AUDIT_FUZZ_SEED_START=1 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditSettlementRecoveryFuzz.test.ts
 
 const QUESTIONS = [1n, 2n, 3n, 4n] as const
-const SEEDS = Number(process.env['RECOVERY_FUZZ_SEEDS'] ?? '3')
-const FIRST_SEED = Number(process.env['RECOVERY_FUZZ_FIRST_SEED'] ?? '1')
+const SEEDS = auditFuzzSeeds([1, 2, 3])
+// This file's amounts have always come from two random words.
+const AMOUNT_WORDS = 2
 
 describe('audit: claim ledger fork lifecycle property test', () => {
 	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
@@ -55,12 +39,12 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 	})
 
 	const runSeed = async (seed: number) => {
-		const random = makeRandom(seed)
+		const random = createXorshiftRandom(seed, AMOUNT_WORDS)
 		await deployLedgerWithFees()
 		const log: string[] = []
 		const note = (text: string) => log.push(text)
 		const fail = (text: string): never => {
-			throw new Error(`seed ${seed}: ${text}\n${log.slice(-60).join('\n')}`)
+			throw new Error(`${text}\n${log.slice(-60).join('\n')}`)
 		}
 		const sealedCollateralStates = new Set<bigint>()
 		const expectedCash = new Map<bigint, bigint>([[1n, 0n]])
@@ -231,19 +215,18 @@ describe('audit: claim ledger fork lifecycle property test', () => {
 		await getAnvilWindowEthereum().advanceTime(5_000_000n)
 		const independentSeedBlock = await client.getBlockNumber()
 		let baseline = await getAnvilWindowEthereum().anvilSnapshot()
-		const failures: string[] = []
-		for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed++) {
-			try {
+		const failures = await fuzzFailures(
+			'auditSettlementRecoveryFuzz',
+			SEEDS.map(seed => ({ seed })),
+			3,
+			async seed => {
 				await getAnvilWindowEthereum().anvilRevert(baseline)
 				baseline = await getAnvilWindowEthereum().anvilSnapshot()
 				expect(await client.getBlockNumber()).toBe(independentSeedBlock)
 				await runSeed(seed)
-			} catch (error) {
-				failures.push(String(error instanceof Error ? error.message : error))
-				if (failures.length >= 3) break
-			}
-		}
-		// Each entry carries the seed and the last operations of its failing lifecycle.
+				return undefined
+			},
+		)
 		expect(failures).toEqual([])
 	})
 })

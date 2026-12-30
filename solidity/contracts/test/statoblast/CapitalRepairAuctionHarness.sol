@@ -28,6 +28,7 @@ contract CapitalRepairAuctionAdapterMock is ISecurityPoolRepairAuctionCapital {
 	function claimBid(uint256 id) external returns (BidPosition memory position) {
 		require(msg.sender == address(capital), 'Test bid unavailable');
 		position = bids[id];
+		require(position.bidder != address(0), 'Auction bid does not exist');
 		bids[id].claimed = true;
 	}
 }

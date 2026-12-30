@@ -246,7 +246,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 		expect(await client.readContract({ abi: openOracleAbi, address: openOracle, functionName: 'storedGame', args: [report.helper.reportId] }).then(game => game[4])).not.toBe(0n)
 		expect(await unclaimedSettlementReward([client], { connectivity: { publicRpcUrls: [node.rpcUrl], readRpcUrl: node.rpcUrl }, openOracle, quorumRpcUrls: [], rpcQuorum: 1 as const }, account.address, await client.getBlockNumber())).toBe(REWARD)
 
-		await expect(executeSettlement(await context(records, activity), plan)).rejects.toThrow()
+		await expect(executeSettlement(await context(records, activity), plan)).rejects.toThrow('execution reverted')
 		expect(records).toHaveLength(2)
 
 		const balanceBefore = await client.getBalance({ address: account.address })
@@ -364,7 +364,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 			const paused: SettlementRecord[] = []
 			let pauseChecks = 0
 			const pausing = await context(paused, [])
-			await expect(executeSettlement({ ...pausing, isPaused: () => pauseChecks++ >= 2 }, plan)).rejects.toThrow()
+			await expect(executeSettlement({ ...pausing, isPaused: () => pauseChecks++ >= 2 }, plan)).rejects.toThrow('Bot paused before the next transaction was broadcast')
 			expect(paused.map(record => record.status)).toEqual(['pending', 'dropped'])
 			expect(
 				settlementGasSpentAttoEthOnUtcDay(
@@ -637,7 +637,7 @@ describe('third-party settlement execution against OpenOracle', () => {
 			const withdrawal = await submitted(executeRewardWithdrawal(await context(records, []), REWARD), 2)
 			await advanceBlocks(60n, 26)
 			await expect(withdrawal.execution).rejects.toThrow('was not confirmed in its parent-bound target block')
-			await expect(client.getTransactionReceipt({ hash: withdrawal.record.transactionHash })).rejects.toThrow()
+			await expect(client.getTransactionReceipt({ hash: withdrawal.record.transactionHash })).rejects.toThrow('could not be found')
 			expect(records.map(record => `${record.kind}:${record.status}`)).toEqual(['settlement:pending', 'settlement:confirmed', 'reward-withdrawal:pending'])
 			expect(await reconcilePendingSettlements([client], base.config, [withdrawal.record], await client.getBlockNumber())).toEqual([])
 		} finally {

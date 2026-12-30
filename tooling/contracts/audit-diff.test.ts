@@ -84,7 +84,7 @@ test('reads exact Git blobs with spaces and UTF-8 without touching dirty sources
 		expect(snapshot.sources.get('contracts/A B.sol')).toBe('// λ\ncontract A {}\n')
 		expect(snapshot.sources.get('contracts/B.sol')).toBe('contract B {}')
 		expect(git('status', '--short')).toBe(status)
-		expect(() => revisionSources('missing', cwd)).toThrow()
+		expect(() => revisionSources('missing', cwd)).toThrow('Needed a single revision')
 	} finally {
 		rmSync(cwd, { recursive: true, force: true })
 	}

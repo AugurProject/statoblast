@@ -5,19 +5,11 @@ import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 
 describe('StickyObjectContext', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('exposes the title heading as a programmatic focus target through titleRef', async () => {
 		const titleRef = createRef<HTMLHeadingElement>()
-		const rendered = await renderIntoDocument(<StickyObjectContext title='Will it rain?' items={[{ label: 'Pool', value: '0x1111' }]} titleRef={titleRef} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<StickyObjectContext title='Will it rain?' items={[{ label: 'Pool', value: '0x1111' }]} titleRef={titleRef} />))
 
 		const heading = rendered.container.querySelector<HTMLHeadingElement>('.sticky-object-context-copy h3')
 		expect(heading).not.toBeNull()
@@ -28,8 +20,7 @@ describe('StickyObjectContext', () => {
 	})
 
 	test('keeps the title heading out of the focus order without titleRef', async () => {
-		const rendered = await renderIntoDocument(<StickyObjectContext title='Will it rain?' items={[]} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<StickyObjectContext title='Will it rain?' items={[]} />))
 
 		const heading = rendered.container.querySelector<HTMLHeadingElement>('.sticky-object-context-copy h3')
 		expect(heading?.textContent).toBe('Will it rain?')

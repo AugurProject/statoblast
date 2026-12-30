@@ -83,7 +83,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
-		if (universeId() == 0) repToken().safeApprove(address(zoltar()), type(uint256).max);
 	}
 
 	function ownerAccount(address owner) external view returns (Owner memory) {
@@ -161,8 +160,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
-		_checkpoint(MaturedClaims.KeepPending);
-		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
+		// Free REP stays withdrawable after a fork, where sealing reserves final claims instead.
+		bool unforked = zoltar().getForkTime(universeId()) == 0;
+		_checkpoint(unforked ? MaturedClaims.Reserve : MaturedClaims.KeepPending);
+		if (unforked) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
 
@@ -182,10 +183,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_creditOwner(owner);
 	}
 
-	/// @dev Also used before takeovers can materialize bids or change weights.
+	/// @dev Also used before takeovers can materialize bids or change weights. Takeovers and cuts compare
+	/// backing with demand, so a question that became final after the last price must leave demand first.
 	function _prepareOpenOperation() private {
 		_requireOpen();
-		_checkpoint(MaturedClaims.KeepPending);
+		_checkpoint(MaturedClaims.Reserve);
 	}
 
 	/// @dev The caller has required an open universe, checkpointed fees, and settled the owner.

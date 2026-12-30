@@ -256,10 +256,6 @@ contract TradingMockQuestionLedger {
 		sharesPerEth = value;
 	}
 
-	function setSystemState(SystemState value) external {
-		systemState = value;
-	}
-
 	function rawCollateralToAttoShares(uint256 amountRawCollateral) public view returns (uint256) {
 		return amountRawCollateral * sharesPerEth;
 	}
@@ -269,6 +265,12 @@ contract TradingMockQuestionLedger {
 	}
 
 	function refreshSecurityPoolFees() external {}
+
+	function underwriterLedger(uint256) external view returns (address) {
+		return address(this);
+	}
+
+	function tryExecuteReduction(uint96) external {}
 
 	function purchaseQuote(uint256, uint256, uint256) external pure returns (uint256, uint256) {
 		return (0, 0);

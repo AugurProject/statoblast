@@ -7,9 +7,7 @@ interface ITwoWayConstantProductPair {
 	enum TradingStatus {
 		Open,
 		QuestionEnded,
-		PoolInactive,
 		UniverseForked,
-		QuestionResolved,
 		Uninitialized
 	}
 

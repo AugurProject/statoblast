@@ -12,14 +12,7 @@ const forkedMarket: LiveMarket = { ...openMarket, universeForkTime: 1n }
 const SET = 10n ** 18n
 
 describe('closed market presentation', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('leads an open market with its odds and labels a closed market odds as history', async () => {
 		const open = await renderIntoDocument(<MarketOverview market={openMarket} nowSeconds={0n} position={null} />)
@@ -27,24 +20,24 @@ describe('closed market presentation', () => {
 		expect(document.querySelector('.market-overview .probability--last')).toBeNull()
 		await open.cleanup()
 
-		const closed = await renderIntoDocument(<MarketOverview market={forkedMarket} nowSeconds={0n} position={null} />)
-		cleanupRendered = closed.cleanup
+		trackRendered(await renderIntoDocument(<MarketOverview market={forkedMarket} nowSeconds={0n} position={null} />))
 		expect(document.querySelectorAll('.market-overview .probability')).toHaveLength(1)
 		expect(document.querySelector('.market-overview .probability--headline')).toBeNull()
 		expect(document.querySelector('.market-overview .probability--last .probability__caption')?.textContent).toBe('Last price if not Invalid')
 	})
 
 	const renderForkedPosition = async (balance: bigint) => {
-		const rendered = await renderIntoDocument(
-			<MarketPosition
-				market={forkedMarket}
-				holdings={{ balances: { scope: shareBalanceScope(forkedMarket), yes: balance, no: balance, invalid: balance, lp: 0n }, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }}
-				wallet={{ networkMismatchReason: undefined }}
-				disabled={false}
-				ownsBalanceError={false}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<MarketPosition
+					market={forkedMarket}
+					holdings={{ balances: { scope: shareBalanceScope(forkedMarket), yes: balance, no: balance, invalid: balance, lp: 0n }, balanceState: 'ready', balanceError: undefined, retry: async () => undefined }}
+					wallet={{ networkMismatchReason: undefined }}
+					disabled={false}
+					ownsBalanceError={false}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 	}
 
 	test('says once, above the holdings, that a forked market cannot redeem its shares', async () => {

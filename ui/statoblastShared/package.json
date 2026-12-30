@@ -349,6 +349,10 @@
 			"bun": "./ts/protocol/securityPoolSharedFork.ts",
 			"default": "./js/protocol/securityPoolSharedFork.js"
 		},
+		"./protocol/finalClaims.js": {
+			"bun": "./ts/protocol/finalClaims.ts",
+			"default": "./js/protocol/finalClaims.js"
+		},
 		"./protocol/securityPoolState.js": {
 			"bun": "./ts/protocol/securityPoolState.ts",
 			"default": "./js/protocol/securityPoolState.js"

@@ -86,7 +86,7 @@ export function forkedMarketFixture(overrides: Partial<LiveMarket> = {}): LiveMa
 		healthyUnderwritingLimitRawCollateral: 0n,
 		mintingCapacityCeilingRawCollateral: 0n,
 		availableMintingCapacityRawCollateral: 0n,
-		tradingStatus: 3,
+		tradingStatus: 2,
 		yesReserve: 0n,
 		noReserve: 0n,
 		lpTotalSupply: 0n,

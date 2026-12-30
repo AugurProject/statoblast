@@ -23,7 +23,7 @@ describe('Statoblast: auction position materialization preserves liquidation his
 		const setCode = (code: string) => getAnvilWindowEthereum().request({ method: 'anvil_setCode', params: [client.account.address, code] })
 		await setCode('0x60206000f3')
 		try {
-			return BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[8])
+			return BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] })).started)
 		} finally {
 			await setCode('0x')
 		}

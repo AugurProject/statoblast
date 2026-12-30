@@ -2,7 +2,7 @@ import { shareOutcome } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { createE2E, INVALID, NO, WEEK, YES } from '../auditE2EHarness'
+import { createE2E, INVALID, NO, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 /** EIP-7825 per-transaction gas limit. */

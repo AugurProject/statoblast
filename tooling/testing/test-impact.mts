@@ -120,7 +120,7 @@ const TEST_IMPACT_RULES: readonly TestImpactRule[] = [
 			filePath === 'tooling/testing/run-solidity-bytecode-coverage.mts',
 	},
 	{
-		command: 'bun ./tooling/testing/bun-test.mts tooling/ui/ui-split-workflows.test.ts',
+		command: 'bun ./tooling/testing/bun-test.mts tooling/ci/ci-workflow.test.ts tooling/ci/release-workflows.test.ts',
 		reason: 'CI or coverage workflow wiring changed',
 		matches: filePath => filePath.startsWith('.github/workflows/') || filePath.startsWith('.github/actions/'),
 	},

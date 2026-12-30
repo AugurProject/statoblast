@@ -287,7 +287,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		await approveToken(keeper, context.token, context.capital)
 		await gasOf('liquidation: keeper deposits principal', keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [600n * unit] }))
 		await renewDistressedPrice()
-		const distressStart = await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition[1]] })
+		const distressStart = await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition.positionId] })
 		expect(distressStart).toBeGreaterThan(0n)
 		// Two hours of uninterrupted distress vest the capped reward; the price
 		// observation must be refreshed because the feed window is shorter.
@@ -295,18 +295,18 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 			await mock.advanceTime(120n)
 			await renewDistressedPrice()
 		}
-		expect(await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition[1]] })).toBe(distressStart)
-		const totalCommitment = (await owner.readContract({ ...capital, functionName: 'totals' }))[1]
+		expect(await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition.positionId] })).toBe(distressStart)
+		const totalCommitment = (await owner.readContract({ ...capital, functionName: 'totals' })).commitment
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
 		const acceptedPriceEpoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
-		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[2]).toBeLessThan(demand)
+		expect((await owner.readContract({ ...capital, functionName: 'totals' })).healthy).toBeLessThan(demand)
 		const liquidation = await snapshot()
 		// During a shortage the whole exit waits in the reduction queue.
 		await writeContractAndWait(other, () => other.writeContract({ ...capital, functionName: 'claimRepairAuctionBids', args: [[winner.id]] }))
 		const liquidationTerms = await owner.readContract({ abi: indexArtifact.abi, address: context.index, functionName: 'liquidationTerms', args: [await positionIdOf(other.account.address)] })
 		await setOwnCommitment('liquidation: winner exit queues during a shortage', other, 0n)
 		await restore(liquidation)
-		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, liquidationEpoch: liquidationTerms[7] }
+		const takeoverBounds = { maximumOwnerPrincipal: 1_000n * unit, maximumOwnerCommitment: 10n * unit, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: acceptedPriceEpoch, liquidationEpoch: liquidationTerms.liquidationEpoch }
 		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment
 		await revertedGasOf('liquidation failure: takeover rejected by bounds', keeper, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, { ...takeoverBounds, maximumOwnerPrincipal: 1n }] }))
 		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)

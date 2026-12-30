@@ -22,8 +22,8 @@ struct HoldingFeeCheckpoint {
 
 /// @dev Whether a capital checkpoint leaves claims already final in demand, or first moves them all to a
 /// reserve. One aggregate covers every matured claim, so the cost does not grow with the question count.
-/// Price acceptance, fork-child activation and explicit exit attempts reserve all mature
-/// claims before measuring current spare. Other checkpoints may keep them pending.
+/// Price acceptance, fork-child activation, withdrawals, purchases, exit attempts, takeovers,
+/// commitment changes and free cuts reserve all mature claims before comparing demand with backing. Other checkpoints may keep them pending.
 enum MaturedClaims {
 	KeepPending,
 	Reserve

@@ -1,6 +1,7 @@
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { waitForRawReceipt } from '../testSupport/waitForRawReceipt'
-import { positiveFuzzInteger } from './auditFuzzBudget'
+import { auditFuzzSeed, fuzzBudget, fuzzReplay, fuzzScenarios, positiveFuzzInteger } from './auditFuzzBudget'
+import { createFractionStream } from './auditFuzzRandom'
 import { isSolidityBytecodeCoverageEnabled } from '../testSupport/coverage/coverageConfig'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, getAddress, type Abi, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
@@ -26,27 +27,17 @@ const NO_DEADLINE = 2n ** 64n
 
 // Section E of the audit brief: the constant-product math against exact bigint models
 // (including wide intermediate products) and a real pair driven by random operations.
-// Long run: AUDIT_FUZZ_ROUNDS=100 AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditTradingMathFuzz.test.ts
+// Long run: AUDIT_FUZZ_SECONDS=60 (per property; or AUDIT_FUZZ_ROUNDS=100) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditTradingMathFuzz.test.ts
 
 // Instruction traces of the full-word fallback are much larger than ordinary RPC results.
 // Coverage is a bounded smoke run; the untraced domain retains the full fuzz budget.
 const tracing = isSolidityBytecodeCoverageEnabled()
-const roundsPerProperty = positiveFuzzInteger('AUDIT_FUZZ_ROUNDS', tracing ? 1 : 24)
+const FILE = 'auditTradingMathFuzz'
+const BUDGET = fuzzBudget({ rounds: tracing ? 1 : 24 })
 const casesPerRound = positiveFuzzInteger('AUDIT_FUZZ_CASES_PER_ROUND', tracing ? 1 : 60)
-const initialSeed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
-let seed = initialSeed
-const random = () => {
-	seed = (seed + 0x6d2b79f5) | 0
-	let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-	value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
-	return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-}
-const below = (limit: number) => Math.floor(random() * limit)
-const pick = <T>(values: readonly T[]): T => {
-	const value = values[below(values.length)]
-	if (value === undefined) throw new Error('Cannot pick from an empty list')
-	return value
-}
+const SEED = auditFuzzSeed()
+const { below, pick, restart } = createFractionStream(SEED)
+const replay = (round: number) => fuzzReplay(FILE, { AUDIT_FUZZ_SEED: SEED, AUDIT_FUZZ_ROUNDS: round, AUDIT_FUZZ_CASES_PER_ROUND: casesPerRound })
 const MAX = (1n << 256n) - 1n
 const BPS = 10_000n
 const randomBits = (bits: number) => {
@@ -190,14 +181,12 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 	})
 
 	test('math: random and edge-case parity with exact models, k monotonicity and exact-output safety', async () => {
-		seed = initialSeed
+		restart()
 		let wideDenominator = 0
 		const fail = (kind: Kind, values: readonly bigint[], actual: unknown, expected: unknown): never => {
 			throw new Error(`${kind}(${values.join(', ')}) = ${JSON.stringify(actual, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}, model ${JSON.stringify(expected, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}`)
 		}
-		let rounds = 0
-		while (rounds < roundsPerProperty) {
-			rounds++
+		await fuzzScenarios(replay, BUDGET.start(), async () => {
 			const cases: { kind: Kind; values: bigint[] }[] = [
 				{ kind: 'exactInput', values: [MAX, 3n, MAX, 30n] },
 				{ kind: 'exactOutput', values: [1n, MAX, 1n, 0n] },
@@ -262,13 +251,13 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				const outcome = delivered[index]
 				if (outcome === undefined || outcome.first < item.requested) throw new Error(`exact output undercharges: paying ${item.charged} into (${item.values.slice(0, 2).join(', ')}) fee ${item.values[3]} delivers ${outcome?.first} < ${item.requested}`)
 			})
-		}
+		})
 		// Explicit witnesses keep the wide fallback covered even with a small smoke budget.
 		expect(wideDenominator).toBeGreaterThan(0)
 	})
 
 	test('pair: random liquidity, swaps, donations and round trips never leak value', async () => {
-		seed = initialSeed
+		restart()
 		const yesId = getShareId(17n, 1)
 		const noId = getShareId(17n, 2)
 		const snapshot = async () => {
@@ -281,7 +270,7 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 		}
 		const balance = (owner: Address, id: bigint) => client.readContract({ abi: shareArtifact.abi, address: share, functionName: 'balanceOf', args: [owner, id] })
 		const mint = (owner: Address, id: bigint, amount: bigint) => send(share, encodeFunctionData({ abi: shareArtifact.abi, functionName: 'mint', args: [owner, id, amount] }))
-		for (let round = 0; round < roundsPerProperty; round++) {
+		await fuzzScenarios(replay, BUDGET.start(), async () => {
 			const baseline = await snapshot()
 			const feeBps = pick([0n, 1n, 30n, 300n, 5_000n, 9_999n])
 			const factory = await deploy(factoryArtifact, [coreFactory, feeBps])
@@ -432,6 +421,6 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				assertNoDilution(`step ${step} choice ${choice}`, before)
 			}
 			await revert(baseline)
-		}
+		})
 	})
 })

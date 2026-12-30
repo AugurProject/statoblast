@@ -56,7 +56,7 @@ describe('pool and capital binding schemas', () => {
 					if (field.type === 'uint256') continue
 					const dirty: Hex = `0x${bindings.slice(2, 2 + index * 64)}${'ff'.repeat(32)}${bindings.slice(2 + (index + 1) * 64)}`
 					const address = await deployContract(client, boundCloneInitCode(implementation, dirty))
-					await expect(client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })).rejects.toThrow()
+					await expect(client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })).rejects.toThrow(/^execution reverted$/)
 				}
 				expect(encodeAbiParameters(encoder.inputs, [await client.readContract({ abi: artifact.abi, address, functionName: 'readPool' })])).toBe(bindings)
 			}

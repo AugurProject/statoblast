@@ -4,7 +4,7 @@ import { statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact, stat
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getChildUniverseId, sortStringArrayByKeccak } from '../../testSupport/simulator/utils/utilities'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
-import { createE2E, BRANCH_GAS, YES, NO } from '../auditE2EHarness'
+import { createE2E, BRANCH_GAS, YES, NO } from '../forkLifecycleHarness'
 import { useSecurityPoolFixture, unit } from './securityPoolFixture'
 
 describe('fixed fork outcome leaf encoding (#1538)', () => {

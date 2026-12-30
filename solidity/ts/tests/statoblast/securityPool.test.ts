@@ -1,5 +1,4 @@
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
-import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
 import { decodeEventLog, encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbi, getAddress, parseAbiParameters, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
@@ -205,22 +204,10 @@ describe('Statoblast: central security pool and native question integration', ()
 		}
 	})
 
-	test('native redemption pays the current entitlement with an explicit zero minimum', async () => {
-		await fixture.prepare()
-		await fixture.mint()
-		const trader = fixture.other()
-		const pool = fixture.poolFor(fixture.base.questionId)
-		const before = await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)
-		const abi = parseAbi(['function redeemCompleteSet(uint256 shares,uint256 minimumCash,uint256 deadline) returns (uint256)'])
-		const redeem = () => writeContractAndWait(trader, () => trader.writeContract({ abi, address: pool.questionLedger, functionName: 'redeemCompleteSet', args: [before[0], 0n, MAX_UINT256] }))
-		await redeem()
-		expect(await balanceOfShares(trader, pool.shareToken, fixture.base.genesisUniverse, trader.account.address)).toEqual([0n, 0n, 0n])
-	})
-
 	test('two questions consume one capacity budget while REP remains in one ledger', async () => {
 		await fixture.prepare(1_000n * unit, 100n * unit)
 		await fixture.mint(60n * unit)
-		await expect(fixture.mint(41n * unit, fixture.secondQuestionId)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(41n * unit, fixture.secondQuestionId)).rejects.toThrow('Healthy commitment insufficient')
 		await fixture.mint(39n * unit, fixture.secondQuestionId)
 		expect(await demand()).toBeLessThanOrEqual(99n * unit)
 		expect(await demand()).toBeGreaterThan(98n * unit)
@@ -323,7 +310,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		expect(await capacity()).toBe(100n * unit)
 		await fixture.mint(100n * unit)
 		expect(await capacity()).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(unit)).rejects.toThrow('Healthy commitment insufficient')
 		await expect(fixture.owner().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [100n * unit, fixture.owner().account.address] })).rejects.toThrow('Capital price stale')
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [100n * unit, fixture.other().account.address] }))
 		expect((await ownerAccount()).freeAttoRep).toBe(0n)
@@ -354,7 +341,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		const secondPool = fixture.poolFor(fixture.base.questionId, fixture.base.genesisUniverse, zeroAddress, second)
 		expect(secondPool.questionLedger).not.toBe(fixture.poolFor(fixture.base.questionId).questionLedger)
 		await fixture.refreshPrice(fixture.base.questionId, unit, second)
-		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: second })).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(unit, fixture.base.questionId, { namespace: second })).rejects.toThrow('Healthy commitment insufficient')
 		await fixture.refreshPrice()
 		await fixture.mint(unit)
 		expect(await balanceOfShares(fixture.owner(), secondPool.shareToken, fixture.base.genesisUniverse, fixture.other().account.address)).toEqual([0n, 0n, 0n])

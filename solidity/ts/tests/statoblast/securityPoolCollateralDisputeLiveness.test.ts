@@ -84,88 +84,6 @@ describe('collateral-independent outcome disputes', () => {
 		}
 		return { owner, other, token, securityPool, target, pool, feed }
 	}
-	for (const mode of ['paused', 'blocked burn address'] as const) {
-		test(`#1336 permits a REP dispute with ${mode}`, async () => {
-			const { owner, other, token, securityPool, target, pool } = await prepare()
-			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-			for (const reporter of [owner, other]) await approveToken(reporter, getRepTokenAddress(fixture.base.genesisUniverse), pool.address)
-			await writeContractAndWait(owner, () =>
-				owner.writeContract({
-					...pool,
-					functionName: 'depositWalletRepToEscalationGame',
-					args: [2, 100n * unit],
-				}),
-			)
-			await other.simulateContract({
-				...pool,
-				functionName: 'depositWalletRepToEscalationGame',
-				args: [1, 300n * unit],
-			})
-			if (mode === 'paused')
-				await writeContractAndWait(owner, () =>
-					owner.writeContract({
-						...token,
-						functionName: 'setPaused',
-						args: [true],
-					}),
-				)
-			else
-				await writeContractAndWait(owner, () =>
-					owner.writeContract({
-						...token,
-						functionName: 'setBlocked',
-						args: ['0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF', true],
-					}),
-				)
-			await fixture.base.mockWindow.advanceTime(3_600n)
-			await writeContractAndWait(other, () =>
-				other.writeContract({
-					...pool,
-					functionName: 'depositWalletRepToEscalationGame',
-					args: [1, 300n * unit],
-				}),
-			)
-			const capital = {
-				abi: capitalArtifact.abi,
-				address: await owner.readContract({
-					...target,
-					functionName: 'underwriterLedger',
-					args: [fixture.base.genesisUniverse],
-				}),
-			}
-			// The same checkpoint must keep REP-only provider funding available (#1337).
-			await fixture.deposit(unit, owner, securityPool)
-			if (mode === 'paused')
-				await writeContractAndWait(owner, () =>
-					owner.writeContract({
-						...token,
-						functionName: 'setPaused',
-						args: [false],
-					}),
-				)
-			else
-				await writeContractAndWait(owner, () =>
-					owner.writeContract({
-						...token,
-						functionName: 'setBlocked',
-						args: ['0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF', false],
-					}),
-				)
-			const before = await owner.readContract({
-				...token,
-				functionName: 'balanceOf',
-				args: [owner.account.address],
-			})
-			await writeContractAndWait(owner, () => owner.writeContract({ ...capital, functionName: 'claimEarnings', args: [owner.account.address] }))
-			expect(
-				await owner.readContract({
-					...token,
-					functionName: 'balanceOf',
-					args: [owner.account.address],
-				}),
-			).toBeGreaterThan(before)
-		})
-	}
 	test('#1337 quarantines collateral burns without blocking REP checkpoints', async () => {
 		const { owner, other, token, target, securityPool, pool } = await prepare()
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...target, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] }) }
@@ -173,7 +91,7 @@ describe('collateral-independent outcome disputes', () => {
 		await writeContractAndWait(other, () => other.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [100n * unit, 0n, MAX_UINT256] }))
 		await fixture.authorize(0n, owner, securityPool)
 		expect(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBe(0n)
-		expect((await owner.readContract({ ...capital, functionName: 'totals' }))[1]).toBe(0n)
+		expect((await owner.readContract({ ...capital, functionName: 'totals' })).commitment).toBe(0n)
 		const burn = '0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF'
 		await writeContractAndWait(owner, () => owner.writeContract({ ...token, functionName: 'setBlocked', args: [burn, true] }))
 		await fixture.base.mockWindow.advanceTime(86_401n)

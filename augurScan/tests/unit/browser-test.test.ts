@@ -68,7 +68,7 @@ browserTest('delayed browser journey', async () => {
 		const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
 		if (await Bun.file(pidPath).exists()) {
 			const pid = Number(await Bun.file(pidPath).text())
-			expect(() => process.kill(pid, 0)).toThrow()
+			expect(() => process.kill(pid, 0)).toThrow('ESRCH')
 		}
 		return { exitCode, output: stdout + stderr }
 	} finally {

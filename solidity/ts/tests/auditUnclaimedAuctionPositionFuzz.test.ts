@@ -15,25 +15,17 @@ import {
 	statoblast_WETH9_WETH9 as wethArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../types/contractArtifact'
+import { auditFuzzSeed, fuzzBudget, fuzzReplay, fuzzScenarios } from './auditFuzzBudget'
+import { createFractionStream } from './auditFuzzRandom'
 
 // Section C of the audit brief: the capital auction position on the real ledger with a mock adapter.
 // Each claimed bid's lots join its bidder's own account; one bidder may hold several bids.
 // Long run: AUDIT_FUZZ_SECONDS=20 (budget of the randomized auction position test) AUDIT_FUZZ_SEED=<n> bun ./tooling/testing/bun-test.mts --timeout 600000 solidity/ts/tests/auditUnclaimedAuctionPositionFuzz.test.ts
 
-const SECONDS = Number(process.env['AUDIT_FUZZ_SECONDS'] ?? '3')
-let seed = Number(BigInt(process.env['AUDIT_FUZZ_SEED'] ?? '20261113') % 0xffffffffn)
-const random = () => {
-	seed = (seed + 0x6d2b79f5) | 0
-	let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-	value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
-	return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-}
-const below = (limit: number) => Math.floor(random() * limit)
-const pick = <T>(values: readonly T[]): T => {
-	const value = values[below(values.length)]
-	if (value === undefined) throw new Error('Cannot pick from an empty list')
-	return value
-}
+const FILE = 'auditUnclaimedAuctionPositionFuzz'
+const BUDGET = fuzzBudget({ seconds: 3 })
+const SEED = auditFuzzSeed()
+const { below, pick, restart } = createFractionStream(SEED)
 const PINNED_SCENARIOS = 4
 const LOT = 10n ** 15n
 const UNIT = 10n ** 18n
@@ -94,15 +86,15 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 	})
 
 	// Runs randomized auction position scenarios from the current seed while `more` allows another one.
-	const runScenarios = async (more: (scenarios: number) => boolean) => {
-		let scenarios = 0
+	const runScenarios = async (seed: number, mayRun: (completed: number) => boolean) => {
+		restart(seed)
 		// Three bidders for up to five bids: bidders often hold several bids, which join their account together.
 		const bidders = clients.slice(1, 4)
 		const keeper = clients[6]
 		if (keeper === undefined) throw new Error('Keeper client missing')
-		while (more(scenarios)) {
+		const replay = (scenario: number) => fuzzReplay(FILE, { AUDIT_FUZZ_SEED: seed, AUDIT_FUZZ_ROUNDS: scenario })
+		await fuzzScenarios(replay, mayRun, async scenarios => {
 			const saved = await snapshot()
-			scenarios++
 			let credits = 0
 			const exactFees = scenarios % 2 === 1
 			const bidCount = 2 + below(4)
@@ -362,17 +354,15 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 					throw new Error(`bidder ${holder.address} holds rep ${position.rep} commitment ${position.commitment} free ${owner.freeAttoRep}: ${context()}`)
 			}
 			await revert(saved)
-		}
+		})
 	}
 
 	test('C: random auction positions materialize in any order with fee credits, price changes, attacks and takeovers', async () => {
-		const started = Date.now()
-		await runScenarios(() => Date.now() - started < SECONDS * 1000)
+		await runScenarios(SEED, BUDGET.start())
 	})
 
 	test('C: pinned seed 2 funds every keeper takeover from the receiver requirement (#1463)', async () => {
 		// Seed 2 reaches a takeover at ten times the price in its fourth scenario; four times the principal under-funded it.
-		seed = 2
-		await runScenarios(scenarios => scenarios < PINNED_SCENARIOS)
+		await runScenarios(2, completed => completed < PINNED_SCENARIOS)
 	})
 })

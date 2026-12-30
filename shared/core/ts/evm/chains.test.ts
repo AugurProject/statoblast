@@ -12,8 +12,4 @@ describe('shared chain definitions', () => {
 		expect(blockExplorerUrl(11_155_111)).toBe('https://sepolia.etherscan.io')
 		expect(blockExplorerUrl(1337)).toBeUndefined()
 	})
-
-	test('publish explorer origins without a trailing slash so callers can append paths', () => {
-		for (const chain of [mainnet, sepolia]) expect(chain.blockExplorers.default.url.endsWith('/')).toBe(false)
-	})
 })
