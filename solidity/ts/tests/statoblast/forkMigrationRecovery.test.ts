@@ -44,7 +44,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		await approveToken(owner(), getRepTokenAddress(base.genesisUniverse), getZoltarAddress())
 		await forkUniverse(owner(), base.genesisUniverse, getQuestionId(forkQuestion, base.outcomes))
 		expect(await owner().readContract({ ...(await settlementOf(owner(), securityPool)), functionName: 'availableMintCapacity', args: [base.genesisUniverse] })).toBe(0n)
-		await expect(fixture.mint(unit)).rejects.toThrow()
+		await expect(fixture.mint(unit)).rejects.toThrow('Forked')
 		expect(await owner().readContract({ abi: poolArtifact.abi, address: parent.questionLedger, functionName: 'shareTokenSupplyAttoShares' })).toBe(20n * unit)
 		const controller = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'forkController' })
 		await writeContractAndWait(owner(), () => writeForkChoice(owner(), controller, base.genesisUniverse, chosen ? 1n : 2n))
@@ -64,7 +64,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 		expect(await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(20n * unit)
 		if (!chosen) {
 			expect(await owner().readContract({ ...(await settlementOf(owner(), securityPool)), functionName: 'availableMintCapacity', args: [child] })).toBe(0n)
-			await expect(other().writeContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'createCompleteSet', args: [child, base.questionId, unit, other().account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow()
+			await expect(other().writeContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'createCompleteSet', args: [child, base.questionId, unit, other().account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow('Settlement in runoff')
 			expect(await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(20n * unit)
 			expect(await owner().readContract({ ...(await settlementOf(owner(), securityPool)), functionName: 'previewRedemptionNow', args: [childPool, 10n * unit] })).toBe(0n)
 			const rep = getRepTokenAddress(child)

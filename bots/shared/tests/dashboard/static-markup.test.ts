@@ -27,3 +27,7 @@ test('inserts repository-owned raw markup verbatim and rejects unsupported nodes
 	expect(() => renderStaticMarkup(h(Legacy, null))).toThrow('Static markup does not render class components')
 	expect(() => renderStaticMarkup(h('p', { onClick: () => undefined }))).toThrow('Static markup attribute onClick must be a string, number, or boolean')
 })
+
+test('escapes line breaks in attributes so multi-line placeholders stay on one source line', () => {
+	expect(renderStaticMarkup(h('textarea', { placeholder: 'One "ID" per line:\nopen-oracle.weth.wrap & more', rows: 5, spellcheck: false }))).toBe('<textarea placeholder="One &quot;ID&quot; per line:&#10;open-oracle.weth.wrap &amp; more" rows="5" spellcheck="false"></textarea>')
+})

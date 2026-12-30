@@ -1,7 +1,7 @@
 /**
  * The money of one fork, worked out from the rules alone. Yes is the true answer and the attacker holds every No share.
  * Amounts are whole collateral units, and one REP was worth one unit before the fall.
- * auditFalseBranchMargin.test.ts checks the model against the contracts.
+ * falseBranchMargin.test.ts checks the model against the contracts.
  */
 export type ModelStake = { size: number; choice: 'yes' | 'no' | undefined; ours: boolean /** Pledged REP, as a multiple of the least the commitment needed. */; pledge?: number /** REP added just before the fork. */; late?: number }
 /** `ask` is REP per unit of collateral. The auction refuses one above its most. */

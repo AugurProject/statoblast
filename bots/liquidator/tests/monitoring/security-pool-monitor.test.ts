@@ -214,29 +214,47 @@ test.each([0n, 100n])('skips a healthy win that a claim would leave beside a liq
 })
 
 test('rejects counterfeit auction links, runtime and bidder identity before exposing a target', async () => {
-	for (const mutation of [
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['repairAuctions'] = securityPoolAddress
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['closesAt'] = 1_001n
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n }
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['claimRepairAuctionBids'] = [0n]
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.values['projected:accountOf'] = { owner: securityPoolAddress, queued: false, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }
-		},
-		(fixture: ReturnType<typeof auctionFixture>) => {
-			fixture.codes.set(fixture.auction, '0x6000')
-		},
-	]) {
+	for (const [mutation, message] of [
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['repairAuctions'] = securityPoolAddress
+			},
+			'Auction custody identity does not match finalized security pool capital',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['closesAt'] = 1_001n
+			},
+			'Could not verify the code or linked addresses for the security pool auction',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['previewBid'] = { bidder: securityPoolAddress, filledLots: 2n, usedRawCollateral: 20n, principalAttoRep: 8n, refundRawCollateral: 0n }
+			},
+			'Auction bid identity changed',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['claimRepairAuctionBids'] = [0n]
+			},
+			'Auction bid did not join its bidder position',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.values['projected:accountOf'] = { owner: securityPoolAddress, queued: false, rep: 1n, commitment: 1n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 0n }
+			},
+			'Merged auction position belongs to another owner',
+		],
+		[
+			(fixture: ReturnType<typeof auctionFixture>) => {
+				fixture.codes.set(fixture.auction, '0x6000')
+			},
+			'Could not verify the code or linked addresses for the security pool auction',
+		],
+	] as const) {
 		const fixture = auctionFixture()
 		mutation(fixture)
-		await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow()
+		await expect(loadSecurityPoolObservation(fixture.client, fixture.settings, fixture.observation.snapshot.owner, fixture.observation.nextScope, 123n)).rejects.toThrow(message)
 	}
 })
 
@@ -357,10 +375,13 @@ test('#1638 failed prospective selections never enter durable managed history', 
 	state.securityPoolScopes = [f.observation.nextScope]
 	const original = structuredClone(state.securityPoolScopes)
 	const unsupported = { address: getAddress('0x0000000000000000000000000000000000000099'), universeId: 0n }
-	f.settings.selectedSecurityPools.push(unsupported)
+	f.values['universes'] = { forkQuestionId: 0n, forkTime: 0n, forkingOutcomeIndex: 0n, parentUniverseId: 0n, reputationToken: f.observation.snapshot.repToken }
 	f.settings.runtime.execute = false
 	const runtime = { settings: f.settings, client: f.client, readPool: createRpcEndpointPool(['https://read.example']) }
-	await expect(scanExecutionSnapshot(runtime, { state, shutdown: { isRequested: () => false } }, chainFor(f.settings))).rejects.toThrow()
+	const scan = () => scanExecutionSnapshot(runtime, { state, shutdown: { isRequested: () => false } }, chainFor(f.settings))
+	expect((await scan()).securityPools).toHaveLength(1)
+	f.settings.selectedSecurityPools.push(unsupported)
+	await expect(scan()).rejects.toThrow('Selected security pool was not deployed by the approved factory')
 	expect(state.securityPoolScopes).toEqual(original)
 	// The persisted restart set retains the healthy pool and cannot reintroduce the failed selection.
 	const restarted = parseSecurityPoolScopes(JSON.parse(JSON.stringify(state.securityPoolScopes, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))))

@@ -1,6 +1,6 @@
 import { useSecurityPoolPriceFunds } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolPriceFunds.js'
 import { withFakeClock } from '@zoltar/ui-core-shared/tests/testUtils/fakeClock.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { expect, mock, test } from 'bun:test'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'

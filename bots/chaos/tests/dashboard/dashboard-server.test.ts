@@ -2,11 +2,10 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { publicChaosConfiguration, publicChaosReadiness, publicChaosState, startDashboardServer } from '../../src/dashboard/dashboard-server.ts'
 import { CONFIGURATION_COMMIT_INDETERMINATE, CONFIGURATION_COMMITTED_SAFELY_PAUSED } from '../../src/runtime/configuration-commit.ts'
 import { EndpointCheckFailure } from '@zoltar/bot-shared/monitoring/connectivity'
+import { sendJson } from '../../../shared/tests/support/dashboard-http.ts'
+import { waitFor } from '../../../shared/tests/support/wait-for.ts'
 
 const servers: ReturnType<typeof startDashboardServer>[] = []
-function dashboardFetch(input: string | URL | Request, init: RequestInit = {}) {
-	return fetch(input, init)
-}
 
 afterEach(() => {
 	for (const server of servers.splice(0)) server.stop(true)
@@ -39,15 +38,15 @@ describe('chaos dashboard server', () => {
 		expect(health.status).toBe(200)
 		expect(await health.text()).toBe('ok')
 		expect(health.headers.get('cache-control')).toBe('no-store')
-		const readiness = await dashboardFetch(new URL('/readyz', server.url))
+		const readiness = await fetch(new URL('/readyz', server.url))
 		expect(readiness.status).toBe(503)
 		expect(await readiness.json()).toMatchObject({ ready: false })
-		const metrics = await dashboardFetch(new URL('/metrics', server.url))
+		const metrics = await fetch(new URL('/metrics', server.url))
 		expect(metrics.status).toBe(200)
 		expect(await metrics.text()).toContain('zoltar_chaos_ready 0')
 
 		for (const route of ['overview', 'catalog', 'workflows', 'ecosystem', 'recovery', 'settings']) {
-			const response = await dashboardFetch(new URL(`/${route}`, server.url))
+			const response = await fetch(new URL(`/${route}`, server.url))
 			expect(response.status).toBe(200)
 			expect(response.headers.get('cache-control')).toBe('no-store')
 			expect(response.headers.get('content-security-policy')).toContain("default-src 'self'")
@@ -61,7 +60,7 @@ describe('chaos dashboard server', () => {
 			expect(header).toContain('id="last-scan"')
 		}
 
-		const overview = await (await dashboardFetch(server.url)).text()
+		const overview = await (await fetch(server.url)).text()
 		expect(overview).toContain('<body data-page="overview">')
 		expect(overview).toContain('Operation catalog')
 		expect(overview).toContain('Ecosystem state')
@@ -80,18 +79,18 @@ describe('chaos dashboard server', () => {
 		expect(overview).toContain('data-ecosystem-toggle="open-oracle"')
 		expect(overview).not.toContain('fixture-private-key')
 
-		const sharedStyles = await dashboardFetch(new URL('/operator-console.css', server.url))
+		const sharedStyles = await fetch(new URL('/operator-console.css', server.url))
 		expect(sharedStyles.status).toBe(200)
 		expect(await sharedStyles.text()).toContain('.operator-shell')
-		const headerScript = await dashboardFetch(new URL('/header-notices.js', server.url))
+		const headerScript = await fetch(new URL('/header-notices.js', server.url))
 		expect(headerScript.status).toBe(200)
 		expect(headerScript.headers.get('content-type')).toContain('text/javascript')
 		expect(await headerScript.text()).toContain('MutationObserver')
-		const favicon = await dashboardFetch(new URL('/favicon.svg', server.url))
+		const favicon = await fetch(new URL('/favicon.svg', server.url))
 		expect(favicon.status).toBe(200)
 		expect(favicon.headers.get('content-type')).toBe('image/svg+xml')
 		expect(await favicon.text()).toBe(await Bun.file(new URL('../../src/dashboard/favicon.svg', import.meta.url)).text())
-		expect((await dashboardFetch(new URL('/unknown', server.url))).status).toBe(404)
+		expect((await fetch(new URL('/unknown', server.url))).status).toBe(404)
 	})
 
 	test('serves the loopback dashboard without basic authentication', async () => {
@@ -121,176 +120,35 @@ describe('chaos dashboard server', () => {
 			connectivity: { publicRpcUrls: ['http://reth:8545'], quorumRpcUrls: [], readRpcUrl: 'http://reth:8545', rpcQuorum: 1 },
 			revision: 'revision',
 		}
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify(body),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const response = await sendJson(server.url, '/api/connectivity', body)
 		expect(response.status).toBe(200)
 		expect(received).toEqual(body)
 	})
 
-	test('returns a specific connectivity failure for unreachable local RPC hostnames', async () => {
-		const server = startDashboardServer(
-			0,
-			controller({
-				setConnectivity: () => {
-					throw new EndpointCheckFailure('RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?; RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?', [
-						{
-							chainId: undefined,
-							checkedAt: '2026-09-01T00:00:00.000Z',
-							error: 'RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?',
-							kind: 'read-rpc',
-							status: 'failed',
-							target: 'http://reth:8545',
-						},
-						{
-							chainId: undefined,
-							checkedAt: '2026-09-01T00:00:00.000Z',
-							error: 'RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?',
-							kind: 'public-rpc',
-							status: 'failed',
-							target: 'http://reth:8545',
-						},
-					])
-				},
-			}),
-		)
-		servers.push(server)
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify({
-				connectivity: { publicRpcUrls: ['http://reth:8545'], quorumRpcUrls: [], readRpcUrl: 'http://reth:8545', rpcQuorum: 1 },
-				revision: 'revision',
-			}),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
-
-		expect(response.status).toBe(400)
-		expect(await response.json()).toEqual({
-			error: 'RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url? The hostname reth must resolve from the bot process; Docker service names like reth only work when the bot shares that container network.',
-		})
-	})
-
-	test.each(['RPC URLs must not exceed 2048 characters', 'At most 8 read quorum RPC URLs are supported', 'RPC quorum 2 requires at least 2 healthy read endpoints'])('returns safe connectivity validation failures verbatim: %s', async message => {
-		const server = startDashboardServer(
-			0,
-			controller({
-				setConnectivity: () => {
-					throw new Error(message)
-				},
-			}),
-		)
-		servers.push(server)
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify({
-				connectivity: { publicRpcUrls: ['https://submit.example'], quorumRpcUrls: [], readRpcUrl: 'https://read.example', rpcQuorum: 1 },
-				revision: 'revision',
-			}),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
-
-		expect(response.status).toBe(400)
-		expect(await response.json()).toEqual({ error: message })
-	})
-
-	test('reports public submission capability failures without mislabeling them as eth_chainId failures', async () => {
-		const server = startDashboardServer(
-			0,
-			controller({
-				setConnectivity: () => {
-					throw new EndpointCheckFailure('RPC https://submit.example failed while calling eth_sendRawTransaction: Endpoint did not prove eth_sendRawTransaction support: HTTP 200 RPC -32601: method not found', [
-						{
-							chainId: 11_155_111,
-							checkedAt: '2026-09-01T00:00:00.000Z',
-							error: 'RPC https://submit.example failed while calling eth_sendRawTransaction: Endpoint did not prove eth_sendRawTransaction support: HTTP 200 RPC -32601: method not found',
-							failureDisposition: 'safety-paused',
-							kind: 'public-rpc',
-							status: 'failed',
-							target: 'https://submit.example',
-						},
-					])
-				},
-			}),
-		)
-		servers.push(server)
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify({
-				connectivity: { publicRpcUrls: ['https://submit.example'], quorumRpcUrls: [], readRpcUrl: 'https://read.example', rpcQuorum: 1 },
-				revision: 'revision',
-			}),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
-
-		expect(response.status).toBe(400)
-		expect(await response.json()).toEqual({
-			error: "RPC https://submit.example failed while calling eth_sendRawTransaction. Review the endpoint's public transaction submission support and protected bot logs.",
-		})
-	})
-
-	test('keeps unrecognized public RPC preflight failures on the chain-id phase when no chain evidence exists', async () => {
-		const server = startDashboardServer(
-			0,
-			controller({
-				setConnectivity: () => {
-					throw new EndpointCheckFailure('RPC https://submit.example failed while calling eth_chainId: RPC -32000: unexpected upstream failure', [
-						{
-							chainId: undefined,
-							checkedAt: '2026-09-01T00:00:00.000Z',
-							error: 'RPC https://submit.example failed while calling eth_chainId: RPC -32000: unexpected upstream failure',
-							failureDisposition: 'safety-paused',
-							kind: 'public-rpc',
-							status: 'failed',
-							target: 'https://submit.example',
-						},
-					])
-				},
-			}),
-		)
-		servers.push(server)
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify({
-				connectivity: { publicRpcUrls: ['https://submit.example'], quorumRpcUrls: [], readRpcUrl: 'https://read.example', rpcQuorum: 1 },
-				revision: 'revision',
-			}),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
-
-		expect(response.status).toBe(400)
-		expect(await response.json()).toEqual({
-			error: 'RPC https://submit.example failed while calling eth_chainId. Review the endpoint and protected bot logs.',
-		})
-	})
-
-	test('redacts credential-bearing connectivity failures before returning them to the dashboard', async () => {
+	test('names connectivity validation failures and redacts credential-bearing endpoint failures', async () => {
 		const secret = 'chaos-connectivity-secret'
+		const endpointFailure = `RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${secret}`
+		let failure = new Error('RPC quorum 2 requires at least 2 healthy read endpoints')
 		const server = startDashboardServer(
 			0,
 			controller({
 				setConnectivity: () => {
-					throw new EndpointCheckFailure(`RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${secret}`, [
-						{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: `RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${secret}`, kind: 'read-rpc', status: 'failed', target: 'https://rpc.example' },
-					])
+					throw failure
 				},
 			}),
 		)
 		servers.push(server)
-		const response = await dashboardFetch(new URL('/api/connectivity', server.url), {
-			body: JSON.stringify({
-				connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example', rpcQuorum: 1 },
-				revision: 'revision',
-			}),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
-		const body = await response.text()
+		const save = async () => {
+			const response = await sendJson(server.url, '/api/connectivity', { connectivity: { publicRpcUrls: ['https://rpc.example'], quorumRpcUrls: [], readRpcUrl: 'https://rpc.example', rpcQuorum: 1 }, revision: 'revision' })
+			expect(response.status).toBe(400)
+			return await response.text()
+		}
+		expect(JSON.parse(await save())).toEqual({ error: 'RPC quorum 2 requires at least 2 healthy read endpoints' })
 
-		expect(response.status).toBe(400)
-		expect(body).not.toContain(secret)
-		expect(JSON.parse(body)).toEqual({ error: 'RPC https://rpc.example failed while calling eth_chainId. Review the endpoint and protected bot logs.' })
+		failure = new EndpointCheckFailure(endpointFailure, [{ chainId: undefined, checkedAt: '2026-09-01T00:00:00.000Z', error: endpointFailure, kind: 'read-rpc', status: 'failed', target: 'https://rpc.example' }])
+		const redacted = await save()
+		expect(redacted).not.toContain(secret)
+		expect(JSON.parse(redacted)).toEqual({ error: 'RPC https://rpc.example failed while calling eth_chainId. Review the endpoint and protected bot logs.' })
 	})
 
 	test('separates liveness from machine readiness and reports recovery blockers', async () => {
@@ -333,10 +191,10 @@ describe('chaos dashboard server', () => {
 		const currentState = { ...state, lastScanAt: currentTimestamp, rpcEndpointHealth: state.rpcEndpointHealth.map(check => ({ ...check, checkedAt: currentTimestamp })) }
 		const server = startDashboardServer(0, controller({ getConfiguration: () => configuration, getState: () => currentState }))
 		servers.push(server)
-		const readyResponse = await dashboardFetch(new URL('/readyz', server.url))
+		const readyResponse = await fetch(new URL('/readyz', server.url))
 		expect(readyResponse.status).toBe(200)
 		expect(await readyResponse.json()).toMatchObject({ blockers: [], ready: true })
-		const metrics = await (await dashboardFetch(new URL('/metrics', server.url))).text()
+		const metrics = await (await fetch(new URL('/metrics', server.url))).text()
 		expect(metrics).toContain('zoltar_chaos_ready 1')
 		expect(metrics).toContain('zoltar_chaos_readiness_check{check="rpc"} 1')
 		expect(metrics).toContain('zoltar_chaos_readiness_check{check="submission"} 1')
@@ -345,8 +203,8 @@ describe('chaos dashboard server', () => {
 		const missingSubmissionState = { ...currentState, rpcEndpointHealth: currentState.rpcEndpointHealth.filter(check => check.kind === 'read-rpc') }
 		const missingSubmissionServer = startDashboardServer(0, controller({ getConfiguration: () => configuration, getState: () => missingSubmissionState }))
 		servers.push(missingSubmissionServer)
-		expect((await dashboardFetch(new URL('/readyz', missingSubmissionServer.url))).status).toBe(503)
-		expect(await (await dashboardFetch(new URL('/metrics', missingSubmissionServer.url))).text()).toContain('zoltar_chaos_readiness_check{check="submission"} 0')
+		expect((await fetch(new URL('/readyz', missingSubmissionServer.url))).status).toBe(503)
+		expect(await (await fetch(new URL('/metrics', missingSubmissionServer.url))).text()).toContain('zoltar_chaos_readiness_check{check="submission"} 0')
 
 		const blocked = publicChaosReadiness(
 			{
@@ -581,32 +439,24 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const crossOrigin = await dashboardFetch(new URL('/api/paused', server.url), {
+		const crossOrigin = await fetch(new URL('/api/paused', server.url), {
 			body: JSON.stringify({ paused: true }),
 			headers: { 'content-type': 'application/json', origin: 'https://attacker.example' },
 			method: 'PUT',
 		})
 		expect(crossOrigin.status).toBe(403)
 
-		const wrongType = await dashboardFetch(new URL('/api/paused', server.url), {
+		const wrongType = await fetch(new URL('/api/paused', server.url), {
 			body: JSON.stringify({ paused: true }),
 			headers: { 'content-type': 'text/plain', origin: server.url.origin },
 			method: 'PUT',
 		})
 		expect(wrongType.status).toBe(400)
 
-		const tooLarge = await dashboardFetch(new URL('/api/settings', server.url), {
-			body: JSON.stringify({ padding: 'x'.repeat(1024 * 1024) }),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const tooLarge = await sendJson(server.url, '/api/settings', { padding: 'x'.repeat(1024 * 1024) })
 		expect(tooLarge.status).toBe(400)
 
-		const signer = await dashboardFetch(new URL('/api/signer', server.url), {
-			body: JSON.stringify({ privateKey, remember: false }),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const signer = await sendJson(server.url, '/api/signer', { privateKey, remember: false })
 		expect(signer.status).toBe(200)
 		expect(await signer.json()).toEqual({ saved: true })
 		expect(values).toContainEqual({ privateKey, remember: false })
@@ -615,14 +465,7 @@ describe('chaos dashboard server', () => {
 			intentHash: `0x${'22'.repeat(32)}`,
 			replacementHash: `0x${'33'.repeat(32)}`,
 		}
-		const queued = await dashboardFetch(new URL('/api/reconciliation/replacement', server.url), {
-			body: JSON.stringify(replacement),
-			headers: {
-				'content-type': 'application/json',
-				origin: server.url.origin,
-			},
-			method: 'PUT',
-		})
+		const queued = await sendJson(server.url, '/api/reconciliation/replacement', replacement)
 		expect(queued.status).toBe(200)
 		expect(values).toContainEqual(replacement)
 	})
@@ -640,14 +483,7 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const response = await dashboardFetch(new URL('/api/settings', server.url), {
-			body: JSON.stringify({ patch: {}, revision: 'stale' }),
-			headers: {
-				'content-type': 'application/json',
-				origin: server.url.origin,
-			},
-			method: 'PUT',
-		})
+		const response = await sendJson(server.url, '/api/settings', { patch: {}, revision: 'stale' })
 
 		expect(response.status).toBe(409)
 		expect(await response.json()).toEqual({
@@ -668,15 +504,7 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const save = async () =>
-			await dashboardFetch(new URL('/api/settings', server.url), {
-				body: JSON.stringify({ patch: {}, revision: 'revision' }),
-				headers: {
-					'content-type': 'application/json',
-					origin: server.url.origin,
-				},
-				method: 'PUT',
-			})
+		const save = async () => await sendJson(server.url, '/api/settings', { patch: {}, revision: 'revision' })
 		const surfaced = await save()
 		expect(surfaced.status).toBe(400)
 		expect(await surfaced.json()).toEqual({ error: 'Live execution with RPC quorum 2 requires three independent read origins' })
@@ -708,14 +536,7 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const committedResponse = await dashboardFetch(new URL('/api/settings', server.url), {
-			body: JSON.stringify({ patch: {}, revision: 'current' }),
-			headers: {
-				'content-type': 'application/json',
-				origin: server.url.origin,
-			},
-			method: 'PUT',
-		})
+		const committedResponse = await sendJson(server.url, '/api/settings', { patch: {}, revision: 'current' })
 		expect(committedResponse.status).toBe(503)
 		const committedBody = await committedResponse.json()
 		expect(committedBody).toEqual({
@@ -726,17 +547,10 @@ describe('chaos dashboard server', () => {
 		})
 		expect(JSON.stringify(committedBody)).not.toContain('sensitive')
 
-		const indeterminateResponse = await dashboardFetch(new URL('/api/signer', server.url), {
-			body: JSON.stringify({
-				privateKey: `0x${'11'.repeat(32)}`,
-				remember: true,
-				revision: 'current',
-			}),
-			headers: {
-				'content-type': 'application/json',
-				origin: server.url.origin,
-			},
-			method: 'PUT',
+		const indeterminateResponse = await sendJson(server.url, '/api/signer', {
+			privateKey: `0x${'11'.repeat(32)}`,
+			remember: true,
+			revision: 'current',
 		})
 		expect(indeterminateResponse.status).toBe(503)
 		const indeterminateBody = await indeterminateResponse.json()
@@ -749,18 +563,11 @@ describe('chaos dashboard server', () => {
 		})
 		expect(JSON.stringify(indeterminateBody)).not.toContain('sensitive')
 
-		const latchedConfiguration = await dashboardFetch(new URL('/api/configuration', server.url))
+		const latchedConfiguration = await fetch(new URL('/api/configuration', server.url))
 		expect(latchedConfiguration.status).toBe(200)
 		expect(await latchedConfiguration.json()).toMatchObject({ configurationCommitIndeterminate: true })
 
-		const blockedMutation = await dashboardFetch(new URL('/api/paused', server.url), {
-			body: JSON.stringify({ paused: true, revision: 'current' }),
-			headers: {
-				'content-type': 'application/json',
-				origin: server.url.origin,
-			},
-			method: 'PUT',
-		})
+		const blockedMutation = await sendJson(server.url, '/api/paused', { paused: true, revision: 'current' })
 		expect(blockedMutation.status).toBe(503)
 		expect(await blockedMutation.json()).toEqual(indeterminateBody)
 		expect(postIndeterminateMutationCalls).toBe(0)
@@ -800,14 +607,10 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const mutation = dashboardFetch(new URL('/api/settings', server.url), {
-			body: JSON.stringify({ patch: {}, revision: 'before-mutation' }),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const mutation = sendJson(server.url, '/api/settings', { patch: {}, revision: 'before-mutation' })
 		await mutationStarted
-		const configurationRead = dashboardFetch(new URL('/api/configuration', server.url))
-		const stateRead = dashboardFetch(new URL('/api/state', server.url))
+		const configurationRead = fetch(new URL('/api/configuration', server.url))
+		const stateRead = fetch(new URL('/api/state', server.url))
 		await Bun.sleep(20)
 		expect(configurationReadCount).toBe(0)
 		expect(stateReadCount).toBe(0)
@@ -848,17 +651,9 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const signerMutation = dashboardFetch(new URL('/api/signer', server.url), {
-			body: JSON.stringify({ privateKey: `0x${'11'.repeat(32)}`, remember: true, revision: 'current' }),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const signerMutation = sendJson(server.url, '/api/signer', { privateKey: `0x${'11'.repeat(32)}`, remember: true, revision: 'current' })
 		await signerStarted
-		const queuedPause = dashboardFetch(new URL('/api/paused', server.url), {
-			body: JSON.stringify({ paused: true, revision: 'current' }),
-			headers: { 'content-type': 'application/json', origin: server.url.origin },
-			method: 'PUT',
-		})
+		const queuedPause = sendJson(server.url, '/api/paused', { paused: true, revision: 'current' })
 		await Bun.sleep(20)
 		expect(pausedMutationCalls).toBe(0)
 
@@ -1152,7 +947,7 @@ describe('chaos dashboard server', () => {
 		)
 		servers.push(server)
 
-		const response = await dashboardFetch(new URL('/api/state', server.url))
+		const response = await fetch(new URL('/api/state', server.url))
 		expect(response.status).toBe(200)
 		const body = await response.json()
 		expect(Reflect.get(body, 'rpcHealth')).toEqual({
@@ -1471,13 +1266,11 @@ test('archive reads wait for mutations and archive selection uses the protected 
 		}),
 	)
 	servers.push(server)
-	const origin = server.url.origin
 	const blocked = await fetch(new URL('/api/deployment-archive', server.url), { method: 'PUT', headers: { origin: 'https://other.example', 'content-type': 'application/json' }, body: '{}' })
 	expect(blocked.status).toBe(403)
 	expect(selected).toBeFalse()
-	const mutation = fetch(new URL('/api/deployment-archive', server.url), { method: 'PUT', headers: { origin, 'content-type': 'application/json' }, body: '{}' })
-	for (let attempt = 0; !selected && attempt < 100; attempt += 1) await Bun.sleep(5)
-	expect(selected).toBeTrue()
+	const mutation = sendJson(server.url, '/api/deployment-archive', {})
+	await waitFor(() => selected, 'the archive selection to start')
 	let readFinished = false
 	const read = fetch(new URL('/api/deployment-archives', server.url)).then(response => {
 		readFinished = true

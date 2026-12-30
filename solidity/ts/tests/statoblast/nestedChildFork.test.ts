@@ -12,7 +12,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, NONE, WEEK, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -216,7 +216,7 @@ describe('nested child fork during the parent fork phases', () => {
 		const forker = e2e.account(5)
 		const target = await e2e.coordinator()
 		const deadlines = (universe: bigint) => Promise.all([owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [universe] }), owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [universe] })])
-		const chosenPledgedAttoRep = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'branches', args: [universe] }))[2]
+		const chosenPledgedAttoRep = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'branches', args: [universe] })).chosenPledgedAttoRep
 		// A and its child C both fork natively on the first day of the origin's choice window.
 		await e2e.mock().setTime(fork0 + DAY)
 		await e2e.migrateWalletRep(forker, U0, 2n * forkThreshold, [YES])
@@ -249,7 +249,7 @@ describe('nested child fork during the parent fork phases', () => {
 		expect(await chosenPledgedAttoRep(D)).toBe(backing)
 		expect(await e2e.rep(D, await e2e.capital(D))).toBe(backing)
 		// Each generation that forked before activating counts its activation as one second of security pool time.
-		const anchor = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'clocks', args: [universe] }))[0]
+		const anchor = async (universe: bigint) => (await owner.readContract({ ...target, functionName: 'clocks', args: [universe] })).inheritedTime
 		expect([await anchor(A), await anchor(C), await anchor(D)]).toEqual([fork0, fork0 + 1n, fork0 + 2n])
 		expect(await owner.readContract({ ...target, functionName: 'securityPoolTime', args: [D] })).toBe(fork0 + 3n)
 	})

@@ -1,61 +1,22 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
-import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import {
-	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as artifact,
-	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
-	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
-} from '../../types/contractArtifact'
-import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
-import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
-import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
-import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
-import { deployUnderwriterLedgerHarness, fundCapitalOwners } from './securityPoolCapitalTestComponents'
+import { describe, expect, test } from 'bun:test'
+import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as artifact } from '../../types/contractArtifact'
+import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 
-const E = 10n ** 18n
+const alice = 0
+const bob = 1
+const carol = 2
 // The harness ledger's economic minimum commitment.
 const MINIMUM = 10n ** 15n
 
 describe('Statoblast: owner-set capital commitment', () => {
-	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
-	let alice: WriteClient
-	let bob: WriteClient
-	let carol: WriteClient
-	let ledger: Address
-	let index: Address
-	let harness: Address
-	const account = (client: WriteClient) => alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'ownerAccount', args: [client.account.address] })
-	const position = (id: bigint) => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [id] })
-	const healthy = async () => (await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'totals' }))[2]
-	const reductionOrder = (id: bigint) => alice.readContract({ abi: indexArtifact.abi, address: index, functionName: 'reductionOrder', args: [id] })
-	const price = async (amount: bigint, duration = 100_000) => {
-		const now = (await alice.getBlock()).timestamp
-		return writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [amount, Number(now) + duration] }))
+	const f = useCapitalTestFixture((3n * E) / 5n, { priceDurationSeconds: 100_000n, funded: true })
+	const { getAnvilWindowEthereum, client, price, demand, position, liquidationStarted, totals, deposit, setCommitment, authorize, setHealthTarget, tryExecuteReduction } = f
+	const healthy = async () => (await totals()).healthy
+	const reductionOrder = (id: bigint) => client().readContract({ ...f.commitments, functionName: 'reductionOrder', args: [id] })
+	const commit = async (provider: number, rep: bigint, commitment: bigint) => {
+		await deposit(provider, rep)
+		return authorize(provider, commitment)
 	}
-	const demand = (amount: bigint) => writeContractAndWait(alice, () => alice.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [amount] }))
-	const deposit = (client: WriteClient, amount: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'deposit', args: [amount] }))
-	const setCommitment = (client: WriteClient, commitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address: ledger, functionName: 'setCommitment', args: [commitment] }))
-	const commit = async (client: WriteClient, rep: bigint, commitment: bigint) => {
-		await deposit(client, rep)
-		await setCommitment(client, commitment)
-		const owner = await account(client)
-		if (owner.positionId === 0n) throw new Error('Committed position missing')
-		return owner.positionId
-	}
-
-	beforeAll(async () => {
-		const ethereum = getAnvilWindowEthereum()
-		await setupTestAccounts(ethereum)
-		alice = createWriteClient(ethereum, TEST_ADDRESSES[0])
-		bob = createWriteClient(ethereum, TEST_ADDRESSES[1])
-		carol = createWriteClient(ethereum, TEST_ADDRESSES[2])
-		const deployment = await deployUnderwriterLedgerHarness(alice)
-		harness = deployment.harness
-		ledger = deployment.ledger
-		index = deployment.index
-		await fundCapitalOwners(alice, deployment, [alice, bob, carol], 10_000n * E)
-		await price((3n * E) / 5n)
-		await setBaselineSnapshot()
-	})
 
 	test('setCommitment can only reduce the caller’s own commitment', async () => {
 		const names = new Set<string>(artifact.abi.flatMap(item => (item.type === 'function' ? [item.name] : [])))
@@ -90,10 +51,10 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect(await healthy()).toBe(healthyBefore)
 		await demand(125n * E)
-		await writeContractAndWait(bob, () => bob.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [bobId] }))
+		await tryExecuteReduction(bob, bobId)
 		expect((await position(bobId)).commitment).toBe(0n)
 		expect(await healthy()).toBe(150n * E)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [aliceId] })).toBe(0n)
+		expect(await liquidationStarted(aliceId)).toBe(0n)
 	})
 
 	test('lowering below the backed amount removes the unbacked part at once and queues only the rest', async () => {
@@ -131,13 +92,13 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await setCommitment(alice, target)
 		// The cut stops at the backed commitment, and the queued rest then executes in the same transaction.
 		expect(await position(id)).toMatchObject({ commitment: target, targetCommitment: 0n, queued: false, rep: 105n * E })
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+		expect(await liquidationStarted(id)).toBe(0n)
 	})
 
 	test('a stale price still allows the free cut and queues the backed rest', async () => {
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(40n * E)
-		await price(2n * E, 100)
+		await price(2n * E, 100n)
 		await getAnvilWindowEthereum().advanceTime(101n)
 		await setCommitment(alice, 20n * E)
 		const account = await position(id)
@@ -151,7 +112,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		await demand(100n * E)
 		await setCommitment(alice, 50n * E)
 		// The owner can recheck the request without changing its place or processing others.
-		await writeContractAndWait(alice, () => alice.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [id] }))
+		await tryExecuteReduction(alice, id)
 		const order = await reductionOrder(id)
 		expect((await position(id)).queued).toBe(true)
 		await setCommitment(alice, 50n * E)
@@ -180,7 +141,7 @@ describe('Statoblast: owner-set capital commitment', () => {
 		expect(account.commitment).toBe(50n * E)
 		expect(account.queued).toBe(false)
 		expect(account.targetCommitment).toBe(0n)
-		expect(await alice.readContract({ abi: artifact.abi, address: ledger, functionName: 'liquidationStarted', args: [id] })).toBe(0n)
+		expect(await liquidationStarted(id)).toBe(0n)
 	})
 
 	test('repeating a pending value while underwater removes unbacked commitment in place and keeps the rest in its place in the queue', async () => {
@@ -196,10 +157,11 @@ describe('Statoblast: owner-set capital commitment', () => {
 	})
 
 	test('lowering never requires the saved health target', async () => {
+		await setHealthTarget(alice, 12_000n)
 		const id = await commit(alice, 105n * E, 100n * E)
 		await demand(100n * E)
 		await price(2n * E)
-		// No spare exists, so nothing is removed and the whole exit waits without any health check.
+		// The pledge now misses the target by far. No spare exists, so the whole exit waits instead of reverting.
 		await setCommitment(alice, 0n)
 		expect((await position(id)).queued).toBe(true)
 		expect((await position(id)).commitment).toBe(100n * E)

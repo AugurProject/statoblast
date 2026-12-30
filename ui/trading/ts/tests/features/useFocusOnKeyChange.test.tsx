@@ -17,17 +17,10 @@ function FocusTarget({ focusOnFirstKey, keyValue }: { focusOnFirstKey: boolean; 
 }
 
 describe('useFocusOnKeyChange', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('ignores mount and undefined keys, skips the first key on request, then focuses on later changes', async () => {
-		const rendered = await renderIntoDocument(<FocusTarget focusOnFirstKey={false} keyValue={undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<FocusTarget focusOnFirstKey={false} keyValue={undefined} />))
 		const target = rendered.container.querySelector('div')
 		if (target === null) throw new Error('Focus target is missing')
 		expect(document.activeElement).not.toBe(target)
@@ -38,8 +31,7 @@ describe('useFocusOnKeyChange', () => {
 	})
 
 	test('focuses on the first defined key by default', async () => {
-		const rendered = await renderIntoDocument(<FocusTarget focusOnFirstKey keyValue={undefined} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<FocusTarget focusOnFirstKey keyValue={undefined} />))
 		const target = rendered.container.querySelector('div')
 		if (target === null) throw new Error('Focus target is missing')
 		await act(() => render(<FocusTarget focusOnFirstKey keyValue='0xhash' />, rendered.container))

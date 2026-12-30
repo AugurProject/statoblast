@@ -69,8 +69,8 @@ test('transaction descriptions skip unknown selectors but surface invalid transa
 	if (step === undefined) throw new Error('Missing transaction')
 	expect(decodedTransaction({ ...step, data: '0xdeadbeef' })).toBeUndefined()
 	expect(readableTransaction({ ...step, data: '0xdeadbeef' }).method).toBe('Deployment')
-	expect(() => decodedTransaction({ ...step, data: '0xzz' })).toThrow()
-	expect(() => readableTransaction({ ...step, data: '0xzz' })).toThrow()
+	expect(() => decodedTransaction({ ...step, data: '0xzz' })).toThrow(/hex/i)
+	expect(() => readableTransaction({ ...step, data: '0xzz' })).toThrow(/hex/i)
 })
 
 test('all catalog entries expose coverage and every supported field resolves from an eligible plan', () => {
@@ -113,7 +113,7 @@ test('all catalog entries expose coverage and every supported field resolves fro
 
 test('decimal amount controls preserve single base units and large integers exactly', () => {
 	for (const value of ['0', '1', '999999999999999999', '1000000000000000000', ((1n << 256n) - 1n).toString()]) expect(serializeOperationInput('amount', displayOperationInput('amount', value))).toBe(value)
-	for (const value of ['-1', '1e2', 'NaN', '0.0000000000000000001']) expect(() => serializeOperationInput('amount', value)).toThrow()
+	for (const value of ['-1', '1e2', 'NaN', '0.0000000000000000001']) expect(() => serializeOperationInput('amount', value)).toThrow('Enter an amount with at most 18 decimal places')
 	expect(serializeOperationInput('list', 'One\nTwo')).toBe('["One","Two"]')
 })
 
@@ -183,9 +183,10 @@ test('trading controls affect amounts, direction, quote bounds, and deadlines', 
 	const enter = build('trading.position.enter', { amount: '10000', longOutcome: '2', minimumOutput: '15000', deadline: '2000000190' })
 	expect(transaction(enter).args.slice(2, 4)).toEqual([2n, 15000n])
 	expect(transaction(enter).args[5]).toBe(2000000190n)
-	for (const deadline of ['1999999999', '2000010001']) expect(() => build('trading.position.enter', { deadline })).toThrow()
-	expect(() => build('trading.swap.exact-input', { amount: '10000', minimumOutput: '100000' })).toThrow()
-	expect(() => build('open-oracle.weth.wrap', { amount: '1000000000000001' })).toThrow()
+	expect(() => build('trading.position.enter', { deadline: '1999999999' })).toThrow('No anchored security pool mint fits the router lifecycle')
+	expect(() => build('trading.position.enter', { deadline: '2000010001' })).toThrow('deadline is outside the available balance, policy, or protocol bounds')
+	expect(() => build('trading.swap.exact-input', { amount: '10000', minimumOutput: '100000' })).toThrow('minimumOutput is outside the available balance, policy, or protocol bounds')
+	expect(() => build('open-oracle.weth.wrap', { amount: '1000000000000001' })).toThrow('open-oracle.weth.wrap: No ETH is spendable')
 	expect(() => build('trading.swap.exact-input', { pair: address(999) })).toThrow('available')
 })
 
@@ -249,8 +250,8 @@ test('commitments and minimum proceeds use decimal token amounts', () => {
 		expect(serializeOperationInput(field.kind, '1.000001', 6)).toBe('1000001')
 		expect(serializeOperationInput(field.kind, '1', 18)).toBe('1000000000000000000')
 		expect(serializeOperationInput(field.kind, '1', 0)).toBe('1')
-		expect(() => serializeOperationInput(field.kind, '1.0000001', 6)).toThrow()
-		expect(() => serializeOperationInput(field.kind, '0.1', 0)).toThrow()
+		expect(() => serializeOperationInput(field.kind, '1.0000001', 6)).toThrow('Enter an amount with at most 6 decimal places')
+		expect(() => serializeOperationInput(field.kind, '0.1', 0)).toThrow('Enter an amount with at most 0 decimal places')
 		expect(field.label).not.toContain('raw')
 	}
 })

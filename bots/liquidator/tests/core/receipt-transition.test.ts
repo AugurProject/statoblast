@@ -251,7 +251,7 @@ for (const status of ['success', 'reverted'] as const) {
 			await saveDurableState(path, state)
 			const blocker = join(directory, 'not-a-directory')
 			await writeFile(blocker, '')
-			await expect(resolveFinalizedReceipt(join(blocker, 'state.json'), state, intent, receipt)).rejects.toThrow()
+			await expect(resolveFinalizedReceipt(join(blocker, 'state.json'), state, intent, receipt)).rejects.toThrow('not-a-directory')
 			expect(state.pendingTransactions).toHaveLength(1)
 			expect(state.activities).toHaveLength(0)
 			state.pendingTransactions = (await loadDurableState(path, 1)).pendingTransactions

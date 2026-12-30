@@ -25,7 +25,7 @@ test('preflight rejects a target profile whose settlement journal cannot be read
 	const settingsFile = join(directory, 'operator.json')
 	await preflightOperatorProfile(settingsFile, target)
 	await writeFile(settlementJournalPath(target.runtime.positionFile), '{"truncated":')
-	await expect(preflightOperatorProfile(settingsFile, target)).rejects.toThrow()
+	await expect(preflightOperatorProfile(settingsFile, target)).rejects.toThrow('Invalid settlement journal line 1')
 })
 
 function recordingLock(name: string, released: string[], releaseError?: Error) {

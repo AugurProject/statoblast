@@ -193,22 +193,22 @@ describe('signed transaction delivery', () => {
 				result: { bundleHash: expectedBundleHash(transactions), results, stateBlockNumber: 99, totalGasUsed: 51_000 },
 			}),
 		)
-		await expect(simulateBundle(endpoint, transactions)).rejects.toThrow()
+		await expect(simulateBundle(endpoint, transactions)).rejects.toThrow('Relay returned incomplete bundle simulation results')
 	})
 
 	test.each([
 		// A valid-looking hash for another bundle.
-		{ bundleHash: hash, results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 21_000 },
+		['Relay returned a simulation for a different bundle', { bundleHash: hash, results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 21_000 }],
 		// A missing or stale simulation state block for requested block 99.
-		{ bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: undefined, totalGasUsed: 21_000 },
-		{ bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 98, totalGasUsed: 21_000 },
+		['Relay returned invalid simulation state block number', { bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: undefined, totalGasUsed: 21_000 }],
+		['Relay simulated the bundle against an unexpected state block', { bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 98, totalGasUsed: 21_000 }],
 		// Incomplete or inconsistent simulation gas.
-		{ bundleHash: expectedBundleHash([serializedTransaction]), results: [{ txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 0 },
-		{ bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 'invalid', txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 21_000 },
-		{ bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 20_999 },
-	])('rejects a simulation result bound to another bundle, state block, or gas total %#', async result => {
+		['Relay returned invalid transaction gas usage', { bundleHash: expectedBundleHash([serializedTransaction]), results: [{ txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 0 }],
+		['Relay returned invalid transaction gas usage', { bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 'invalid', txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 21_000 }],
+		['Relay returned inconsistent bundle gas usage', { bundleHash: expectedBundleHash([serializedTransaction]), results: [{ gasUsed: 21_000, txHash: keccak256(serializedTransaction) }], stateBlockNumber: 99, totalGasUsed: 20_999 }],
+	])('rejects a simulation result bound to another bundle, state block, or gas total: %s', async (message, result) => {
 		const endpoint = relay(() => Response.json({ id: 1, jsonrpc: '2.0', result }))
-		await expect(simulateBundle(endpoint)).rejects.toThrow()
+		await expect(simulateBundle(endpoint)).rejects.toThrow(message)
 	})
 
 	test.each([
@@ -218,7 +218,7 @@ describe('signed transaction delivery', () => {
 		{ error: { code: -32_000, message: 'rejected' }, id: 1, jsonrpc: '2.0', result: { results: [{ gasUsed: 21_000 }], totalGasUsed: 21_000 } },
 	])('rejects malformed JSON-RPC simulation envelope %#', async response => {
 		const endpoint = relay(() => Response.json(response))
-		await expect(simulateBundle(endpoint)).rejects.toThrow()
+		await expect(simulateBundle(endpoint)).rejects.toThrow('Relay returned an invalid JSON-RPC envelope')
 	})
 
 	test('uses successfully simulated relays when another configured relay rejects the bundle', async () => {

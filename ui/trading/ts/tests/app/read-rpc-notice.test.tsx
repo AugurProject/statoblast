@@ -42,12 +42,8 @@ function injectWallet(accounts: readonly string[]) {
 beforeEach(() => installTradingRouting())
 
 describe('Trading read RPC notice', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			resetActiveEnvironmentForTesting()
 		},
 		url: 'http://localhost/#/market',
@@ -61,8 +57,7 @@ describe('Trading read RPC notice', () => {
 	}
 
 	async function renderTrading(loadLiveDeployment: () => Promise<never>) {
-		const rendered = await renderIntoDocument(<App deploymentSetupServices={idleDeploymentServices} initializeEnvironment={initializeTradingActiveEnvironment} loadLiveDeployment={loadLiveDeployment} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App deploymentSetupServices={idleDeploymentServices} initializeEnvironment={initializeTradingActiveEnvironment} loadLiveDeployment={loadLiveDeployment} />))
 		return rendered.container
 	}
 
@@ -139,7 +134,7 @@ describe('Trading read RPC notice', () => {
 		expect(container.querySelectorAll('.page-notices > *')).toHaveLength(1)
 		expect(noticeText(container)).not.toContain('timed out')
 
-		await cleanupRendered?.()
+		await cleanupRendered()
 		installActiveEnvironmentForTesting({ ...createFakeBackend({ profile: createFakeSimulationProfile() }), bootstrapError: 'Simulation scenario bootstrap failed' })
 		const simulated = await renderTrading(async () => {
 			throw new Error('Simulation scenario bootstrap failed')

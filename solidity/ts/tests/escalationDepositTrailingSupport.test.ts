@@ -3,7 +3,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } fr
 import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createE2E, NO, YES } from './auditE2EHarness'
+import { createE2E, NO, YES } from './forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 /** A reply that a front-run leaves trailing still lands: it raises binding capital, so the game runs longer. */

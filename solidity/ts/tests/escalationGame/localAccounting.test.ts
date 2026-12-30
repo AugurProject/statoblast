@@ -18,11 +18,12 @@ import { useEscalationGameFixture } from './fixture'
 describe('Escalation Game: local accounting', () => {
 	const fixture = useEscalationGameFixture()
 	const {
+		readGame,
 		reportBond,
 		recursiveResolutionTargetCost,
 		deployEscalationGameTestQuestionLedger,
 		advanceForkContinuationPastStart,
-		depositOnOutcomeViaProofTestQuestionLedger,
+		depositOnOutcome,
 		assertEscrowAccounting,
 		assertLocalYesAccountingModel,
 		claimCarriedDepositViaTestQuestionLedger,
@@ -48,38 +49,38 @@ describe('Escalation Game: local accounting', () => {
 		const universeId = await client.readContract({ ...ledger, functionName: 'universeId' })
 		const supply = () => client.readContract({ ...zoltar, functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universeId] })
 		const supplyBefore = await supply()
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, yesReporter, QuestionOutcome.Yes, 30n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, noReporter, QuestionOutcome.No, 20n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, invalidReporter, QuestionOutcome.Invalid, 10n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, invalidReporter, QuestionOutcome.Invalid, 15n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, yesReporter, QuestionOutcome.Yes, 30n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, noReporter, QuestionOutcome.No, 20n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, invalidReporter, QuestionOutcome.Invalid, 10n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, invalidReporter, QuestionOutcome.Invalid, 15n * reportBond)
 		assert.strictEqual(await getEscrowedRepByVault(client, escalationGameAddress, yesReporter), 30n * reportBond)
 		assert.strictEqual(await getEscrowedRepByVault(client, escalationGameAddress, noReporter), 20n * reportBond)
 		assert.strictEqual(await getEscrowedRepByVault(client, escalationGameAddress, invalidReporter), 25n * reportBond)
 		// The surplus is destroyed.
 		assert.strictEqual(await supply(), supplyBefore - 20n * reportBond)
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getDisputeBackingAttoRep' }), 55n * reportBond)
+		assert.strictEqual(await readGame(escalationGameAddress, 'getDisputeBackingAttoRep'), 55n * reportBond)
 	})
 
 	test('ordinary finality retires losing principal while retaining winner claims', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
-		const carryTotals = () => client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getCarryTotalsAttoRep' })
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
+		const carryTotals = () => readGame(escalationGameAddress, 'getCarryTotalsAttoRep')
 		assert.deepStrictEqual(await carryTotals(), [reportBond, 3n * reportBond, 2n * reportBond])
 		await mockWindow.setTime((await getActivationTime(client, escalationGameAddress)) + ESCALATION_DURATION + 1n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'settleGame' }))
 		assert.deepStrictEqual(await carryTotals(), [0n, 3n * reportBond, 0n])
 		// Settlement burns the losers' surplus, so custody holds exactly the winner's reserved payout and haircut.
-		await assertEscrowAccounting(escalationGameAddress, await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'winningReserveAttoRep' }))
+		await assertEscrowAccounting(escalationGameAddress, await readGame(escalationGameAddress, 'winningReserveAttoRep'))
 		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		await assertEscrowAccounting(escalationGameAddress, 0n)
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getDisputeBackingAttoRep' }), 0n, 'winner liabilities must remain completely payable after surplus recovery')
+		assert.strictEqual(await readGame(escalationGameAddress, 'getDisputeBackingAttoRep'), 0n, 'winner liabilities must remain completely payable after surplus recovery')
 	})
 
 	test('a carried claim reverts before question finalization', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 
@@ -98,7 +99,7 @@ describe('Escalation Game: local accounting', () => {
 			for (let depositIndex = 0; depositIndex < 18; depositIndex += 1) {
 				const vault = ensureDefined(vaults[nextRandom() % vaults.length], 'random vault index is out of range')
 				const amountAttoRep = BigInt((nextRandom() % 5) + (depositIndex === 0 ? 2 : 1)) * reportBond
-				await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, vault, QuestionOutcome.Yes, amountAttoRep)
+				await depositOnOutcome(testQuestionLedgerAddress, vault, QuestionOutcome.Yes, amountAttoRep)
 				deposits.push({ vault, amountAttoRep, depositIndex: BigInt(depositIndex), carryActive: true, escrowed: true })
 				await assertLocalYesAccountingModel(escalationGameAddress, vaults, deposits)
 			}
@@ -126,7 +127,7 @@ describe('Escalation Game: local accounting', () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
 		const vault = client.account.address
 		const amount = 3n * reportBond
-		const depositHash = await depositOnOutcomeViaProofTestQuestionLedger(testQuestionLedgerAddress, vault, QuestionOutcome.Yes, amount)
+		const depositHash = await depositOnOutcome(testQuestionLedgerAddress, vault, QuestionOutcome.Yes, amount)
 		const depositReceipt = await client.waitForTransactionReceipt({ hash: depositHash })
 		const depositLog = depositReceipt.logs
 			.map(log => {
@@ -156,7 +157,7 @@ describe('Escalation Game: local accounting', () => {
 
 	test('aggregate-backed winner payout is sent to the source game depositor', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
@@ -174,8 +175,8 @@ describe('Escalation Game: local accounting', () => {
 
 	test('aggregate-backed winner payouts consume multiple carried deposits independently', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const parentCarryTotal = await readCarryTotal(client, parent.escalationGameAddress, QuestionOutcome.Yes)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })

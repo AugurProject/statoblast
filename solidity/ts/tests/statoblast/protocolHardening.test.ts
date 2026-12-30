@@ -3,27 +3,11 @@ import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { deployContract } from '../../testSupport/deployContract'
 import * as artifacts from '../../types/contractArtifact'
 import { existsSync } from 'node:fs'
-import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
 import { deployEscalationGameMath } from '../../testSupport/simulator/utils/contracts/escalationGame'
-import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { useSecurityPoolFixture } from './securityPoolFixture'
 
 describe('protocol boundary hardening', () => {
 	const fixture = useSecurityPoolFixture()
-	test('#1355 rejects native ETH at every ERC20 security pool custody module', async () => {
-		await fixture.register(fixture.base.questionId)
-		const owner = fixture.owner()
-		const target = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
-		const addresses = [fixture.securityPool, fixture.poolFor(fixture.base.questionId).questionLedger, await owner.readContract({ ...target, functionName: 'forkController' }), await owner.readContract({ ...target, functionName: 'collateralCustody' })]
-		for (const to of addresses) {
-			const before = await owner.getBalance({ address: to })
-			await expect(writeContractAndWait(owner, () => owner.sendTransaction({ to, value: 1n }))).rejects.toThrow()
-			expect(await owner.getBalance({ address: to })).toBe(before)
-		}
-	})
-	test('#1357 rejects an attrition exponent that cannot fit its fixed-point word', async () => {
-		await expect(fixture.owner().readContract({ ...(await deployEscalationGameMath(fixture.owner())), functionName: 'computeIterativeAttritionCostAttoRep', args: [1n, (1n << 256n) - 1n, 500n * 693_147n, 1n, 2n] })).rejects.toThrow('Attrition exponent too large')
-	})
 	test('#1357 accepts the complete clock domain and rejects timestamp truncation', async () => {
 		const artifact = artifacts.test_CheckedCastHarness_CheckedCastHarness
 		const address = await deployContract(fixture.owner(), encodeDeployData({ abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}` }))

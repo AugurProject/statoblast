@@ -4,7 +4,7 @@ import { DAY } from '../../testSupport/simulator/utils/constants'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, createE2E, NO, YES } from '../auditE2EHarness'
+import { BRANCH_GAS, createE2E, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const HOUR = DAY / 24n
@@ -84,7 +84,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		if (!materialized) await e2e.materialize(source, C)
 		const C_Q = await e2e.poolOf(base.questionId, C)
 		// The question was final in C at activation, so its shares never move on to G.
-		await expect(e2e.migrateShares(trader, C, YES, [YES])).rejects.toThrow()
+		await expect(e2e.migrateShares(trader, C, YES, [YES])).rejects.toThrow('ShareToken question finalized before fork')
 		await base.mockWindow.setTime((await base.mockWindow.getTime()) + 400n * DAY)
 		const paid = await e2e.redeemShares(trader, C_Q)
 		expect(paid.cash).toBe(minted)

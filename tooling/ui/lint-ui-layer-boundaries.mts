@@ -161,6 +161,7 @@ export type UiExportsManifestFinding = {
 // falls back to the bun-condition source when it is missing, so every entry
 // must name an existing source file and every .tsx module needs an explicit
 // entry: the './*' wildcard's bun condition can only map to './ts/*.ts'.
+// Test files are exempt because no package imports them.
 export function findUiExportsManifestViolations(packageId: string, manifestExports: Readonly<Record<string, unknown>>, sourceFiles: readonly string[]): UiExportsManifestFinding[] {
 	const findings: UiExportsManifestFinding[] = []
 	const sourceFileSet = new Set(sourceFiles)
@@ -180,7 +181,7 @@ export function findUiExportsManifestViolations(packageId: string, manifestExpor
 	}
 	if ('./*' in manifestExports) {
 		for (const sourceFile of sourceFiles) {
-			if (!sourceFile.endsWith('.tsx')) continue
+			if (!sourceFile.endsWith('.tsx') || sourceFile.endsWith('.test.tsx')) continue
 			const entryKey = `./${sourceFile.slice('ts/'.length, -'.tsx'.length)}.js`
 			if (!(entryKey in manifestExports)) findings.push({ detail: `.tsx module ${sourceFile} needs an explicit exports entry so bun resolves it to sources when built output is absent`, packageId })
 		}

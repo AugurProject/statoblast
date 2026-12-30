@@ -113,13 +113,7 @@ async function waitForConnectedWallet(container: HTMLElement) {
 }
 
 describe('trading deployment setup', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/market',
 	})
 
@@ -129,8 +123,7 @@ describe('trading deployment setup', () => {
 			createPublicClient: () => client,
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		expect(rendered.container.querySelector('.route-header h2')?.textContent).toBe('Deploy')
 		expect(rendered.container.textContent).not.toContain('Deploy and verify the shared deterministic contracts that back the application.')
@@ -159,8 +152,7 @@ describe('trading deployment setup', () => {
 			loadCoreDeployments: async () => [core],
 		}
 		try {
-			const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 			await waitForText('Checking network')
 			for (let flush = 0; flush < 5; flush += 1) await act(async () => await Bun.sleep(10))
 			expect(inspectionClients).toBe(0)
@@ -187,16 +179,17 @@ describe('trading deployment setup', () => {
 			},
 		})
 		let completionCount = 0
-		const rendered = await renderIntoDocument(
-			<TradingDeploymentSetup
-				currentConfiguration={deploymentConfigurationForPlan(plan, core.defaultRpcUrl)}
-				onComplete={() => {
-					completionCount += 1
-				}}
-				services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TradingDeploymentSetup
+					currentConfiguration={deploymentConfigurationForPlan(plan, core.defaultRpcUrl)}
+					onComplete={() => {
+						completionCount += 1
+					}}
+					services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitForText('Deploy trading router')
 		expect(completionCount).toBe(0)
 		expect(rendered.container.textContent).toContain('1 / 2')
@@ -212,8 +205,7 @@ describe('trading deployment setup', () => {
 				return { label: action?.textContent?.trim(), disabled: action?.disabled, reason: describedBy === null || describedBy === undefined ? undefined : container.querySelector(`[id="${describedBy}"]`)?.textContent }
 			})
 
-		const fresh = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => deploymentClient(), loadCoreDeployments: async () => [core] }} />)
-		cleanupRendered = fresh.cleanup
+		const fresh = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => deploymentClient(), loadCoreDeployments: async () => [core] }} />))
 		await waitForText('Deploy trading factory')
 		// One button per transaction type, in the rows of the contracts they deploy; nothing relabels a shared button.
 		expect(actionsByRow(fresh.container)).toEqual([
@@ -232,8 +224,7 @@ describe('trading deployment setup', () => {
 				return encodeAbiParameters([{ type: 'address' }], [plan.factory.address])
 			},
 		})
-		const partial = await renderIntoDocument(<TradingDeploymentSetup currentConfiguration={deploymentConfigurationForPlan(plan, core.defaultRpcUrl)} onComplete={() => undefined} services={{ createPublicClient: () => partialClient, loadCoreDeployments: async () => [core] }} />)
-		cleanupRendered = partial.cleanup
+		const partial = trackRendered(await renderIntoDocument(<TradingDeploymentSetup currentConfiguration={deploymentConfigurationForPlan(plan, core.defaultRpcUrl)} onComplete={() => undefined} services={{ createPublicClient: () => partialClient, loadCoreDeployments: async () => [core] }} />))
 		await waitForText('1 / 2')
 		// The deployed factory keeps its button in place, disabled and saying why.
 		const [factory, router] = actionsByRow(partial.container)
@@ -246,19 +237,20 @@ describe('trading deployment setup', () => {
 		let factoryDeployed = false
 		let registryLoads = 0
 		const client = inspectionClient({ hasCode: address => factoryDeployed && sameAddress(address, core.securityPoolFactory), retryCount: 0 })
-		const rendered = await renderIntoDocument(
-			<TradingDeploymentSetup
-				onComplete={() => undefined}
-				services={{
-					createPublicClient: () => client,
-					loadCoreDeployments: async () => {
-						registryLoads += 1
-						return [core]
-					},
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<TradingDeploymentSetup
+					onComplete={() => undefined}
+					services={{
+						createPublicClient: () => client,
+						loadCoreDeployments: async () => {
+							registryLoads += 1
+							return [core]
+						},
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitForText('Security pool factory is not deployed')
 		const prerequisite = rendered.container.querySelector('.deployment-setup__prerequisite')
 		expect(prerequisite?.textContent).toContain(`Trading needs the Statoblast contracts on ${core.chainName}. Deploy Statoblast there first; this page continues once it finds them.`)
@@ -302,8 +294,7 @@ describe('trading deployment setup', () => {
 		const recordUnhandledRejection = (reason: unknown) => unhandledRejections.push(reason)
 		process.on('unhandledRejection', recordUnhandledRejection)
 		try {
-			const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />))
 			await waitForText('Security pool factory is not deployed')
 			recheckFailure = new Error('boom')
 			await act(async () => {
@@ -326,8 +317,7 @@ describe('trading deployment setup', () => {
 			},
 			retryCount: 0,
 		})
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />))
 		await waitForText('Retry checks')
 		expect(rendered.container.textContent).not.toContain('Checking network')
 		expect(Array.from(rendered.container.querySelectorAll('.contract-row .badge')).map(status => status.textContent?.trim())).toEqual(['Status unavailable', 'Status unavailable'])
@@ -336,8 +326,7 @@ describe('trading deployment setup', () => {
 	test('presents an undeployed SecurityPoolFactory as an expected prerequisite and keeps trading addresses visible', async () => {
 		const plan = getTradingDeploymentPlan(core, 30)
 		const client = inspectionClient({ retryCount: 0 })
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => client, loadCoreDeployments: async () => [core] }} />))
 		await waitForText('Security pool factory is not deployed')
 		expect(rendered.container.textContent).not.toContain('Unable to inspect the selected deployment')
 		// The inspection badge states the blocked reason once; the disabled deploy action references it instead of repeating it.
@@ -357,8 +346,7 @@ describe('trading deployment setup', () => {
 		const canonicalCore = { ...core, defaultRpcUrl: canonicalRpcUrl }
 		const configuration = deploymentConfigurationForPlan(getTradingDeploymentPlan(canonicalCore, 30), `${canonicalRpcUrl}/`)
 		const services = { createPublicClient: () => deploymentClient(), loadCoreDeployments: async () => [canonicalCore] }
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup currentConfiguration={configuration} onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup currentConfiguration={configuration} onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		expect(rendered.container.querySelector('.deployment-settings')).toBeNull()
 		expect(rendered.container.querySelector('input[type="url"]')).toBeNull()
@@ -374,20 +362,21 @@ describe('trading deployment setup', () => {
 		const requestedRpcUrls: string[] = []
 		try {
 			const configuration = deploymentConfigurationForPlan(getTradingDeploymentPlan(core, 30), core.defaultRpcUrl)
-			const rendered = await renderIntoDocument(
-				<TradingDeploymentSetup
-					currentConfiguration={configuration}
-					onComplete={() => undefined}
-					services={{
-						createPublicClient: rpcUrl => {
-							requestedRpcUrls.push(rpcUrl)
-							return deploymentClient()
-						},
-						loadCoreDeployments: async () => [core],
-					}}
-				/>,
+			trackRendered(
+				await renderIntoDocument(
+					<TradingDeploymentSetup
+						currentConfiguration={configuration}
+						onComplete={() => undefined}
+						services={{
+							createPublicClient: rpcUrl => {
+								requestedRpcUrls.push(rpcUrl)
+								return deploymentClient()
+							},
+							loadCoreDeployments: async () => [core],
+						}}
+					/>,
+				),
 			)
-			cleanupRendered = rendered.cleanup
 			await waitForText('Deploy trading factory')
 			expect(requestedRpcUrls).toEqual([`${savedRpcUrl}/`])
 		} finally {
@@ -414,8 +403,7 @@ describe('trading deployment setup', () => {
 			},
 		}
 		const services = { createPublicClient: () => deploymentClient(), connectWallet: async () => ({ account: testWalletAccount, chainId: core.chainId, provider }), getWalletProvider: () => undefined, loadCoreDeployments: async () => [core] }
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
 		await waitForText('Your wallet account or network changed while connecting. Try again.')
@@ -442,7 +430,6 @@ describe('trading deployment setup', () => {
 		if (!(connect instanceof HTMLButtonElement)) throw new Error('Connect wallet button is unavailable')
 		await act(async () => connect.click())
 		await rendered.cleanup()
-		cleanupRendered = undefined
 		if (resolveConnection === undefined) throw new Error('Wallet connection resolver is unavailable')
 		resolveConnection({ account: testWalletAccount, chainId: core.chainId, provider })
 		await Bun.sleep(0)
@@ -468,19 +455,16 @@ describe('trading deployment setup', () => {
 		const restoreFetch = installFetchStub(async () => new Response(JSON.stringify([mainnetCore, core]), { headers: { 'content-type': 'application/json' } }))
 		const services: TradingDeploymentSetupServices = { createPublicClient: () => client, loadCoreDeployments: async () => [core] }
 		try {
-			const mismatched = await renderIntoDocument(<App deploymentSetupServices={services} initializeEnvironment={async () => undefined} />)
-			cleanupRendered = mismatched.cleanup
+			const mismatched = trackRendered(await renderIntoDocument(<App deploymentSetupServices={services} initializeEnvironment={async () => undefined} />))
 			// A chain mismatch is a connection problem, not missing contracts: the route offers a retry instead of the wizard.
 			await waitForText('Deployment unverified')
 			expect(mismatched.container.querySelector('.deployment-setup')).toBeNull()
 			expect(mismatched.container.querySelector('.trading-connection-error')?.textContent).toContain('does not match deployment chain')
 			await mismatched.cleanup()
-			cleanupRendered = undefined
 
 			rpcChainId = '0xaa36a7'
 			contractReadCount = 0
-			const verified = await renderIntoDocument(<App deploymentSetupServices={services} initializeEnvironment={async () => undefined} />)
-			cleanupRendered = verified.cleanup
+			const verified = trackRendered(await renderIntoDocument(<App deploymentSetupServices={services} initializeEnvironment={async () => undefined} />))
 			await waitForText('Sepolia')
 			expect(verified.container.textContent).not.toContain('Deployment unverified')
 			expect(verified.container.querySelector('.deployment-setup')).toBeNull()
@@ -517,8 +501,7 @@ describe('trading deployment setup', () => {
 			throw new Error('Simulated deployments must not fetch the registry or the configured RPC URL')
 		})
 		try {
-			const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} />)
-			cleanupRendered = rendered.cleanup
+			const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} />))
 			await waitForText('Deploy trading factory')
 			expect(readClients).toBe(1)
 			expect(rendered.container.textContent).toContain(plan.factory.address)
@@ -530,8 +513,7 @@ describe('trading deployment setup', () => {
 
 	test('keeps the trading route selected while deployment verification is pending', async () => {
 		window.location.hash = '#/market'
-		const rendered = await renderIntoDocument(<App loadLiveDeployment={async () => await new Promise<never>(() => undefined)} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App loadLiveDeployment={async () => await new Promise<never>(() => undefined)} />))
 		expect(rendered.container.querySelector('nav a[aria-current="page"]')?.textContent?.trim()).toBe('Markets')
 		expect(document.title).toBe('Markets | Statoblast Trading')
 		expect(rendered.container.querySelector('.site-header--deployment')).toBeNull()
@@ -548,15 +530,16 @@ describe('trading deployment setup', () => {
 			},
 			loadCoreDeployments: async () => await new Promise<readonly (typeof core)[]>(() => undefined),
 		}
-		const rendered = await renderIntoDocument(
-			<App
-				deploymentSetupServices={services}
-				loadLiveDeployment={async () => {
-					throw tradingDeploymentMissingError('No deployment configured')
-				}}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<App
+					deploymentSetupServices={services}
+					loadLiveDeployment={async () => {
+						throw tradingDeploymentMissingError('No deployment configured')
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitForText('Loading networks')
 		const navigationLabels = Array.from(rendered.container.querySelectorAll('nav a')).map(link => link.textContent?.trim())
 		expect(navigationLabels[0]).toBe('Deploy')
@@ -588,8 +571,7 @@ describe('trading deployment setup', () => {
 			createPublicClient: () => deploymentClient(),
 			loadCoreDeployments: async () => await (++loadCount === 1 ? initialLoad : retryLoad),
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Loading networks')
 		expect(rendered.container.querySelector('.deployment-settings')).toBeNull()
 		if (rejectInitial === undefined) throw new Error('Initial registry rejection is unavailable')
@@ -622,8 +604,7 @@ describe('trading deployment setup', () => {
 				return [core]
 			},
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await act(async () => await Bun.sleep(0))
 		await waitForText('RPC unavailable')
 		const retry = Array.from(rendered.container.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Retry checks')
@@ -645,8 +626,7 @@ describe('trading deployment setup', () => {
 			createPublicClient: () => deploymentClient(() => rpcAvailable),
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await act(async () => {
 			await Bun.sleep(0)
 		})
@@ -674,8 +654,7 @@ describe('trading deployment setup', () => {
 			},
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ ...services, ...walletServices }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ ...services, ...walletServices }} />))
 		await act(async () => await Bun.sleep(0))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
@@ -695,8 +674,7 @@ describe('trading deployment setup', () => {
 	test('explains incomplete deployment settings on the deploy action instead of a never-ending network check', async () => {
 		window.history.replaceState(undefined, '', '/#/deploy')
 		const services: TradingDeploymentSetupServices = { createPublicClient: () => deploymentClient(), loadCoreDeployments: async () => [] }
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await act(async () => await Bun.sleep(0))
 		await waitForText('Network or RPC not configured')
 		expect(rendered.container.textContent).not.toContain('Checking network')
@@ -711,8 +689,7 @@ describe('trading deployment setup', () => {
 	test('states a wrong-network wallet reason once and describes the deploy action with it', async () => {
 		window.history.replaceState(undefined, '', '/#/deploy')
 		const services: TradingDeploymentSetupServices = { createPublicClient: () => deploymentClient(), connectWallet: async () => ({ account: testWalletAccount, chainId: 1 }), loadCoreDeployments: async () => [core] }
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
 		await waitForConnectedWallet(rendered.container)
@@ -749,8 +726,7 @@ describe('trading deployment setup', () => {
 			getWalletProvider: () => (providerReads++ < 2 ? undefined : provider),
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
 		await waitForConnectedWallet(rendered.container)
@@ -796,8 +772,7 @@ describe('trading deployment setup', () => {
 			getWalletProvider: () => provider,
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
 		await waitForConnectedWallet(rendered.container)
@@ -822,8 +797,7 @@ describe('trading deployment setup', () => {
 			getWalletProvider: () => provider,
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		await connectDeploymentWallet(rendered.container)
 		await waitForConnectedWallet(rendered.container)
@@ -860,16 +834,14 @@ describe('trading deployment setup', () => {
 
 	test('names the deployment network, the two-transaction sequence, and any registry fallback', async () => {
 		const services: TradingDeploymentSetupServices = { createPublicClient: () => deploymentClient(), loadCoreDeployments: async () => [core] }
-		const rendered = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 		await waitForText('Deploy trading factory')
 		expect(rendered.container.textContent).toContain(`Deploying to${core.chainName}`)
 		expect(rendered.container.textContent).toContain('Deployment takes two wallet transactions: the trading factory, then the trading router.')
 		expect(rendered.container.textContent).not.toContain('is not a supported network')
 		await rendered.cleanup()
 		const otherCore = { ...core, chainId: 17_000, chainName: 'Holesky', id: 'holesky' }
-		const fallback = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => inspectionClient({ chainId: () => '0x4268', hasCode: address => sameAddress(address, core.securityPoolFactory) }), loadCoreDeployments: async () => [otherCore] }} />)
-		cleanupRendered = fallback.cleanup
+		const fallback = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={{ createPublicClient: () => inspectionClient({ chainId: () => '0x4268', hasCode: address => sameAddress(address, core.securityPoolFactory) }), loadCoreDeployments: async () => [otherCore] }} />))
 		await waitForText('is not a supported network')
 		expect(fallback.container.textContent).toContain(`Deploying to${otherCore.chainName}`)
 		expect(fallback.container.textContent).toContain('is not a supported network, so this deploys to Holesky instead.')
@@ -896,8 +868,7 @@ describe('trading deployment setup', () => {
 		}
 		try {
 			setTransactionActivityOwner(testWalletAccount)
-			const renderedYes = await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />)
-			cleanupRendered = renderedYes.cleanup
+			const renderedYes = trackRendered(await renderIntoDocument(<TradingDeploymentSetup onComplete={() => undefined} services={services} />))
 			await waitForText('Deploy trading factory')
 			await connectDeploymentWallet(renderedYes.container)
 			await waitForConnectedWallet(renderedYes.container)
@@ -908,17 +879,17 @@ describe('trading deployment setup', () => {
 			expect(hasPendingTransactionActivity(yesScope)).toBeTrue()
 			const storageKey = transactionActivity.value.storageKey
 			await renderedYes.cleanup()
-			cleanupRendered = undefined
 			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
 			const restoreNo = installActiveEnvironmentForTesting(createFakeBackend({ profile: no }))
 			try {
 				setTransactionActivityOwner(testWalletAccount)
-				const renderedNo = await renderIntoDocument(
-					<TransactionActionButtonLockProvider lock={{ lockedScopes: getPendingTransactionActivityScopes(transactionActivity.value.entries), promptOpen: false }}>
-						<TradingDeploymentSetup onComplete={() => undefined} services={{ ...services, loadCoreDeployments: async () => [{ ...core, genesisOutcome: 'no', zoltar: getAddress(`0x${'78'.repeat(20)}`) }] }} />
-					</TransactionActionButtonLockProvider>,
+				const renderedNo = trackRendered(
+					await renderIntoDocument(
+						<TransactionActionButtonLockProvider lock={{ lockedScopes: getPendingTransactionActivityScopes(transactionActivity.value.entries), promptOpen: false }}>
+							<TradingDeploymentSetup onComplete={() => undefined} services={{ ...services, loadCoreDeployments: async () => [{ ...core, genesisOutcome: 'no', zoltar: getAddress(`0x${'78'.repeat(20)}`) }] }} />
+						</TransactionActionButtonLockProvider>,
+					),
 				)
-				cleanupRendered = renderedNo.cleanup
 				await waitForText('Deploy trading factory')
 				await connectDeploymentWallet(renderedNo.container)
 				await waitForConnectedWallet(renderedNo.container)
@@ -929,17 +900,17 @@ describe('trading deployment setup', () => {
 				expect(factoryAction(renderedNo.container).disabled).toBeFalse()
 				expect(factoryAction(renderedNo.container).getAttribute('aria-disabled')).not.toBe('true')
 				await renderedNo.cleanup()
-				cleanupRendered = undefined
 			} finally {
 				restoreNo()
 			}
 			setTransactionActivityOwner(testWalletAccount)
-			const returnedYes = await renderIntoDocument(
-				<TransactionActionButtonLockProvider lock={{ lockedScopes: getPendingTransactionActivityScopes(transactionActivity.value.entries), promptOpen: false }}>
-					<TradingDeploymentSetup onComplete={() => undefined} services={services} />
-				</TransactionActionButtonLockProvider>,
+			const returnedYes = trackRendered(
+				await renderIntoDocument(
+					<TransactionActionButtonLockProvider lock={{ lockedScopes: getPendingTransactionActivityScopes(transactionActivity.value.entries), promptOpen: false }}>
+						<TradingDeploymentSetup onComplete={() => undefined} services={services} />
+					</TransactionActionButtonLockProvider>,
+				),
 			)
-			cleanupRendered = returnedYes.cleanup
 			await waitForText('Deploy trading factory')
 			await connectDeploymentWallet(returnedYes.container)
 			await waitForConnectedWallet(returnedYes.container)
@@ -947,8 +918,7 @@ describe('trading deployment setup', () => {
 			expect(hasPendingTransactionActivity(yesScope)).toBeTrue()
 			expect(hasPendingTransactionActivity(tradingDeploymentScope())).toBeTrue()
 		} finally {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+			await cleanupRendered()
 			restoreYes()
 		}
 	})
@@ -974,8 +944,7 @@ describe('trading deployment setup', () => {
 			},
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<App deploymentSetupServices={{ ...services, ...walletServices }} loadLiveDeployment={async () => await configurationPending} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App deploymentSetupServices={{ ...services, ...walletServices }} loadLiveDeployment={async () => await configurationPending} />))
 		expect(rendered.container.querySelector('.trading-wallet-actions .wallet-button')).not.toBeNull()
 		expect(rendered.container.querySelector('.route-header .wallet-button')).toBeNull()
 		await waitForText('Deploy trading factory')
@@ -1060,8 +1029,7 @@ describe('trading deployment setup', () => {
 			createPublicClient: () => client,
 			loadCoreDeployments: async () => [core],
 		}
-		const rendered = await renderIntoDocument(<App deploymentSetupServices={services} loadLiveDeployment={async () => await configurationPending} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<App deploymentSetupServices={services} loadLiveDeployment={async () => await configurationPending} />))
 		if (resolveConfiguration === undefined) throw new Error('Configuration resolver is unavailable')
 		resolveConfiguration(configuration)
 		await waitForText('Deployment complete')

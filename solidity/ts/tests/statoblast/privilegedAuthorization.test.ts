@@ -266,7 +266,7 @@ describe('Statoblast: privileged authorization matrix', () => {
 			{ name: 'burnReporterRep', data: encodeFunctionData({ abi: parseAbi(['function burnReporterRep(uint256)']), functionName: 'burnReporterRep', args: [1n] }) },
 		]
 		for (const call of internalDelegateCalls) {
-			await assertUnauthorizedUnchanged(() => attacker.sendTransaction({ to: escalationGame, data: call.data }), /revert/i)
+			await assertUnauthorizedUnchanged(() => attacker.sendTransaction({ to: escalationGame, data: call.data }), /^execution reverted$/)
 		}
 		await assertUnauthorizedUnchanged(
 			() =>

@@ -14,7 +14,7 @@ import { useEscalationGameFixture } from './escalationGame/fixture'
 
 describe('Escalation math parity', () => {
 	const fixture = useEscalationGameFixture()
-	const { reportBond, nonDecisionThresholdAttoRep, recursiveResolutionTargetCost, deployEscalationGameWithProofPool, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, depositOnOutcomeViaTestQuestionLedger, claimCarriedDepositViaTestQuestionLedger, advanceForkContinuationPastStart } = fixture
+	const { reportBond, nonDecisionThresholdAttoRep, recursiveResolutionTargetCost, deployEscalationGameWithProofPool, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame, depositOnOutcome, claimCarriedDepositViaTestQuestionLedger, advanceForkContinuationPastStart } = fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
 
@@ -80,8 +80,8 @@ describe('Escalation math parity', () => {
 	test('shared finality cutoffs match deployed forward-curve deadlines', async () => {
 		for (const binding of [reportBond, 7n * reportBond, 11n * reportBond, nonDecisionThresholdAttoRep - 1n]) {
 			const { escalationGameAddress: game, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-			await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, binding + reportBond)
-			await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, binding)
+			await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, binding + reportBond)
+			await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, binding)
 			assert.strictEqual(await readBindingCapital(game), binding)
 			const elapsed = computeEscalationFinalityElapsed(reportBond, nonDecisionThresholdAttoRep, binding)
 			assert.strictEqual(await readEscalationEndDate(game), (await getActivationTime(client, game)) + elapsed)
@@ -93,8 +93,8 @@ describe('Escalation math parity', () => {
 
 	test('the shared projection and the contract preview agree on offers around every limit below the start bond', async () => {
 		const { escalationGameAddress: game, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep - 1n)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep - 1n)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 1n)
 		const balances = await getBalances(client, game)
 		for (const [outcome, key, amount, acceptedAmount] of [
 			[QuestionOutcome.Yes, 'yes', 0n, undefined],
@@ -114,8 +114,8 @@ describe('Escalation math parity', () => {
 
 	test('shared deposit projection matches previewDepositOnOutcome and projected end time', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 9n * reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 6n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 9n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 6n * reportBond)
 
 		const balances = await getBalances(client, escalationGame)
 		const requestedAmount = 8n * reportBond
@@ -134,15 +134,15 @@ describe('Escalation math parity', () => {
 		assert.strictEqual(resultingCumulativeAmount, projection.projectedBalancesAttoRep[0], 'projected invalid balance should match preview cumulative amount')
 
 		const activationTime = await getActivationTime(client, escalationGame)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, acceptedAmount)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, acceptedAmount)
 		const expectedEndTime = activationTime + computeEscalationFinalityElapsed(reportBond, nonDecisionThresholdAttoRep, await readBindingCapital(escalationGame))
 		assert.strictEqual(await readEscalationEndDate(escalationGame), expectedEndTime, 'shared projected end time should match the contract after the same deposit')
 	})
 
 	test('shared projection matches the curve deadline after a change of leader and a below-curve deposit', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 9n * reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 6n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 9n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 6n * reportBond)
 		const activationTime = await getActivationTime(client, escalationGame)
 		const project = (balances: Awaited<ReturnType<typeof getBalances>>, outcome: 'invalid' | 'no', amountAttoRep: bigint) => projectEscalationDeposit({ amountAttoRep, balancesAttoRep: [balances.invalid, balances.yes, balances.no], nonDecisionThresholdAttoRep, outcome, startBondAttoRep: reportBond })
 
@@ -151,7 +151,7 @@ describe('Escalation math parity', () => {
 		const leadProjection = project(await getBalances(client, escalationGame), 'no', 4n * reportBond)
 		assert.ok(leadProjection !== undefined)
 		if (leadProjection === undefined) return
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 4n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 4n * reportBond)
 		const projectedEndTime = projectEscalationEndTime({ activationTime, balancesAttoRep: leadProjection.projectedBalancesAttoRep, nonDecisionThresholdAttoRep, startBondAttoRep: reportBond })
 		assert.strictEqual(projectedEndTime, activationTime + computeEscalationFinalityElapsed(reportBond, nonDecisionThresholdAttoRep, 9n * reportBond), 'the deadline is the curve crossing of the new binding capital')
 		assert.strictEqual(await readEscalationEndDate(escalationGame), projectedEndTime, 'shared projected end time should match the contract after a change of leader')
@@ -165,7 +165,7 @@ describe('Escalation math parity', () => {
 		const [acceptedAmount, resultingCumulativeAmount] = await readPreviewDepositOnOutcome(escalationGame, QuestionOutcome.Invalid, reportBond)
 		assert.strictEqual(acceptedAmount, smallProjection?.acceptedAmountAttoRep)
 		assert.strictEqual(resultingCumulativeAmount, smallProjection?.projectedBalancesAttoRep[0])
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Invalid, reportBond)
 		assert.strictEqual(await readEscalationEndDate(escalationGame), projectEscalationEndTime({ activationTime, balancesAttoRep: [reportBond, balances.yes, balances.no], nonDecisionThresholdAttoRep, startBondAttoRep: reportBond }))
 
 		// Once the curve passes binding capital the game accepts no deposit.
@@ -175,9 +175,9 @@ describe('Escalation math parity', () => {
 
 	test('shared winning-withdrawal math matches local claimLocalDeposit', async () => {
 		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 5n * reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 5n * reportBond)
-		await depositOnOutcomeViaTestQuestionLedger(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 10n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 5n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 5n * reportBond)
+		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 10n * reportBond)
 
 		const activationTime = await getActivationTime(client, escalationGameAddress)
 		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
@@ -210,9 +210,9 @@ describe('Escalation math parity', () => {
 		const secondWinningDepositAmount = 2n * reportBond
 		const losingDepositAmount = 2n * reportBond
 
-		await depositOnOutcomeViaTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, firstWinningDepositAmount)
-		await depositOnOutcomeViaTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, secondWinningDepositAmount)
-		await depositOnOutcomeViaTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, losingDepositAmount)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, firstWinningDepositAmount)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, secondWinningDepositAmount)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, losingDepositAmount)
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		const childBindingCapital = await readBindingCapital(child.escalationGameAddress)

@@ -184,7 +184,7 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect((await run({ sponsor, feed }, operations, adverse ? 4n * unit : (3n * unit) / 2n, undefined, queueReductions)).map(event => event.success)).toEqual([true])
 		// The sponsor’s call did not execute either owner’s pending reduction.
 		await expectQueued()
-		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address))[0]).toBe(3400n * unit)
+		expect((await readOwnerCollateral(owner, capital().address, sponsor.account.address)).principal).toBe(3400n * unit)
 		expect(await owner.readContract({ ...capital(), functionName: 'liquidationStarted', args: [await positionOf(sponsor)] })).toBe(0n)
 	})
 
@@ -271,12 +271,12 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		// The first provider funded the report that exposed both positions, so it earns the fee from the other one.
 		const reporterFee = (await context.sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })).freeAttoRep
 		expect(reporterFee).toBeGreaterThan(0n)
-		expect(receiver[0]).toBe(3800n * unit - reporterFee)
-		expect(receiver[1]).toBeGreaterThan(100n * unit)
-		expect(receiver[1]).toBe(200n * unit)
+		expect(receiver.principal).toBe(3800n * unit - reporterFee)
+		expect(receiver.commitment).toBeGreaterThan(100n * unit)
+		expect(receiver.commitment).toBe(200n * unit)
 		let remaining = 0n
-		for (const provider of [fixture.owner(), third]) remaining += (await readOwnerCollateral(provider, capital().address, provider.account.address))[0]
-		expect(remaining + receiver[0]).toBe(3800n * unit)
+		for (const provider of [fixture.owner(), third]) remaining += (await readOwnerCollateral(provider, capital().address, provider.account.address)).principal
+		expect(remaining + receiver.principal).toBe(3800n * unit)
 	})
 
 	test('deposits, health targets, commitment changes, withdrawals and earnings share sponsor authorization', async () => {
@@ -413,6 +413,6 @@ describe('Statoblast: gas-bounded sponsor operation batches', () => {
 		expect((await run({ sponsor: owner, feed }, operations, unit, (data, value) => execute(feed.address, data, value))).map(event => event.success)).toEqual([true, true])
 		expect(await owner.readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'reenterOnReceive' })).toBe(true)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: weth, functionName: 'balanceOf', args: [receiver] })).toBeGreaterThan(0n)
-		expect((await readOwnerCollateral(owner, capital().address, receiver))[0]).toBe(2999n * unit)
+		expect((await readOwnerCollateral(owner, capital().address, receiver)).principal).toBe(2999n * unit)
 	})
 })

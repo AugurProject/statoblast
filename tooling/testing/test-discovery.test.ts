@@ -154,7 +154,7 @@ describe('canonical test discovery', () => {
 	test('bytecode coverage finalizes a real worker after its last traced operation', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'zoltar-final-coverage-'))
 		try {
-			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage-attribution.test.ts'], {
+			const worker = Bun.spawn([process.execPath, 'test', '--preload', './tooling/testing/finalize-solidity-coverage.mts', './solidity/ts/tests/coverage/coverageAttribution.test.ts'], {
 				env: { ...Bun.env, SOLIDITY_BYTECODE_COVERAGE: '1', SOLIDITY_BYTECODE_COVERAGE_DIRECTORY: directory },
 				stdout: 'ignore',
 				stderr: 'pipe',
@@ -169,7 +169,7 @@ describe('canonical test discovery', () => {
 			expect(hits).toBeGreaterThan(0)
 			expect(await readFile(join(directory, 'lcov.info'), 'utf8')).toMatch(new RegExp(`^SF:${source.replaceAll('.', '\\.')}\\n(?:(?!end_of_record).+\\n)*DA:${line},${hits}$`, 'm'))
 			await rm(join(directory, 'complete'))
-			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow()
+			await expect(readCompletedSolidityCoverage(directory)).rejects.toThrow(/ENOENT.*\/complete/)
 		} finally {
 			await rm(directory, { recursive: true, force: true })
 		}

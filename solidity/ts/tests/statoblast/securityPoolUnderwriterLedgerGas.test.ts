@@ -165,8 +165,8 @@ describe('Statoblast: production capital reduction gas', () => {
 				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'tryExecuteReduction', args: [2n] }))
 				const targeted = (await sender.waitForTransactionReceipt({ hash: targetedHash })).gasUsed
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
-				expect(before[1] - after[1]).toBe(10n * E)
-				expect(after[0]).toBe(before[0])
+				expect(before.commitment - after.commitment).toBe(10n * E)
+				expect(after.rep).toBe(before.rep)
 				expect(await fixture.position(2n)).toMatchObject({ queued: false, commitment: 10n * E, targetCommitment: 0n })
 				for (const gas of [repair, purchase, preview, targeted, claim]) expect(gas).toBeLessThan(3_000_000n)
 				measurements.push({ owners: count, repair, purchase, preview, targeted, claim })
@@ -212,7 +212,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const started = await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 				// Match the bot's full-source path: no spare commitment for a removal,
 				// an empty funded receiver, matching target, and a fully earned takeover reward.
-				expect(before[1]).toBe(demand)
+				expect(before.commitment).toBe(demand)
 				expect(owner).toMatchObject({ positionId: 0n, freeAttoRep: 100n * E, targetHealthFactorBps: 15_000n })
 				expect(source.maxHealthyPrice).toBeLessThan(price)
 				expect(started).toBeGreaterThan(0n)
@@ -255,7 +255,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const previous = await buyer.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [source.owner] })
 				expect(previous.freeAttoRep).toBe(source.rep - reward)
 				expect(repaired.commitment + (await fixture.position(id)).commitment).toBe(source.commitment)
-				expect((await buyer.readContract({ ...fixture.capital, functionName: 'totals' }))[1]).toBe(demand)
+				expect((await buyer.readContract({ ...fixture.capital, functionName: 'totals' })).commitment).toBe(demand)
 				measurements.push({ owners: count, estimate, used })
 			}
 			const small = measurements[0]

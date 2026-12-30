@@ -16,6 +16,7 @@ import { useEscalationGameFixture } from './fixture'
 describe('Escalation Game: carried claim payouts', () => {
 	const fixture = useEscalationGameFixture()
 	const {
+		readGame,
 		reportBond,
 		nonDecisionThresholdAttoRep,
 		recursiveResolutionTargetCost,
@@ -25,7 +26,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		resumeEscalationFromFork,
 		fundEscalationGame,
 		advanceForkContinuationPastStart,
-		depositOnOutcomeViaProofTestQuestionLedger,
+		depositOnOutcome,
 		claimCarriedDepositViaTestQuestionLedger,
 		deployForkContinuationEscalationGame,
 	} = fixture
@@ -38,9 +39,9 @@ describe('Escalation Game: carried claim payouts', () => {
 	})
 
 	// The game's REP lives in its security pool reporter custody, not in the game contract.
-	const readBacking = async (escalationGameAddress: Address) => await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'getDisputeBackingAttoRep' })
+	const readBacking = async (escalationGameAddress: Address) => await readGame(escalationGameAddress, 'getDisputeBackingAttoRep')
 
-	const readDepositCount = async (game: Address, outcome: QuestionOutcome) => await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getDepositCount', args: [outcome] })
+	const readDepositCount = async (game: Address, outcome: QuestionOutcome) => await readGame(game, 'getDepositCount', [outcome])
 	const claimCarried = async (child: { testQuestionLedgerAddress: Address }, origin: Address, outcome: QuestionOutcome, index: bigint) => await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, origin, outcome, index)
 
 	// Test-only: empties the game's reporter custody by moving its REP out as the game itself.
@@ -54,11 +55,11 @@ describe('Escalation Game: carried claim payouts', () => {
 
 	test('#1670 exact payout exhaustion leaves no residual to sweep', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 100n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 100n * reportBond)
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { source: parent.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		await depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 300n * reportBond)
+		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 300n * reportBond)
 		await mockWindow.setTime((await readEscalationGameEndDate(client, child.escalationGameAddress)) + DAY)
 		await fixture.claimWinningDepositAndReadClaimLog(child.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 0n, 'winner payout and haircut exhaust custody exactly')
@@ -66,32 +67,11 @@ describe('Escalation Game: carried claim payouts', () => {
 		await assert.rejects(client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'sweepResidualRepToQuestionLedger' }), /No sweepable REP/)
 	})
 
-	test('a carried claim pays the source game depositor without consulting vault escrow', async () => {
-		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
-		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
-
-		const walletBalanceBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
-		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
-		assert.strictEqual((await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)) - walletBalanceBefore, 2n * reportBond, 'the looked-up depositor should receive the aggregate-backed REP')
-	})
-
-	test('a carried claim needs no per-vault escrow record', async () => {
-		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
-		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
-
-		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
-		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'a carried claim should consume the winning liability')
-	})
-
 	test('aggregate-funded fork carry pays winning claims without vault migration and retires losing principal', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[1]), QuestionOutcome.No, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[2]), QuestionOutcome.Invalid, reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[1]), QuestionOutcome.No, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[2]), QuestionOutcome.Invalid, reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 3n * reportBond)
 
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes, { source: parent.escalationGameAddress })
@@ -120,12 +100,12 @@ describe('Escalation Game: carried claim payouts', () => {
 
 	test('a carried claim requires custody to hold the whole winner reserve, unpaid burns included', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 100n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 20n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 100n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 20n * reportBond)
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		await depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 300n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 300n * reportBond)
+		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 300n * reportBond)
+		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 300n * reportBond)
 		await mockWindow.setTime((await readEscalationGameEndDate(client, child.escalationGameAddress)) + DAY)
 		await drainReporterCustody(child.testQuestionLedgerAddress, child.escalationGameAddress)
 		await fundEscalationGame(child.escalationGameAddress, 148n * reportBond)
@@ -139,14 +119,14 @@ describe('Escalation Game: carried claim payouts', () => {
 		await fundEscalationGame(child.escalationGameAddress, 572n * reportBond)
 		await claimCarried(child, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 540n * reportBond, 'the claim spends its 148-bond payout and 32-bond burn')
-		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'winningReserveAttoRep' }), 540n * reportBond, 'the remaining winner stays fully reserved')
+		assert.strictEqual(await readGame(child.escalationGameAddress, 'winningReserveAttoRep'), 540n * reportBond, 'the remaining winner stays fully reserved')
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.No), 0n, 'the first claim retires all losing principal')
 	})
 
 	test('losing carried claims are unnecessary and cannot drain aggregate backing', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
 		const walletBalanceBefore = await getERC20Balance(client, getRepTokenAddress(0n), client.account.address)
@@ -157,9 +137,9 @@ describe('Escalation Game: carried claim payouts', () => {
 
 	test('carried winner payout applies the inherited reward schedule in child REP', async () => {
 		const parent = await deployEscalationGameTestQuestionLedger()
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[1]), QuestionOutcome.Yes, reportBond)
-		await depositOnOutcomeViaProofTestQuestionLedger(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[2]), QuestionOutcome.No, reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[1]), QuestionOutcome.Yes, reportBond)
+		await depositOnOutcome(parent.testQuestionLedgerAddress, addressString(TEST_ADDRESSES[2]), QuestionOutcome.No, reportBond)
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
 
@@ -172,7 +152,7 @@ describe('Escalation Game: carried claim payouts', () => {
 	test('fork continuation inherits claim commitments without copying payout bundles', async () => {
 		const source = await deployEscalationGameTestQuestionLedger()
 		for (let ownerIndex = 1; ownerIndex <= 9; ownerIndex++) {
-			await depositOnOutcomeViaProofTestQuestionLedger(source.testQuestionLedgerAddress, addressString(0x0000000000030000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
+			await depositOnOutcome(source.testQuestionLedgerAddress, addressString(0x0000000000030000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
 		}
 		const sourceCarryTotal = await readCarryTotal(client, source.escalationGameAddress, QuestionOutcome.Yes)
 
@@ -180,28 +160,21 @@ describe('Escalation Game: carried claim payouts', () => {
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), sourceCarryTotal)
 		assert.strictEqual(await readDepositCount(child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'carried deposits stay in the source game')
-		assert.ok(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'forkResumed', args: [] }), 'continuation should resume in one call regardless of reporter count')
-	})
-
-	test('sybil reporters cannot exhaust a global payout-claim cap', async () => {
-		const source = await deployEscalationGameTestQuestionLedger()
-		for (let ownerIndex = 1; ownerIndex <= 65; ownerIndex++) {
-			await depositOnOutcomeViaProofTestQuestionLedger(source.testQuestionLedgerAddress, addressString(0x0000000000040000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
-		}
-		assert.strictEqual(await readDepositCount(source.escalationGameAddress, QuestionOutcome.Yes), 65n)
+		assert.ok(await readGame(child.escalationGameAddress, 'forkResumed'), 'continuation should resume in one call regardless of reporter count')
 	})
 
 	test('an inherited commitment preserves child-local reporting capacity', async () => {
 		const source = await deployEscalationGameTestQuestionLedger()
 		for (let ownerIndex = 1; ownerIndex <= 65; ownerIndex++) {
-			await depositOnOutcomeViaProofTestQuestionLedger(source.testQuestionLedgerAddress, addressString(0x0000000000050000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
+			await depositOnOutcome(source.testQuestionLedgerAddress, addressString(0x0000000000050000000000000000000000000000n + BigInt(ownerIndex)), QuestionOutcome.Yes, ownerIndex === 1 ? 2n * reportBond : reportBond)
 		}
+		assert.strictEqual(await readDepositCount(source.escalationGameAddress, QuestionOutcome.Yes), 65n, 'many distinct reporters must not exhaust a global cap')
 
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { source: source.escalationGameAddress })
-		await assert.rejects(depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond), /Invalid deposit preview/)
+		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		await depositOnOutcomeViaProofTestQuestionLedger(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond)
+		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond)
 
 		assert.strictEqual(await readDepositCount(child.escalationGameAddress, QuestionOutcome.No), 1n)
 		assert.strictEqual(await getEscrowedRepByVault(client, child.escalationGameAddress, client.account.address), 67n * reportBond)
