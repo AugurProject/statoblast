@@ -159,12 +159,16 @@ describe('audit: a repair auction winner with little REP', () => {
 		const { buyer } = context
 		await context.claim()
 		await context.report(unit, 400n * unit)
-		const started = (await context.positionOf(buyer)).liquidationStarted
-		expect(started).not.toBe(0n)
+		const opened = (await context.positionOf(buyer)).liquidationStarted
+		expect(opened).not.toBe(0n)
 		// REP then falls. The deposit would cover the first price but not the second.
 		await fixture.base.mockWindow.advanceTime(1_800n)
+		const reportedAt = await fixture.base.mockWindow.getTime()
 		await context.report(2n * unit, 800n * unit)
-		expect((await context.positionOf(buyer)).liquidationStarted).toBe(started)
+		// The higher price adds shortage at age zero, so the clock moves later but keeps the age of the earlier shortage.
+		const started = (await context.positionOf(buyer)).liquidationStarted
+		expect(started).toBeGreaterThan(opened)
+		expect(started).toBeLessThan(reportedAt)
 		await context.deposit(buyer, 600n * unit)
 		expect((await context.positionOf(buyer)).liquidationStarted).toBe(started)
 	})
