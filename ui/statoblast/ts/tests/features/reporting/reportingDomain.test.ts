@@ -22,20 +22,7 @@ import {
 } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reportingDomain.js'
 import { describe, expect, test } from 'bun:test'
 import { getSecondLargestEscalationBalance } from '@zoltar/ui-statoblast-shared/lib/reportingOutcomeBalances.js'
-
-const ATTO_REP = 10n ** 18n
-
-function rep(value: bigint) {
-	return value * ATTO_REP
-}
-
-type ReportingSide = ActiveReportingDetails['sides'][number]
-
-const SIDE_LABELS = { invalid: 'Invalid', no: 'No', yes: 'Yes' } as const
-
-function side(key: ReportingSide['key'], balance: bigint, overrides: Partial<ReportingSide> = {}): ReportingSide {
-	return { balance, deposits: [], importedUserDeposits: [], key, label: SIDE_LABELS[key], userDeposits: [], ...overrides }
-}
+import { rep, side } from './reportingSides.js'
 
 function createMarketDetails(): MarketDetails {
 	return marketDetailsFixture({

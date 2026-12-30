@@ -42,6 +42,5 @@ export const testSourceSizeAllowances = new Map<string, SourceSizeAllowance>([
 		['bots/open-oracle-arbitrager/tests/dashboard/dashboard-refresh.test.ts', 1542],
 		['shared/core/ts/evm/ethereum.test.ts', 3118],
 		['ui/coreShared/ts/tests/app/useOnchainState.integration.test.tsx', 2160],
-		['ui/statoblast/ts/tests/features/reporting/reportingSection.test.tsx', 1526],
 	]),
 ])
