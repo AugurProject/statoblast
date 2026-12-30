@@ -3,6 +3,7 @@ import type { ReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { requireBooleanValue, requireAddressValue, requireBigintValue, requireTupleValue, requireObjectValue, requireIntegerLikeValue } from './decoders.js'
 import { getMulticall3Address } from '@zoltar/ui-zoltar-shared/protocol/zoltarDeploymentHelpers.js'
 import { readRequiredMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
+import { reserveFinalClaims } from './finalClaims.js'
 
 const abi = parseAbi([
 	'function refreshSecurityPoolFees()',
@@ -58,11 +59,12 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	const claimLedger = requireAddressValue(claimLedgerValue, 'payout records')
 	const collateralStateId = requireBigintValue(collateralStateIdValue, 'payout record ID')
 	const questionId = requireBigintValue(questionIdValue, 'question ID')
-	const [, snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, collateralStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
+	const [, , snapshotValue, feeTimestampValue, totalsValue, remainingValue, checkpointValue, questionValue, collateralStateValue, fundedValue, validUntilValue] = await readRequiredMulticall(
 		client,
 		[
-			// eth_call executes this checkpoint and all dependent reads atomically, without
+			// eth_call executes these checkpoints and all dependent reads atomically, without
 			// broadcasting a transaction or retaining any simulated state changes.
+			reserveFinalClaims(capital),
 			{ address: pool, abi, functionName: 'refreshSecurityPoolFees', args: [] },
 			{ address: collateralCustody, abi, functionName: 'snapshotQuestion', args: [pool] },
 			{ address: collateralCustody, abi, functionName: 'feeTimestamp', args: [universeId] },

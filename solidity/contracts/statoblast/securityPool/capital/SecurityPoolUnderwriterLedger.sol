@@ -161,8 +161,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
-		_checkpoint(MaturedClaims.KeepPending);
-		if (zoltar().getForkTime(universeId()) == 0) _tryExecuteReduction(owners[owner].account.positionId);
+		// Free REP stays withdrawable after a fork, where sealing reserves final claims instead.
+		bool unforked = zoltar().getForkTime(universeId()) == 0;
+		_checkpoint(unforked ? MaturedClaims.Reserve : MaturedClaims.KeepPending);
+		if (unforked) _tryExecuteReduction(owners[owner].account.positionId);
 		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
 	}
 
