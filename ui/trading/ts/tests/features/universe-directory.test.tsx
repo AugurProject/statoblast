@@ -28,18 +28,12 @@ const configuration: DeploymentConfiguration = {
 beforeEach(() => installTradingRouting())
 
 describe('universe directory', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/universe?universe=1',
 	})
 
 	test('describes the selected universe and opens child universes through the shared universe query parameter', async () => {
-		const rendered = await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary()} universeId={1n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary()} universeId={1n} />))
 		const queries = within(rendered.container)
 		await waitFor(() => expect(queries.queryByText('Child universes')).not.toBeNull())
 		expect(rendered.container.querySelector('.route-header')?.textContent).toContain('Universe')
@@ -55,20 +49,17 @@ describe('universe directory', () => {
 	})
 
 	test('marks the selected child, omits the genesis action on genesis, and reports an unknown universe', async () => {
-		const rendered = await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary({ universeId: 0n, parentUniverseId: 0n, hasForked: true })} universeId={2n} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary({ universeId: 0n, parentUniverseId: 0n, hasForked: true })} universeId={2n} />))
 		await waitFor(() => expect(rendered.container.textContent).toContain('Child universes'))
 		expect(Array.from(rendered.container.querySelectorAll('.entity-card .badge')).map(badge => badge.textContent)).toEqual(['Not deployed', 'Selected', 'Not deployed'])
 		await rendered.cleanup()
 
-		const genesis = await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary({ universeId: 0n, childUniverses: [] })} universeId={0n} />)
-		cleanupRendered = genesis.cleanup
+		const genesis = trackRendered(await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => createForkedUniverseSummary({ universeId: 0n, childUniverses: [] })} universeId={0n} />))
 		await waitFor(() => expect(genesis.container.textContent).toContain('No child universes are deployed for this universe.'))
 		expect(within(genesis.container).queryByRole('link', { name: 'Go to root universe' })).toBeNull()
 		await genesis.cleanup()
 
-		const missing = await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => undefined} universeId={9n} />)
-		cleanupRendered = missing.cleanup
+		const missing = trackRendered(await renderIntoDocument(<UniverseDirectory configuration={configuration} loadUniverse={async () => undefined} universeId={9n} />))
 		await waitFor(() => expect(missing.container.textContent).toContain('Universe 0x9 is not deployed on this network.'))
 		expect(missing.container.textContent).toContain('Universe not found')
 		expect(within(missing.container).getByRole('link', { name: 'Go to root universe' })).toBeTruthy()
@@ -83,8 +74,7 @@ describe('universe directory', () => {
 			states.push(state.kind === 'ready' && state.universe === undefined ? 'missing' : state.kind)
 			return <div>{state.kind}</div>
 		}
-		const rendered = await renderIntoDocument(<Harness />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness />))
 		await waitFor(() => expect(states.at(-1)).toBe('missing'))
 		states.length = 0
 		await act(() => render(<Harness config={change === 'configuration' ? { ...configuration, rpcUrl: 'http://other-rpc' } : configuration} id={change === 'universe' ? 2n : 9n} loader={change === 'loader' ? async () => await pending.promise : loadUniverse} />, rendered.container))
@@ -96,18 +86,19 @@ describe('universe directory', () => {
 
 	test('recovers a failed universe read with a retry', async () => {
 		let attempts = 0
-		const rendered = await renderIntoDocument(
-			<UniverseDirectory
-				configuration={configuration}
-				loadUniverse={async () => {
-					attempts += 1
-					if (attempts === 1) throw new Error('RPC unavailable')
-					return createForkedUniverseSummary()
-				}}
-				universeId={1n}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<UniverseDirectory
+					configuration={configuration}
+					loadUniverse={async () => {
+						attempts += 1
+						if (attempts === 1) throw new Error('RPC unavailable')
+						return createForkedUniverseSummary()
+					}}
+					universeId={1n}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await waitFor(() => expect(rendered.container.textContent).toContain('RPC unavailable'))
 		within(rendered.container).getByRole('button', { name: 'Retry' }).click()
 		await waitFor(() => expect(rendered.container.textContent).toContain('Child universes'))
@@ -140,8 +131,7 @@ describe('universe directory', () => {
 				controllerServices={services}
 			/>
 		)
-		const rendered = await renderIntoDocument(view(undefined))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(view(undefined)))
 		await waitFor(() => expect(rendered.container.textContent).toContain('Universe discovery failed: registry RPC unavailable'))
 		expect(within(rendered.container).queryByRole('textbox', { name: 'Open universe by ID' })).toBeNull()
 		expect(within(rendered.container).getByRole('link', { name: 'Go to root universe' })).toBeTruthy()
@@ -168,8 +158,7 @@ describe('universe directory', () => {
 				throw new Error('registry RPC unavailable')
 			},
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route='universe' configuration={configuration} configurationError={undefined} selectedUniverseId={selectedUniverseId} onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveTrading route='universe' configuration={configuration} configurationError={undefined} selectedUniverseId={selectedUniverseId} onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitFor(() => expect(rendered.container.textContent).toContain('Universe discovery failed'))
 		expect(within(rendered.container).queryByRole('link', { name: 'Go to root universe' }) !== null).toBe(selectedUniverseId === '1')
 	})
@@ -181,8 +170,7 @@ describe('universe directory', () => {
 				throw new Error(`call to 0x${'ab'.repeat(20)} reverted`)
 			},
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route='universe' configuration={configuration} configurationError={undefined} selectedUniverseId='0' confirmedUniverseId={undefined} onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveTrading route='universe' configuration={configuration} configurationError={undefined} selectedUniverseId='0' confirmedUniverseId={undefined} onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitFor(() => expect(rendered.container.textContent).toContain('Universe discovery failed'))
 		const notice = rendered.container.querySelector('[role="alert"]')?.textContent ?? ''
 		expect(notice).toBe('Universe discovery failed.')
@@ -197,8 +185,7 @@ describe('universe directory', () => {
 				throw new Error(`call to 0x${'ab'.repeat(20)} reverted`)
 			},
 		}
-		const rendered = await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='0' confirmedUniverseId='0' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='0' confirmedUniverseId='0' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitFor(() => expect(rendered.container.textContent).toContain('Question discovery failed'))
 		for (const alert of Array.from(rendered.container.querySelectorAll('[role="alert"]'))) expect(alert.textContent?.match(/Question discovery failed/g) ?? []).toHaveLength(1)
 	})

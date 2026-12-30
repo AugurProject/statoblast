@@ -24,7 +24,7 @@ const useQuestionState = (fixture: ReturnType<typeof useSecurityPoolFixture>) =>
 	const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 	const claimLedger = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 	const collateralStateId = await client.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
-	return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] }))[0]
+	return (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.base.questionId] })).state
 }
 
 // One fee streams module vests purchase fees (schedule 0) and resolution fees (schedule 1).

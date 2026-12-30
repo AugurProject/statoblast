@@ -5,7 +5,7 @@ import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/
 import { resetActiveEnvironmentForTesting } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { useSecurityPoolAggregate } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useSecurityPoolAggregate.js'
 import type { SecurityPoolTransaction } from '@zoltar/ui-statoblast-shared/protocol/securityPool.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalSnapshot, owner, capital, unit } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
 const lifecycle = installDomTestLifecycle({ afterTest: resetActiveEnvironmentForTesting })

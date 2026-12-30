@@ -34,7 +34,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 		address = await deployClaimLedger(client, client.account.address, 1n, Number(granularity))
 		await createCollateralStateWithFees(client, address, 0)
 	}
-	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] }))[0]
+	const question = async (questionId: bigint) => (await client.readContract({ abi: artifact.abi, address, functionName: 'question', args: [1n, questionId] })).state
 	const feeEnd = async (questionId: bigint) => BigInt((await question(questionId)).feeEnd)
 
 	// Gas of the fee-map work in a complete-set redemption: the redemption's own rate change and a
@@ -86,7 +86,7 @@ describe('Statoblast: fee-stream end keys have a bounded depth', () => {
 		await stream(2n, 3n, 2n * GRANULARITY - 1n)
 		await getAnvilWindowEthereum().advanceTime(2n * GRANULARITY)
 		const checkpoint = (timestamp: bigint) => gasOf(() => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [1n, Number(timestamp)] }))
-		const accrued = async () => (await client.readContract({ ...target(), functionName: 'totals', args: [1n] }))[2]
+		const accrued = async () => (await client.readContract({ ...target(), functionName: 'totals', args: [1n] })).escrowedFees
 		await checkpoint(GRANULARITY - 1n)
 		expect(await accrued()).toBe(5n * (GRANULARITY - 1n))
 		await checkpoint(GRANULARITY)

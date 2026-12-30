@@ -55,7 +55,7 @@ describe('Statoblast: security pool canonical question registration', () => {
 		const question = { ...fixture.base.questionData, title: `Ended registration ${offset}` }
 		await createQuestion(fixture.owner(), question, fixture.base.outcomes)
 		await fixture.base.mockWindow.setTime(question.endTime + offset)
-		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow()
+		await expect(fixture.register(getQuestionId(question, fixture.base.outcomes))).rejects.toThrow('Question rejected by admission policy')
 	})
 
 	test.each([

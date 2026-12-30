@@ -24,8 +24,8 @@ export const createChildCollateralStateWithSourceFees = async (client: WriteClie
 	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildCollateralState', args: [sourceStateId, rawCash] }))
 	const collateralStateId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastCollateralStateId' })
 	// The `collateralStates` getter returns the security pool timestamp at index 6 and `feesEnabled` at index 10.
-	const sourceFeesEnabled = source[10]
-	if (sourceFeesEnabled) await setFeeAccrual(client, address, collateralStateId, true, Number(source[6]))
+	const sourceFeesEnabled = source.feesEnabled
+	if (sourceFeesEnabled) await setFeeAccrual(client, address, collateralStateId, true, Number(source.securityPoolTimestamp))
 	return hash
 }
 

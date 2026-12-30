@@ -4,7 +4,7 @@ import { approveToken, overrideGenesisTheoreticalSupply } from '../../testSuppor
 import { addRepToMigrationBalance, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { createE2E, secondLargest, NO, YES } from '../auditE2EHarness'
+import { createE2E, secondLargest, NO, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -125,7 +125,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		if (late) await e2e.migrateShares(trader, base.genesisUniverse, YES, [YES])
 		// The question stays final in the fixed child: its shares never move to the grandchild, which owes nothing on it.
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [fixed.pool] })).toBe(BigInt(YES))
-		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow()
+		await expect(e2e.migrateShares(trader, child, YES, [YES])).rejects.toThrow('ShareToken question finalized before fork')
 		const paid = await e2e.redeemShares(trader, fixed.pool)
 		expect(paid.cash).toBe(10n * unit)
 		expect(await e2e.shareBalance(trader.account.address, child, YES)).toBe(0n)

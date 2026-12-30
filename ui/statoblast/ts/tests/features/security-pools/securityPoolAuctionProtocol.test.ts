@@ -96,18 +96,18 @@ test('branch auction loading rejects bids of another bidder', async () => {
 })
 
 test('branch auction loading rejects another fork route, ledger, custody authority or compiled runtime', async () => {
-	for (const [address, getter, value] of [
-		[auction, 'capital', token],
-		[capital, 'forkAuthority', token],
-		[capital, 'underwriterOperationsDelegate', token],
-		[capital, 'commitmentIndex', token],
-		[capital, 'feeStreams', token],
-		[capital, 'collateralCustody', token],
-		[securityPool, 'repairAuctionImplementation', token],
+	for (const [address, getter, message] of [
+		[auction, 'capital', 'Auction identities do not match the selected branch.'],
+		[capital, 'forkAuthority', 'Auction identities do not match the selected branch.'],
+		[capital, 'underwriterOperationsDelegate', 'The address holding auction collateral does not match this pool.'],
+		[capital, 'commitmentIndex', 'Could not verify the code or linked addresses for the pool capacity contract.'],
+		[capital, 'feeStreams', 'Could not verify the code or linked addresses for the pool fees contract.'],
+		[capital, 'collateralCustody', 'The address holding auction collateral does not match this pool.'],
+		[securityPool, 'repairAuctionImplementation', 'The address holding auction collateral does not match this pool.'],
 	] as const) {
 		const source = fixture()
-		source.set(address, getter, value)
-		await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow()
+		source.set(address, getter, token)
+		await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow(message)
 	}
 	for (const address of [auction, capital, modules.fork, index, modules.fees, modules.engine]) {
 		const source = fixture()

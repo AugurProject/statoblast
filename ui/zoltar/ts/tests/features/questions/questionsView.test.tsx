@@ -81,12 +81,8 @@ function getRenderedQuestionTitles() {
 }
 
 describe('QuestionsView', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			resetLocalEntityStoreForTesting()
 		},
 		beforeTest: () => {
@@ -96,8 +92,7 @@ describe('QuestionsView', () => {
 
 	test('loads the first registry page on entry without a discovery click', async () => {
 		const loadPage = mock(async () => undefined)
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage })))
 
 		expect(loadPage).toHaveBeenCalledTimes(1)
 		expect(loadPage).toHaveBeenCalledWith(0, 10)
@@ -114,8 +109,7 @@ describe('QuestionsView', () => {
 		seedQuestions([question])
 		const request = createDeferred<void>()
 		const loadPage = mock(() => request.promise)
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view({ loadPage })))
 
 		expect(getRenderedQuestionTitles()).toEqual([question.title])
 		expect(within(document.body).getByRole('status').textContent).toContain('Loading')
@@ -126,8 +120,7 @@ describe('QuestionsView', () => {
 	test('ignores an old request failure after switching contexts', async () => {
 		const oldRequest = createDeferred<void>()
 		const oldLoadPage = mock(() => oldRequest.promise)
-		const renderedComponent = await renderIntoDocument(view({ loadPage: oldLoadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage: oldLoadPage })))
 		const newLoadPage = mock(async () => undefined)
 		await act(async () => {
 			render(view({ loadPage: newLoadPage, requestContextKey: 1 }), renderedComponent.container)
@@ -146,8 +139,7 @@ describe('QuestionsView', () => {
 		const loadPage = mock(async () => undefined)
 		const activeViews: string[] = []
 		const selectedQuestionIds: string[] = []
-		const renderedComponent = await renderIntoDocument(view({ forkHandoff: offeredHandoff, loadPage, onActiveViewChange: nextView => activeViews.push(nextView), onZoltarForkQuestionIdChange: questionId => selectedQuestionIds.push(questionId) }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ forkHandoff: offeredHandoff, loadPage, onActiveViewChange: nextView => activeViews.push(nextView), onZoltarForkQuestionIdChange: questionId => selectedQuestionIds.push(questionId) })))
 
 		expect(renderedComponent.container.querySelector('details')?.open).toBe(false)
 		expect(renderedComponent.container.textContent?.match(/End time/g)).toHaveLength(1)
@@ -172,8 +164,7 @@ describe('QuestionsView', () => {
 
 	test('loads the registry automatically and favorites a question when its details are opened', async () => {
 		const loadPage = mock(async () => undefined)
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage })))
 		const documentQueries = within(document.body)
 		expect(loadPage).toHaveBeenCalledWith(0, 10)
 
@@ -204,8 +195,7 @@ describe('QuestionsView', () => {
 		const freshness = { refreshing: false, updatedAt: Date.now() - 15_000 }
 		const page = (title: string): MarketDetailsPage => ({ pageIndex: 0, pageSize: 10, questionCount: 1n, questions: [{ ...createQuestion(1), title }] })
 		const withFreshness = (overrides: ViewOverrides) => <QuestionsView {...view(overrides).props} zoltarQuestionsFreshness={freshness} />
-		const renderedComponent = await renderIntoDocument(withFreshness({ loadPage, zoltarQuestionPage: page('Stale page before a scan') }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(withFreshness({ loadPage, zoltarQuestionPage: page('Stale page before a scan') })))
 		const documentQueries = within(document.body)
 		expect(document.querySelector('.local-browse-bar .freshness-indicator')).toBeNull()
 		expect(documentQueries.getByRole('button', { name: 'Downloaded (0)' })).not.toBeNull()
@@ -233,8 +223,7 @@ describe('QuestionsView', () => {
 		const reorganized = createQuestion(2)
 		const fullPage: MarketDetailsPage = { pageIndex: 0, pageSize: 10, questionCount: 2n, questions: [survivor, reorganized] }
 		const reorganizedPage: MarketDetailsPage = { pageIndex: 0, pageSize: 10, questionCount: 1n, questions: [survivor] }
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage })))
 		await act(async () => {
 			await Promise.resolve()
 		})
@@ -251,15 +240,13 @@ describe('QuestionsView', () => {
 		expect(getRenderedQuestionTitles()).toEqual([survivor.title])
 
 		// A browser that cached the removed question before reloading drops it once the first page loads.
-		await cleanupRenderedComponent()
-		cleanupRenderedComponent = undefined
+		await renderedComponent.cleanup()
 		questionDownloadStore.recordRegistryPage(
 			getLocalEntityScope('zoltar', 'question'),
 			{ ids: [survivor.questionId, reorganized.questionId], startIndex: 0, totalCount: 2n },
 			[survivor, reorganized].map((item, index) => ({ data: item, id: item.questionId, registryIndex: index })),
 		)
-		const reloaded = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = reloaded.cleanup
+		const reloaded = trackRendered(await renderIntoDocument(view({ loadPage })))
 		expect(getRenderedQuestionTitles()).toEqual([survivor.title, reorganized.title])
 		await act(async () => {
 			await Promise.resolve()
@@ -276,8 +263,7 @@ describe('QuestionsView', () => {
 			Array.from({ length: 14 }, (_, index) => createQuestion(index + 1)),
 			{ favorite: false },
 		)
-		const renderedComponent = await renderIntoDocument(view())
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view()))
 		const documentQueries = within(document.body)
 		await act(() => {
 			fireEvent.click(documentQueries.getByRole('button', { name: 'Downloaded (14)' }))
@@ -303,8 +289,7 @@ describe('QuestionsView', () => {
 			requestCount += 1
 			if (requestCount === 1) throw new Error('Page read failed')
 		})
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view({ loadPage })))
 		const documentQueries = within(document.body)
 		await act(async () => {
 			await Promise.resolve()
@@ -333,8 +318,7 @@ describe('QuestionsView', () => {
 				...overrides,
 			})
 		}
-		const renderedComponent = await renderIntoDocument(<Harness />)
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(<Harness />))
 		const settle = async () => {
 			await act(async () => await Bun.sleep(0))
 		}
@@ -474,8 +458,7 @@ describe('QuestionsView', () => {
 	test('offers question creation when the registry scan finds nothing', async () => {
 		const activeViews: string[] = []
 		const loadPage = mock(async () => undefined)
-		const renderedComponent = await renderIntoDocument(view({ loadPage, onActiveViewChange: nextView => activeViews.push(nextView) }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage, onActiveViewChange: nextView => activeViews.push(nextView) })))
 		const documentQueries = within(document.body)
 		await act(async () => {
 			await Promise.resolve()
@@ -492,8 +475,7 @@ describe('QuestionsView', () => {
 
 	test('does not promise forking in a universe that has already forked', async () => {
 		seedQuestions([question])
-		const renderedComponent = await renderIntoDocument(view({ forkHandoff: { kind: 'forked' } }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view({ forkHandoff: { kind: 'forked' } })))
 
 		expect(
 			within(document.body)
@@ -507,8 +489,7 @@ describe('QuestionsView', () => {
 	test('keeps Use for fork in place, disabled with a reason, until the question has ended', async () => {
 		seedQuestions([question])
 		const selectedQuestionIds: string[] = []
-		const renderedComponent = await renderIntoDocument(view({ currentTimestamp: question.endTime - 1n, forkHandoff: offeredHandoff, onZoltarForkQuestionIdChange: questionId => selectedQuestionIds.push(questionId) }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ currentTimestamp: question.endTime - 1n, forkHandoff: offeredHandoff, onZoltarForkQuestionIdChange: questionId => selectedQuestionIds.push(questionId) })))
 
 		const useForFork = within(document.body).getByRole('button', { name: `Use for fork: ${question.title} (${question.questionId})` })
 		expect(useForFork.hasAttribute('disabled')).toBe(true)
@@ -527,8 +508,7 @@ describe('QuestionsView', () => {
 	test('states a universe read failure once and points every Use for fork at it instead of hiding the action', async () => {
 		const otherQuestion = createQuestion(2)
 		seedQuestions([question, otherQuestion])
-		const renderedComponent = await renderIntoDocument(view({ forkHandoff: { kind: 'offered', universeReason: 'Universe details could not be loaded.' } }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view({ forkHandoff: { kind: 'offered', universeReason: 'Universe details could not be loaded.' } })))
 
 		expect(document.body.textContent?.split('Universe details could not be loaded.')).toHaveLength(2)
 		const buttons = within(document.body).getAllByRole('button', { name: /^Use for fork:/ })
@@ -541,8 +521,7 @@ describe('QuestionsView', () => {
 
 	test('omits universe fork actions for a universe that does not exist', async () => {
 		seedQuestions([question])
-		const renderedComponent = await renderIntoDocument(view())
-		cleanupRenderedComponent = renderedComponent.cleanup
+		trackRendered(await renderIntoDocument(view()))
 
 		expect(within(document.body).queryByRole('button', { name: 'Use for fork' })).toBeNull()
 		expect(within(document.body).getByText(question.title)).toBeDefined()
@@ -552,8 +531,7 @@ describe('QuestionsView', () => {
 
 	test('restarts the registry scan when its request context changes', async () => {
 		const loadPage = mock(async () => undefined)
-		const renderedComponent = await renderIntoDocument(view({ loadPage }))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(view({ loadPage })))
 		const documentQueries = within(document.body)
 		await act(async () => {
 			await Promise.resolve()

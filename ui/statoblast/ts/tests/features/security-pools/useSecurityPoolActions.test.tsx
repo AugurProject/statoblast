@@ -16,7 +16,7 @@ import { encodeAbiParameters, encodeFunctionData, getCreateAddress, parseAbi, pa
 import { getInfraContractAddresses } from '@zoltar/ui-statoblast-shared/protocol/deploymentHelpers.js'
 import { recoverSecurityPoolDeployment } from '@zoltar/ui-statoblast-shared/protocol/deploymentRecovery.js'
 import { initialDeploymentDraft } from '@zoltar/ui-statoblast-shared/features/security-pools/lib/creation.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalSnapshot, owner, securityPool, token, capital } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
 import { installDeploymentLocks } from './deploymentLocks.js'

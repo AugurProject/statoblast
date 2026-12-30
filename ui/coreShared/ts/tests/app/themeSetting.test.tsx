@@ -1,23 +1,13 @@
-import { afterEach, expect, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { ThemeSetting } from '../../app/components/ThemeSetting.js'
-import { installDomEnvironment } from '../testUtils/domEnvironment.js'
+import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 import { fireEvent, within } from '../testUtils/queries.js'
 
-let cleanup: () => Promise<void> = async () => undefined
-afterEach(async () => await cleanup())
+const { trackRendered } = installDomTestLifecycle()
 
 test('the theme setting offers system, light, and dark and pins the chosen palette', async () => {
-	const dom = installDomEnvironment()
-	window.localStorage.removeItem('zoltar.theme')
-	document.documentElement.removeAttribute('data-theme')
-	const rendered = await renderIntoDocument(<ThemeSetting />)
-	cleanup = async () => {
-		await rendered.cleanup()
-		window.localStorage.removeItem('zoltar.theme')
-		document.documentElement.removeAttribute('data-theme')
-		dom.cleanup()
-	}
+	const rendered = trackRendered(await renderIntoDocument(<ThemeSetting />))
 	const select = rendered.container.querySelector<HTMLSelectElement>('select')
 	if (select === null) throw new Error('Expected the theme control to render a select')
 	expect(within(rendered.container).getByLabelText('Theme')).toBe(select)

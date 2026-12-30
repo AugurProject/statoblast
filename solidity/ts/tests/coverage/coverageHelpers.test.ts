@@ -1,0 +1,616 @@
+import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
+import { isCoverageBytecodeCompatible, resolveCoverageBytecodeCandidateForTest, resolveCoverageCreationCandidateForTest } from '../../testSupport/coverage/bytecodeMatching'
+import { getSolidityBytecodeCoverageConfig } from '../../testSupport/coverage/coverageConfig'
+import { type Address, encodeDeployData, encodeFunctionData, getCreateAddress, type Hash, type Hex, privateKeyToAccount, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { beforeEach, describe, test } from 'bun:test'
+import { readFile } from 'node:fs/promises'
+import { provenUnreachableImportedLines } from '../../testSupport/coverage/sourceMapCoverageGaps'
+import {
+	buildCoveragePcToSourceMapForTest,
+	collectBytecodeCoverageForCall,
+	collectBytecodeCoverageForTransaction,
+	flushSolidityBytecodeCoverageForTest,
+	getKnownSourceMapCoverageGapRuleMatchCountsForTest,
+	getSolidityBytecodeCoverageProfileHitCountForTest,
+	getSolidityCoverableLineNumbersForTest,
+	resetSolidityBytecodeCoverageAddressCache,
+	resolveTraceStepAddressesForTest,
+} from '../../testSupport/coverage/traceToSource'
+import { deployContract } from '../../testSupport/deployContract'
+import { getSharedPoolPriceFeedImplementationByteCode } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
+import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
+import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
+import assert from '../../testSupport/simulator/utils/assert'
+import { createWriteClient, type WriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
+import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
+import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
+import {
+	DeploymentStatusReader_DeploymentStatusReader,
+	ReputationToken_ReputationToken,
+	statoblast_factories_EscalationGameFactory_EscalationGameFactory,
+	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory,
+	test_statoblast_CoverageHelpersHarness_CoverageAttributionDecoy,
+	test_statoblast_CoverageHelpersHarness_CoverageAttributionExecuted,
+	test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness,
+	test_statoblast_CoverageHelpersHarness_EscalationGameFactoryCoverageQuestionLedger,
+} from '../../types/contractArtifact'
+import { isObjectRecord } from '@zoltar/core-shared/validation/guards'
+
+const ATTO_REP = 10n ** 18n
+const DEFAULT_ANVIL_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
+
+type CoverageFileSummary = {
+	readonly file: string
+	readonly lineHits: Record<string, number>
+}
+
+const isCoverageEnabled = () => process.env['SOLIDITY_BYTECODE_COVERAGE'] === '1'
+const parseBytecodeRanges = (value: unknown): { readonly start: number; readonly length: number }[] => {
+	if (Array.isArray(value)) {
+		return value.map(range => {
+			if (!isObjectRecord(range) || typeof range['start'] !== 'number' || typeof range['length'] !== 'number') throw new Error('Bytecode reference range is invalid')
+			return { start: range['start'], length: range['length'] }
+		})
+	}
+	if (!isObjectRecord(value)) return []
+	return Object.values(value).flatMap(parseBytecodeRanges)
+}
+
+const parseRpcQuantity = (value: unknown): bigint => {
+	if (typeof value !== 'string') throw new Error('Expected RPC quantity string')
+	return BigInt(value)
+}
+
+const parseRpcHash = (value: unknown): Hash => {
+	if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(value)) throw new Error('Expected RPC transaction hash')
+	return value as Hash
+}
+
+const readCoverageFileSummary = async (sourceSuffix: string): Promise<CoverageFileSummary> => {
+	const rawSummary = await readFile(getSolidityBytecodeCoverageConfig().summaryPath, 'utf8')
+	const parsedSummary: unknown = JSON.parse(rawSummary)
+	if (!isObjectRecord(parsedSummary)) throw new Error('Coverage summary must be an object')
+	const files = parsedSummary['files']
+	if (!isObjectRecord(files)) throw new Error('Coverage summary must contain files')
+	for (const fileSummaryValue of Object.values(files)) {
+		if (!isObjectRecord(fileSummaryValue)) continue
+		const file = fileSummaryValue['file']
+		const lineHits = fileSummaryValue['lineHits']
+		if (typeof file === 'string' && file.endsWith(sourceSuffix) && isObjectRecord(lineHits)) {
+			const parsedLineHits: Record<string, number> = {}
+			for (const [line, hitCount] of Object.entries(lineHits)) {
+				if (typeof hitCount !== 'number') throw new Error(`Coverage line ${line} has non-numeric hit count`)
+				parsedLineHits[line] = hitCount
+			}
+			return { file, lineHits: parsedLineHits }
+		}
+	}
+	throw new Error(`Coverage summary is missing ${sourceSuffix}`)
+}
+
+test('coverage runtime matching preserves linked PCs and masks generated mutable ranges exactly', async () => {
+	const artifactDocument: unknown = JSON.parse(await readFile('solidity/artifacts/Contracts.json', 'utf8'))
+	if (!isObjectRecord(artifactDocument) || !isObjectRecord(artifactDocument['contracts'])) throw new Error('Contract artifact must contain contracts')
+	const sourceContracts = artifactDocument['contracts']['contracts/statoblast/factories/SecurityPoolFactory.sol']
+	if (!isObjectRecord(sourceContracts) || !isObjectRecord(sourceContracts['SecurityPoolFactory'])) throw new Error('Contract artifact must contain QuestionLedger')
+	const evm = sourceContracts['SecurityPoolFactory']['evm']
+	if (!isObjectRecord(evm) || !isObjectRecord(evm['deployedBytecode'])) throw new Error('QuestionLedger must contain deployed bytecode')
+	const bytecode = evm['deployedBytecode']['object']
+	const sourceMap = evm['deployedBytecode']['sourceMap']
+	const immutableRanges = parseBytecodeRanges(evm['deployedBytecode']['immutableReferences'])
+	const linkRanges = parseBytecodeRanges(evm['deployedBytecode']['linkReferences'])
+	if (typeof bytecode !== 'string' || typeof sourceMap !== 'string') throw new Error('QuestionLedger coverage metadata must contain bytecode and a source map')
+	assert.ok(immutableRanges.length > 0, 'QuestionLedger must expose immutable ranges')
+	assert.strictEqual(linkRanges.length, 0, 'The pool factory must not depend on deployed libraries')
+	const ranges = [...immutableRanges, ...linkRanges]
+	const runtimeCharacters = bytecode.split('')
+	for (const range of ranges) {
+		for (let index = range.start * 2; index < (range.start + range.length) * 2; index++) runtimeCharacters[index] = runtimeCharacters[index] === 'f' ? '0' : 'f'
+	}
+	assert.ok(isCoverageBytecodeCompatible(bytecode, runtimeCharacters.join(''), ranges), 'runtime matching must ignore constructor-populated immutable bytes')
+	assert.ok(buildCoveragePcToSourceMapForTest(bytecode, sourceMap, linkRanges).size > 0, 'Unlinked production bytecode retains its source map')
+	// Linking remains an input supported by the generic coverage parser; exercise it without a production library dependency.
+	const placeholder = '__$' + '11'.repeat(17) + '$__'
+	const linkedBytecode = `73${placeholder}60005000`
+	const pcToSource = buildCoveragePcToSourceMapForTest(linkedBytecode, '0:1:0;1:1:0;2:1:0;3:1:0', [{ start: 1, length: 20 }])
+	assert.ok(
+		[...pcToSource.keys()].some(pc => pc > 21),
+		'PC parsing must retain source-mapped instructions after a library placeholder',
+	)
+	assert.ok(!isCoverageBytecodeCompatible('6000', '6100', []), 'runtime matching must reject changes outside declared ranges')
+	assert.strictEqual(
+		resolveCoverageBytecodeCandidateForTest(
+			[
+				{ artifactBytecode: '60aa00', mutableRanges: [{ start: 1, length: 1 }], profileId: 'first' },
+				{ artifactBytecode: '60bb00', mutableRanges: [{ start: 1, length: 1 }], profileId: 'second' },
+			],
+			'60cc00',
+		),
+		undefined,
+		'distinct profiles that match only after masking must remain ambiguous',
+	)
+	assert.strictEqual(resolveCoverageCreationCandidateForTest([{ artifactBytecode: '60aa00', mutableRanges: [{ start: 1, length: 1 }], profileId: 'creation' }], '60bb00deadbeef'), 'creation', 'creation matching must mask linked bytes without treating constructor arguments as code')
+})
+
+const normalizeRpcBytecode = (value: string): string => (value.startsWith('0x') ? value.slice(2) : value).toLowerCase()
+
+const findLineNumberByExactSource = async (relativePath: string, sourceLine: string): Promise<number> => {
+	const lines = (await readFile(relativePath, 'utf8')).split('\n')
+	const lineIndex = lines.findIndex(line => line.trim() === sourceLine.trim())
+	if (lineIndex === -1) throw new Error(`Unable to find source line '${sourceLine}' in ${relativePath}`)
+	return lineIndex + 1
+}
+
+test('coverage classifier keeps simple executable lines coverable so misses stay visible', () => {
+	const source = ['contract CoverageClassifierRegression {', '    function branch(bool value) external pure returns (bool) {', '        bool observed = value;', '        if (observed) return true;', '        return false;', '    }', '}'].join('\n')
+
+	assert.deepStrictEqual(getSolidityCoverableLineNumbersForTest('/tmp/CoverageClassifierRegression.sol', source), [3, 4, 5])
+})
+
+test('coverage classifier excludes declarations and scaffold-only lines from production totals', () => {
+	const source = ['pragma solidity ^0.8.0;', 'contract CoverageClassifierScaffold {', '    event Observed(uint256 value);', '    uint256 public total;', '    function observe(uint256 value) external {', '        total = value;', '        emit Observed(value);', '    }', '}'].join('\n')
+
+	assert.deepStrictEqual(getSolidityCoverableLineNumbersForTest('/tmp/CoverageClassifierScaffold.sol', source), [6, 7])
+})
+
+test('coverage classifier keeps side-effect-only call statements coverable', () => {
+	const source = [
+		'contract CoverageClassifierCalls {',
+		'    function execute(address vault, uint256 amount) external {',
+		'        token.safeTransfer(receiver, amount);',
+		'        _registerVault(vault);',
+		'        burnRep(repToken, msg.sender, amount);',
+		'        questionLedger.configureVault(',
+		'            vault,',
+		'            amount',
+		'        );',
+		'    }',
+		'}',
+	].join('\n')
+
+	assert.deepStrictEqual(getSolidityCoverableLineNumbersForTest('/tmp/CoverageClassifierCalls.sol', source), [3, 4, 5, 6])
+})
+
+test('coverage source-map gap manifest stays aligned with current Solidity sources', async () => {
+	for (const fileGap of provenUnreachableImportedLines) {
+		const source = await readFile(fileGap.sourcePath, 'utf8')
+		const expectedRuleMatchCounts = fileGap.lineRules.map(rule => rule.currentSourceMatches)
+		assert.deepStrictEqual(getKnownSourceMapCoverageGapRuleMatchCountsForTest(fileGap.sourcePath, source), expectedRuleMatchCounts, `${fileGap.sourcePath} source-map gap manifest should match current source`)
+	}
+})
+
+test('coverage trace resolution never attributes unresolved nested program counters to fallback contracts', () => {
+	const rootAddress = '0x0000000000000000000000000000000000000011'
+	const resolved = resolveTraceStepAddressesForTest(
+		[
+			{ depth: 1, op: 'PUSH1', pc: 0 },
+			{ depth: 2, op: 'PUSH1', pc: 0 },
+		],
+		rootAddress,
+	)
+
+	assert.deepStrictEqual(resolved, [
+		{ codeAddress: rootAddress, stepAddress: undefined },
+		{ codeAddress: undefined, stepAddress: undefined },
+	])
+})
+
+describe('Solidity bytecode coverage helpers', () => {
+	const { getAnvilWindowEthereum } = useIsolatedAnvilNode()
+	let mockWindow: AnvilWindowEthereum
+	let client: WriteClient
+	let participantClient: WriteClient
+
+	const transact = async (to: Address, data: Hex) => {
+		await writeContractAndWait(client, () => client.sendTransaction({ to, data }))
+	}
+
+	const deployCoverageHelper = async () =>
+		await deployContract(
+			client,
+			encodeDeployData({
+				abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
+				bytecode: `0x${test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.evm.bytecode.object}`,
+			}),
+		)
+
+	const deployReputationToken = async () =>
+		await deployContract(
+			client,
+			encodeDeployData({
+				abi: ReputationToken_ReputationToken.abi,
+				bytecode: `0x${ReputationToken_ReputationToken.evm.bytecode.object}`,
+				args: [client.account.address],
+			}),
+		)
+
+	const deployEscalationGameFactoryQuestionLedger = async (reputationTokenAddress: Address) =>
+		await deployContract(
+			client,
+			encodeDeployData({
+				abi: test_statoblast_CoverageHelpersHarness_EscalationGameFactoryCoverageQuestionLedger.abi,
+				bytecode: `0x${test_statoblast_CoverageHelpersHarness_EscalationGameFactoryCoverageQuestionLedger.evm.bytecode.object}`,
+				args: [reputationTokenAddress],
+			}),
+		)
+
+	beforeEach(async () => {
+		mockWindow = getAnvilWindowEthereum()
+		client = createWriteClient(mockWindow, TEST_ADDRESSES[0])
+		participantClient = createWriteClient(mockWindow, TEST_ADDRESSES[1])
+		await setupTestAccounts(mockWindow)
+	})
+
+	test('production attribution ignores unresolved nested PCs shared by unexecuted contract profiles', async () => {
+		if (!isCoverageEnabled()) return
+
+		const executedAddress = await deployContract(
+			client,
+			encodeDeployData({
+				abi: test_statoblast_CoverageHelpersHarness_CoverageAttributionExecuted.abi,
+				bytecode: `0x${test_statoblast_CoverageHelpersHarness_CoverageAttributionExecuted.evm.bytecode.object}`,
+			}),
+		)
+		const decoyAddress = await deployContract(
+			client,
+			encodeDeployData({
+				abi: test_statoblast_CoverageHelpersHarness_CoverageAttributionDecoy.abi,
+				bytecode: `0x${test_statoblast_CoverageHelpersHarness_CoverageAttributionDecoy.evm.bytecode.object}`,
+			}),
+		)
+		const sourcePath = 'solidity/contracts/test/statoblast/CoverageHelpersHarness.sol'
+		const decoyLine = await findLineNumberByExactSource(sourcePath, 'uint256 decoyValue = 23;')
+		const fixtureSourceSuffix = 'contracts/test/statoblast/CoverageHelpersHarness.sol'
+		const decoyBeforeExecution = await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, decoyLine)
+		const decoyData = encodeFunctionData({
+			abi: test_statoblast_CoverageHelpersHarness_CoverageAttributionDecoy.abi,
+			functionName: 'select',
+			args: [true],
+		})
+		const decoyHash = await client.sendTransaction({
+			to: decoyAddress,
+			data: decoyData,
+		})
+		const decoyReceipt = await client.waitForTransactionReceipt({
+			hash: decoyHash,
+		})
+		assert.strictEqual(decoyReceipt.status, 'success', 'decoy attribution fixture call should succeed')
+		const rawDecoyTrace = await mockWindow.request({
+			method: 'debug_traceTransaction',
+			params: [decoyHash, { disableStack: false, disableMemory: true, disableStorage: true }],
+		})
+		if (!isObjectRecord(rawDecoyTrace)) throw new Error('Decoy attribution fixture trace is missing')
+		const decoyStructLogs = rawDecoyTrace['structLogs']
+		if (!Array.isArray(decoyStructLogs)) throw new Error('Decoy attribution fixture trace is missing struct logs')
+		await collectBytecodeCoverageForTransaction({
+			request: mockWindow.request.bind(mockWindow),
+			transactionHash: decoyHash,
+			transaction: { to: decoyAddress, data: decoyData },
+			receipt: { to: decoyAddress },
+		})
+		assert.ok((await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, decoyLine)) > decoyBeforeExecution, 'the decoy trace PCs should map to the guarded decoy source line')
+
+		const data = encodeFunctionData({
+			abi: test_statoblast_CoverageHelpersHarness_CoverageAttributionExecuted.abi,
+			functionName: 'select',
+			args: [true],
+		})
+		const hash = await client.sendTransaction({ to: executedAddress, data })
+		const receipt = await client.waitForTransactionReceipt({ hash })
+		assert.strictEqual(receipt.status, 'success', 'executed attribution fixture call should succeed')
+		const rawTrace = await mockWindow.request({
+			method: 'debug_traceTransaction',
+			params: [hash, { disableStack: false, disableMemory: true, disableStorage: true }],
+		})
+		if (!isObjectRecord(rawTrace)) throw new Error('Attribution fixture trace is missing')
+		const structLogs = rawTrace['structLogs']
+		if (!Array.isArray(structLogs)) throw new Error('Attribution fixture trace is missing struct logs')
+		const unresolvedNestedSteps = decoyStructLogs.flatMap(step => {
+			if (!isObjectRecord(step) || typeof step['pc'] !== 'number') return []
+			return [{ depth: 3, op: 'PUSH1', pc: step['pc'] }]
+		})
+		assert.ok(unresolvedNestedSteps.length > 0, 'decoy attribution fixture should produce unresolved PCs')
+
+		const executedLine = await findLineNumberByExactSource(sourcePath, 'uint256 executedValue = 11;')
+		const unreachableLine = await findLineNumberByExactSource(sourcePath, 'uint256 unreachableDecoyValue = 29;')
+		const executedBefore = await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, executedLine)
+		const decoyBefore = await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, decoyLine)
+		const unreachableBefore = await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, unreachableLine)
+
+		resetSolidityBytecodeCoverageAddressCache()
+		const requestWithUnresolvedNestedSteps = async (args: { method: string; params?: unknown[] | undefined }): Promise<unknown> => {
+			if (args.method === 'debug_traceTransaction') {
+				return {
+					...rawTrace,
+					structLogs: [...structLogs, { address: decoyAddress, depth: 2, op: 'STOP' }, ...unresolvedNestedSteps],
+				}
+			}
+			return await mockWindow.request(args)
+		}
+		await collectBytecodeCoverageForTransaction({
+			request: requestWithUnresolvedNestedSteps,
+			transactionHash: hash,
+			transaction: { to: executedAddress, data },
+			receipt: { to: executedAddress },
+		})
+
+		assert.ok((await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, executedLine)) > executedBefore, 'the actual root contract should receive production-path coverage')
+		assert.strictEqual(await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, decoyLine), decoyBefore, 'unresolved nested PCs must not cover an unexecuted profile with overlapping program counters')
+		assert.strictEqual(await getSolidityBytecodeCoverageProfileHitCountForTest(fixtureSourceSuffix, unreachableLine), unreachableBefore, 'the deliberately unreachable decoy line must remain uncovered')
+	})
+
+	test('attributes raw transaction deployment coverage using transaction input fetched by hash', async () => {
+		const rawAccount = privateKeyToAccount(DEFAULT_ANVIL_PRIVATE_KEY)
+		await mockWindow.setBalance(rawAccount.address, 10n ** 20n)
+		const nonce = parseRpcQuantity(
+			await mockWindow.request({
+				method: 'eth_getTransactionCount',
+				params: [rawAccount.address, 'latest'],
+			}),
+		)
+		const deploymentData = encodeDeployData({
+			abi: DeploymentStatusReader_DeploymentStatusReader.abi,
+			bytecode: `0x${DeploymentStatusReader_DeploymentStatusReader.evm.bytecode.object}`,
+			args: [[client.account.address]],
+		})
+		const serializedTransaction = await rawAccount.signTransaction({
+			chainId: 1,
+			data: deploymentData,
+			gas: 1_000_000n,
+			gasPrice: 0n,
+			nonce: Number.parseInt(nonce.toString(), 10),
+		})
+		const hash = parseRpcHash(
+			await mockWindow.request({
+				method: 'eth_sendRawTransaction',
+				params: [serializedTransaction],
+			}),
+		)
+		const receipt = await client.waitForTransactionReceipt({ hash })
+		assert.strictEqual(receipt.status, 'success', 'raw deployment transaction should succeed')
+		assert.notStrictEqual(receipt.contractAddress, undefined, 'raw deployment should produce a contract address')
+
+		if (isCoverageEnabled()) {
+			await flushSolidityBytecodeCoverageForTest()
+			const deploymentStatusCoverage = await readCoverageFileSummary('/solidity/contracts/DeploymentStatusReader.sol')
+			const constructorEventLine = await findLineNumberByExactSource('solidity/contracts/DeploymentStatusReader.sol', 'emit DeploymentAddressesSet(_deploymentAddresses);')
+			assert.ok((deploymentStatusCoverage.lineHits[constructorEventLine.toString()] ?? 0) > 0, 'raw deployment coverage should attribute the constructor event using input fetched by transaction hash')
+		}
+	})
+
+	test('reuses cached address profiles without repeated getCode lookups for the same deployed contract', async () => {
+		if (!isCoverageEnabled()) return
+
+		const helperAddress = await deployCoverageHelper()
+		const data = encodeFunctionData({
+			abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
+			functionName: 'getTokenId',
+			args: [7n, 1],
+		})
+		const hash = await client.sendTransaction({ to: helperAddress, data })
+		const receipt = await client.waitForTransactionReceipt({ hash })
+		assert.strictEqual(receipt.status, 'success', 'manual coverage transaction should succeed')
+
+		resetSolidityBytecodeCoverageAddressCache()
+		let helperGetCodeRequests = 0
+		const countingRequest = async (args: { method: string; params?: unknown[] | undefined }): Promise<unknown> => {
+			if (args.method === 'eth_getCode' && Array.isArray(args.params) && typeof args.params[0] === 'string' && args.params[0].toLowerCase() === helperAddress.toLowerCase()) helperGetCodeRequests++
+			return await mockWindow.request(args)
+		}
+		const collectManualCoverage = async (): Promise<void> => {
+			await collectBytecodeCoverageForTransaction({
+				request: countingRequest,
+				transactionHash: hash,
+				transaction: { to: helperAddress, data },
+				receipt: { to: helperAddress },
+			})
+		}
+
+		await collectManualCoverage()
+		assert.strictEqual(helperGetCodeRequests, 1, 'first attribution should fetch deployed helper code once')
+		await collectManualCoverage()
+		assert.strictEqual(helperGetCodeRequests, 1, 'second attribution should reuse the cached helper coverage profile')
+	})
+
+	test.skipIf(!isCoverageEnabled())('traces eth_call coverage using state override code instead of latest chain code', async () => {
+		const helperRuntimeBytecode = test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.evm?.deployedBytecode?.object
+		if (helperRuntimeBytecode === undefined || helperRuntimeBytecode.length === 0) throw new Error('CoverageHelpersHarness deployed bytecode is unavailable')
+		const overrideCode = helperRuntimeBytecode.startsWith('0x') ? helperRuntimeBytecode : `0x${helperRuntimeBytecode}`
+		const overrideAddress = participantClient.account.address
+		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return uint256(keccak256(abi.encode(universeId, outcome)));')
+		const callData = encodeFunctionData({
+			abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
+			functionName: 'getTokenId',
+			args: [7n, 1],
+		})
+
+		await flushSolidityBytecodeCoverageForTest()
+		const priorHitCount = await getSolidityBytecodeCoverageProfileHitCountForTest('/statoblast/tokens/TokenId.sol', targetLineNumber)
+
+		resetSolidityBytecodeCoverageAddressCache()
+		let overrideAddressGetCodeRequests = 0
+		const countingRequest = async (args: { method: string; params?: unknown[] | undefined }): Promise<unknown> => {
+			if (args.method === 'eth_getCode' && Array.isArray(args.params) && args.params[0] === overrideAddress) overrideAddressGetCodeRequests++
+			return await mockWindow.request(args)
+		}
+
+		await collectBytecodeCoverageForCall({
+			request: countingRequest,
+			transaction: { to: overrideAddress, data: callData },
+			stateOverrides: {
+				[overrideAddress]: {
+					code: overrideCode,
+				},
+			},
+		})
+
+		await flushSolidityBytecodeCoverageForTest()
+		const nextHitCount = await getSolidityBytecodeCoverageProfileHitCountForTest('/statoblast/tokens/TokenId.sol', targetLineNumber)
+		assert.strictEqual(overrideAddressGetCodeRequests, 0, 'state override code should avoid a latest eth_getCode lookup for the overridden address')
+		assert.ok(nextHitCount > priorHitCount, 'state override-backed eth_call coverage should attribute the TokenId source line')
+	})
+
+	test.skipIf(!isCoverageEnabled())('traces eth_call coverage using code from the requested historical block instead of latest', async () => {
+		const helperAddress = await deployCoverageHelper()
+		const targetLineNumber = await findLineNumberByExactSource('solidity/contracts/statoblast/tokens/TokenId.sol', 'return uint256(keccak256(abi.encode(universeId, outcome)));')
+		const callData = encodeFunctionData({
+			abi: test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi,
+			functionName: 'getTokenId',
+			args: [9n, 2],
+		})
+
+		await mockWindow.request({ method: 'evm_mine', params: [] })
+		const callBlockNumber = parseRpcQuantity(await mockWindow.request({ method: 'eth_blockNumber', params: [] }))
+		const callBlockTag = `0x${callBlockNumber.toString(16)}`
+		const historicalCode = await mockWindow.request({
+			method: 'eth_getCode',
+			params: [helperAddress, callBlockTag],
+		})
+		if (typeof historicalCode !== 'string' || normalizeRpcBytecode(historicalCode).length === 0) throw new Error('Historical helper code is unavailable')
+		const trace = await mockWindow.request({
+			method: 'debug_traceCall',
+			params: [{ to: helperAddress, data: callData }, callBlockTag, { disableStack: false, disableMemory: true, disableStorage: true }],
+		})
+		const latestCode = '0x00'
+		assert.notStrictEqual(normalizeRpcBytecode(latestCode), normalizeRpcBytecode(historicalCode), 'historical block coverage test requires the mocked latest code to differ from the historical helper bytecode')
+
+		await flushSolidityBytecodeCoverageForTest()
+		const priorHitCount = await getSolidityBytecodeCoverageProfileHitCountForTest('/statoblast/tokens/TokenId.sol', targetLineNumber)
+
+		resetSolidityBytecodeCoverageAddressCache()
+		let helperCodeLookupBlockTag: unknown
+		const countingRequest = async (args: { method: string; params?: unknown[] | undefined }): Promise<unknown> => {
+			if (args.method === 'eth_getCode' && Array.isArray(args.params) && typeof args.params[0] === 'string' && args.params[0].toLowerCase() === helperAddress.toLowerCase()) {
+				helperCodeLookupBlockTag = args.params[1]
+				return args.params[1] === callBlockTag ? historicalCode : latestCode
+			}
+			if (args.method === 'debug_traceCall') return trace
+			return await mockWindow.request(args)
+		}
+
+		await collectBytecodeCoverageForCall({
+			request: countingRequest,
+			transaction: { to: helperAddress, data: callData },
+			blockNumberOrHash: callBlockTag,
+		})
+
+		await flushSolidityBytecodeCoverageForTest()
+		const nextHitCount = await getSolidityBytecodeCoverageProfileHitCountForTest('/statoblast/tokens/TokenId.sol', targetLineNumber)
+		assert.strictEqual(helperCodeLookupBlockTag, callBlockTag, 'historical eth_call coverage should resolve bytecode at the original block selector')
+		assert.ok(nextHitCount > priorHitCount, 'historical eth_call coverage should attribute the TokenId source line even when latest code differs')
+	})
+
+	test('traces pure production libraries through transaction-backed harness calls', async () => {
+		const helperAddress = await deployCoverageHelper()
+		const helperAbi = test_statoblast_CoverageHelpersHarness_CoverageHelpersHarness.abi
+
+		assert.strictEqual(
+			await client.readContract({
+				abi: helperAbi,
+				address: helperAddress,
+				functionName: 'getTokenId',
+				args: [7n, 1],
+			}),
+			getShareId(7n, 1),
+			'token ids should hash universe and outcome',
+		)
+
+		await transact(
+			helperAddress,
+			encodeFunctionData({
+				abi: helperAbi,
+				functionName: 'getTokenId',
+				args: [7n, 1],
+			}),
+		)
+		for (const universe of [7n, 7n + (1n << 248n), (1n << 256n) - 1n]) {
+			for (const outcome of [0, 1, 2]) {
+				const id = await client.readContract({ abi: helperAbi, address: helperAddress, functionName: 'getTokenId', args: [universe, outcome] })
+				assert.strictEqual(id, getShareId(universe, outcome))
+			}
+		}
+		assert.notStrictEqual(getShareId(7n, 1), getShareId(7n + (1n << 248n), 1))
+		await transact(
+			helperAddress,
+			encodeFunctionData({
+				abi: helperAbi,
+				functionName: 'uintToString',
+				args: [0n],
+			}),
+		)
+		await transact(
+			helperAddress,
+			encodeFunctionData({
+				abi: helperAbi,
+				functionName: 'uintToString',
+				args: [12345n],
+			}),
+		)
+	})
+
+	test('traces factory deployment paths through transaction-backed calls', async () => {
+		const reputationTokenAddress = await deployReputationToken()
+		const escalationGameFactoryAddress = await deployContract(
+			client,
+			encodeDeployData({
+				abi: statoblast_factories_EscalationGameFactory_EscalationGameFactory.abi,
+				bytecode: `0x${statoblast_factories_EscalationGameFactory_EscalationGameFactory.evm.bytecode.object}`,
+			}),
+		)
+		// The constructor creates the one implementation every game clones.
+		assert.strictEqual(await client.readContract({ abi: statoblast_factories_EscalationGameFactory_EscalationGameFactory.abi, address: escalationGameFactoryAddress, functionName: 'escalationGameImplementation' }), getCreateAddress({ from: escalationGameFactoryAddress, nonce: 1n }))
+		await assert.rejects(
+			writeContractAndWait(client, () =>
+				client.sendTransaction({
+					to: escalationGameFactoryAddress,
+					data: encodeFunctionData({
+						abi: statoblast_factories_EscalationGameFactory_EscalationGameFactory.abi,
+						functionName: 'deployEscalationGame',
+						args: [ATTO_REP, 2n * ATTO_REP],
+					}),
+					gas: 10_000_000n,
+				}),
+			),
+			/execution reverted|reverted with reason|returned no data/i,
+		)
+		const unboundPool = await deployEscalationGameFactoryQuestionLedger(reputationTokenAddress)
+		for (const method of ['deployStartedGame', 'deployForkedGame'] as const) {
+			const data =
+				method === 'deployStartedGame'
+					? encodeFunctionData({ abi: test_statoblast_CoverageHelpersHarness_EscalationGameFactoryCoverageQuestionLedger.abi, functionName: method, args: [escalationGameFactoryAddress, ATTO_REP, 2n * ATTO_REP] })
+					: encodeFunctionData({ abi: test_statoblast_CoverageHelpersHarness_EscalationGameFactoryCoverageQuestionLedger.abi, functionName: method, args: [escalationGameFactoryAddress, ATTO_REP, 2n * ATTO_REP] })
+			await assert.rejects(transact(unboundPool, data), /Reporter security pool required/)
+		}
+
+		// An invalid configuration reverts inside the new clone's `initialize`, which the factory calls in the same transaction.
+		const sharedPriceFeedImplementation = await deployContract(client, getSharedPoolPriceFeedImplementationByteCode(zeroAddress, zeroAddress))
+		const securityPoolFactoryAddress = await deployContract(
+			client,
+			encodeDeployData({
+				abi: statoblast_factories_SecurityPoolFactory_SecurityPoolFactory.abi,
+				bytecode: `0x${statoblast_factories_SecurityPoolFactory_SecurityPoolFactory.evm.bytecode.object}`,
+				args: [zeroAddress, zeroAddress, zeroAddress, zeroAddress, zeroAddress, zeroAddress, sharedPriceFeedImplementation, Array.from({ length: 9 }, () => zeroAddress)],
+			}),
+		)
+		const validationLine = await findLineNumberByExactSource('solidity/contracts/statoblast/securityPool/SecurityPool.sol', "require(address(admission).code.length != 0, 'Admission policy has no code');")
+		const validationHitsBefore = await getSolidityBytecodeCoverageProfileHitCountForTest('statoblast/securityPool/SecurityPool.sol', validationLine)
+		await assert.rejects(
+			writeContractAndWait(client, () =>
+				client.sendTransaction({
+					to: securityPoolFactoryAddress,
+					data: encodeFunctionData({
+						abi: statoblast_factories_SecurityPoolFactory_SecurityPoolFactory.abi,
+						functionName: 'deploySecurityPool',
+						args: [`0x${'00'.repeat(12 * 32)}`],
+					}),
+					gas: 16_000_000n,
+				}),
+			),
+			/Admission policy has no code/,
+		)
+		if (isCoverageEnabled()) {
+			// The clone delegates `initialize` to the implementation, which reverts in that nested frame.
+			assert.ok((await getSolidityBytecodeCoverageProfileHitCountForTest('statoblast/securityPool/SecurityPool.sol', validationLine)) > validationHitsBefore, 'a reverted nested delegatecall must still attribute the lines it executed')
+		}
+	})
+})

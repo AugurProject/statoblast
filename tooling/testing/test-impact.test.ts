@@ -18,7 +18,7 @@ describe('test impact recommendations', () => {
 
 	test('maps shared GitHub actions and review workflow to workflow contract tests', () => {
 		for (const path of ['.github/actions/setup-bun/action.yml', '.github/actions/build-ui-image/action.yml', '.github/workflows/review.yml']) {
-			expect(commandsFor([path])).toContain('bun ./tooling/testing/bun-test.mts tooling/ui/ui-split-workflows.test.ts')
+			expect(commandsFor([path])).toContain('bun ./tooling/testing/bun-test.mts tooling/ci/ci-workflow.test.ts tooling/ci/release-workflows.test.ts')
 		}
 	})
 
@@ -82,7 +82,7 @@ describe('test impact recommendations', () => {
 
 	test('maps CI workflow changes to workflow contract tests', () => {
 		expect(commandsFor(['.github/workflows/browser-workflow.yml', '.github/workflows/coverage.yml', '.github/workflows/test-domains.yml', '.github/workflows/test-stability.yml', '.github/workflows/ipfs-deploy.yml', '.github/actions/setup-ci/action.yml'])).toEqual([
-			'bun ./tooling/testing/bun-test.mts tooling/ui/ui-split-workflows.test.ts',
+			'bun ./tooling/testing/bun-test.mts tooling/ci/ci-workflow.test.ts tooling/ci/release-workflows.test.ts',
 		])
 	})
 

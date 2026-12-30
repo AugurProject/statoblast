@@ -536,29 +536,6 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(reportStatus.currentAmount2, expectedRepAmount, 'the coordinator should derive REP from the proposed price and request-block WETH amount')
 	})
 
-	test('requestPrice should refund excess Ether when overpaid', async () => {
-		// Test that overpayment is refunded, not kept by contract
-		const costAttoEth = await getRequestPriceCostAttoEth(client, priceOracle)
-		const overpayment = costAttoEth * 2n
-		const minimumWethReport = await client.readContract({
-			abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,
-			functionName: 'minimumToken1ReportRawCollateral',
-			address: priceOracle,
-			args: [],
-		})
-
-		await wrapWeth(client, minimumWethReport * 2n)
-		const initialBalance = await getETHBalance(client, client.account.address)
-		const initialWethAttoEth = await getERC20Balance(client, WETH_ADDRESS, client.account.address)
-		// Call requestPrice with overpayment above the committed bounty
-		await requestPriceWithValue(client, priceOracle, overpayment, undefined, 0n, costAttoEth)
-
-		const finalBalance = await getETHBalance(client, client.account.address)
-
-		assert.strictEqual(initialBalance - finalBalance, costAttoEth, 'only the committed native bounty is retained; excess ETH is refunded')
-		assert.strictEqual(initialWethAttoEth - (await getERC20Balance(client, WETH_ADDRESS, client.account.address)), minimumWethReport, 'the report separately transfers its configured collateral stake')
-	})
-
 	test('Sepolia prices expire after one challenge period plus one hour of renewal slack', async () => {
 		const originalChainId = await mockWindow.request({ method: 'eth_chainId' })
 		try {

@@ -14,6 +14,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { openOracleError } from './openOracleErrors'
 
 const SHORTAGE_PRICE = 4n * unit
 const CHALLENGE_SECONDS = 480n
@@ -100,7 +101,7 @@ describe('Statoblast: one pending price report', () => {
 			await wait(CHALLENGE_SECONDS - 50n)
 			await dispute(report, round % 2 === 0 ? (unit * 102n) / 100n : unit)
 			// The original wait has passed by the second round, but the report still cannot settle.
-			await expect(openOracleSettle(sponsor, report)).rejects.toThrow()
+			await expect(openOracleSettle(sponsor, report)).rejects.toThrow(openOracleError('SettleTooEarly'))
 			await expectBlocked(report)
 		}
 		await wait(CHALLENGE_SECONDS + 1n)

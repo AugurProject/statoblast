@@ -228,7 +228,7 @@
 
 	/*
 	 * Breakpoints. Media queries cannot read custom properties, so every width or height media condition
-	 * uses one of these literal values; ui/coreShared/ts/tests/breakpoints.test.ts rejects any other value.
+	 * uses one of these literal values; ui/coreShared/ts/tests/css/breakpoints.test.ts rejects any other value.
 	 * compact: phones; medium: tablets and small laptops; wide: laptops below full desktop width.
 	 */
 	--breakpoint-compact: 40rem;

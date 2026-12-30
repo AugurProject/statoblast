@@ -119,7 +119,7 @@ test('collects only the type names a module declares and exports itself', () => 
 })
 
 test('exports manifest guard requires existing source targets and explicit tsx entries', () => {
-	const sourceFiles = ['ts/components/Widget.tsx', 'ts/lib/helpers.ts']
+	const sourceFiles = ['ts/components/Widget.tsx', 'ts/tests/widget.test.tsx', 'ts/lib/helpers.ts']
 	expect(
 		findUiExportsManifestViolations(
 			'coreShared',

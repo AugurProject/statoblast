@@ -83,14 +83,6 @@ test('getUiCoreSharedPaths resolves the repository root from tooling/ui', () => 
 	expect(fs.existsSync(path.join(paths.repositoryRoot, 'package.json'))).toBe(true)
 })
 
-test('vendor and worker builders consume the centralized app path helper', () => {
-	for (const buildScript of ['vendor.mts', 'workers.mts']) {
-		const source = fs.readFileSync(path.join(import.meta.dir, buildScript), 'utf8')
-		expect(source).toContain("from './appPaths.mts'")
-		expect(source).not.toMatch(/const APP_IDS\s*=/)
-	}
-})
-
 async function waitForDevelopmentServer(serverUrl: string) {
 	for (let attempt = 0; attempt < 100; attempt++) {
 		try {

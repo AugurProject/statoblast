@@ -106,14 +106,7 @@ function createOperations(universe: ZoltarUniverseSummary | undefined, universeE
 
 installTestRouting()
 describe('ZoltarRoutes', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { cleanupRendered, trackRendered } = installDomTestLifecycle()
 
 	async function renderRoute(view: ZoltarView, universe: ZoltarUniverseSummary | undefined, universeState: LoadableValueState = 'ready', universeError: string | undefined = undefined, overrides: Partial<ReturnType<typeof createOperations>> = {}, chainId = '0xaa36a7') {
 		const viewChanges: ZoltarView[] = []
@@ -139,8 +132,7 @@ describe('ZoltarRoutes', () => {
 				<ZoltarRoutes view={view} />
 			</ZoltarWorkspaceProvider>
 		)
-		const rendered = await renderIntoDocument(tree())
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(tree()))
 		return {
 			queries: within(document.body),
 			retries,
@@ -294,8 +286,7 @@ describe('ZoltarRoutes', () => {
 			expect(queries.getByText('Universe not found')).toBeTruthy()
 			expect(queries.getByRole('link', { name: 'Go to root universe' }).getAttribute('href')).toContain('universe=0')
 			expect(queries.queryByText('Questions')).toBeNull()
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
+			await cleanupRendered()
 		}
 	})
 
@@ -315,8 +306,7 @@ describe('ZoltarRoutes', () => {
 		expect(queries.queryByText('Loading universe details…')).toBeNull()
 		fireEvent.click(queries.getByRole('button', { name: 'Retry' }))
 		expect(retries).toEqual(['universe'])
-		await cleanupRenderedComponent?.()
-		cleanupRenderedComponent = undefined
+		await cleanupRendered()
 
 		const overview = await renderRoute('overview', undefined, 'unknown', 'RPC unavailable')
 		expect(overview.queries.getByText('Unavailable')).toBeTruthy()
@@ -343,13 +333,13 @@ describe('ZoltarRoutes', () => {
 			universeError: undefined,
 			universeState: 'ready' as const,
 		}
-		cleanupRenderedComponent = (
+		trackRendered(
 			await renderIntoDocument(
 				<ZoltarWorkspaceProvider workspace={workspace}>
 					<ZoltarRoutes view='overview' />
 				</ZoltarWorkspaceProvider>,
-			)
-		).cleanup
+			),
+		)
 		// The overview names the balance the same way as the fork and migrate pages.
 		const repField = within(document.body).getByText('Wallet REP').parentElement
 		expect(repField?.textContent).toContain('Unavailable')

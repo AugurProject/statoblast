@@ -146,7 +146,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(cash + owed).toBe(10n * unit)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await checkpoint()
-		const nextOwed = (await balances())[2]
+		const nextOwed = (await balances()).owedCapitalFees
 		expect(nextOwed).toBeGreaterThan(owed)
 		expect(await client.readContract({ ...capital, functionName: 'demandRawCollateral' })).toBe(cash + owed - nextOwed)
 	})

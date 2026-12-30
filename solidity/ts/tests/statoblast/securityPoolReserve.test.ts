@@ -124,11 +124,11 @@ describe('Statoblast: natural underwriting capacity', () => {
 	test('at full utilization the lens quotes the exact surplus above the safety buffer', async () => {
 		await buyToLimit(await setup())
 		const collateral = () => readOwnerCollateral(f.client(), f.capital.address, f.client().account.address)
-		const amount = (await collateral())[2]
+		const amount = (await collateral()).withdrawable
 		expect(amount).toBe((525n * E) / 8n)
 		await expect(withdraw(amount + 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 		await withdraw(amount)
-		expect((await collateral())[2]).toBe(0n)
+		expect((await collateral()).withdrawable).toBe(0n)
 		expect(await backing(await buffered())).toBe(300n * E)
 		await f.price((3n * E) / 2n)
 		expect(await backing(await buffered())).toBe(200n * E + (200n * E) / 3n)

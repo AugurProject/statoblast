@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { deploymentRuntimeCodeHashes } from '@zoltar/statoblast-shared/deployment/runtimeCodeHashes'
 import { repositoryRoot } from '../repo/root.mts'
+import { assertRuntimeCodeHashesCurrent } from './runtime-code-hash-generation.mts'
 
 test('isolated deployments reproduce every runtime pin without requiring existing Trading pins', async () => {
 	// Keep the missing-pin fixture in a child process so other tests retain the committed pins.
@@ -44,3 +45,8 @@ test('isolated deployments reproduce every runtime pin without requiring existin
 	}
 	expect(actual.sepolia.yes.statoblast['sharedPoolPriceFeedImplementation']).not.toBe(actual.deterministic.yes.statoblast['sharedPoolPriceFeedImplementation'])
 }, 300_000)
+
+test('the freshness check rejects committed hashes that differ from the generated ones', () => {
+	expect(() => assertRuntimeCodeHashesCurrent('pins', 'pins')).not.toThrow()
+	expect(() => assertRuntimeCodeHashesCurrent('pins', 'other pins')).toThrow('Runtime code hashes are stale. Run bun run generate:runtime-hashes and review the committed changes.')
+})

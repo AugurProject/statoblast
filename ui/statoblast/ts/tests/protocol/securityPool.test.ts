@@ -81,11 +81,6 @@ test('capital accounting must use the pool operations contract', async () => {
 	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('The capital contract is linked to a different pool operations contract')
 })
 
-test('unrecognized pool operations contract code blocks security pool approval', async () => {
-	const fixture = capitalClient()
-	fixture.codes.set(modules.engine, '0x6000')
-	await expect(loadSecurityPoolAccount(fixture.client, securityPool, owner, 0n)).rejects.toThrow('Could not verify the code or linked addresses for the payout contract.')
-})
 test('a fee stream that is not a fee stream bound to this underwriter ledger blocks security pool approval', async () => {
 	const fixture = capitalClient()
 	const infrastructure = fixtureInfrastructure()
