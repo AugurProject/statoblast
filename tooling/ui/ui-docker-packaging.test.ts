@@ -98,6 +98,8 @@ describe('UI Docker packaging', () => {
 			const repositoryPath = join(dirname(dockerfile), '..', copiedPath)
 			expect(Bun.file(repositoryPath).size > 0 || (await Bun.file(repositoryPath).exists())).toBe(true)
 		}
+		expect(copies.some(copy => copy.includes('bun.lock'))).toBe(true)
+		for (const packageId of ['coreShared', 'zoltarShared', 'statoblastShared', ...UI_APP_IDS]) expect(copies.some(copy => copy.includes(`ui/${packageId}/package.json`))).toBe(true)
 		expect(copies.some(copy => copy.includes('ui/coreShared/tsconfig.vendor.json'))).toBe(false)
 		expect(runSegments).not.toContain('bun run vendor')
 		expect(runSegments).toEqual(expect.arrayContaining(['bun ./tooling/ui/vendor.mts zoltar', 'bun ./tooling/ui/vendor.mts statoblast']))
