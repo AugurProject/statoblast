@@ -55,7 +55,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		expect(inventory).toBe(K)
 		expect(targetLots * lot).toBeGreaterThan(0n)
 		const [exposureCommitment, exposureRep] = await owner.readContract({ ...coordinator, functionName: 'repairAuctionExposure', args: [yes] })
-		expect(exposureCommitment).toBe(yesBranch[3] + targetLots * lot)
+		expect(exposureCommitment).toBe(yesBranch.chosenCommitment + targetLots * lot)
 		expect(exposureRep).toBe(inventory)
 		// The No branch was never prepared by the coordinator. After the activation window,
 		// creating the child universe and materializing the question there prepares, starts and activates it.
@@ -134,8 +134,8 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(OPERATIONAL)
 		expect(await owner.readContract({ ...ledger, functionName: 'securityPool' })).toBe(zeroAddress)
 		// Capacity and collateralized entry points call the security pool, which has no code here.
-		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityRawCollateral' })).rejects.toThrow()
-		await expect(owner.simulateContract({ ...ledger, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow()
+		await expect(owner.readContract({ ...ledger, functionName: 'additionalMintCapacityRawCollateral' })).rejects.toThrow(/^execution reverted$/)
+		await expect(owner.simulateContract({ ...ledger, functionName: 'applyCompleteSetMint', args: [unit, unit, { outcomeSupplyAttoShares: unit, questionCash: unit, poolTime: 0n }] })).rejects.toThrow('Not initialized')
 	})
 
 	test('a foreign question ledger clone bound to a real pool, share token and REP never operates', async () => {
@@ -170,7 +170,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await expect(owner.simulateContract({ abi: pairFactoryArtifact.abi, address: pairFactory, functionName: 'createPair', args: [clone] })).rejects.toThrow('Noncanonical question ledger')
 		await e2e.forkOn(owner, U0, await e2e.unrelatedQuestion('Foreign ledger clone fork'))
 		// The forker finds no security pool registered for the clone; the clone also refuses the forker itself.
-		await expect(owner.simulateContract({ ...e2e.forker(), functionName: 'initiateQuestionLedgerFork', args: [clone] })).rejects.toThrow()
+		await expect(owner.simulateContract({ ...e2e.forker(), functionName: 'initiateQuestionLedgerFork', args: [clone] })).rejects.toThrow(/^execution reverted$/)
 		await expect(owner.simulateContract({ ...ledger, account: getInfraContractAddresses().questionForker, functionName: 'activateForkMode' })).rejects.toThrow('Not initialized')
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(OPERATIONAL)
 	})
@@ -199,7 +199,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const [isFixed, fixedOutcome] = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'inheritedFixedOutcome', args: [yes, q] })
 		expect(isFixed).toBe(true)
 		expect(fixedOutcome).toBe(BigInt(YES))
-		expect((await e2e.ledgerQuestion(yes, q))[0].finalAfter).toBe(0n)
+		expect((await e2e.ledgerQuestion(yes, q)).state.finalAfter).toBe(0n)
 		expect(await e2e.collateralStateId(yes)).toBe(0n)
 		// Canonical ledgers cannot exist before activation, but getQuestionOutcome accepts any pool.
 		// One contract answers as an operational pool without a game and as its own factory.

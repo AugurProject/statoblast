@@ -76,7 +76,7 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 
 		// Collateral: exactly the deficit reaches the child collateral state; the sub-lot surplus is burned.
 		const childCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
-		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [childCollateralStateId, fixture.base.questionId] }))[1]).toBe(targetCash)
+		expect((await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [childCollateralStateId, fixture.base.questionId] })).cash).toBe(targetCash)
 		expect(await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(true)
 		expect(await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'demandRawCollateral' })).toBe(0n)
 		expect((await burnedCollateralBalance(context.owner, fixture.securityPool)) - burnedBefore).toBe(raisedRawCollateral - shortfall)
@@ -89,6 +89,6 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(await context.balance(context.forks)).toBe(forksRepBefore - inventory)
 		expect(await context.balance(settlement)).toBe(settlementRepBefore)
 		expect(await read({ abi: tokenArtifact.abi, address: context.token, functionName: 'totalSupply' })).toBe(supplyBefore - (inventory - soldAttoRep))
-		expect((await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' }))[1]).toBeGreaterThanOrEqual(targetCash)
+		expect((await read({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).commitment).toBeGreaterThanOrEqual(targetCash)
 	})
 })

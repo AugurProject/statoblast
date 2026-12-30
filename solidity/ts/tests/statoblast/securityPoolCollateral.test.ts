@@ -23,6 +23,7 @@ import { ensureChild, forkUniverse, getRepTokenAddress, getZoltarAddress } from 
 import { openOracleSettle, openOracleSettleWithGasPrice } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { securityPoolEconomics, unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
+import { openOracleError } from './openOracleErrors'
 
 describe('ERC20 security pool collateral', () => {
 	const fixture = useSecurityPoolFixture()
@@ -78,9 +79,9 @@ describe('ERC20 security pool collateral', () => {
 		await withdraw(other, token, other.account.address)
 		expect(await balance(token, other.account.address)).toBe(otherBefore)
 		expect(await credit(token)).toBe(reportedCollateral + 1n)
-		await expect(withdraw(owner, token, zeroAddress)).rejects.toThrow()
+		await expect(withdraw(owner, token, zeroAddress)).rejects.toThrow(openOracleError('AddressCannotBeZero'))
 		// A blocked sponsor's failed withdrawal keeps its credit and does not block the other token.
-		await expect(withdraw(owner, token, owner.account.address)).rejects.toThrow()
+		await expect(withdraw(owner, token, owner.account.address)).rejects.toThrow('Collateral account blocked')
 		expect(await credit(token)).toBe(reportedCollateral + 1n)
 		const repBefore = await balance(rep, owner.account.address)
 		await withdraw(owner, rep, owner.account.address)
@@ -143,7 +144,7 @@ describe('ERC20 security pool collateral', () => {
 		// Reporting charged the resolution fee without moving the paused or blocked collateral.
 		const streams = await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' })
 		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
-		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]).toBeGreaterThan(0n)
+		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })).owedCapitalFees).toBeGreaterThan(0n)
 		// Schedule 1 vests resolution fees.
 		expect(await owner.readContract({ abi: streamsArtifact.abi, address: streams, functionName: 'outstandingRawCollateral', args: [1] })).toBeGreaterThan(0n)
 		// A live vault earns every fee, so nothing waits to be burned.

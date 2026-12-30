@@ -34,7 +34,7 @@ describe('nested child fork with holding fees', () => {
 		const target = await e2e.coordinator()
 		const settlement = { abi: settlementArtifact.abi, address: await e2e.settlement() }
 		const feeTimestamp = (universe: bigint) => owner.readContract({ ...settlement, functionName: 'feeTimestamp', args: [universe] })
-		const collateralStateCash = async (universe: bigint) => (await e2e.collateralStateTotals(universe))[0]
+		const collateralStateCash = async (universe: bigint) => (await e2e.collateralStateTotals(universe)).rawCash
 		const [, , sealedCash] = await owner.readContract({ ...target, functionName: 'forks', args: [U0] })
 		// One day of holding fees left the collateral state before the fork sealed it.
 		expect(sealedCash).toBeLessThan(10n * unit)

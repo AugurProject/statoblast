@@ -81,7 +81,7 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		await deposit(owner, sourcePool(), 1, 40n * unit)
 		const game = await gameFor(sourcePool())
 		const preview = () => owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'previewDepositOnOutcome', args: [2, 20n * unit] })
-		expect((await preview())[0]).toBe(20n * unit)
+		expect((await preview()).acceptedAmountAttoRep).toBe(20n * unit)
 		const forkQuestion = { ...fixture.base.questionData, title: 'Unrelated fork closes report preview' }
 		await createQuestion(owner, forkQuestion, fixture.base.outcomes)
 		await approveToken(owner, getRepTokenAddress(universe), getZoltarAddress())

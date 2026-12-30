@@ -258,7 +258,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			// The two winners' payouts are consecutive intervals of one curve over the whole side.
 			expect(payout).toBe(expectedWinningClaim(amount, index === 0 ? amount : threshold, threshold, threshold).payout)
 			paid += payout
-			expect((await readOwnerCollateral(owner, capital, sender.account.address))[0]).toBe(0n)
+			expect((await readOwnerCollateral(owner, capital, sender.account.address)).principal).toBe(0n)
 		}
 		const remaining = await escrow()
 		expect(paid + remaining).toBe(originalEscrow)
