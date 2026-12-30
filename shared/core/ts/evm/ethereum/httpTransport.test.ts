@@ -132,7 +132,7 @@ describe('RPC transport', () => {
 		})
 		try {
 			const client = createPublicClient({ transport: http(redirect.url.toString(), { retryCount: 0 }) })
-			await expect(client.getCode({ address: TOKEN_ADDRESS })).rejects.toThrow()
+			await expect(client.getCode({ address: TOKEN_ADDRESS })).rejects.toThrow('UnexpectedRedirect')
 			expect(targetRequests).toBe(0)
 		} finally {
 			await redirect.stop(true)

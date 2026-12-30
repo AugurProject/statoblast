@@ -157,7 +157,7 @@ describe('multicall', () => {
 		expect(getObjectEntry(result[1], 'error', 'undecodable multicall entry')).toBeInstanceOf(Error)
 		expect(result[2]).toEqual({ result: 9n, status: 'success' })
 
-		await expect(client.multicall({ allowFailure: false, contracts, multicallAddress: MULTICALL_ADDRESS })).rejects.toThrow()
+		await expect(client.multicall({ allowFailure: false, contracts, multicallAddress: MULTICALL_ADDRESS })).rejects.toThrow('Unable to decode balanceOf result')
 	})
 
 	for (const allowFailure of [true, false] as const) {

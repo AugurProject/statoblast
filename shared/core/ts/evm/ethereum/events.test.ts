@@ -46,7 +46,7 @@ describe('event topics and logs', () => {
 				},
 				eventName: 'OddBytes',
 			}),
-		).toThrow()
+		).toThrow('Wrong length: 1 len=1 exp=2')
 	})
 
 	test('encodes indexed arguments whether or not the unindexed ones are given', () => {

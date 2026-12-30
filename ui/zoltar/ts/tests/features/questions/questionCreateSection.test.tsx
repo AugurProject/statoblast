@@ -39,7 +39,7 @@ test('accepts equal start/end times and a scalar interval with one tick', () => 
 
 test('rejects one categorical label plus the implicit Invalid outcome', () => {
 	const form = createQuestionForm({ marketType: 'categorical', categoricalOutcomes: ['One'] })
-	expect(() => createQuestionParameters(form)).toThrow()
+	expect(() => createQuestionParameters(form)).toThrow('Outcome 2 is required.')
 	expect(validateMarketForm(form).isValid).toBe(false)
 })
 
@@ -59,28 +59,29 @@ test.each(['Invalid\u2061', 'Іnvalid', 'Yes\u034f', 'A  B', 'A'.repeat(65)])('#
 })
 
 test('question creation validates scalar bounds, categorical identities and time boundaries before encoding', () => {
-	for (const overrides of [
-		{ title: '', endTime: '' },
-		{ startTime: 'bad', endTime: 'bad' },
-		{ startTime: '2000', endTime: '1000' },
-		{ marketType: 'categorical', categoricalOutcomes: ['', ''] },
-		{ marketType: 'categorical', categoricalOutcomes: ['Malformed', 'Other'] },
-		{ marketType: 'categorical', categoricalOutcomes: ['In\u200bvalid', 'Other'] },
-		{ marketType: 'categorical', categoricalOutcomes: [' Mal\u2060formed ', 'Other'] },
-		{ marketType: 'categorical', categoricalOutcomes: [' malformed ', 'Other'] },
-		{ marketType: 'categorical', categoricalOutcomes: ['A', ' A '] },
-		{ marketType: 'scalar', scalarMin: '', scalarMax: '', scalarIncrement: '' },
-		{ marketType: 'scalar', scalarMin: '10', scalarMax: '0' },
-		{ marketType: 'scalar', scalarIncrement: '0' },
-		{ marketType: 'scalar', scalarIncrement: '3' },
-		{ marketType: 'scalar', scalarMin: 'bad' },
-	] satisfies Partial<MarketFormState>[]) {
+	const invalidForms: readonly (readonly [Partial<MarketFormState>, string])[] = [
+		[{ title: '', endTime: '' }, 'End time is invalid'],
+		[{ startTime: 'bad', endTime: 'bad' }, 'Start time is invalid'],
+		[{ startTime: '2000', endTime: '1000' }, 'End time must be at or after start time.'],
+		[{ marketType: 'categorical', categoricalOutcomes: ['', ''] }, 'Outcome 1 and Outcome 2 are required.'],
+		[{ marketType: 'categorical', categoricalOutcomes: ['Malformed', 'Other'] }, 'Malformed is reserved by the protocol. Use another outcome name.'],
+		[{ marketType: 'categorical', categoricalOutcomes: ['In\u200bvalid', 'Other'] }, 'Invalid is added to every question. Use another outcome name.'],
+		[{ marketType: 'categorical', categoricalOutcomes: [' Mal\u2060formed ', 'Other'] }, 'Malformed is reserved by the protocol. Use another outcome name.'],
+		[{ marketType: 'categorical', categoricalOutcomes: [' malformed ', 'Other'] }, 'Malformed is reserved by the protocol. Use another outcome name.'],
+		[{ marketType: 'categorical', categoricalOutcomes: ['A', ' A '] }, 'Outcomes must be unique.'],
+		[{ marketType: 'scalar', scalarMin: '', scalarMax: '', scalarIncrement: '' }, 'Scalar min is required.'],
+		[{ marketType: 'scalar', scalarMin: '10', scalarMax: '0' }, 'Scalar max must be greater than scalar min'],
+		[{ marketType: 'scalar', scalarIncrement: '0' }, 'Scalar increment must be greater than 0'],
+		[{ marketType: 'scalar', scalarIncrement: '3' }, 'Scalar min, max, and increment do not produce a whole number of ticks'],
+		[{ marketType: 'scalar', scalarMin: 'bad' }, 'Scalar min must be a decimal number.'],
+	]
+	for (const [overrides, expectedError] of invalidForms) {
 		const form = createQuestionForm(overrides)
 		const validation = validateMarketForm(form)
 		expect(validation.isValid).toBe(false)
 		expect(Object.keys(validation.fieldErrors).length).toBeGreaterThan(0)
 		expect(validation.notice).toBeDefined()
-		expect(() => createQuestionParameters(form)).toThrow()
+		expect(() => createQuestionParameters(form)).toThrow(expectedError)
 	}
 	const scalar = createQuestionForm({ marketType: 'scalar', scalarMin: '-1', scalarMax: '1', scalarIncrement: '0.5', answerUnit: ' USD ', startTime: '' })
 	expect(getDraftOutcomeLabels(scalar)).toEqual(['Lower', 'Upper', 'Invalid'])

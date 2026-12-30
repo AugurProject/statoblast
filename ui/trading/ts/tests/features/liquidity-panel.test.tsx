@@ -510,15 +510,15 @@ test('initial LP lock acceptance survives slippage and permits an explicit large
 	}
 	expect(liquiditySlippageBounds({ ...expectation, maximumInitialLockBps: 100n }, 500n).minimumLiquidity).toBe(99_000n)
 	expect(liquiditySlippageBounds({ ...expectation, maximumInitialLockBps: 5_000n }, 500n).minimumLiquidity).toBe(94_050n)
-	expect(() => minimumInitialCompleteSets(0n, 5_000n)).toThrow()
-	expect(() => minimumInitialCompleteSets(10_001n, 5_000n)).toThrow()
+	expect(() => minimumInitialCompleteSets(0n, 5_000n)).toThrow('Enter a maximum lock above 0% and at most 100%')
+	expect(() => minimumInitialCompleteSets(10_001n, 5_000n)).toThrow('Enter a maximum lock above 0% and at most 100%')
 })
 
 test('initial lock percentages distinguish exact, approximate and sub-display fractions', () => {
 	expect(formatInitialLockPercent(100_000n)).toBe('1%')
 	expect(formatInitialLockPercent(100_001n)).toBe('≈ 0.99999%')
 	expect(formatInitialLockPercent(10n ** 18n)).toBe('<0.000001%')
-	expect(() => formatInitialLockPercent(1_000n)).toThrow()
+	expect(() => formatInitialLockPercent(1_000n)).toThrow('Initial supply must exceed the permanent LP lock')
 })
 
 test('explicit initial-lock acceptance preserves the exact LP minimum despite slippage', () => {

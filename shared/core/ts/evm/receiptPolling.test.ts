@@ -489,7 +489,7 @@ describe('shared ethereum compatibility layer', () => {
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
 		const client = createPublicClient({ chain: mainnet, transport: custom(provider) })
-		await expect(client.waitForTransactionReceipt({ hash: originalHash, onReplaced: () => undefined, pollingInterval: 0, timeout: 0 })).rejects.toThrow()
+		await expect(client.waitForTransactionReceipt({ hash: originalHash, onReplaced: () => undefined, pollingInterval: 0, timeout: 0 })).rejects.toThrow(`Transaction receipt with hash "${originalHash}" could not be found.`)
 		expect(calls.filter(call => call.method === 'eth_getTransactionCount')).toHaveLength(0)
 		const blocks = calls.filter(call => call.method === 'eth_getBlockByNumber')
 		expect(blocks.filter(call => getArrayEntry(call.params, 1, 'block params') === true).length).toBeLessThanOrEqual(13)
