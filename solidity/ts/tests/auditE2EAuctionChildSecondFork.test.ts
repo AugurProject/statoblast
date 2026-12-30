@@ -163,8 +163,8 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const G1 = getChildUniverseId(C, YES)
 		const G2 = getChildUniverseId(C, NO)
 		const branch = async (universe: bigint) => {
-			const [, , chosenPledgedAttoRep, chosenCommitment, parentCash] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [universe] })
-			return { chosenPledgedAttoRep, chosenCommitment, parentCash }
+			const [, , chosenPledgedAttoRep, chosenCommitment, collateralFromParent] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [universe] })
+			return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent }
 		}
 		expect(await branch(G1)).toMatchObject({ chosenPledgedAttoRep: 2_000n * unit + unsold + 3n * repPerLot, chosenCommitment: 203n * unit })
 		expect(await branch(G2)).toMatchObject({ chosenPledgedAttoRep: 4n * repPerLot, chosenCommitment: 4n * unit })
@@ -232,16 +232,16 @@ describe('auditE2E: an auction-repaired child keeps winner rights and conserves 
 		const locked = await lockedForkCash(owner, coordinator.address, C, [G1, G2])
 		expect(locked >= 0n && locked <= 1n).toBe(true)
 		expect(await e2e.shareBalance(trader.account.address, G1, YES, q2)).toBe(0n)
-		expect(q2Cash).toBe(g1.parentCash + g2.parentCash)
+		expect(q2Cash).toBe(g1.collateralFromParent + g2.collateralFromParent)
 
 		// ---- origin: both providers chose, so each child has its half and nothing is locked ----
 		const capital0 = await e2e.capital(U0)
 		expect(await lockedForkCash(owner, coordinator.address, U0, [C, getChildUniverseId(U0, NO)])).toBe(0n)
-		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).parentCash
+		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).collateralFromParent
 		expect(reservedForNo).toBe(10n * unit)
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })
 		// Settlement custody ends at the cash the unstarted No child still has to receive plus rounding dust.
-		expect(custody['settlement']).toBe(reservedForNo + cash - g1.parentCash - g2.parentCash)
+		expect(custody['settlement']).toBe(reservedForNo + cash - g1.collateralFromParent - g2.collateralFromParent)
 		expect(sum(custody)).toBeLessThanOrEqual(reservedForNo + 3n)
 
 		// The origin's purchase-fee stream kept vesting for the providers who earned it and pays out completely.

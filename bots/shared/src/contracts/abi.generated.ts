@@ -3124,7 +3124,7 @@ export const securityPoolForkCoordinatorAbi = [
 		anonymous: false,
 		inputs: [
 			{ name: 'universeId', type: 'uint256', internalType: 'uint256', indexed: true },
-			{ name: 'parentCash', type: 'uint256', internalType: 'uint256', indexed: false },
+			{ name: 'collateralFromParent', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
 	{
@@ -3151,7 +3151,7 @@ export const securityPoolForkCoordinatorAbi = [
 			{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 			{ name: 'chosenPledgedAttoRep', type: 'uint256', internalType: 'uint256' },
 			{ name: 'chosenCommitment', type: 'uint256', internalType: 'uint256' },
-			{ name: 'parentCash', type: 'uint256', internalType: 'uint256' },
+			{ name: 'collateralFromParent', type: 'uint256', internalType: 'uint256' },
 			{ name: 'prepared', type: 'bool', internalType: 'bool' },
 			{ name: 'started', type: 'bool', internalType: 'bool' },
 			{ name: 'repairAuction', type: 'address', internalType: 'contract SecurityPoolRepairAuction' },
@@ -3242,7 +3242,7 @@ export const securityPoolForkCoordinatorAbi = [
 					{ name: 'outcome', type: 'uint256', internalType: 'uint256' },
 					{ name: 'chosenPledgedAttoRep', type: 'uint256', internalType: 'uint256' },
 					{ name: 'chosenCommitment', type: 'uint256', internalType: 'uint256' },
-					{ name: 'parentCash', type: 'uint256', internalType: 'uint256' },
+					{ name: 'collateralFromParent', type: 'uint256', internalType: 'uint256' },
 					{ name: 'repairAuction', type: 'address', internalType: 'contract SecurityPoolRepairAuction' },
 					{ name: 'inheritedTime', type: 'uint48', internalType: 'uint48' },
 					{ name: 'activatedAt', type: 'uint48', internalType: 'uint48' },
@@ -3403,8 +3403,8 @@ export const securityPoolCollateralCustodyAbi = [
 				components: [
 					{ name: 'sourceUniverseId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
-					{ name: 'parentCash', type: 'uint256', internalType: 'uint256' },
-					{ name: 'auctionCash', type: 'uint256', internalType: 'uint256' },
+					{ name: 'collateralFromParent', type: 'uint256', internalType: 'uint256' },
+					{ name: 'collateralFromAuction', type: 'uint256', internalType: 'uint256' },
 					{ name: 'nativeFeeStart', type: 'uint48', internalType: 'uint48' },
 					{ name: 'fixedQuestionId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' },

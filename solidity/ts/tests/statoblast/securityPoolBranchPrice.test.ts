@@ -128,7 +128,7 @@ describe('Statoblast: first price of a child security pool', () => {
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
-		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).parentCash
+		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).collateralFromParent
 		await context.activate(context.deadline + 100n)
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect(collateralStateId).not.toBe(0n)

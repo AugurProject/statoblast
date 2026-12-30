@@ -41,10 +41,10 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 	const leftoverOf = (reader: WriteClient, capital: Address, holder: WriteClient) => leftoverRepOf(reader, capital, holder.account.address)
 	const claim = (context: Auction, bidIds: bigint[]) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [bidIds], gas: BRANCH_GAS }))
 	const branch = async (context: Auction, universe: bigint) => {
-		const [, , chosenPledgedAttoRep, chosenCommitment, parentCash, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
+		const [, , chosenPledgedAttoRep, chosenCommitment, collateralFromParent, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
 		// A branch is ready once its universe clock is.
 		const ready = await context.owner.readContract({ ...coordinator(context), functionName: 'isReady', args: [universe] })
-		return { chosenPledgedAttoRep, chosenCommitment, parentCash, ready, repairAuction }
+		return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent, ready, repairAuction }
 	}
 	/** The child is active and frozen in its own fork, whose choice window runs eight weeks from activation. */
 	const expectChildForkScheduled = async (context: Auction) => {
@@ -213,7 +213,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const activation = await expectChildForkScheduled(context)
 		expect(activation).toBeGreaterThanOrEqual(context.deadline)
 		const childCash = (await e2e.collateralStateTotals(child))[0]
-		expect(childCash).toBe((await branch(context, child)).parentCash + firstLots * firstLot)
+		expect(childCash).toBe((await branch(context, child)).collateralFromParent + firstLots * firstLot)
 		// ---- the child's fork: only the first auction's winner chooses, so its small commitment leaves a shortfall and the owner's backing to sell ----
 		await claim(context, [first.id])
 		await e2e.choose(other, child, YES)
@@ -248,7 +248,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		// round the shortfall up by less than one attoETH each, and that excess never enters the collateral state.
 		const grandchildCash = (await e2e.collateralStateTotals(grandchild))[0]
 		expect(grandchildCash).toBe(childCash)
-		const excess = finished.parentCash + lots * lot - grandchildCash
+		const excess = finished.collateralFromParent + lots * lot - grandchildCash
 		expect(excess).toBeGreaterThanOrEqual(0n)
 		expect(excess).toBeLessThan(lots)
 		expect(await e2e.rep(grandchild, second.auction)).toBe(0n)

@@ -36,7 +36,7 @@ interface ISecurityPoolForkCoordinator {
 		uint256 outcome;
 		uint256 chosenPledgedAttoRep;
 		uint256 chosenCommitment;
-		uint256 parentCash;
+		uint256 collateralFromParent;
 		SecurityPoolRepairAuction repairAuction;
 		uint48 inheritedTime;
 		uint48 activatedAt;

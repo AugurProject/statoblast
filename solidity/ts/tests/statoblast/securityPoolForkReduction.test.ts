@@ -100,7 +100,7 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })
 		// 10,000 of the 11,105.05 pledged REP chose this branch.
 		const carried = (200n * E * 1_000_000n) / 1_110_505n
-		expect(branch.parentCash).toBe(carried)
+		expect(branch.collateralFromParent).toBe(carried)
 		expect(branch.chosenCommitment).toBe(E)
 		expect(await owner.readContract({ ...ledger(childCapital), functionName: 'demandRawCollateral' })).toBe(carried)
 		expect((await owner.readContract({ ...ledger(childCapital), functionName: 'ownerAccount', args: [forks] })).positionId).toBe(0n)

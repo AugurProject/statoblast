@@ -55,7 +55,7 @@ describe('bounded security pool fork SDK', () => {
 		expect(snapshot.phase).toBe('choosing')
 		expect(snapshot.branch?.stage).toBe('prepared')
 		expect(snapshot.choice).toEqual({ outcomeIndex: 7n, recorded: true })
-		expect(snapshot.branch).toMatchObject({ universeId: 42n, underwriterLedger: capital, parentCash: 10n, prepared: true, ready: false })
+		expect(snapshot.branch).toMatchObject({ universeId: 42n, underwriterLedger: capital, collateralFromParent: 10n, prepared: true, ready: false })
 		expect(snapshot).toMatchObject({ forkTime: 1_000n, choiceDeadline: 2_000n, activationDeadline: 3_000n })
 		expect(new Set(calls.map(c => c.blockNumber))).toEqual(new Set([10n]))
 		expect(calls.filter(c => c.functionName === 'getForkSchedule' || c.functionName === 'getBranchStatus').map(c => c.address)).toEqual([controller, controller])

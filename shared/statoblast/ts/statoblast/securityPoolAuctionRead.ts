@@ -12,7 +12,7 @@ const abi = parseAbi([
 	'function lens() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function minimumCommitmentRawCollateral() view returns (uint256)',
-	'function branches(uint256 universeId) view returns (uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 parentCash,bool prepared,bool started,address repairAuction,uint64 fixedRoot)',
+	'function branches(uint256 universeId) view returns (uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 collateralFromParent,bool prepared,bool started,address repairAuction,uint64 fixedRoot)',
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function factory() view returns (address)',

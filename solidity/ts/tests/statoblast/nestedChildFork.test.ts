@@ -323,8 +323,8 @@ describe('nested child fork during the parent fork phases', () => {
 		await forkChild(U0, A, forkThreshold, 'nested child fork: split child fork')
 		const target = await e2e.coordinator()
 		const branch = async (universe: bigint) => {
-			const [, , chosenPledgedAttoRep, chosenCommitment, parentCash] = await owner.readContract({ ...target, functionName: 'branches', args: [universe] })
-			return { chosenPledgedAttoRep, chosenCommitment, parentCash }
+			const [, , chosenPledgedAttoRep, chosenCommitment, collateralFromParent] = await owner.readContract({ ...target, functionName: 'branches', args: [universe] })
+			return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent }
 		}
 		const frozen = async (universe: bigint) => {
 			const [backing, commitment, cash] = await owner.readContract({ ...target, functionName: 'forks', args: [universe] })
@@ -338,8 +338,8 @@ describe('nested child fork during the parent fork phases', () => {
 		expect([yes.chosenPledgedAttoRep, no.chosenPledgedAttoRep]).toEqual([2_000n * unit, 1_000n * unit])
 		expect([yes.chosenCommitment, no.chosenCommitment]).toEqual([400n * unit, 200n * unit])
 		// Every owner chose, so the sealed cash is assigned completely, up to one attoETH of rounding per branch.
-		expect(origin.cash - yes.parentCash - no.parentCash).toBeLessThanOrEqual(1n)
-		expect(yes.parentCash).toBeGreaterThan(no.parentCash)
+		expect(origin.cash - yes.collateralFromParent - no.collateralFromParent).toBeLessThanOrEqual(1n)
+		expect(yes.collateralFromParent).toBeGreaterThan(no.collateralFromParent)
 		// The unforked sibling runs normally and has no fork schedule of its own.
 		expect(await owner.readContract({ ...target, functionName: 'isReady', args: [B] })).toBe(true)
 		expect(await owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [B] })).toBe(0n)
@@ -353,10 +353,10 @@ describe('nested child fork during the parent fork phases', () => {
 		const [childYes, childNo] = [await branch(AY), await branch(AN)]
 		// Both owners of A share the REP of the owner who chose B, and carry it into the next fork.
 		expect(child.backing).toBe(origin.backing)
-		expect(child.cash).toBe(yes.parentCash)
+		expect(child.cash).toBe(yes.collateralFromParent)
 		expect([childYes.chosenPledgedAttoRep, childNo.chosenPledgedAttoRep]).toEqual([1_500n * unit, 1_500n * unit])
-		expect(child.cash - childYes.parentCash - childNo.parentCash).toBeLessThanOrEqual(1n)
-		expect(childYes.parentCash).toBe(childNo.parentCash)
+		expect(child.cash - childYes.collateralFromParent - childNo.collateralFromParent).toBeLessThanOrEqual(1n)
+		expect(childYes.collateralFromParent).toBe(childNo.collateralFromParent)
 		for (const [universe, chooser] of [
 			[AY, owner],
 			[AN, second],
