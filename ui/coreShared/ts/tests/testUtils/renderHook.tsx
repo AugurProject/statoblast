@@ -1,5 +1,5 @@
-import { requireHookState } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
-import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
+import { requireHookState } from './domTestLifecycle.js'
+import { renderIntoDocument } from './renderIntoDocument.js'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
