@@ -243,6 +243,7 @@ describe('shared bot primitives', () => {
 	})
 
 	test('requires independent quorum observations to agree', () => {
+		expect(() => quorumValue('head', [{ endpoint: 'https://one.example', value: 1n }], 2)).toThrow('at least two')
 		expect(
 			quorumValue(
 				'head',

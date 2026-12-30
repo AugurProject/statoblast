@@ -71,3 +71,32 @@ test('normalizes direct and checked endpoint targets to credential-free origins'
 	expect(publicConnectivityError(checked, { fallback })).toBe('RPC https://rpc.example failed while calling eth_chainId: connection refused')
 	expect(publicConnectivityError(mismatch, { fallback })).toBe('https://rpc.example returned chain 1; expected chain 11155111')
 })
+
+test('merges identical failures of one endpoint that serves reads and submissions', () => {
+	const failure = 'RPC http://reth:8545 failed while calling eth_chainId: Unable to connect. Is the computer able to access the url?'
+	const error = new EndpointCheckFailure(`${failure}; ${failure}`, [failedCheck({ error: failure, kind: 'read-rpc', target: 'http://reth:8545' }), failedCheck({ error: failure, kind: 'public-rpc', target: 'http://reth:8545' })])
+
+	expect(publicConnectivityError(error, { fallback })).toBe(`${failure} The hostname reth must resolve from the bot process; Docker service names like reth only work when the bot shares that container network.`)
+})
+
+test('hides a transport failure that carries provider text after the recognized cause', () => {
+	const secret = 'project-secret'
+	const failure = `RPC https://rpc.example failed while calling eth_chainId: connection refused; project id ${secret}`
+
+	expect(publicConnectivityError(new EndpointCheckFailure(failure, [failedCheck({ error: failure, kind: 'read-rpc', target: 'https://rpc.example' })]), { fallback })).toBe('RPC https://rpc.example failed while calling eth_chainId. Review the endpoint and protected bot logs.')
+})
+
+test('names the failed phase of a public submission endpoint without provider text', () => {
+	const submissionFailure = 'RPC https://submit.example failed while calling eth_sendRawTransaction: Endpoint did not prove eth_sendRawTransaction support: HTTP 200 RPC -32601: method not found'
+	const chainFailure = 'RPC https://submit.example failed while calling eth_chainId: RPC -32000: unexpected upstream failure'
+	const publicMessage = (error: string, chainId: number | undefined) => publicConnectivityError(new EndpointCheckFailure(error, [failedCheck({ chainId, error, failureDisposition: 'safety-paused', kind: 'public-rpc', target: 'https://submit.example' })]), { fallback })
+
+	expect(publicMessage(submissionFailure, 11_155_111)).toBe("RPC https://submit.example failed while calling eth_sendRawTransaction. Review the endpoint's public transaction submission support and protected bot logs.")
+	expect(publicMessage(chainFailure, undefined)).toBe('RPC https://submit.example failed while calling eth_chainId. Review the endpoint and protected bot logs.')
+})
+
+test('passes shared and bot-specific validation messages through verbatim and hides every other message', () => {
+	const validationMessages = new Set(['RPC quorum 2 requires at least 2 healthy read endpoints'])
+	for (const message of ['RPC URLs must not exceed 2048 characters', 'At most 8 read quorum RPC URLs are supported', ...validationMessages]) expect(publicConnectivityError(new Error(message), { fallback, validationMessages })).toBe(message)
+	expect(publicConnectivityError(new Error('RPC quorum 2 requires at least 2 healthy read endpoints'), { fallback })).toBe(fallback)
+})
