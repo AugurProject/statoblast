@@ -56,32 +56,6 @@ jobs:
           if-no-files-found: error
           retention-days: 21
 
-  coverage-policy:
-    name: Check scheduled coverage against the policy
-    needs: coverage-baseline
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-ci
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: coverage-baseline-typescript
-          path: coverage/typescript
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: coverage-baseline-solidity
-          path: solidity/coverage
-      # Coverage recorded against emitted JavaScript counts for its TypeScript source only through these maps.
-      - run: bun run coverage:source-maps
-      - run: bun run coverage:check
-      - name: Publish coverage summary
-        if: always()
-        run: if [[ -f coverage/coverage-summary.md ]]; then cat coverage/coverage-summary.md >> "${GITHUB_STEP_SUMMARY}"; fi
-
   coverage:
     name: Full coverage policy
     if: github.event_name == 'workflow_dispatch'

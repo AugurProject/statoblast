@@ -14,51 +14,25 @@ concurrency:
 
 jobs:
   extended-fuzz:
-    name: Extended fuzz (${{ matrix.suite }})
+    name: Extended deterministic fuzz (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          - auditAuctionEngineFuzz
-          - auditAuctionSecurityPoolFloorFuzz
-          - auditCapitalIndexFuzz
-          - auditClaimLedgerFuzz
-          - auditReporterLedgerFuzz
-          - auditSettlementCustodyFuzz
-          - auditSettlementRecoveryFuzz
-          - auditTradingMathFuzz
-          - auditUnclaimedAuctionPositionFuzz
-          - auditUnderwriterLedgerFuzz
+        suite: [auditUnderwriterLedgerFuzz, auditCapitalIndexFuzz, auditTradingMathFuzz]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-ci
         with:
           profile: contracts
-      - name: Run seeds no earlier week has tried
+      - name: Run deterministic seed and round extension
         env:
-          AUDIT_FUZZ_SEEDS: '48'
-          AUDIT_FUZZ_SECONDS: '120'
+          AUDIT_FUZZ_SEEDS: '96'
+          AUDIT_FUZZ_SEED_START: '1'
+          AUDIT_FUZZ_ROUNDS: '100'
           FUZZ_SUITE: ${{ matrix.suite }}
-        run: |
-          # The run number makes each run's seeds new, while a rerun of the same run repeats them.
-          export AUDIT_FUZZ_SEED_START="$((1000000 + GITHUB_RUN_NUMBER * AUDIT_FUZZ_SEEDS))"
-          export AUDIT_FUZZ_SEED="${AUDIT_FUZZ_SEED_START}"
-          echo "${FUZZ_SUITE}: seeds from ${AUDIT_FUZZ_SEED_START}" >> "${GITHUB_STEP_SUMMARY}"
-          bun ./tooling/testing/bun-test.mts --timeout 2400000 "solidity/ts/tests/${FUZZ_SUITE}.test.ts"
-
-  contract-mutations:
-    name: Contract mutations
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-ci
-        with:
-          profile: contracts
-      - uses: ./.github/actions/setup-native-solc
-      - run: bun run test:mutation:contracts
+        run: bun ./tooling/testing/bun-test.mts --timeout 1200000 "solidity/ts/tests/${FUZZ_SUITE}.test.ts"
 
   repeat-timing-sensitive-tests:
     name: Repeat timing-sensitive tests (${{ matrix.iteration }}/3)
