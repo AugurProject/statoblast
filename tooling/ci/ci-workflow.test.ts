@@ -288,13 +288,13 @@ test('cache keys reference existing files or intentional globs', async () => {
 	}
 })
 
-test('only the stability workflow runs on a schedule', async () => {
+test('no workflow runs on a schedule', async () => {
 	const scheduled = []
 	for (const name of await workflowNames()) {
 		const triggers = requireRecord((await readWorkflow(workflowDefinitionPath(name)))['on'], `${name} triggers`)
 		if ('schedule' in triggers) scheduled.push(name)
 	}
-	expect(scheduled).toEqual(['test-stability.yml'])
+	expect(scheduled).toEqual([])
 })
 
 test('coverage runs only on request and applies the canonical policy', async () => {
@@ -318,7 +318,7 @@ test('coverage runs only on request and applies the canonical policy', async () 
 	expect(requireRecord(upload?.['with'], 'coverage upload options')['name']).toBe('coverage-report')
 })
 
-test('the weekly fuzz job covers every fuzz suite', async () => {
+test('the extended fuzz job covers every fuzz suite', async () => {
 	const fuzzJob = requireRecord(workflowJobs(await readWorkflow(testStabilityWorkflowPath))['extended-fuzz'], 'extended fuzz job')
 	const fuzzMatrix = requireRecord(requireRecord(fuzzJob['strategy'], 'extended fuzz strategy')['matrix'], 'extended fuzz matrix')
 	const fuzzFiles = await Array.fromAsync(new Bun.Glob('*Fuzz.test.ts').scan(join(repositoryRoot, 'solidity', 'ts', 'tests')))
