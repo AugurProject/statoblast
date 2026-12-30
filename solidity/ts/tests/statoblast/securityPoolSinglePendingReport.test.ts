@@ -44,8 +44,8 @@ describe('Statoblast: one pending price report', () => {
 		}
 		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
 		const pending = () => sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		const open = async (reporter: WriteClient, price = SHORTAGE_PRICE) => {
-			await writeContractAndWait(reporter, () => reporter.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, REPORT_COLLATERAL, bounty, MAX_UINT256], value: bounty }))
+		const open = async (reporter: WriteClient, price = SHORTAGE_PRICE, collateral = REPORT_COLLATERAL) => {
+			await writeContractAndWait(reporter, () => reporter.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, collateral, bounty, MAX_UINT256], value: bounty }))
 			return await pending()
 		}
 		const expectBlocked = async (id: bigint) => {
@@ -73,7 +73,12 @@ describe('Statoblast: one pending price report', () => {
 			const [, , , , , address, budget] = await sponsor.readContract({ ...commitments, functionName: 'liquidationTerms', args: [positionId] })
 			return { address, budget }
 		}
-		return { sponsor, other, open, expectBlocked, dispute, settleAboveCeiling, recover, outcome, reporter }
+		const liquidationStarted = async () => {
+			const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+			const { positionId } = await sponsor.readContract({ ...capital, functionName: 'ownerAccount', args: [sponsor.account.address] })
+			return await sponsor.readContract({ ...capital, functionName: 'liquidationStarted', args: [positionId] })
+		}
+		return { sponsor, other, open, expectBlocked, dispute, settleAboveCeiling, recover, outcome, reporter, liquidationStarted }
 	}
 	const wait = (seconds: bigint) => fixture.base.mockWindow.advanceTime(seconds)
 
@@ -135,5 +140,39 @@ describe('Statoblast: one pending price report', () => {
 		const { address, budget } = await reporter()
 		expect(address).toBe(sponsor.account.address)
 		expect(budget).toBeGreaterThan(0n)
+	})
+
+	/** The size a sponsor picks by default: 5% above the current minimum. */
+	const defaultCollateral = async (client: WriteClient, price: bigint) => {
+		const feed = { abi: feedArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] }) }
+		return ((await client.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [price] })) * 105n) / 100n
+	}
+
+	test('#2163 an underwriter cannot postpone its own liquidation by adding REP before the report settles', async () => {
+		const { sponsor, other, open, outcome, liquidationStarted } = await prepare()
+		const report = await open(other, SHORTAGE_PRICE, await defaultCollateral(other, SHORTAGE_PRICE))
+		await wait(CHALLENGE_SECONDS + 1n)
+		// 10% more REP exceeds the report's 5% margin but is far from backing the commitment at the new price.
+		await fixture.deposit(40n * unit, sponsor)
+		await openOracleSettle(other, report)
+		expect(await outcome(report)).toBe(REPORT_ACCEPTED)
+		expect(await liquidationStarted()).not.toBe(0n)
+	})
+
+	test('#2126 adding REP cannot keep a recovered price out and a liquidation running', async () => {
+		const { sponsor, other, open, outcome, liquidationStarted } = await prepare()
+		await fixture.deposit(200n * unit, other)
+		await fixture.authorize(unit, other)
+		const adverse = await open(sponsor)
+		await wait(CHALLENGE_SECONDS + 1n)
+		await openOracleSettle(sponsor, adverse)
+		expect(await liquidationStarted()).not.toBe(0n)
+
+		const recovery = await open(sponsor, unit, await defaultCollateral(sponsor, unit))
+		await wait(CHALLENGE_SECONDS + 1n)
+		await fixture.deposit(60n * unit, other)
+		await openOracleSettle(sponsor, recovery)
+		expect(await outcome(recovery)).toBe(REPORT_ACCEPTED)
+		expect(await liquidationStarted()).toBe(0n)
 	})
 })

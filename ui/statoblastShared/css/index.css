@@ -2574,6 +2574,11 @@
 	margin-inline-start: var(--space-2);
 	color: var(--success);
 }
+.statoblast-report-short-reply {
+	display: grid;
+	gap: var(--space-1);
+	margin-block-start: var(--space-1);
+}
 .statoblast-stake-bar {
 	display: flex;
 	height: 0.75rem;
@@ -3157,6 +3162,11 @@
 	flex-wrap: wrap;
 	gap: var(--space-2) var(--space-5);
 	margin: 0;
+}
+
+.statoblast-auction-ask-legend > :last-child {
+	margin-inline-start: auto;
+	text-align: end;
 }
 
 .statoblast-auction-ask-legend dt {

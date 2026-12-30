@@ -3,7 +3,7 @@ const SUPPORTED_POSTGRES_VERSION = '17.11'
 
 const UNSUPPORTED_POSTGRES_VERSION_MESSAGE = `Unsupported PostgreSQL server version. augurScan requires PostgreSQL ${SUPPORTED_POSTGRES_VERSION} because schema fingerprints are version-specific; the database was not modified.`
 
-export const UNSUPPORTED_SCHEMA_MESSAGE = 'Unsupported augurScan database schema. Initialize a fresh database from the current schema; the database was not modified.'
+export const UNSUPPORTED_SCHEMA_MESSAGE = 'Unsupported augurScan database schema. Use a separate fresh database for this release and keep the previous database for rollback; the database was not modified.'
 
 const postgresVersionNumber = (release: string): string => {
 	const match = /^(\d+)\.(\d+)$/u.exec(release)

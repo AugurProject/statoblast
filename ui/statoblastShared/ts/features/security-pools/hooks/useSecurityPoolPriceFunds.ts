@@ -26,7 +26,7 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 		const timer = setTimeout(() => emitFlowAlert('oracle_refund_status_unknown'), 60_000)
 		return () => clearTimeout(timer)
 	}, [scope, unavailable])
-	const [confirmed, setConfirmed] = useState<{ scope: typeof scope; cache: typeof cache; reports: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
+	const [confirmed, setConfirmed] = useState<{ scope: typeof scope; snapshot: typeof snapshot; cache: typeof cache; reports: Awaited<ReturnType<typeof loadSecurityPoolPriceFunds>> }>()
 	useEffect(() => {
 		if (!enabled || cache === undefined || snapshot === undefined || snapshot.forkTime === 0n || snapshot.securityPool !== pool || snapshot.universeId !== universeId) return
 		const guard = createActiveEnvironmentGuard()
@@ -37,14 +37,14 @@ export function useSecurityPoolPriceFunds(snapshot: SecurityPoolAccountSnapshot 
 				if (abort.signal.aborted || !guard.isCurrent()) return
 				cache.write(reports.reports, { number: snapshot.blockNumber, timestamp: snapshot.timestamp })
 				setFailed(undefined)
-				setConfirmed({ scope, cache, reports })
+				setConfirmed({ scope, snapshot, cache, reports })
 			})
 			.catch(() => {
 				if (!abort.signal.aborted && guard.isCurrent()) setFailed(scope)
 			})
 		return () => abort.abort()
 	}, [backend, cache, enabled, snapshot, wallet, scope])
-	if (confirmed !== undefined && confirmed.cache === cache && confirmed.scope === scope) return { ...confirmed.reports, unavailable }
+	if (confirmed !== undefined && confirmed.cache === cache && confirmed.scope === scope && confirmed.snapshot === snapshot && !unavailable) return { ...confirmed.reports, unavailable }
 	// Saved reports belong to the device, not the wallet, so only a confirmed read reports wallet funds.
 	return { reports: saved ?? [], walletFunds: false, unavailable }
 }

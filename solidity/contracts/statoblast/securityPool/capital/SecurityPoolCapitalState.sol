@@ -6,6 +6,8 @@ import { Collateral } from '../../../Collateral.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { ICapitalFeeStreams } from '../../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
+import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPoolCapitalBindings.sol';
 import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones.sol';

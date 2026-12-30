@@ -21,6 +21,11 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		_resolve(positions[id]);
 	}
 
+	/// Production fixes the error at initialization.
+	function setPriceError(uint24 chosenError) external onlyUnderwriterLedger {
+		priceError = chosenError;
+	}
+
 	/// Ordering tests intentionally supply arbitrary health keys unrelated to
 	/// the collateral. Such keys still select the fully covered suffix but
 	/// cannot imply any partial backing below the threshold. Consistent keys
@@ -115,7 +120,7 @@ contract CommitmentIndexHarness {
 	constructor() {
 		InspectableCommitmentIndex implementation = new InspectableCommitmentIndex();
 		index = InspectableCommitmentIndex(SecurityPoolBoundClones.create(address(implementation), abi.encode(address(this))));
-		index.initialize(10_500, 1);
+		index.initialize(10_500, 1, 0);
 	}
 	struct PositionSnapshot {
 		SecurityPoolCommitmentIndex.Account account;
@@ -148,6 +153,9 @@ contract CommitmentIndexHarness {
 		index.importPosition(owner, rep, commitment, price, targetCommitment, order);
 	}
 
+	function shareLeftoverRep(uint256 amountAttoRep) external {
+		index.shareLeftoverRep(amountAttoRep);
+	}
 	function sealImports() external {
 		index.sealImports(0, 0);
 	}
@@ -174,11 +182,14 @@ contract CommitmentIndexHarness {
 		index.requestReduction(id, targetCommitment);
 	}
 	function recordObservation(uint256 price) external {
-		index.recordObservation(price, price, 0, address(0), 0);
+		index.recordObservation(price, 0, address(0), 0);
+	}
+	function setPriceError(uint24 chosenError) external {
+		index.setPriceError(chosenError);
 	}
 	function recordObservationTwice(uint256 first, uint256 second) external {
-		index.recordObservation(first, first, 0, address(0), 0);
-		index.recordObservation(second, second, 0, address(0), 0);
+		index.recordObservation(first, 0, address(0), 0);
+		index.recordObservation(second, 0, address(0), 0);
 	}
 	function recover(uint96 id, uint256 rep, uint256 commitment, uint256 price) external {
 		index.testUpdate(id, rep, commitment, price);

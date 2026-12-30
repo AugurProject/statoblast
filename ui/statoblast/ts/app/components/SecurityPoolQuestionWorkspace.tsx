@@ -23,6 +23,8 @@ import { getErrorMessage } from '@zoltar/ui-core-shared/lib/errors.js'
 import { ReportingSection } from '@zoltar/ui-statoblast-shared/features/reporting/components/ReportingSection.js'
 import { TradingSection } from '@zoltar/ui-statoblast-shared/features/markets/components/TradingSection.js'
 import { getSelectedOutcomeShareBalance } from '@zoltar/ui-statoblast-shared/features/markets/lib/trading.js'
+import { getShortReplyAfterReport } from '@zoltar/ui-statoblast-shared/features/reporting/lib/reporting.js'
+import { parseOptionalRepAmountInput } from '@zoltar/ui-core-shared/forms/formInputs.js'
 import { useReportingOperations } from '@zoltar/ui-statoblast-shared/features/reporting/hooks/useReportingOperations.js'
 import { useTradingOperations } from '@zoltar/ui-statoblast-shared/features/markets/hooks/useTradingOperations.js'
 import { getActiveNetworkProfile } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
@@ -393,6 +395,7 @@ export function SecurityPoolQuestionWorkspace({ accountState, parameters, deploy
 					now={now}
 					autoRefresh={autoRefresh}
 					checkingDeadline={checkingDeadline}
+					formWarnsAboutReply={getShortReplyAfterReport(reportingDetails, reporting.reportingForm.selectedOutcome, parseOptionalRepAmountInput(reporting.reportingForm.reportAmount)) !== undefined}
 					question={selected}
 					{...winningShares}
 					onTakeLead={(outcome, amount) => {

@@ -24,9 +24,11 @@ import { poolTabLabels, returnFundsOnly } from '@zoltar/ui-statoblast-shared/cop
 import { rememberSecurityPoolPriceReport, securityPoolPriceReportCache } from '@zoltar/ui-statoblast-shared/protocol/securityPoolPrice.js'
 import { capitalSnapshot, owner, securityPool } from './capitalFixture.js'
 import { capitalClient } from './capitalClient.js'
+import { installDeploymentLocks } from './deploymentLocks.js'
 import { priceFeed, priceFixture, priceOracle, priceReportCallback, priceWeth } from './priceFixture.js'
 
 const lifecycle = installDomTestLifecycle({
+	beforeTest: installDeploymentLocks,
 	url: `https://example.test/#/security-pools?securityPool=${securityPool}&owner=${owner}`,
 	afterTest: () => {
 		resetActiveEnvironmentForTesting()
@@ -120,7 +122,7 @@ test('walletless fork page shows public context and keeps personal reads and tra
 	expect(view.container.querySelectorAll('.statoblast-branch-recapitalization')).toHaveLength(1)
 	expect(view.container.querySelector('.statoblast-branch-recapitalization')?.textContent).toContain('Recapitalization deadline')
 	const steps = [...view.container.querySelectorAll('.statoblast-fork-workflow > li')]
-	expect(steps).toHaveLength(7)
+	expect(steps).toHaveLength(6)
 	for (const step of steps) {
 		expect(step.textContent).toContain('Connect a wallet')
 		expect(step.querySelector('button')?.disabled).toBe(true)
@@ -329,7 +331,7 @@ test('an unforked pool with an expired price can fund a price report from its RE
 	})
 	const button = (label: string) => [...view.container.querySelectorAll('button')].find(button => button.textContent === label)
 	await waitFor(() => expect(button(priceCopy.wrap)?.disabled).toBe(false))
-	expect(button(priceCopy.scopes.universe.request)?.disabled).toBe(true)
+	expect(button(priceCopy.request)?.disabled).toBe(true)
 	expect(view.container.textContent).toContain(priceCopy.insufficientCollateral)
 })
 
@@ -402,9 +404,9 @@ test.each([undefined, owner] as const)('a forked pool on Capital flags only the 
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(failedReads).toBeGreaterThan(0))
 	await waitFor(() => expect(view.container.textContent).toContain('Couldn’t check for funds to return'))
-	expect(priceTab()?.textContent).toContain(returnFundsOnly)
+	expect(priceTab()?.textContent).not.toContain(returnFundsOnly)
 	failFundingRead = false
-	walletCredit = 1n
+	walletCredit = 0n
 	await act(() => invalidateAppData())
 	await waitFor(() => expect(view.container.textContent).not.toContain('Couldn’t check for funds to return'))
 	await waitFor(() => expect(priceTab()?.textContent).toContain(poolTabLabels.price))
@@ -417,7 +419,7 @@ test('Capital links to REP price and does not mount its form', async () => {
 	const view = await renderSecurityPools()
 	await waitFor(() => expect(view.container.querySelector('.statoblast-pool-state')?.textContent).toContain('Active'))
 	expect(view.container.querySelector('a[href$="/price"]')?.textContent).toContain(poolTabLabels.price)
-	expect(view.container.textContent).not.toContain(priceCopy.scopes.universe.request)
+	expect(view.container.textContent).not.toContain(priceCopy.request)
 	expect(source.reads.some(read => read.name === 'isPriceReportingOpen')).toBe(false)
 })
 

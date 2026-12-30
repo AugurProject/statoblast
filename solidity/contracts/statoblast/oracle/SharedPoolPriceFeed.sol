@@ -13,8 +13,9 @@ import { OpenOracle } from '../openOracle/OpenOracle.sol';
 import { SharedPoolReportCallback } from './SharedPoolReportCallback.sol';
 import { ReputationToken } from '../../ReputationToken.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
+import { SecurityPoolCapitalMath as CapitalMath } from '../securityPool/capital/SecurityPoolCapitalMath.sol';
 import { Math } from '../openOracle/openzeppelin/contracts/utils/math/Math.sol';
-import { REPORT_EXPOSURE_DIVISOR, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
+import { REPORT_EXPOSURE_DIVISOR, PRICE_HISTORY, PRICE_VALID_FOR_SECONDS, SEPOLIA_CHAIN_ID, SEPOLIA_PRICE_VALID_FOR_SECONDS, FEED_SETTLEMENT_CALLBACK_GAS, settlementBountyAttoEth, settlementPaymentAttoEth, REPORTER_FEE_STAKE_DIVISOR, OPEN_ORACLE_FLAG_TIME_TYPE, OPEN_ORACLE_FLAG_TRACK_DISPUTES, OPEN_ORACLE_FLAG_STORE_ALL, IStoredOpenOracleGame, PriceReportRejectionReason } from './OraclePriceTypes.sol';
 
 /// @notice One REP/collateral report and freshness clock for all question ledgers in one pool and universe.
 /// @dev Report sizing reads live aggregate capital, including direct authorizations
@@ -75,6 +76,7 @@ contract SharedPoolPriceFeed {
 	struct ReportFundingQuote {
 		uint256 collateralAmount;
 		uint256 repAttoRep;
+		uint256 requiredAttoRep;
 		uint256 haltRawCollateral;
 		uint256 maxSettlementBaseFeeAttoEthPerGas;
 	}
@@ -83,6 +85,8 @@ contract SharedPoolPriceFeed {
 	struct ReportCandidate {
 		address sponsor;
 		uint8 outcome;
+		/// @dev REP minimum when the report opened, so pledging more REP while it is pending cannot reject it.
+		uint88 requiredAttoRep;
 		/// @dev ETH this feed holds until the report completes. The bounty fits uint96 and covers
 		/// `maxSettlementBaseFee` over millions of gas, so the ceiling fits the rest of its slot.
 		uint96 bountyAttoEth;
@@ -120,6 +124,8 @@ contract SharedPoolPriceFeed {
 	constructor(IWeth9 _weth, OpenOracle _openOracle, uint256 _targetPriceErrorForDispute, uint48 _settlementTime, uint24 _disputeDelay, uint24 _protocolFee, uint24 _feePercentage, uint16 _multiplier, address _protocolFeeRecipient, uint256 _escalationHaltMultiplierBps, uint256 _maxSettlementBaseFeeMultiplierBps) {
 		OraclePriceMath.maximumPriorityFee(_targetPriceErrorForDispute, _protocolFee, _feePercentage, _escalationHaltMultiplierBps, _maxSettlementBaseFeeMultiplierBps);
 		require(_settlementTime > _disputeDelay, 'Settlement time must exceed dispute delay');
+		// One report is open at a time, so kept prices span at least one settlement time per report. A child's first two can be closer.
+		require((PRICE_HISTORY - 2) * _settlementTime >= CapitalMath.LIQUIDATION_AUCTION_DURATION, 'Settlement time too short for price history');
 		require(_multiplier >= 100, 'Oracle dispute multiplier must be at least one hundred percent');
 		weth = _weth;
 		openOracle = _openOracle;
@@ -181,12 +187,12 @@ contract SharedPoolPriceFeed {
 
 	/// @notice Report collateral covers aggregate standing commitment or funded demand.
 	/// Unused accepted capacity does not raise renewal funding. Concurrent growth
-	/// may require sponsor headroom: settlement rechecks actual exposure.
+	/// may require sponsor headroom: settlement rechecks actual collateral exposure.
 	function minimumToken1ReportRawCollateral() public view returns (uint256) {
 		return minimumReportCollateral() + Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 	}
 
-	/// @notice Auction inventory needs a challenged REP-side budget as well as
+	/// @notice Pledged REP needs a challenged REP-side budget as well as
 	/// the collateral liability budget. Neither budget may be inferred from the other
 	/// using an unchallenged proposed price.
 	function minimumToken2ReportAttoRep() public view returns (uint256) {
@@ -275,7 +281,7 @@ contract SharedPoolPriceFeed {
 		ReportFundingQuote memory quote = _quoteReportFunding(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth);
 		reportId = _submitReport(msg.sender, quote.collateralAmount, quote.repAttoRep, quote.haltRawCollateral, callbackGasLimit);
 		pendingReportId = reportId;
-		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, bountyAttoEth: uint96(bountyAttoEth), maxSettlementBaseFee: uint160(quote.maxSettlementBaseFeeAttoEthPerGas) });
+		reports[reportId] = ReportCandidate({ sponsor: msg.sender, outcome: REPORT_PENDING, requiredAttoRep: uint88(quote.requiredAttoRep), bountyAttoEth: uint96(bountyAttoEth), maxSettlementBaseFee: uint160(quote.maxSettlementBaseFeeAttoEthPerGas) });
 		emit PriceRequested(reportId, quote.maxSettlementBaseFeeAttoEthPerGas);
 		emit ReportFundingAssigned(reportId, msg.sender);
 	}
@@ -285,11 +291,13 @@ contract SharedPoolPriceFeed {
 		require(requestedInitialRawCollateral >= minimumToken1ReportRawCollateralForPrice(proposedRepPerCollateralPrice), 'Report funding below minimum');
 		quote.collateralAmount = requestedInitialRawCollateral;
 		quote.repAttoRep = Math.mulDiv(quote.collateralAmount, proposedRepPerCollateralPrice, SecurityPoolUtils.PRICE_PRECISION, Math.Rounding.Ceil);
+		quote.requiredAttoRep = minimumToken2ReportAttoRep();
 		quote.haltRawCollateral = Math.mulDiv(quote.collateralAmount, escalationHaltMultiplierBps, SecurityPoolUtils.BPS_DENOMINATOR);
 		uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);
 		if (exposureEscalationHaltRawCollateral > quote.haltRawCollateral) quote.haltRawCollateral = exposureEscalationHaltRawCollateral;
 		require(quote.collateralAmount <= type(uint128).max, 'Collateral report exceeds uint128');
 		require(quote.repAttoRep <= type(uint128).max, 'REP report exceeds uint128');
+		require(quote.requiredAttoRep <= type(uint88).max, 'REP requirement exceeds uint88');
 		require(quote.haltRawCollateral <= type(uint128).max, 'Oracle escalation halt amount exceeds uint128 maximum');
 		require(bountyAttoEth <= type(uint96).max, 'Oracle settler reward exceeds uint96 maximum');
 		quote.maxSettlementBaseFeeAttoEthPerGas = _maxSettlementBaseFee();
@@ -462,14 +470,15 @@ contract SharedPoolPriceFeed {
 	}
 
 	function _validateSettledReport(uint256 reportId, uint256 amount1, uint256 amount2) private view returns (PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) {
-		// Before activation, closing is anchored to the native recap deadline.
-		// A later callback must reject the candidate without replacing its frozen quote.
+		// A report still pending when the universe forks must not replace its last quote.
 		if (!securityPool().forkController().isPriceReportingOpen(universeId())) return (PriceReportRejectionReason.ReportingClosed, 0, 0);
 		(, , , uint48 finalReportTimestamp, , , , , , , , , uint24 numReports, , , , , , , ) = openOracle.storedGame(reportId);
 		if (numReports == type(uint24).max) return (PriceReportRejectionReason.CounterSaturated, 0, 0);
 		// FLAG_TRACK_DISPUTES makes OpenOracle count the initial report, so a settled game has numReports >= 1.
 		if (!_isProfitableForExposure(amount1, aggregateExposureRawCollateral())) return (PriceReportRejectionReason.Uneconomic, 0, 0);
-		if (amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
+		// REP pledged after the report opened does not count: anyone can add it just before settlement, and
+		// commitment growth is already bounded by the collateral check above.
+		if (amount2 < reports[reportId].requiredAttoRep && amount2 < minimumToken2ReportAttoRep()) return (PriceReportRejectionReason.RepBudgetInsufficient, 0, 0);
 		priceTimestamp = uint256(finalReportTimestamp) + settlementTime;
 		// Profitability keeps amount1 above the nonzero collateral floor.
 		price = Math.mulDiv(amount2, SecurityPoolUtils.PRICE_PRECISION, amount1);

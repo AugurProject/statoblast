@@ -60,7 +60,8 @@ export async function preflightConnectivityUpdate(settings: OperatorSettings) {
 
 export function pausedCandidate(current: OperatorSettings, value: unknown) {
 	const body = record(value, 'Pause update')
-	exactKeys(body, ['paused', 'revision'], 'Pause update')
+	// Stopping never depends on which settings the page last loaded; resuming names the revision that was reviewed.
+	exactKeys(body['paused'] === true ? { revision: undefined, ...body } : body, ['paused', 'revision'], 'Pause update')
 	return {
 		revision: body['revision'],
 		settings: parseSettings({ ...serializedSettings(current), paused: body['paused'] }, current.privateKey),

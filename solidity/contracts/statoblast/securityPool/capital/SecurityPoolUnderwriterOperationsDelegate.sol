@@ -67,11 +67,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
 		liquidationPrice = OraclePriceMath.liquidationPrice(price, uncertainty);
 		priceValidUntil = validUntil;
-		// Child reports can fund the fork auction before capital activation.
-		// Imported positions have no operating health history until imports seal.
-		if (!importing) {
-			commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, reporter, reporterBudgetAttoRep);
-		}
+		commitmentIndex.recordObservation(price, demandRawCollateral, reporter, reporterBudgetAttoRep);
 		emit CapitalPriceAccepted(price, validUntil);
 	}
 
@@ -269,20 +265,23 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		_creditOwner(bidder);
 		require(!state.forkChoiceExported, 'Auction bidder already exported');
 		bool forked = zoltar().getForkTime(universeId()) != 0;
+		// After a fork only the bidder may put short lots and backed ones in one position. A short position earns no fees,
+		// so a stranger could otherwise end the bidder's share of the fees still vesting. The bidder can always merge.
+		bool separate = !forked || msg.sender != bidder;
 		uint96 source;
 		uint256 principal;
 		uint256 commitment;
-		// Lots cannot join a liquidating owner position before a fork. They wait in their own
+		// Lots cannot join a short owner position unless the bidder merges them after a fork. They wait in their own
 		// position, so one waiting bid never reverts a batch of other bidders' claims (#2087).
-		bool ownerLiquidating = !forked && account.positionId != 0 && commitmentIndex.isShort(account.positionId);
+		bool ownerLiquidating = separate && account.positionId != 0 && commitmentIndex.isShort(account.positionId);
 		if (isolated == 0) {
 			(source, principal, commitment) = _claimWinningLots(account, bid.filledLots);
 			// Lots wait if the owner is liquidating, or if distressed lots would join an existing position.
-			bool mustWait = ownerLiquidating || (!forked && account.positionId != 0 && commitmentIndex.isShort(source));
+			bool mustWait = ownerLiquidating || (separate && account.positionId != 0 && commitmentIndex.isShort(source));
 			if (mustWait) return _isolateBid(bidId, bidder, source, principal, commitment);
 		} else {
 			if (ownerLiquidating) return isolated;
-			if (!forked && commitmentIndex.isShort(isolated) && !_canAdoptBid(bidder, account, isolated)) return isolated;
+			if (separate && commitmentIndex.isShort(isolated) && !_canAdoptBid(bidder, account, isolated)) return isolated;
 			source = isolated;
 			(principal, commitment) = _settleIsolatedBid(bidId, account, isolated);
 		}

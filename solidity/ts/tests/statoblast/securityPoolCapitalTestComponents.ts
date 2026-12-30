@@ -1,6 +1,7 @@
 import { encodeDeployData, type Address } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
+	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerAdjustableErrorIndex as adjustableIndex,
 	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerSeededDemand as seededLedger,
 	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerTestComponents as components,
 	test_statoblast_UnderwriterLedgerHarness_UnderwriterLedgerHarness as harnessArtifact,
@@ -11,8 +12,9 @@ import { deployContract } from '../../testSupport/deployContract'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 
 export async function deployCapitalTestComponents(client: WriteClient) {
-	const { lifecycle, commitments, fees } = await deployCapitalImplementations(client)
+	const { lifecycle, fees } = await deployCapitalImplementations(client)
 	const capital = await deployContract(client, `0x${seededLedger.evm.bytecode.object}`)
+	const commitments = await deployContract(client, `0x${adjustableIndex.evm.bytecode.object}`)
 	return client.waitForTransactionReceipt({ hash: await client.sendTransaction({ data: encodeDeployData({ abi: components.abi, bytecode: `0x${components.evm.bytecode.object}`, args: [capital, lifecycle, commitments, fees] }) }) })
 }
 

@@ -10,8 +10,6 @@ describe('Statoblast: repair-auction bid positions before finalization', () => {
 
 	test('an open auction reports only an early-refunded bid, with its bidder and no winning lots', async () => {
 		const context = await prepareSecurityPoolCollateralRepairAuction(fixture)
-		await context.report()
-		await context.open()
 		const loser = await context.bid(context.other, 2n, 100n * unit)
 		const winner = await context.bid(context.owner, 5n, 10n * unit)
 		const bidPosition = (bidId: bigint) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'bidPosition', args: [bidId] })

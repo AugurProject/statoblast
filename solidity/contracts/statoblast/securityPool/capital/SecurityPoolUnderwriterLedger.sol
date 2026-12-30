@@ -30,6 +30,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	event PrincipalDeposited(address indexed owner, uint256 amountAttoRep);
 	event ReductionExecuted(uint256 releasedAttoRep, uint256 commitmentReductionRawCollateral);
 	event UnassignedFeesBurned(uint256 amountRawCollateral);
+	/// @dev REP of owners who did not choose this branch joined the positions of those who did, by commitment.
+	event LeftoverRepShared(uint256 amountAttoRep, uint256 chosenCommitment);
 
 	function underwriterOperationsDelegate() public view returns (SecurityPoolUnderwriterOperationsDelegate) {
 		return SecurityPoolUnderwriterOperationsDelegate(SecurityPoolBoundClones.boundAddress(SecurityPoolCapitalBindings.UNDERWRITER_OPERATIONS_DELEGATE, SecurityPoolCapitalBindings.WORDS));
@@ -72,11 +74,12 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	/// @notice Installs this ledger's commitment index and fee streams, which are bound to it.
-	/// The security pool calls this once, in the transaction that creates the clone.
-	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams) external {
+	/// The security pool calls this once, in the transaction that creates the clone. `targetPriceError` is the fixed
+	/// error of the shared price feed implementation, which every feed of the pool clones.
+	function initialize(SecurityPoolCommitmentIndex index, ICapitalFeeStreams streams, uint256 targetPriceError) external {
 		require(msg.sender == securityPool(), 'Only security pool');
 		require(address(commitmentIndex) == address(0), 'Capital already initialized');
-		index.initialize(securityMultiplierBps(), minimumCommitmentRawCollateral());
+		index.initialize(securityMultiplierBps(), minimumCommitmentRawCollateral(), targetPriceError);
 		streams.initialize();
 		commitmentIndex = index;
 		feeStreams = streams;
@@ -522,23 +525,20 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		account.positionId = id;
 	}
 
+	/// @notice Add REP of owners who did not choose this branch to the positions of those who did, by commitment.
+	/// @dev The fork coordinator transferred it and calls this before it installs auction winners, who get no share.
+	function shareLeftoverRep(uint256 amountAttoRep) external onlyForkAuthority {
+		(, uint256 chosenCommitment) = commitmentIndex.totals();
+		commitmentIndex.shareLeftoverRep(amountAttoRep);
+		emit LeftoverRepShared(amountAttoRep, chosenCommitment);
+	}
+
 	function finishForkImport(uint256 fundedDemand) external onlyForkAuthority {
 		(uint256 pledged, ) = commitmentIndex.totals();
 		require(repToken().balanceOf(address(this)) >= pledged + totalFreeAttoRep, 'Fork principal unfunded');
 		commitmentIndex.sealImports(unclaimedAuctionPosition.positionId, unclaimedAuctionPosition.commitmentPerLot);
 		importing = false;
 		demandRawCollateral = fundedDemand;
-	}
-
-	/// @notice Record a price accepted while the branch prepared as its first observation.
-	/// @dev The coordinator calls this once the child's clock runs, because the claims its fork decided are final only
-	/// from then. Reserve them first, as in `acceptPrice`. A child that has itself forked admits no takeovers, so it
-	/// leaves matured claims for its fork seal to reserve. It still records the observation, so its liquidation state
-	/// matches a child that forked after activation. Preparation reports earn no reporter fee.
-	function recordActivationPrice() external onlyForkAuthority {
-		if (!isPriceValid()) return;
-		if (zoltar().getForkTime(universeId()) == 0) _checkpoint(MaturedClaims.Reserve);
-		commitmentIndex.recordObservation(liquidationPrice, conservativePrice, demandRawCollateral, address(0), 0);
 	}
 
 	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.

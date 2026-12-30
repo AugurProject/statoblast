@@ -1,3 +1,4 @@
+import { persistPosition } from '../../src/runtime/operator-runtime.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -405,4 +406,14 @@ describe('durable OpenOracle position journal', () => {
 			}),
 		).toMatchObject({ realizedNetProfitEth: undefined, status: 'closed' })
 	})
+})
+
+test('concurrent position inserts survive restart', async () => {
+	const positionFile = await journalPath()
+	const positionJournal = await loadPositionJournalState(positionFile, 1)
+	const runtime = { positionJournal, positions: positionJournal.positions }
+	const context = { config: { positionFile, network: { chain: { id: 1 } } }, state: { positions: runtime.positions } }
+	await Promise.all(['1', '2'].map(reportId => persistPosition(runtime, context, openPositionFixture({ reportId }))))
+	expect((await loadPositionJournal(positionFile, 1)).map(position => position.reportId).sort()).toEqual(['1', '2'])
+	expect(context.state.positions).toEqual(runtime.positions)
 })

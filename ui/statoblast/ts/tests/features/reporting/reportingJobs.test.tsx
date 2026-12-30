@@ -142,7 +142,7 @@ test('a reorganized deposit cursor discards stale located stake before deciding 
 			}),
 	})
 	const searchSide = { pool: parent, questionId: 1n, universeId: 0n, depositor: account, outcome: 'yes' as const }
-	reportingDepositCursorStore(backend.profile, searchSide).write({ block: 7n, hash: oldHash, nextIndex: 60n })
+	await reportingDepositCursorStore(backend.profile, searchSide).write({ block: 7n, hash: oldHash, nextIndex: 60n })
 	const orphaned = { ...deposit(account), depositIndex: 5n }
 	let refreshes = 0
 	const refresh = async () => {
@@ -239,7 +239,7 @@ test('Search again clears an exhausted deposit cursor and locates an earlier dep
 				),
 			}),
 	})
-	reportingDepositCursorStore(backend.profile, { pool: parent, questionId: 1n, universeId: 0n, depositor: account, outcome: 'yes' }).write({ block: 7n, hash, nextIndex: 1n })
+	await reportingDepositCursorStore(backend.profile, { pool: parent, questionId: 1n, universeId: 0n, depositor: account, outcome: 'yes' }).write({ block: 7n, hash, nextIndex: 1n })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<LocateReportingDeposits details={details} wallet={account} refresh={callbacks.refreshState} openOnEntry />))
 	const findRetry = () => within(view.container).getByRole('button', { name: 'Search again' })
 	await waitFor(() => expect(findRetry()).toBeDefined())
@@ -268,7 +268,7 @@ test('Search again keeps the confirmed deposit cursor after an RPC failure', asy
 	})
 	const cursors = reportingDepositCursorStore(backend.profile, { pool: parent, questionId: 1n, universeId: 0n, depositor: account, outcome: 'yes' })
 	const cursor = { block: 1n, hash: keccak256('0x01'), nextIndex: 60n }
-	cursors.write(cursor)
+	await cursors.write(cursor)
 	const shortened = new Proxy(globalThis.setTimeout, {
 		apply(schedule, receiver, [handler, delay, ...args]) {
 			return Reflect.apply(schedule, receiver, [handler, delay === 250 || delay === 1000 || delay === 4000 ? 0 : delay, ...args])
@@ -365,7 +365,7 @@ test('a page with an unavailable confirmed count preserves the saved search curs
 	const hash = keccak256('0x55')
 	const cursors = reportingDepositCursorStore(backend.profile, { pool: parent, questionId: 1n, universeId: 0n, depositor: account, outcome: 'yes' })
 	const cursor = { block: 7n, hash, nextIndex: 30n }
-	cursors.write(cursor)
+	await cursors.write(cursor)
 	installActiveEnvironmentForTesting({
 		...backend,
 		createReadClient: () =>

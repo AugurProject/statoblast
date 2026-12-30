@@ -166,28 +166,21 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const rep = getRepTokenAddress(genesisUniverse)
 		const collateralStateId = (universeId: bigint) => owner.readContract({ address: engine, abi: settlementArtifact.abi, functionName: 'collateralStateIds', args: [universeId] })
 		const parentCollateralStateId = await collateralStateId(genesisUniverse)
-		const register = async (title: string, end: bigint) => {
-			const data = makeQuestion(title, end)
-			const id = getQuestionId(data, outcomes)
-			await createQuestion(owner, data, outcomes)
-			await fixture.register(id)
-			return id
-		}
-		const reported = []
-		const streams = []
-		for (let index = 0n; index < 25n; index++) {
-			const end = forkAt - DAY + index * 3_300n
-			reported.push({ id: await register(`Combined gas report ${index}`, end), end })
-			const streamEnd = index === 0n ? forkAt + 3n * DAY : forkAt + 100n * DAY + index * DAY
-			streams.push(await register(`Combined gas fee stream ${index}`, streamEnd))
-		}
+		const reportedQuestions = Array.from({ length: 25 }, (_, index) => makeQuestion(`Combined gas report ${index}`, forkAt - DAY + BigInt(index) * 3_300n))
+		const streamQuestions = Array.from({ length: 25 }, (_, index) => makeQuestion(`Combined gas fee stream ${index}`, index === 0 ? forkAt + 3n * DAY : forkAt + 100n * DAY + BigInt(index) * DAY))
+		await fixture.registerNewQuestions([...reportedQuestions, ...streamQuestions])
+		const reported = reportedQuestions.map(question => ({ id: getQuestionId(question, outcomes), end: question.endTime }))
+		const streams = streamQuestions.map(question => getQuestionId(question, outcomes))
 		await fixture.prepare()
 		await writeContractAndWait(owner, () => owner.writeContract({ address: rep, abi: tokenArtifact.abi, functionName: 'transfer', args: [other.account.address, 5n * unit] }))
 		await fixture.deposit(5n * unit, other)
 		await fixture.authorize(unit, other)
 		await fixture.mint(unit, forkQuestion)
 		await fixture.mint(unit, fixture.base.questionId)
-		for (const { id } of reported) await fixture.mint(unit, id)
+		await fixture.mintEach(
+			unit,
+			reported.map(({ id }) => id),
+		)
 		for (const [index, id] of streams.entries()) {
 			await mockWindow.setTime(questionData.endTime + BigInt(index) * 3n * DAY)
 			await fixture.refreshPrice()

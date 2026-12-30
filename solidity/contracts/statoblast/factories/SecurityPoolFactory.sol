@@ -22,7 +22,7 @@ import { SecurityPoolBoundClones } from '../libraries/SecurityPoolBoundClones.so
 contract SecurityPoolFactory is ISecurityPoolFactory {
 	ShareTokenFactory immutable shareTokenFactory;
 	/// @dev Every shared price feed is a clone of this implementation, which holds the oracle configuration.
-	SharedPoolPriceFeed public immutable sharedPriceFeedImplementation;
+	SharedPoolPriceFeed public immutable override sharedPriceFeedImplementation;
 	Zoltar public immutable override zoltar;
 	ZoltarQuestionData immutable questionData;
 	IQuestionForker immutable questionForker;

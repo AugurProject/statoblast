@@ -276,6 +276,7 @@ export const isSnapshot = object<PublicOperatorSnapshot>({
 			manuallyReconciled: booleanValue,
 		}),
 	),
+	pauseNotSaved: optional(booleanValue),
 	paused: booleanValue,
 	queuedSettings: array(oneOf('connectivity', 'deployment', 'execution', 'markets', 'risk', 'settlement', 'strategy', 'submission', 'universes')),
 	queuedSigner: optional(union(object<{ kind: 'apply'; address: `0x${string}` }>({ kind: oneOf('apply'), address: hexValue }), object<{ kind: 'clear' }>({ kind: oneOf('clear') }))),

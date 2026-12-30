@@ -1,7 +1,7 @@
 import { getReportingSubmissionTimingGuard } from '../../../protocol/reportingTiming.js'
 import { UserMessage } from '@zoltar/ui-core-shared/components/UserMessage.js'
 import { ReportingDepositPreview } from './ReportingDepositPreview.js'
-import { getDisplayedLeadingEscalationOutcome, getReportingOutcomeLabel, hasReportingOpened, deriveReportingStage, isReportingOutcomeEnabled, isWithdrawEscalationEnabled } from '../lib/reporting.js'
+import { getDisplayedLeadingEscalationOutcome, getReportingOutcomeLabel, getShortReplyAfterReport, hasReportingOpened, deriveReportingStage, isReportingOutcomeEnabled, isWithdrawEscalationEnabled } from '../lib/reporting.js'
 import { getOutcomeSides, ReportingOutcomePicker } from './ReportingOutcomePicker.js'
 import { useKeyedConfirmation } from '../hooks/useKeyedConfirmation.js'
 import { getReportingMaxContribution } from '../lib/reportingMaxContribution.js'
@@ -9,6 +9,7 @@ import * as commonCopy from '@zoltar/ui-core-shared/copy/common.js'
 import * as reportingCopy from '../../../copy/reporting.js'
 import { useId, useRef } from 'preact/hooks'
 import { RepAmount } from './RepAmount.js'
+import { ShortReplyWarning } from './ShortReplyWarning.js'
 import { RetryableNotice } from '@zoltar/ui-core-shared/components/RetryableNotice.js'
 import { AmountField } from '@zoltar/ui-core-shared/components/AmountField.js'
 import { LoadingText } from '@zoltar/ui-core-shared/components/LoadingText.js'
@@ -22,17 +23,7 @@ import { pickFirstReason } from '@zoltar/ui-core-shared/transactions/actionAvail
 import { formatCurrencyBalance, formatCurrencyInputBalance, formatDuration } from '@zoltar/ui-core-shared/lib/formatters.js'
 import { parseOptionalRepAmountInput } from '@zoltar/ui-core-shared/forms/formInputs.js'
 import { getWrongNetworkReason, isActiveAppChain } from '@zoltar/ui-core-shared/wallet/network.js'
-import {
-	reportingReplyWindow,
-	REPORT_REPLY_DAY,
-	getEscalationPhase,
-	getReportingMaxProfitContribution,
-	getReportingMinimumOutcomeChangeContribution,
-	getRemainingSelectedOutcomeContributionCapacity,
-	isPoolQuestionFinalized,
-	previewReportingContribution,
-	reportingContributionTriggersFork,
-} from '../lib/reportingDomain.js'
+import { reportingReplyWindow, getEscalationPhase, getReportingMaxProfitContribution, getReportingMinimumOutcomeChangeContribution, getRemainingSelectedOutcomeContributionCapacity, isPoolQuestionFinalized, previewReportingContribution, reportingContributionTriggersFork } from '../lib/reportingDomain.js'
 import { getReportingReportGuardMessage, getReportingWithdrawGuardMessage } from '../lib/reportingGuards.js'
 import type { ReportingDetails } from '../../../types/contracts.js'
 import { ReportingSettlementSection } from './ReportingSettlementSection.js'
@@ -113,11 +104,7 @@ export function ReportingSection({
 	const selectedOutcome = reportingForm.selectedOutcome
 	const reply = reportingReplyWindow(effectiveReportingDetails, selectedOutcome)
 	const replyPreview = selectedAmount === undefined ? undefined : reply?.preview(selectedAmount)
-	let replyWarning
-	if (replyPreview !== undefined && replyPreview.seconds < REPORT_REPLY_DAY) {
-		const topUp = reply?.day === undefined || selectedAmount === undefined ? undefined : <RepAmount rounding='up' value={reply.day - selectedAmount} />
-		replyWarning = reportingCopy.replyWarning(replyPreview.seconds, topUp)
-	}
+	const shortReply = getShortReplyAfterReport(effectiveReportingDetails, selectedOutcome, selectedAmount)
 	const defaultAmount = useRef<string>()
 	const outcomeSides = getOutcomeSides(effectiveReportingDetails)
 	const finalized = isPoolQuestionFinalized(effectiveReportingDetails)
@@ -368,7 +355,7 @@ export function ReportingSection({
 									</div>
 									<div className='detail'>{reportingCopy.replyStake(<RepAmount rounding='up' value={reply.minimum} />, <RepAmount value={replyPreview.extra} />)}</div>
 									{reportingStatus === 'not-started' && <UserMessage detail={reportingCopy.replyFirst} />}
-									{replyWarning !== undefined && <UserMessage tone='warning' detail={replyWarning} />}
+									{shortReply !== undefined && <ShortReplyWarning shortReply={shortReply} />}
 								</div>
 							)}
 							{presetBlockers.map(({ kind, reason }) => (

@@ -29,13 +29,16 @@ export const createSessionSnapshotCache = <T>(storage: SessionSnapshotStorage | 
 			return undefined
 		}
 	},
-	write: (value: T): void => {
-		if (storage === undefined) return
+	write: (value: T): boolean => {
+		if (storage === undefined) return false
 		try {
 			const serialized = JSON.stringify(value)
-			if (serialized !== undefined) storage.setItem(key, serialized)
+			if (serialized === undefined) return false
+			storage.setItem(key, serialized)
+			return true
 		} catch (error) {
 			void error
+			return false
 		}
 	},
 })

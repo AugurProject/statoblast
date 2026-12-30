@@ -44,6 +44,7 @@
 		"./execution/canonical-finality": "./src/execution/canonical-finality.ts",
 		"./execution/bot-process-locks": "./src/execution/bot-process-locks.ts",
 		"./execution/process-lock": "./src/execution/process-lock.ts",
+		"./infrastructure/bounded-error-text": "./src/infrastructure/bounded-error-text.ts",
 		"./infrastructure/error-code": "./src/infrastructure/error-code.ts",
 		"./infrastructure/log-event": "./src/infrastructure/log-event.ts",
 		"./execution/receipt-quorum": "./src/execution/receipt-quorum.ts",
@@ -83,7 +84,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.3.11",
-		"bun-types": "1.4.4",
+		"bun-types": "1.5.0",
 		"happy-dom": "21.0.4",
 		"typescript": "5.8.2"
 	}

@@ -18,7 +18,6 @@ function fixture() {
 		capital,
 		universeId: 42n,
 		priceFeed: zeroAddress,
-		opened: true,
 		finalized: true,
 		closesAt: 900n,
 		inventoryAttoRep: 10n * unit,
@@ -26,8 +25,6 @@ function fixture() {
 		lotRawCollateral: unit,
 		targetLots: 2n,
 		repGrid: 1n,
-		openingConservativePrice: unit,
-		minimumCollateralAttoRepPerLot: 2n * unit,
 		maximumBidAttoRepPerLot: 10n * unit,
 		maximumAdmissibleBidAttoRepPerLot: 10n * unit,
 		depositedRawCollateral: unit,
@@ -74,6 +71,8 @@ test('branch auction loading authenticates the auction clone and custody modules
 	await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow('Could not verify the code or linked addresses for the security pool auction.')
 	// A clone that binds other sale terms is not this branch's auction.
 	source.source.codes.set(auction, auctionCloneCode({ universeId: 42n, closesAt: 901n, inventoryAttoRep: 10n * unit, shortfallRawCollateral: 2n * unit }))
+	await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow('Could not verify the code or linked addresses for the security pool auction.')
+	source.source.codes.set(auction, auctionCloneCode({ universeId: 42n, closesAt: 900n, inventoryAttoRep: 11n * unit, shortfallRawCollateral: 2n * unit }))
 	await expect(loadSecurityPoolBranchAuction(source.client, securityPool, owner, 42n)).rejects.toThrow('Could not verify the code or linked addresses for the security pool auction.')
 })
 

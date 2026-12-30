@@ -41,7 +41,7 @@ function afterFees(snapshot: SecurityPoolObservation['snapshot'], position: Secu
 	if (supported >= position.commitment) return position
 	const deficit = position.commitment - supported
 	const total = snapshot.totalCommitmentRawCollateral
-	const backed = snapshot.healthyCommitmentRawCollateral
+	const backed = position.poolHealthyRawCollateral ?? snapshot.healthyCommitmentRawCollateral
 	const share = backed >= demand ? deficit : (deficit * (total - demand)) / (total - backed)
 	return { ...position, liquidationTerms: [trigger, price, share > allowance ? share : allowance] }
 }

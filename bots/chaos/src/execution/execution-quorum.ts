@@ -49,7 +49,7 @@ export async function agreedLatestBlock(environment: ExecutionEnvironment, label
 			return { reader, value }
 		}),
 	)
-	const heads = availableSettledValues(settledHeads)
+	const heads = availableSettledValues(settledHeads, { requirement: connectivity.rpcQuorum, endpointOf: head => head.reader.endpoint })
 	if (heads.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError(`${label} requires ${connectivity.rpcQuorum.toString()} available RPC endpoints`)
 	}
@@ -74,7 +74,7 @@ export async function agreedLatestBlock(environment: ExecutionEnvironment, label
 				}
 			}),
 	)
-	const blockObservations = availableSettledValues(settledBlocks)
+	const blockObservations = availableSettledValues(settledBlocks, { requirement: connectivity.rpcQuorum, endpointOf: observation => observation.endpoint })
 	if (blockObservations.length < connectivity.rpcQuorum) {
 		throw new ConnectivityDegradedError(`${label} requires ${connectivity.rpcQuorum.toString()} available RPC endpoints with block identity evidence`)
 	}
@@ -182,10 +182,15 @@ export function canonicalAttestingReaders(environment: ExecutionEnvironment, lab
 	return readers
 }
 
-async function everyCanonicalAttester<T>(environment: ExecutionEnvironment, label: string, attestingRpcUrls: ReadonlySet<string>, read: (reader: ExecutionReadClient) => Promise<T>) {
+/**
+ * Reads the exact state or call that a signature or submission depends on from every reader that attested the anchor block. Stricter
+ * than the configured quorum on purpose: a reader that vouched for the block but refuses the check may be reporting a problem with
+ * the transaction itself, so its error stops the attempt instead of being set aside.
+ */
+async function everyCanonicalAttester<T extends { endpoint: string }>(environment: ExecutionEnvironment, label: string, attestingRpcUrls: ReadonlySet<string>, read: (reader: ExecutionReadClient) => Promise<T>) {
 	const readers = canonicalAttestingReaders(environment, label, attestingRpcUrls)
 	const settled = await Promise.allSettled(readers.map(read))
-	const available = availableSettledValues(settled)
+	const available = availableSettledValues(settled, { requirement: readers.length, endpointOf: observation => observation.endpoint })
 	if (available.length !== readers.length) {
 		const unavailable = settled.flatMap((result, index) => {
 			if (result.status === 'fulfilled') return []

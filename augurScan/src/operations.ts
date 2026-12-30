@@ -149,7 +149,7 @@ export const reportLifecycle = (input: ReportLifecycleInput): LifecycleState => 
 export type AuctionLifecycleInput = {
 	readonly started: boolean
 	readonly finalized: boolean
-	/** `RepairAuctionOpened.closesAt`, in Unix seconds. Bidding starts when the auction opens. */
+	/** `RepairAuctionOpened.closesAt`, in Unix seconds. Bidding starts with the branch, in the transaction that emits the event. */
 	readonly closesAt?: string | undefined
 	readonly indexedTimestamp: string
 }

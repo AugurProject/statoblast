@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
-import { auditFuzzSeeds, positiveFuzzInteger, seededBelow } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, positiveFuzzInteger, seededBelow } from './auditFuzzBudget'
 
-const names = ['AUDIT_FUZZ_SEEDS', 'AUDIT_FUZZ_SEED_START', 'AUDIT_FUZZ_STEPS'] as const
+const names = ['AUDIT_FUZZ_SEEDS', 'AUDIT_FUZZ_SEED_START', 'AUDIT_FUZZ_STEPS', 'CI', 'ZOLTAR_FULL_FUZZ'] as const
 const original = Object.fromEntries(names.map(name => [name, process.env[name]]))
 afterEach(() => {
 	for (const name of names) {
@@ -26,6 +26,17 @@ test('#1513: extending the corpus preserves pinned regressions and exact replay 
 	expect(auditFuzzSeeds([1, 8, 37])).toEqual([1, 8, 37, 38, 39])
 	process.env['AUDIT_FUZZ_SEEDS'] = '1'
 	expect(auditFuzzSeeds([1, 8, 37])).toEqual([37])
+})
+
+test('CI and full runs keep every default seed while local runs take the quick amount', () => {
+	delete process.env['CI']
+	delete process.env['ZOLTAR_FULL_FUZZ']
+	expect(fuzzDefault('full', 'quick')).toBe('quick')
+	process.env['ZOLTAR_FULL_FUZZ'] = '1'
+	expect(fuzzDefault('full', 'quick')).toBe('full')
+	delete process.env['ZOLTAR_FULL_FUZZ']
+	process.env['CI'] = 'true'
+	expect(fuzzDefault('full', 'quick')).toBe('full')
 })
 
 test('seeded choices replay across changing bounds and reach both wallets', () => {

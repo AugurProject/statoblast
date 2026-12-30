@@ -137,31 +137,61 @@ function createReadClientForProfile(profile: NetworkProfile, transportMode: Read
 	})
 }
 
+const activeReviews = new WeakMap<AbortSignal, Map<string, Promise<Hash>>>()
+
 function withTransactionCallbacks(baseClient: WriteClient, callbacks: CreateWriteClientCallbacks, onConfirmedBlock: (blockNumber: bigint) => void, validateBeforeSend?: () => Promise<void>): WriteClient {
 	const waitForReceipt = createRecoveringReceiptWaiter(baseClient, callbacks)
-	const sendRawTransaction: typeof baseClient.sendRawTransaction = async parameters => {
-		await validateBeforeSend?.()
-		const hash = await baseClient.sendRawTransaction(parameters)
-		callbacks.onTransactionSubmitted?.(hash)
-		return hash
+	// A client owns one workflow. Share simultaneous prompts across clients for
+	// the same review, but allow a fresh confirmation in the same dialog later.
+	const submissions = new Map<string, Promise<Hash>>()
+	const review = callbacks.reviewSignal
+	const active = review === undefined ? undefined : (activeReviews.get(review) ?? new Map<string, Promise<Hash>>())
+	if (review !== undefined && active !== undefined) activeReviews.set(review, active)
+	const submit = (key: string, send: () => Promise<Hash>) => {
+		const previous = submissions.get(key) ?? active?.get(key)
+		if (previous !== undefined) {
+			submissions.set(key, previous)
+			return previous
+		}
+		// Retain ambiguous failures on this client. A transport retry must never
+		// generate a new wallet prompt after a lost broadcast response.
+		const operation = Promise.resolve()
+			.then(send)
+			.then(hash => {
+				callbacks.onTransactionSubmitted?.(hash)
+				return hash
+			})
+			.finally(() => active?.delete(key))
+		submissions.set(key, operation)
+		active?.set(key, operation)
+		return operation
 	}
-
+	const transactionKey = (account: Account | Address | undefined, to: Address | null | undefined, data: Hex | undefined, value: bigint | undefined, nonce?: number | bigint) => {
+		const from = typeof account === 'string' ? account : (account?.address ?? baseClient.account.address)
+		return [baseClient.chain.id, from.toLowerCase(), to?.toLowerCase(), data?.toLowerCase() ?? '0x', value ?? 0n, nonce].join(':')
+	}
+	const sendRawTransaction: typeof baseClient.sendRawTransaction = async parameters =>
+		submit(parameters.serializedTransaction, async () => {
+			await validateBeforeSend?.()
+			return baseClient.sendRawTransaction(parameters)
+		})
 	const sendTransaction: typeof baseClient.sendTransaction = async parameters => {
-		await validateBeforeSend?.()
-		await baseClient.call({ account: parameters.account ?? baseClient.account, to: parameters.to ?? undefined, data: parameters.data, value: parameters.value ?? parameters.amount, gas: parameters.gas })
-		await validateBeforeSend?.()
-		const hash = await baseClient.sendTransaction(parameters)
-		callbacks.onTransactionSubmitted?.(hash)
-		return hash
+		const value = parameters.value ?? parameters.amount
+		return submit(transactionKey(parameters.account, parameters.to, parameters.data, value, parameters.nonce), async () => {
+			await validateBeforeSend?.()
+			await baseClient.call({ account: parameters.account ?? baseClient.account, to: parameters.to ?? undefined, data: parameters.data, value, gas: parameters.gas })
+			await validateBeforeSend?.()
+			return baseClient.sendTransaction(parameters)
+		})
 	}
-
 	const writeContract: typeof baseClient.writeContract = async parameters => {
-		await validateBeforeSend?.()
-		await baseClient.call({ account: parameters.account ?? baseClient.account, to: parameters.address, data: encodeFunctionData({ abi: parameters.abi, functionName: parameters.functionName, args: parameters.args ?? [] }), value: parameters.value, gas: parameters.gas })
-		await validateBeforeSend?.()
-		const hash = await baseClient.writeContract(parameters)
-		callbacks.onTransactionSubmitted?.(hash)
-		return hash
+		const data = encodeFunctionData({ abi: parameters.abi, functionName: parameters.functionName, args: parameters.args ?? [] })
+		return submit(transactionKey(parameters.account, parameters.address, data, parameters.value), async () => {
+			await validateBeforeSend?.()
+			await baseClient.call({ account: parameters.account ?? baseClient.account, to: parameters.address, data, value: parameters.value, gas: parameters.gas })
+			await validateBeforeSend?.()
+			return baseClient.writeContract(parameters)
+		})
 	}
 
 	return {
@@ -243,7 +273,7 @@ export function createInjectedBackend({ profile = getDefaultNetworkProfile(), rp
 			const baseClient = createWalletClient({
 				account: accountAddress,
 				chain: profile.chain,
-				transport: createConfirmedReadTransport(custom({ request: parameters => readRecoveringProvider.request(parameters) }), getConfirmedBlock),
+				transport: createConfirmedReadTransport(custom({ request: parameters => readRecoveringProvider.request(parameters) }, { retryCount: 0 }), getConfirmedBlock),
 			}).extend(publicActions) as WriteClient
 
 			return withTransactionCallbacks(baseClient, callbacks, onConfirmedBlock, async () => {

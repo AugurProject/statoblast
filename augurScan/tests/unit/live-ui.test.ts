@@ -1065,7 +1065,7 @@ test('degrades to an empty cache when session storage is denied', () => {
 	}
 	const cache = createSessionSnapshotCache(throwingStorage, 'network', value => value)
 	expect(cache.read()).toBeUndefined()
-	expect(() => cache.write({ indexed_block: '1' })).not.toThrow()
+	expect(cache.write({ indexed_block: '1' })).toBe(false)
 })
 
 test('reuses restored network status only for the rendered chain and current freshness state', () => {

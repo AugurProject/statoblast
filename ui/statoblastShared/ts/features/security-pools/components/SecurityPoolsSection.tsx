@@ -161,7 +161,6 @@ export function SecurityPoolsSection({
 					)}
 					{page.tab === 'price' && (
 						<SecurityPoolPriceReport
-							scope='universe'
 							target={hasPositionOwner ? accountPriceTarget(model.snapshot) : undefined}
 							displayTarget={hasPositionOwner ? accountPriceTarget(shown) : undefined}
 							actions={actions}
@@ -187,8 +186,6 @@ export function SecurityPoolsSection({
 							forkQuestion={forkQuestion}
 							forkQuestionRead={forkQuestionRead}
 							childUniverses={forkChildren}
-							autoRefresh={autoRefresh}
-							registerPageRefresh={registerPageRefresh}
 							onBranchCommitted={onBranchCommitted}
 							snapshot={model.snapshot}
 							presentationSnapshot={shown}

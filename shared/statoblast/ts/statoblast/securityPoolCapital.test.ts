@@ -61,7 +61,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		acceptedPrice: 2n,
 		conservativePrice: 3n,
 		liquidationPrice: 1n,
-		securityMultiplierBps: 10_500n,
+		securityMultiplierBps: 13_000n,
 		priceValidUntil: 5_000n,
 		isPriceValid: true,
 		demandRawCollateral: 40n,

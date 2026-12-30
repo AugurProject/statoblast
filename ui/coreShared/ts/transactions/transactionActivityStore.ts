@@ -91,16 +91,24 @@ function warnActivity() {
 }
 
 function persist(state: TransactionActivityState) {
-	if (state.storageKey === undefined) return
-	try {
-		const storage = getBrowserStorage('localStorage')
-		if (!storage) return warnActivity()
-		storage.setItem(state.storageKey, serializeTransactionActivity(state.entries))
-	} catch (error) {
-		// A full or blocked storage keeps the in-memory list; the next successful write stores it.
-		if (!(error instanceof DOMException)) throw error
-		warnActivity()
+	const key = state.storageKey
+	if (key === undefined) return
+	const commit = () => {
+		try {
+			const storage = getBrowserStorage('localStorage')
+			if (!storage) return warnActivity()
+			const entries = mergeStoredTransactionActivity(state.entries, readStored(key))
+			storage.setItem(key, serializeTransactionActivity(entries))
+		} catch (error) {
+			// A full or blocked storage keeps the in-memory list; the next successful write stores it.
+			if (!(error instanceof DOMException)) throw error
+			warnActivity()
+		}
 	}
+	// Keep the synchronous in-memory state. Re-read under the origin-wide writer
+	// lock so a concurrent receipt, replacement or submission survives reload.
+	if (typeof navigator === 'undefined' || navigator.locks == null) commit()
+	else void navigator.locks.request(key, commit).catch(warnActivity)
 }
 
 function readStored(storageKey: string | undefined) {
@@ -142,7 +150,7 @@ function syncStoredTransactionActivity() {
 	for (const previous of current.entries) {
 		if (previous.status !== 'pending') continue
 		const next = entries.find(entry => entry.hash === previous.hash)
-		if (next === undefined || next.status !== 'failed' || next.failureKind !== 'dropped') continue
+		if (next === undefined || (next.status !== 'expired' && (next.status !== 'failed' || next.failureKind !== 'dropped'))) continue
 		watchedHashes.delete(previous.hash)
 		announceTransactionTrackingStopped(previous.hash)
 	}
@@ -193,7 +201,24 @@ export function setTransactionActivityOwner(account: Address | undefined) {
 	const entries = expireStaleTransactionActivity(stored, Date.now())
 	transactionActivity.value = { chainId, entries, ownerKey, storageKey }
 	if (entries !== stored) persist(transactionActivity.value)
+	if (storageKey !== undefined) {
+		const watch = createActivityWatch()
+		for (const entry of entries) {
+			if (entry.status === 'expired' && entry.chainId === chainId) void checkExpiredReceipt(entry.hash, watch)
+		}
+	}
 	scheduleActivityExpiry()
+}
+
+async function checkExpiredReceipt(hash: Hash, watch: ReturnType<typeof createActivityWatch>) {
+	try {
+		const receipt = await createConnectedReadClient().getTransactionReceipt({ hash })
+		if (!watch.isCurrent() || receipt.transactionHash.toLowerCase() !== hash.toLowerCase()) return
+		update(entries => settleTransactionActivity(entries, hash, transactionReceiptOutcome(receipt.status), Date.now()))
+	} catch (error) {
+		// A missing receipt is an expected result for a dropped hash. Keep the outcome unknown.
+		if (watch.isCurrent() && (!(error instanceof Error) || error.name !== 'TransactionReceiptNotFoundError')) console.warn('Could not verify an expired transaction receipt.')
+	}
 }
 
 export function recordTransactionSubmitted({ hash, previousHash, scope, title }: { hash: Hash; previousHash?: Hash | undefined; scope: TransactionScope | undefined; title: string }) {
