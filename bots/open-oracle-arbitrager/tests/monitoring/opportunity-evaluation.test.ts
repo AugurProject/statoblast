@@ -475,10 +475,10 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 		expect(snapshot.sellHedgeQuote).toBe(venue === 'uniswap-v2' ? constantProductExactInput(report.game.currentAmount2, reserveToken, reserveWeth) : 13n * 10n ** 17n)
 		if (venue === 'uniswap-v2') expect(snapshot.buyHedgeQuote).toBe(constantProductExactOutput(report.game.currentAmount2 + calculateFee(report.game.currentAmount2, report.game.feePercentage) + calculateFee(report.game.currentAmount2, report.game.protocolFee), reserveWeth, reserveToken))
 		expect(reader.calls.every(call => call.blockTag === '0x64' && call.to.toLowerCase() !== network.quoter.toLowerCase())).toBeTrue()
-		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+		await expect(executionReadQuorum([reader.client, independentClient(venue, { empty: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow(venue === 'uniswap-v2' ? 'requires positive amounts and reserves' : 'uninitialized V4 pool')
 		if (venue === 'uniswap-v4') {
-			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
-			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow()
+			await expect(executionReadQuorum([reader.client, independentClient(venue, { replacement: replacement + 1n }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('RPC disagreement for execution snapshot at block 100')
+			await expect(executionReadQuorum([independentClient(venue, { failReplacement: true }).client], execution, report, selected, venue, 3000, 100n, reporter, 'full')).rejects.toThrow('replacement unavailable')
 		}
 		const disabled = await evaluate(reader.client, { ...enabled, v2Router: undefined, v4PoolManager: undefined, v4Quoter: undefined }, report, selected, 1n, marketBlock, WETH_VALUATION)
 		expect(disabled.candidate).toBeUndefined()
@@ -492,7 +492,7 @@ test('V3 retains its own liquidity and TWAP reads in the final quorum', async ()
 	const snapshot = await executionReadQuorum([reader.client, independentClient('uniswap-v3').client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')
 	expect(snapshot.v3State).toMatchObject({ liquidity: 10n ** 24n, spotTick: 5n, twapTick: 5n })
 	expect(snapshot.replacementAmount2).toBe(marginalReplacement(replacement))
-	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow()
+	await expect(executionReadQuorum([independentClient('uniswap-v3', { empty: true }).client], execution, report, pool, 'uniswap-v3', 3000, 100n, reporter, 'full')).rejects.toThrow('missing a canonical block or active pool')
 })
 
 test('selects a profitable direction consistent with the same venue replacement ratio', async () => {

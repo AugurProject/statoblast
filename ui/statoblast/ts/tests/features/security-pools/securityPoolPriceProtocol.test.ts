@@ -106,7 +106,17 @@ test('the wallet withdraws each token from its OpenOracle balance to itself or a
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', priceOracle)).toThrow(priceCopy.invalidWithdrawalRecipient)
 	expect(() => buildSecurityPoolPriceTokenWithdrawal(snapshot, 'rep', zeroAddress)).toThrow(priceCopy.invalidWithdrawalRecipient)
 })
-test.each(['funder', 'token', 'callback', 'feed as callback', 'relay', 'stored flags', 'time flag', 'state hash', 'block hash'])('report authentication rejects mismatched %s', async mismatch => {
+test.each([
+	['funder', 'This report does not belong to this price feed.'],
+	['token', 'Could not verify the report and its funding for this price feed.'],
+	['callback', 'Could not verify the report and its funding for this price feed.'],
+	['feed as callback', 'Could not verify the report and its funding for this price feed.'],
+	['relay', 'Could not verify the report and its funding for this price feed.'],
+	['stored flags', 'OpenOracle report #9 is unavailable: it was created without stored state.'],
+	['time flag', 'Could not verify the report and its funding for this price feed.'],
+	['state hash', 'OpenOracle report #9 does not exist.'],
+	['block hash', 'Report state changed. Refresh and retry.'],
+])('report authentication rejects mismatched %s', async (mismatch, message) => {
 	const fixture = priceFixture()
 	const snapshot = await loadSecurityPoolBranchPrice(fixture.client, securityPool, owner, 42n)
 	if (mismatch === 'funder') fixture.set(priceFeed, 'reportCandidates', [zeroAddress, 1n, 0n])
@@ -118,7 +128,7 @@ test.each(['funder', 'token', 'callback', 'feed as callback', 'relay', 'stored f
 	if (mismatch === 'time flag') fixture.game.flags &= ~OPEN_ORACLE_FLAG_TIME_TYPE
 	if (mismatch === 'state hash') fixture.set(priceOracle, 'oracleGame', zeroHash)
 	const captured = mismatch === 'block hash' ? { ...snapshot, blockHash: `0x${'11'.repeat(32)}` satisfies Hex } : snapshot
-	await expect(loadSecurityPoolPriceReport(fixture.client, captured, 9n)).rejects.toThrow()
+	await expect(loadSecurityPoolPriceReport(fixture.client, captured, 9n)).rejects.toThrow(message)
 })
 test('receipt captures an indexed report ID while ignoring unrelated feed logs', () => {
 	const abi = parseAbi(['event PriceRequested(uint256 indexed reportId,uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas)', 'event UnrelatedFeedEvent(uint256 indexed reportId,uint256 amount)'])

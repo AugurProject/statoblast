@@ -200,16 +200,17 @@ end_of_record
 	})
 
 	test('rejects malformed, duplicate, unterminated, and internally inconsistent LCOV records', () => {
-		for (const lcov of [
-			'SF:shared/core/ts/a.ts\nDA:one,1\nLF:1\nLH:1\nend_of_record\n',
-			'SF:shared/core/ts/a.ts\nDA:1,1\nDA:1,0\nLF:1\nLH:1\nend_of_record\n',
-			'SF:shared/core/ts/a.ts\nDA:1,1\nLF:2\nLH:1\nend_of_record\n',
-			'SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\n',
-			'SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\nSF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n',
-			'LF:1\nSF:shared/core/ts/a.ts\nDA:1,1\nLH:1\nend_of_record\n',
-			'SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nBRF:1\nBRH:0\nend_of_record\n',
-		])
-			expect(() => parseLcov(lcov)).toThrow()
+		const record = 'SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nFNF:0\nFNH:0\nend_of_record\n'
+		for (const [lcov, message] of [
+			['SF:shared/core/ts/a.ts\nDA:one,1\nLF:1\nLH:1\nend_of_record\n', 'Invalid LCOV DA line: one'],
+			['SF:shared/core/ts/a.ts\nDA:1,1\nDA:1,0\nLF:1\nLH:1\nend_of_record\n', 'Duplicate LCOV DA entry: 1'],
+			[record.replace('LF:1', 'LF:2'), 'LF/LH totals do not match DA entries'],
+			['SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\n', 'Unterminated LCOV record'],
+			[record + record, 'Duplicate LCOV SF record'],
+			['LF:1\nSF:shared/core/ts/a.ts\nDA:1,1\nLH:1\nend_of_record\n', 'LCOV record field appears outside a record: LF:1'],
+			[record.replace('end_of_record', 'BRF:1\nBRH:0\nend_of_record'), 'BRF/BRH totals do not match BRDA entries'],
+		] as const)
+			expect(() => parseLcov(lcov)).toThrow(message)
 		expect(() => parseLcov('SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nFNF:0\nFNF:0\nFNH:0\nend_of_record\n')).toThrow('Duplicate LCOV FNF')
 		expect(() => parseLcov('SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n')).toThrow('missing FNF/FNH')
 		expect(() => parseLcov(`SF:shared/core/ts/a.ts\nDA:1,1\nLF:1\nLH:1\nFNF:${'9'.repeat(400)}\nFNH:0\nend_of_record\n`)).toThrow('Invalid LCOV FNF')

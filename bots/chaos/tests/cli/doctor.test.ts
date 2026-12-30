@@ -481,7 +481,7 @@ describe('chaos launch doctor', () => {
 			},
 		})
 
-		await expect(runChaosDoctor(dependencies)).rejects.toThrow()
+		await expect(runChaosDoctor(dependencies)).rejects.toThrow(/ENOENT.*protocol-index-v1/)
 		expect(locksReleased).toBe(true)
 		expect(probed).toBe(false)
 	})

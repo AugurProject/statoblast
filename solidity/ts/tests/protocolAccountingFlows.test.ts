@@ -17,7 +17,7 @@ import {
 	trading_TwoWayConstantProductPair_TwoWayConstantProductPair as pairArtifact,
 } from '../types/contractArtifact'
 import { auditFuzzSeeds } from './auditFuzzBudget'
-import { createE2E } from './auditE2EHarness'
+import { createE2E } from './forkLifecycleHarness'
 import { accountingModel } from './protocolAccountingModel'
 import { tradingModel } from './protocolTradingModel'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'

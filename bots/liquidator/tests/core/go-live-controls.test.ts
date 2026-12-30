@@ -233,7 +233,7 @@ describe('liquidator go-live controls', () => {
 			expect(restarted.settings.privateKey).toBe(keyA)
 			expect(restarted.settings.runtime.execute).toBe(true)
 			expect(restarted.settings.paused).toBe(false)
-			await expect(acquireBotProcessLocks({ ...lockSettings, stateFile: join(directory, 'other.json') }, { label: 'contender', signerLocksInDryRun: false })).rejects.toThrow()
+			await expect(acquireBotProcessLocks({ ...lockSettings, stateFile: join(directory, 'other.json') }, { label: 'contender', signerLocksInDryRun: false })).rejects.toThrow('is already locked')
 			const candidateLocks = await acquireBotProcessLocks({ ...lockSettings, privateKey: keyB, stateFile: join(directory, 'candidate.json') }, { label: 'candidate', signerLocksInDryRun: false })
 			await candidateLocks.release()
 		} finally {

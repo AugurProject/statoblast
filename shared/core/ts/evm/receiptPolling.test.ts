@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createPublicClient, custom, getAddress, mainnet, type BlockTransaction, type Hash } from '@zoltar/core-shared/evm/ethereum'
-import { OWNER_ADDRESS, RECIPIENT_ADDRESS, RECEIPT_HASH, BLOCK_HASH, TX_HASH, getArrayEntry, createProvider } from '../../tests/ethereumFixtures'
+import { OWNER_ADDRESS, RECIPIENT_ADDRESS, RECEIPT_HASH, BLOCK_HASH, TX_HASH, getArrayEntry, createProvider, createRawBlock, createRawReceipt } from '../../tests/ethereumFixtures'
 
 describe('shared ethereum compatibility layer', () => {
 	test('waitForTransactionReceipt resolves same-nonce replacements and reports the replacement reason', async () => {
@@ -36,33 +36,14 @@ describe('shared ethereum compatibility layer', () => {
 				const hash = getArrayEntry(params, 0, 'receipt params')
 				if (hash === originalHash) return null
 				if (hash === replacementHash) {
-					return {
-						blockHash: BLOCK_HASH,
-						blockNumber: '0xa',
-						cumulativeGasUsed: '0x5208',
-						effectiveGasPrice: '0x9',
-						from: OWNER_ADDRESS,
-						gasUsed: '0x5208',
-						logs: [],
-						status: '0x1',
-						to: RECIPIENT_ADDRESS,
-						transactionHash: replacementHash,
-						transactionIndex: '0x0',
-						type: '0x2',
-					}
+					return createRawReceipt({ blockNumber: '0xa', transactionHash: replacementHash })
 				}
 			}
 			if (method === 'eth_blockNumber') return '0x0'
 			if (method === 'eth_getBlockByNumber') {
 				expect(getArrayEntry(params, 0, 'replacement block params')).toBe('0x0')
 				expect(typeof getArrayEntry(params, 1, 'replacement block params')).toBe('boolean')
-				return {
-					hash: BLOCK_HASH,
-					number: '0x0',
-					parentHash: `0x${'44'.repeat(32)}`,
-					timestamp: '0x5',
-					transactions: getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash],
-				}
+				return createRawBlock({ number: '0x0', transactions: getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash] })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
@@ -114,29 +95,13 @@ describe('shared ethereum compatibility layer', () => {
 				const hash = getArrayEntry(params, 0, 'receipt params')
 				if (hash === originalHash) return null
 				if (hash === replacementHash) {
-					return {
-						blockHash: BLOCK_HASH,
-						blockNumber: '0x0',
-						cumulativeGasUsed: '0x5208',
-						effectiveGasPrice: '0x9',
-						from: OWNER_ADDRESS,
-						gasUsed: '0x5208',
-						logs: [],
-						status: '0x1',
-						to: RECIPIENT_ADDRESS,
-						transactionHash: replacementHash,
-						transactionIndex: '0x0',
-						type: '0x2',
-					}
+					return createRawReceipt({ blockNumber: '0x0', transactionHash: replacementHash })
 				}
 			}
 			if (method === 'eth_blockNumber') return '0x0'
 			if (method === 'eth_getBlockByNumber') {
-				return {
-					hash: BLOCK_HASH,
+				return createRawBlock({
 					number: '0x0',
-					parentHash: `0x${'44'.repeat(32)}`,
-					timestamp: '0x5',
 					transactions:
 						getArrayEntry(params, 1, 'block params') === true
 							? [
@@ -155,7 +120,7 @@ describe('shared ethereum compatibility layer', () => {
 									},
 								]
 							: [replacementHash],
-				}
+				})
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
@@ -188,28 +153,11 @@ describe('shared ethereum compatibility layer', () => {
 		const provider = createProvider(({ method, params }) => {
 			if (method === 'eth_getTransactionReceipt') {
 				if (getArrayEntry(params, 0, 'receipt params') === TX_HASH) return null
-				return {
-					blockHash: BLOCK_HASH,
-					blockNumber: '0x1',
-					cumulativeGasUsed: '0x5208',
-					from: OWNER_ADDRESS,
-					gasUsed: '0x5208',
-					logs: [],
-					status: '0x1',
-					to: RECIPIENT_ADDRESS,
-					transactionHash: replacementHash,
-					transactionIndex: '0x0',
-				}
+				return createRawReceipt({ transactionHash: replacementHash })
 			}
 			if (method === 'eth_blockNumber') return '0x0'
 			if (method === 'eth_getBlockByNumber') {
-				return {
-					hash: BLOCK_HASH,
-					number: '0x1',
-					parentHash: `0x${'44'.repeat(32)}`,
-					timestamp: '0x5',
-					transactions: [{ ...originalTransaction, blockHash: BLOCK_HASH, blockNumber: '0x1', hash: replacementHash, transactionIndex: '0x0' }],
-				}
+				return createRawBlock({ transactions: [{ ...originalTransaction, blockHash: BLOCK_HASH, blockNumber: '0x1', hash: replacementHash, transactionIndex: '0x0' }] })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, [])
@@ -241,12 +189,7 @@ describe('shared ethereum compatibility layer', () => {
 			if (method === 'eth_getTransactionReceipt') return null
 			if (method === 'eth_blockNumber') return '0x0'
 			if (method === 'eth_getBlockByNumber') {
-				return {
-					hash: BLOCK_HASH,
-					number: '0x0',
-					parentHash: `0x${'44'.repeat(32)}`,
-					timestamp: '0x5',
-				}
+				return createRawBlock({ number: '0x0' })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
@@ -340,20 +283,7 @@ describe('shared ethereum compatibility layer', () => {
 			if (method !== 'eth_getTransactionReceipt') throw new Error(`Unexpected rpc method: ${method}`)
 			receiptRequests += 1
 			if (receiptRequests === 1) throw { code: 429, message: 'HTTP 429 while calling eth_getTransactionReceipt' }
-			return {
-				blockHash: BLOCK_HASH,
-				blockNumber: '0x1',
-				cumulativeGasUsed: '0x5208',
-				effectiveGasPrice: '0x3',
-				from: OWNER_ADDRESS,
-				gasUsed: '0x5208',
-				logs: [],
-				status: '0x1',
-				to: RECIPIENT_ADDRESS,
-				transactionHash: RECEIPT_HASH,
-				transactionIndex: '0x0',
-				type: '0x2',
-			}
+			return createRawReceipt({ transactionHash: RECEIPT_HASH })
 		}, calls)
 		const client = createPublicClient({
 			chain: mainnet,
@@ -463,20 +393,7 @@ describe('shared ethereum compatibility layer', () => {
 			if (method === 'eth_getTransactionReceipt') {
 				const hash = getArrayEntry(params, 0, 'receipt params')
 				if (hash === originalHash) return null
-				return {
-					blockHash: BLOCK_HASH,
-					blockNumber: '0x1',
-					cumulativeGasUsed: '0x5208',
-					effectiveGasPrice: '0x9',
-					from: OWNER_ADDRESS,
-					gasUsed: '0x5208',
-					logs: [],
-					status: '0x1',
-					to: RECIPIENT_ADDRESS,
-					transactionHash: replacementHash,
-					transactionIndex: '0x0',
-					type: '0x2',
-				}
+				return createRawReceipt({ transactionHash: replacementHash })
 			}
 			if (method === 'eth_blockNumber') return '0x1'
 			if (method === 'eth_getBlockByNumber') {
@@ -486,13 +403,7 @@ describe('shared ethereum compatibility layer', () => {
 					if (secondBlockRequests === 1) throw { code: 429, message: 'rate limit exceeded' }
 				}
 				const transactions = getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash]
-				return {
-					hash: BLOCK_HASH,
-					number: blockNumber,
-					parentHash: BLOCK_HASH,
-					timestamp: '0x5',
-					transactions: blockNumber === '0x1' ? transactions : [],
-				}
+				return createRawBlock({ number: blockNumber, parentHash: BLOCK_HASH, transactions: blockNumber === '0x1' ? transactions : [] })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
@@ -533,33 +444,14 @@ describe('shared ethereum compatibility layer', () => {
 				const hash = getArrayEntry(params, 0, 'receipt params')
 				if (hash === originalHash) return null
 				if (hash === replacementHash) {
-					return {
-						blockHash: BLOCK_HASH,
-						blockNumber: '0x1',
-						cumulativeGasUsed: '0x5208',
-						effectiveGasPrice: '0x9',
-						from: OWNER_ADDRESS,
-						gasUsed: '0x5208',
-						logs: [],
-						status: '0x1',
-						to: RECIPIENT_ADDRESS,
-						transactionHash: replacementHash,
-						transactionIndex: '0x0',
-						type: '0x2',
-					}
+					return createRawReceipt({ transactionHash: replacementHash })
 				}
 			}
 			if (method === 'eth_blockNumber') return '0x2'
 			if (method === 'eth_getBlockByNumber') {
 				const blockNumber = getArrayEntry(params, 0, 'replacement block params')
 				const transactions = getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash]
-				return {
-					hash: BLOCK_HASH,
-					number: blockNumber,
-					parentHash: BLOCK_HASH,
-					timestamp: '0x5',
-					transactions: blockNumber === '0x1' ? transactions : [],
-				}
+				return createRawBlock({ number: blockNumber, parentHash: BLOCK_HASH, transactions: blockNumber === '0x1' ? transactions : [] })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
@@ -597,7 +489,7 @@ describe('shared ethereum compatibility layer', () => {
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)
 		const client = createPublicClient({ chain: mainnet, transport: custom(provider) })
-		await expect(client.waitForTransactionReceipt({ hash: originalHash, onReplaced: () => undefined, pollingInterval: 0, timeout: 0 })).rejects.toThrow()
+		await expect(client.waitForTransactionReceipt({ hash: originalHash, onReplaced: () => undefined, pollingInterval: 0, timeout: 0 })).rejects.toThrow(`Transaction receipt with hash "${originalHash}" could not be found.`)
 		expect(calls.filter(call => call.method === 'eth_getTransactionCount')).toHaveLength(0)
 		const blocks = calls.filter(call => call.method === 'eth_getBlockByNumber')
 		expect(blocks.filter(call => getArrayEntry(call.params, 1, 'block params') === true).length).toBeLessThanOrEqual(13)
@@ -638,31 +530,12 @@ describe('shared ethereum compatibility layer', () => {
 				const hash = getArrayEntry(params, 0, 'receipt params')
 				if (hash === originalHash) return null
 				if (hash === replacementHash) {
-					return {
-						blockHash: BLOCK_HASH,
-						blockNumber: '0x0',
-						cumulativeGasUsed: '0x5208',
-						effectiveGasPrice: '0x9',
-						from: OWNER_ADDRESS,
-						gasUsed: '0x5208',
-						logs: [],
-						status: '0x1',
-						to: RECIPIENT_ADDRESS,
-						transactionHash: replacementHash,
-						transactionIndex: '0x0',
-						type: '0x2',
-					}
+					return createRawReceipt({ blockNumber: '0x0', transactionHash: replacementHash })
 				}
 			}
 			if (method === 'eth_blockNumber') return '0x0'
 			if (method === 'eth_getBlockByNumber') {
-				return {
-					hash: BLOCK_HASH,
-					number: '0x0',
-					parentHash: `0x${'44'.repeat(32)}`,
-					timestamp: '0x5',
-					transactions: getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash],
-				}
+				return createRawBlock({ number: '0x0', transactions: getArrayEntry(params, 1, 'block params') === true ? [replacementTransaction] : [replacementHash] })
 			}
 			throw new Error(`Unexpected rpc method: ${method}`)
 		}, calls)

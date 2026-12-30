@@ -316,9 +316,12 @@ describe('durable protocol index', () => {
 	})
 
 	test('preserves failures when even the anchor logs are pruned or a boundary probe times out', async () => {
-		for (const failure of [(from: bigint) => (from < 100n ? new Error('pruned history unavailable') : new Error('request timed out')), () => new Error('pruned history unavailable')]) {
+		for (const [failure, message] of [
+			[(from: bigint) => (from < 100n ? new Error('pruned history unavailable') : new Error('request timed out')), 'request timed out'],
+			[() => new Error('pruned history unavailable'), 'pruned history unavailable'],
+		] as const) {
 			const client = eventIndexClient([], [], undefined, undefined, failure)
-			await expect(updateProtocolIndex(indexContext(client, { anchorBlockNumber: 100n, startBlock: 0n }))).rejects.toThrow()
+			await expect(updateProtocolIndex(indexContext(client, { anchorBlockNumber: 100n, startBlock: 0n }))).rejects.toThrow(message)
 		}
 	})
 

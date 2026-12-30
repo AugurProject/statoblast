@@ -445,8 +445,8 @@ test('rejects unsafe, stale, and malformed archive selections before requesting 
 		const body = { id: archive.id, revision: context.revision, archiveRevision: archive.revision, confirmation: `OPEN RECOVERY ${archive.id}` }
 		await expect(select({ ...body, id: '../operator.json', confirmation: 'OPEN RECOVERY ../operator.json' })).rejects.toThrow('Invalid deployment archive ID')
 		await expect(select({ ...body, confirmation: 'yes' })).rejects.toThrow('confirmation')
-		await expect(select({ ...body, archiveRevision: 'stale' })).rejects.toThrow()
-		await expect(select({ ...body, revision: 'stale' })).rejects.toThrow()
+		await expect(select({ ...body, archiveRevision: 'stale' })).rejects.toThrow('configuration changed after this editor loaded')
+		await expect(select({ ...body, revision: 'stale' })).rejects.toThrow('configuration changed after this editor loaded')
 		context.state.paused = false
 		await expect(select(body)).rejects.toThrow('Pause')
 		context.state.paused = true

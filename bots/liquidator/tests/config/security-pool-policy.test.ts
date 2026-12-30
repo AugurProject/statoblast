@@ -22,7 +22,7 @@ test('explicit security pool selections are bounded, unique and independent of u
 	expect(() => parseSecurityPoolSelections([selection, selection])).toThrow('Duplicate')
 	expect(() => parseSecurityPoolSelections([{ ...selection, universeId: (2n ** 256n).toString() }])).toThrow('uint256')
 	expect(() => parseSecurityPoolPolicy({ allowFundedTakeovers: true })).toThrow('positive')
-	expect(() => parseSecurityPoolPolicy({ maximumPositionsPerScan: 257 })).toThrow()
+	expect(() => parseSecurityPoolPolicy({ maximumPositionsPerScan: 257 })).toThrow('maximumPositionsPerScan must be an integer from 1 through 256')
 	expect(() => parseSecurityPoolPolicy({ maximumPrincipalRep: '2', maximumTotalPrincipalRep: '1' })).toThrow('total')
 })
 
@@ -43,11 +43,11 @@ test('settings reject the fields of the former report sponsorship path', () => {
 test('repair income horizons are bounded and survive settings round trips', () => {
 	const settings = parseSettings({ ...example, securityPoolPolicy: { ...example.securityPoolPolicy, takeoverIncomeHorizonSeconds: 86400 } })
 	expect(parseSettings(serializedSettings(settings)).securityPoolPolicy.takeoverIncomeHorizonSeconds).toBe(86400)
-	expect(() => parseSecurityPoolPolicy({ takeoverIncomeHorizonSeconds: -1 })).toThrow()
-	expect(() => parseSecurityPoolPolicy({ takeoverIncomeHorizonSeconds: 31_536_001 })).toThrow()
+	expect(() => parseSecurityPoolPolicy({ takeoverIncomeHorizonSeconds: -1 })).toThrow('takeoverIncomeHorizonSeconds must be an integer from 0 through 31536000')
+	expect(() => parseSecurityPoolPolicy({ takeoverIncomeHorizonSeconds: 31_536_001 })).toThrow('takeoverIncomeHorizonSeconds must be an integer from 0 through 31536000')
 })
 
 test('#1493: the protocol default health target is configurable', () => {
 	expect(parseSecurityPoolPolicy({ targetHealthFactorBps: 10_000 }).targetHealthFactorBps).toBe(10_000n)
-	expect(() => parseSecurityPoolPolicy({ targetHealthFactorBps: 9_999 })).toThrow()
+	expect(() => parseSecurityPoolPolicy({ targetHealthFactorBps: 9_999 })).toThrow('targetHealthFactorBps must be an integer from 10000 through 1000000')
 })

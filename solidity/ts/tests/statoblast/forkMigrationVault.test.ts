@@ -126,7 +126,7 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
 		const deadline = await owner.readContract({ ...branch, functionName: 'forkSecurityPoolTime', args: [fixture.base.genesisUniverse] })
 		expect([...(await owner.readContract({ ...branch, functionName: 'inheritedFixedOutcome', args: [child, fixture.base.questionId] }))]).toEqual([true, 1n, deadline])
-		await expect(owner.writeContract({ ...securityPool(), functionName: 'createCompleteSet', args: [child, fixture.base.questionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow()
+		await expect(owner.writeContract({ ...securityPool(), functionName: 'createCompleteSet', args: [child, fixture.base.questionId, unit, owner.account.address, 0n, 2n * unit - unit], value: 0n })).rejects.toThrow('Settlement unavailable')
 		await fixture.base.mockWindow.setTime(firstForkTime + 70n * DAY)
 		await expect(owner.writeContract({ ...forker(), functionName: 'forkZoltarWithOwnEscalationGame', args: [childPool] })).rejects.toThrow('Forked')
 		await approveToken(owner, getRepTokenAddress(child), getZoltarAddress())

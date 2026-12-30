@@ -253,5 +253,4 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolClaimLedger', 'scheduleFinality', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolClaimLedger', 'sealForFork', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolClaimLedger', 'setFeeAccrualEnabled', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
-	entry('SecurityPoolClaimLedger', 'setFeeClock', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 ] as const

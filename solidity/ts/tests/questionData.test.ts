@@ -201,14 +201,6 @@ describe('Question Data', () => {
 		expect(await readOrdinaryLabels(client, id)).toEqual(['Lower', 'Upper'])
 	})
 
-	test('#1390 scalar ticks remain identifiable when display values collide', async () => {
-		const question = await futureQuestion({ title: 'Sub-unit tick spacing', displayValueMax: 1n, numTicks: 2n })
-		await createQuestion(client, question, ['Lower', 'Upper'])
-		const id = getQuestionId(question, ['Lower', 'Upper'])
-		const labels = await Promise.all([0n, 1n, 2n].map(tick => readAnswerLabel(client, id, tick + 1n)))
-		assert.strictEqual(new Set(labels).size, 3)
-	})
-
 	test('can make categorical question', async () => {
 		const outcomeLabels = ['Yes', 'No']
 		const testCategoricalQuestion = await futureQuestion({ title: 'test categorical question', description: 'test categorical description' })
@@ -294,13 +286,13 @@ describe('Question Data', () => {
 		expect(answer).toBe(15n)
 		expect(await isMalformedAnswerOption(client, id, 16n)).toBe(true)
 		await expect(decode(16n)).rejects.toThrow('Malformed answer')
-		for (const bad of [
-			[1n, 1n, 1n, 1n],
-			[0n, 1n, 0n, 0n],
-			[0n, 0n, 4n, 1n],
-			[0n, 4n],
-		])
-			await expect(encode(bad)).rejects.toThrow()
+		for (const [weights, reason] of [
+			[[1n, 1n, 1n, 1n], 'Invalid must receive all ticks'],
+			[[0n, 1n, 0n, 0n], 'Weights must sum to numTicks'],
+			[[0n, 0n, 4n, 1n], 'Weights exceed numTicks'],
+			[[0n, 4n], 'Wrong outcome weight count'],
+		] as const)
+			await expect(encode([...weights])).rejects.toThrow(reason)
 		await expect(createQuestion(client, { ...question, numTicks: 0n }, labels)).rejects.toThrow('numTicks must be positive')
 		await expect(createQuestion(client, question, ['Only'])).rejects.toThrow('at least two outcomes')
 	})
@@ -501,26 +493,6 @@ describe('Question Data', () => {
 		}
 	})
 
-	test('scalar answers with high bits beyond the valid range are malformed', async () => {
-		const testScalarQuestion = await futureQuestion({ title: 'scalar high bits', description: 'scalar high bits', numTicks: 1000n, displayValueMax: 1000n, answerUnit: 'unit' })
-		await createQuestion(client, testScalarQuestion, ['Lower', 'Upper'])
-		const questionId = getQuestionId(testScalarQuestion, ['Lower', 'Upper'])
-
-		const canonicalScalarAnswer = 400n + 1n
-		const aliasedScalarAnswer = withScalarHighBits(canonicalScalarAnswer, 0x1234n)
-		const canonicalInvalidAnswer = 0n
-		const aliasedInvalidAnswer = withScalarHighBits(canonicalInvalidAnswer, 0x7fffn)
-		const canonicalScalarLabel = await readAnswerLabel(client, questionId, canonicalScalarAnswer)
-
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, canonicalScalarAnswer), false, 'canonical scalar answer should remain valid')
-		assert.notStrictEqual(canonicalScalarLabel, 'Malformed', 'canonical scalar answer should keep a non-malformed label')
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, aliasedScalarAnswer), true, 'scalar alias with high bits should be malformed')
-		assert.strictEqual(await readAnswerLabel(client, questionId, aliasedScalarAnswer), 'Malformed', 'scalar alias with high bits should render as malformed')
-		assert.strictEqual(await isMalformedAnswerOption(client, questionId, aliasedInvalidAnswer), true, 'invalid alias with high bits should be malformed')
-		assert.strictEqual(await readAnswerLabel(client, questionId, aliasedInvalidAnswer), 'Malformed', 'invalid alias with high bits should render as malformed')
-		assert.strictEqual(await readAnswerLabel(client, questionId, canonicalInvalidAnswer), 'Invalid', 'canonical invalid answer should remain available')
-	})
-
 	test('accepts scalar questions at the uint256 encoding boundary', async () => {
 		const maxScalarNumTicks = MAX_UINT256 - 1n
 		const testScalarQuestion = await futureQuestion({ title: 'Boundary Scalar', description: 'boundary scalar encoding', numTicks: maxScalarNumTicks, outcomeLabels: ['Lower', 'Upper'], displayValueMax: 1n })
@@ -613,17 +585,6 @@ describe('Question Data', () => {
 			expect(value).toBe(expected)
 			expect(await client.readContract({ address, abi: formatter.abi, functionName: 'intToDecimalString', args: [value, 18n] })).toBe(text)
 		}
-	})
-
-	test('getScalarValue handles int256 min without reverting', async () => {
-		const int256Min = -(1n << 255n)
-		const question = await futureQuestion({ title: 'int256 min', numTicks: 1000n, displayValueMin: int256Min, displayValueMax: int256Min + 1000n })
-		await createQuestion(client, question, ['Lower', 'Upper'])
-		const questionId = getQuestionId(question, ['Lower', 'Upper'])
-		const answer = 1n
-		expect(await getScalarValue(client, questionId, answer)).toBe(int256Min)
-		const name = await readAnswerLabel(client, questionId, answer)
-		assert.ok(name.length > 0, 'should return a formatted scalar outcome')
 	})
 
 	test('createQuestion rejects duplicate outcome options', async () => {

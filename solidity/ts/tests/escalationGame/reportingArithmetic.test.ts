@@ -98,13 +98,9 @@ test('deposit tie trimming matches the capped-deposit model for every selected o
 					const maximumBefore = balances.reduce((highest, balance) => (balance > highest ? balance : highest), 0n)
 					const otherHasMaximum = balances.some((balance, index) => index !== outcome && balance === maximumBefore)
 					const trim = result === maximumBefore && otherHasMaximum && maximumBefore < threshold ? 1n : 0n
-					const read = () => client.readContract({ abi: artifact.abi, address, functionName: 'computeAcceptedDepositAmount', args: [BigInt(outcome), requested, threshold, balances] })
-					if (accepted < trim) await expect(read()).rejects.toThrow()
-					else {
-						const [actualAccepted, actualBalance] = await read()
-						expect(actualAccepted).toBe(accepted - trim)
-						expect(actualBalance).toBe(result - trim)
-					}
+					const [actualAccepted, actualBalance] = await client.readContract({ abi: artifact.abi, address, functionName: 'computeAcceptedDepositAmount', args: [BigInt(outcome), requested, threshold, balances] })
+					expect(actualAccepted).toBe(accepted - trim)
+					expect(actualBalance).toBe(result - trim)
 				}
 			}
 		}

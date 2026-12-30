@@ -62,7 +62,7 @@ for (const failLockRead of [false, true]) {
 			}),
 		})
 		if (failLockRead) {
-			await expect(loadLiveBalances(client, market, account)).rejects.toThrow()
+			await expect(loadLiveBalances(client, market, account)).rejects.toThrow('The contract function "isSourceBalanceLocked" returned no data')
 			return
 		}
 		const result = await loadLiveBalances(client, market, account)

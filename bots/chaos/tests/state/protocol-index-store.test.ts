@@ -110,8 +110,16 @@ test('persists and validates the pruned log coverage boundary in the index sidec
 	await saveIndex(path, index)
 	const loaded = await loadDurableState(path, 1)
 	expect(loaded.protocolIndex?.availableStartBlock).toBe('20')
-	for (const availableStartBlock of ['9', '10', '51', '-1', '020']) {
-		expect(() => snapshotProtocolIndex({ ...index, availableStartBlock }, 1)).toThrow()
+	const outsideHistory = 'must follow startBlock and not exceed the cursor'
+	const notCanonical = 'must be a non-negative integer string'
+	for (const [availableStartBlock, message] of [
+		['9', outsideHistory],
+		['10', outsideHistory],
+		['51', outsideHistory],
+		['-1', notCanonical],
+		['020', notCanonical],
+	] as const) {
+		expect(() => snapshotProtocolIndex({ ...index, availableStartBlock }, 1)).toThrow(message)
 	}
 })
 
@@ -354,7 +362,7 @@ describe('protocol-index sidecar generations', () => {
 		const movedGeneration = `${generation}.original`
 		await rename(generation, movedGeneration)
 		await symlink(movedGeneration, generation)
-		await expect(loadDurableState(linkedPath, 1)).rejects.toThrow()
+		await expect(loadDurableState(linkedPath, 1)).rejects.toThrow('ENOTDIR')
 	})
 
 	test('does not follow a symbolic-link protocol-index store', async () => {
@@ -364,7 +372,7 @@ describe('protocol-index sidecar generations', () => {
 		const movedStore = `${store}.original`
 		await rename(store, movedStore)
 		await symlink(movedStore, store)
-		await expect(loadDurableState(path, 1)).rejects.toThrow()
+		await expect(loadDurableState(path, 1)).rejects.toThrow('ENOTDIR')
 	})
 
 	test('keeps the old complete reference when the main-state commit crashes after the new generation commit', async () => {
@@ -414,7 +422,7 @@ describe('protocol-index sidecar generations', () => {
 		const main = JSON.parse(await readFile(path, 'utf8')) as { protocolIndex: { manifestDigest: string } }
 		main.protocolIndex.manifestDigest = `0x${partialDigest}`
 		await writeFile(path, `${JSON.stringify(main)}\n`)
-		await expect(loadDurableState(path, 1)).rejects.toThrow()
+		await expect(loadDurableState(path, 1)).rejects.toThrow(/ENOENT.*manifest\.json/)
 
 		await saveDurableState(path, state)
 		await expect(stat(partial)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -427,7 +435,7 @@ describe('protocol-index sidecar generations', () => {
 		const persisted: unknown = JSON.parse(await readFile(path, 'utf8'))
 		if (typeof persisted !== 'object' || persisted === null) throw new Error('Expected a persisted durable state object')
 		await writeFile(path, `${JSON.stringify({ ...persisted, protocolIndex: protocolIndex() }, undefined, 2)}\n`, { mode: 0o600 })
-		await expect(loadDurableState(path, 1)).rejects.toThrow()
+		await expect(loadDurableState(path, 1)).rejects.toThrow('protocolIndex reference contains unsupported field')
 	})
 
 	test('binds a persisted index to its durable chain and signer identities', async () => {

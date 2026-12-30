@@ -175,6 +175,7 @@ describe('testnet deployment inputs', () => {
 		expect(workflow).not.toContain('cd ui/')
 		expect(workflow).not.toContain('ui:build:apps')
 		expect(workflow).toContain('bun ./tooling/contracts/run-deploy-testnet.mts --help')
+		expect(workflow).toContain('bun install --frozen-lockfile')
 	})
 
 	test('refreshes contract artifacts before loading the deployment script', async () => {

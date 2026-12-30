@@ -79,7 +79,7 @@ test('rechecks canonical addresses at the agreed block and recovers when code ap
 		deployed = true
 		expect((await checkDeploymentAvailability(configured, pool)).notice).toBeUndefined()
 		failCode = true
-		await expect(checkDeploymentAvailability(configured, pool)).rejects.toThrow()
+		await expect(checkDeploymentAvailability(configured, pool)).rejects.toThrow('failed while calling eth_getCode: RPC unavailable')
 	} finally {
 		server.stop(true)
 	}

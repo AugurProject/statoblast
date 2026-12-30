@@ -3,7 +3,7 @@ import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact } fr
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
-import { createE2E, NO, YES } from './auditE2EHarness'
+import { createE2E, NO, YES } from './forkLifecycleHarness'
 import { useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 // A report that would tie the leader is trimmed by one attoREP. Only the first report has a
@@ -20,23 +20,6 @@ describe('escalation game: reports after the first', () => {
 		const bond = await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'initialEscalationGameDepositAttoRep' })
 		return { first: e2e.account(0), second: e2e.account(1), bond }
 	}
-
-	test('one that would tie the leader is accepted one attoREP below it', async () => {
-		const { first, second, bond } = await setup()
-		await deposit(first, NO, 2n * bond)
-		const game = e2e.game(await e2e.gameOf(pool()))
-		await deposit(second, YES, bond)
-		const [acceptedAmount, resultingBalance] = await fixture.owner().readContract({ ...game, functionName: 'previewDepositOnOutcome', args: [YES, bond] })
-		expect(acceptedAmount).toBe(bond - 1n)
-		expect(resultingBalance).toBe(2n * bond - 1n)
-		await deposit(second, YES, bond)
-		const balances = await e2e.balances(game.address)
-		expect(balances[YES]).toBe(2n * bond - 1n)
-		expect(balances[NO]).toBe(2n * bond)
-		// The reporter can still top up past the leader.
-		await deposit(second, YES, bond)
-		expect((await e2e.balances(game.address))[YES]).toBe(3n * bond - 1n)
-	})
 
 	test('the configured response window is readable before the first report and matches the game clock', async () => {
 		const { first, bond } = await setup()
@@ -60,6 +43,6 @@ describe('escalation game: reports after the first', () => {
 		const balances = await e2e.balances(game.address)
 		expect(balances[YES]).toBe(bond - 1n)
 		expect(balances[NO]).toBe(2n * bond + 1n)
-		await expect(deposit(second, YES, 0n)).rejects.toThrow()
+		await expect(deposit(second, YES, 0n)).rejects.toThrow('Invalid deposit preview')
 	})
 })

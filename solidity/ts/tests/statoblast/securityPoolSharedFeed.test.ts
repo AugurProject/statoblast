@@ -23,6 +23,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { fundCoordinatorInitialReport, getOpenOracleReportMeta, getOpenOracleReportStatus, getPendingReportId, getRequestPriceCostAttoEth, loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { openOracleError } from './openOracleErrors'
 
 describe('Statoblast: central capital shared price feed', () => {
 	const fixture = useSecurityPoolFixture()
@@ -183,7 +184,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const afterAdverse = await capacity()
 		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
 		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
-		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Healthy commitment insufficient')
 		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit, 10n * unit)
 		const normal = await getPendingReportId(owner, coordinator)
 		// The pending recovery cannot restore capacity.
@@ -382,7 +383,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const coordinator = fixture.poolFor(fixture.base.questionId).priceFeed
 		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit + 1n)
 		const reportId = await getPendingReportId(owner, coordinator)
-		await expect(openOracleSettle(owner, reportId)).rejects.toThrow()
+		await expect(openOracleSettle(owner, reportId)).rejects.toThrow(openOracleError('SettleTooEarly'))
 		const challenger = fixture.other()
 		const oracle = getInfraContractAddresses().openOracle
 		const state = (await loadOpenOracleEventState(owner, reportId)).latest
@@ -398,7 +399,7 @@ describe('Statoblast: central capital shared price feed', () => {
 				args: [reportId, (state.game.currentAmount1 * state.game.multiplier) / 100n, state.game.currentAmount2 * 2n, challenger.account.address, false, false, getOpenOracleGameTuple(state.game), getOpenOracleHelperTuple(state.helper), [0n, 0n, 0n, 0n]],
 			}),
 		)
-		await expect(openOracleSettle(owner, reportId)).rejects.toThrow()
+		await expect(openOracleSettle(owner, reportId)).rejects.toThrow(openOracleError('SettleTooEarly'))
 		expect(await owner.readContract({ ...capital, functionName: 'priceValidUntil' })).toBe(expiry)
 		// The unsponsored question still uses the accepted price during renewal.
 		await fixture.mint(unit, fixture.secondQuestionId)
@@ -605,8 +606,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		await mock.setBalance(services, unit)
 		const servicesClient = createWriteClient(mock, BigInt(services))
 		await writeContractAndWait(servicesClient, () => servicesClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'fundVestedFees', args: [unit], value: 0n }))
-		expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' }))[1]).toBe(768n * unit)
-		expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] }))[0]).toBeGreaterThan(0n)
+		expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' })).commitment).toBe(768n * unit)
+		expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })).rawCash).toBeGreaterThan(0n)
 		// A sparse new expiry previously forced expensive cold expiry-tree writes.
 		// The append-only schedule must preserve cheap shared recovery at this boundary.
 		const sparseExpiry = (1n << 24n) + 1n

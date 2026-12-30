@@ -28,7 +28,7 @@ describe('liquidator execution safety', () => {
 		const primary: PromiseFulfilledResult<{ endpoint: string; value: bigint }> = { status: 'fulfilled', value: { endpoint: 'rpc-a', value: 42n } }
 		const peer = { ...primary, value: { ...primary.value, endpoint: 'rpc-b' } }
 		expect(availableExecutionObservations('snapshot', [primary, failed, peer], value => value, 2)).toEqual([primary.value, peer.value])
-		expect(() => availableExecutionObservations('snapshot', [primary, failed], value => value, 2)).toThrow()
+		expect(() => availableExecutionObservations('snapshot', [primary, failed], value => value, 2)).toThrow('Read failed')
 	})
 
 	test('classifies insufficient transport-only scan observations as degraded connectivity under the explicit quorum policy', () => {

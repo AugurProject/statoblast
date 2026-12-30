@@ -105,7 +105,7 @@ describe('Statoblast: reporter fee', () => {
 			const total = await free(REPORTER)
 			expect(total).toBeGreaterThan(last)
 			last = total
-			expect(await reward(id)).toBe((await terms(id))[4])
+			expect(await reward(id)).toBe((await terms(id)).paidAttoRep)
 			expect(await reward(id)).toBeLessThanOrEqual((PLEDGE * (elapsed + 144n)) / 7200n)
 		}
 		expect(last).toBeLessThanOrEqual(MAXIMUM_FEE)
@@ -125,10 +125,10 @@ describe('Statoblast: reporter fee', () => {
 		const { id, started } = await prepare(1_000n * E)
 		for (const { commitment, elapsed } of early) await takeAt(KEEPER, id, commitment, started + elapsed)
 		const earned = await free(REPORTER)
-		const allowance = (await terms(id))[6]
+		const allowance = (await terms(id)).reporterBudgetAttoRep
 		expect(earned + allowance).toBe(MAXIMUM_FEE)
 		await takeAt(KEEPER, id, (await f.position(id)).commitment, started + 7200n)
-		expect((await terms(id))[0]).toBe(0n)
+		expect((await terms(id)).liquidation).toBe(0n)
 		// The last fill alone would owe 2% of what is left, so without the limit the total would pass the share.
 		const total = await free(REPORTER)
 		expect(total).toBeLessThanOrEqual(MAXIMUM_FEE)
@@ -221,9 +221,9 @@ describe('Statoblast: reporter fee', () => {
 			const id = ids[Number(pick(2n))] ?? 0n
 			const source = await f.position(id)
 			const before = await terms(id)
-			if (before[7] === 0n || source.commitment === 0n) continue
-			const start = before[7] > shortageReport ? before[7] : shortageReport
-			const startingPledge = source.rep + before[4]
+			if (before.liquidationEpoch === 0n || source.commitment === 0n) continue
+			const start = before.liquidationEpoch > shortageReport ? before.liquidationEpoch : shortageReport
+			const startingPledge = source.rep + before.paidAttoRep
 			const receiver = pick(3n) === 0n ? REPORTER : KEEPER
 			const commitment = pick(3n) === 0n ? source.commitment : 1n * E + pick(source.commitment)
 			let fees: Awaited<ReturnType<typeof takeAt>>
@@ -239,14 +239,14 @@ describe('Statoblast: reporter fee', () => {
 			const after = await terms(id)
 			// A reporter that receives the position emits no event, but its fee still uses up both limits.
 			const spent = fees.map(({ amountAttoRep }) => amountAttoRep)
-			if (after[0] !== 0n) {
-				const used = before[6] - after[6]
-				if (before[5] === address(receiver)) {
+			if (after.liquidation !== 0n) {
+				const used = before.reporterBudgetAttoRep - after.reporterBudgetAttoRep
+				if (before.reporter === address(receiver)) {
 					expect(fees).toEqual([])
 					spent.push(used)
 				} else expect(used).toBe(spent[0] ?? 0n)
 			}
-			for (const { reporter } of fees) expect(reporter).toBe(before[5])
+			for (const { reporter } of fees) expect(reporter).toBe(before.reporter)
 			for (const amountAttoRep of spent) {
 				if (amountAttoRep !== 0n) feeFills++
 				expect(amountAttoRep).toBeGreaterThanOrEqual(0n)

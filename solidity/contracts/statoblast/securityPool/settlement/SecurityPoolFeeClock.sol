@@ -98,7 +98,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	function _fundedSeconds(UniverseCollateralState storage collateralState, FeeTime timestamp) private view returns (uint256) {
 		uint48 nativeTimestamp = FeeTime.unwrap(timestamp);
 		uint64 modeId = uint64(tree.floor(collateralState.feeModeRoot, nativeTimestamp));
-		// Creation seeds the history; inherited histories and monotonic clocks keep both callers within it.
+		// Before the first entry the zero mode applies: not funded, with no funded seconds.
 		FeeMode storage mode = feeModes[modeId];
 		return mode.fundedSeconds + (mode.funded ? nativeTimestamp - mode.nativeTimestamp : 0);
 	}
@@ -106,7 +106,7 @@ abstract contract SecurityPoolFeeClock is SecurityPoolSettlementState {
 	function _setFeeMode(UniverseCollateralState storage collateralState, bool funded) internal {
 		FeeTime nowFeeTime = _feeTimestamp(collateralState);
 		uint48 feeClockTimestamp = FeeTime.unwrap(nowFeeTime);
-		uint256 elapsed = collateralState.feeModeRoot == 0 ? 0 : _fundedSeconds(collateralState, nowFeeTime);
+		uint256 elapsed = _fundedSeconds(collateralState, nowFeeTime);
 		feeModes[++lastFeeModeId] = FeeMode(elapsed, feeClockTimestamp, funded);
 		collateralState.feeModeRoot = tree.set(collateralState.feeModeRoot, feeClockTimestamp, lastFeeModeId);
 	}

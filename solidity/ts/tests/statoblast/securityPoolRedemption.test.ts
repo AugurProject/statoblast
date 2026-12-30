@@ -55,7 +55,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		return fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName: 'getEscalationGameEndDate' })
 	}
 	// Earned fees settlement has collected and still owes the origin universe's underwriter ledger.
-	const owedCapitalFees = async (engine: Address) => (await fixture.owner().readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] }))[2]
+	const owedCapitalFees = async (engine: Address) => (await fixture.owner().readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] })).owedCapitalFees
 	const secondCash = async () => fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'previewRedemptionNow', args: [fixture.poolFor(fixture.secondQuestionId).questionLedger, 20n * unit] })
 	const questionCash = async (questionId: bigint) => {
 		const state = await settlementState()
@@ -124,7 +124,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await fixture.base.mockWindow.setTime(cutoff)
 
 		const state = await settlementState()
-		const secondFrozenId = async () => (await owner.readContract({ abi: claimLedgerArtifact.abi, address: state.claimLedger, functionName: 'question', args: [state.collateralStateId, fixture.secondQuestionId] }))[1]
+		const secondFrozenId = async () => (await owner.readContract({ abi: claimLedgerArtifact.abi, address: state.claimLedger, functionName: 'question', args: [state.collateralStateId, fixture.secondQuestionId] })).frozenStateId
 		expect(state.frozenStateId).toBe(0n)
 		expect(await secondFrozenId()).toBe(0n)
 		const keeper = fixture.other()
@@ -249,8 +249,8 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 			await mockWindow.setBalance(game, unit)
 			await mockWindow.impersonateAccount(game)
 			await writeContractAndWait(reporterAuthority, () => reporterAuthority.writeContract({ ...reporters, functionName: 'scheduleFinality', args: [game, key] }))
-			expect((await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] }))[0].finalAfter).toBe(BigInt(key))
-			expect((await owner.readContract({ ...reporters, functionName: 'question', args: [genesisUniverse, id] }))[0].finalAfter).toBe(BigInt(key))
+			expect((await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [parentCollateralStateId, id] })).state.finalAfter).toBe(BigInt(key))
+			expect((await owner.readContract({ ...reporters, functionName: 'question', args: [genesisUniverse, id] })).state.finalAfter).toBe(BigInt(key))
 		}
 		const victim = streams[17]
 		if (victim === undefined) throw new Error('Missing full-depth fee redemption question')
@@ -312,13 +312,13 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const childPool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [reportTarget, child] })
 		await approveToken(owner, getRepTokenAddress(child), childPool)
 		const beforeReport = await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
-		expect(BigInt(beforeReport[0].finalAfter)).toBe(0n)
-		expect(beforeReport[1]).toBe(0n)
+		expect(BigInt(beforeReport.state.finalAfter)).toBe(0n)
+		expect(beforeReport.frozenStateId).toBe(0n)
 		const reportHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'depositWalletRepToEscalationGame', args: [1, 100n * unit], gas: 14_000_000n }))
 		const [firstReport] = await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		// The child collateral state is still in runoff, so its first report skips the resolution fee and leaves it uncharged (#1877).
 		expect(await owner.readContract({ ...claimLedger, functionName: 'isCashFunded', args: [childCollateralStateId] })).toBe(false)
-		expect(beforeReport[0].resolutionFeeCharged).toBe(false)
+		expect(beforeReport.state.resolutionFeeCharged).toBe(false)
 		expect(firstReport.resolutionFeeCharged).toBe(false)
 		const childGame = await owner.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'escalationGame' })
 		const activation = await getActivationTime(owner, childGame)
