@@ -342,10 +342,12 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		require(cash > 0, 'Mint amount is zero');
 		address root = questionLedger.securityPoolFactory().securityPoolOf(questionLedger);
 		require(root != address(0), 'Question has no security pool');
-		// Quote after the same-block capital/fee checkpoint used by purchase.
-		questionLedger.refreshSecurityPoolFees();
 		ISecurityPool securityPool = ISecurityPool(root);
 		uint256 universe = questionLedger.universeId();
+		// Quote after the same-block capital/fee checkpoint used by purchase. Position 0 does not exist,
+		// so the reduction only reserves final claims.
+		securityPool.underwriterLedger(universe).tryExecuteReduction(0);
+		questionLedger.refreshSecurityPoolFees();
 		uint256 questionId = questionLedger.questionId();
 		uint256 fee = securityPool.collateralCustody().purchaseQuote(universe, questionId, cash);
 		spent = cash + fee;

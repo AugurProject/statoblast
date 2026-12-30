@@ -27,7 +27,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(calls).not.toContain(settlement.toLowerCase() + keccak256('checkpointCapitalFees(uint256)').slice(0, 10))
 		const expected = [
 			[settlement, 'mintCompleteSets(address,address,uint256,address,uint256,uint256)'],
-			[claimLedger, 'checkpointFees(uint64,uint48)'],
+			[claimLedger, 'freezeMatured(uint64,uint48)'],
 			[capital, 'checkpointFromSettlement((bool,uint256,uint256))'],
 			[capital, 'setDemandForPurchase(uint256)'],
 			[claimLedger, 'mint(uint64,uint256,uint256,uint48)'],

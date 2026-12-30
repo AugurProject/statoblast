@@ -11,7 +11,7 @@ const selector = (signature: string) => keccak256(stringToHex(signature)).slice(
 /** One portfolio's checkpointed state, including Multicall3 reads pinned by transaction tests. */
 export function feeAccountingRpcResult(data: Hex, market: LiveMarket, timestamp: bigint, redemptionRawCollateral?: bigint, questionCapacityRawCollateral?: bigint, purchaseFeeRawCollateral?: bigint, purchaseError?: string, purchaseAvailable = true): Hex | undefined {
 	const signature = data.slice(0, 10)
-	if (signature === selector('refreshSecurityPoolFees()')) return '0x'
+	if (signature === selector('refreshSecurityPoolFees()') || signature === selector('tryExecuteReduction(uint96)')) return '0x'
 	if (signature === selector('redeemShares(uint256,uint256)')) return encodeAbiParameters([uint256], [7n])
 	if (signature === selector('aggregate3((address,bool,bytes)[])')) {
 		const decoded = decodeFunctionData({ abi: aggregateAbi, data })

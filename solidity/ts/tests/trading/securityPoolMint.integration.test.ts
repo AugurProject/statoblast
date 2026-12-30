@@ -19,10 +19,16 @@ import {
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
 } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { DAY } from '../../testSupport/simulator/utils/constants'
+import { makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { approveToken } from '../../testSupport/simulator/utils/utilities'
+import { createE2E, YES } from '../forkLifecycleHarness'
+import { prepareSecurityPoolCollateralRepairAuction } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 
 describe('Trading: security-pool-funded complete sets', () => {
 	const fixture = useSecurityPoolFixture()
+	const e2e = createE2E(fixture)
 	test.each([0n, 30n, 120n])('#1557 quoted fee equals charged fee without router collateral or approval residue (elapsed: %s)', async elapsed => {
 		await fixture.prepare()
 		const owner = fixture.owner()
@@ -80,9 +86,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
 			for (const cash of [1n, 2n, unit / 100n, unit, 3n * unit + 1n]) {
 				if (elapsed === 0n && cash === 1n) {
-					await expect(loadMintPurchaseQuote(owner, { pool: native.questionLedger, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId }, central.collateralCustodyAddress, cash, blockNumber)).rejects.toThrow(
-						'This purchase cannot cover holding fees after reserving the minimum payout and resolution fee',
-					)
+					await expect(loadMintPurchaseQuote(owner, { pool: native.questionLedger, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId }, central, cash, blockNumber)).rejects.toThrow('This purchase cannot cover holding fees after reserving the minimum payout and resolution fee')
 					continue
 				}
 				const fee = await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash], blockNumber })
@@ -102,10 +106,10 @@ describe('Trading: security-pool-funded complete sets', () => {
 		const block = await owner.getBlockNumber()
 		const market = { pool, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId }
 		const cash = 1_751_990_000n
-		const services = (await settlementOf(owner, fixture.securityPool)).address
-		const quote = await loadMintPurchaseQuote(owner, market, services, cash, block)
+		const central = await loadCentralSecurityPoolQuestion(owner, pool, block)
+		const quote = await loadMintPurchaseQuote(owner, market, central, cash, block)
 		const budget = cash + quote.fee
-		const result = await securityPoolMintForQuotedBudget(budget, cash, async amount => (await loadMintPurchaseQuote(owner, market, services, amount, block)).fee)
+		const result = await securityPoolMintForQuotedBudget(budget, cash, async amount => (await loadMintPurchaseQuote(owner, market, central, amount, block)).fee)
 		expect(result).toEqual({ cash, fee: quote.fee })
 		expect(result.cash + result.fee).toBe(budget)
 	})
@@ -135,5 +139,38 @@ describe('Trading: security-pool-funded complete sets', () => {
 		expect(projection.estimatedRetentionFeeRawCollateral).toBeGreaterThan(0n)
 		expect(projection.settlementAfterFeesRawCollateral).toBeLessThan(loaded.settlementRawCollateral)
 		expect(await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'snapshotQuestion', args: [pool], blockNumber })).toEqual(before)
+	})
+
+	test('a resolved question whose claims are underfunded does not block a router purchase', async () => {
+		const [third] = await fixture.registerNewQuestions([{ ...makeQuestion('Third question', fixture.secondEndTime + 700n * DAY), startTime: 0n }])
+		if (third === undefined) throw new Error('Missing third question')
+		// Nobody bids, so the child inherits the second question's claims without their full collateral.
+		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, 10n * unit, fixture.secondQuestionId)
+		const { owner, other, child } = context
+		await context.finalize()
+		await context.report()
+		const { pool: resolving } = await e2e.materialize(fixture.poolFor(fixture.secondQuestionId).questionLedger, child)
+		const { pool } = await e2e.materialize(fixture.poolFor(third).questionLedger, child)
+		await context.mock.setTime(fixture.secondEndTime + 10n)
+		await e2e.deposit(owner, resolving, YES, 10n * unit)
+		await context.mock.advanceTime(90n * DAY)
+		const settlement = await settlementOf(owner, fixture.securityPool)
+		expect(await owner.readContract({ ...settlement, functionName: 'availableMintCapacity', args: [child] })).toBe(0n)
+		await expect(owner.readContract({ ...settlement, functionName: 'purchaseQuote', args: [child, third, unit] })).rejects.toThrow('Settlement in runoff')
+
+		const blockNumber = await owner.getBlockNumber()
+		const central = await loadCentralSecurityPoolQuestion(owner, pool, blockNumber)
+		expect(central.mintingCapacityRawCollateral).toBeGreaterThan(unit)
+		const { fee } = await loadMintPurchaseQuote(owner, { pool, universeId: child, questionId: third }, central, unit, blockNumber)
+
+		const factory = await deployContract(owner, encodeDeployData({ abi: factoryArtifact.abi, bytecode: `0x${factoryArtifact.evm.bytecode.object}`, args: [getInfraContractAddresses().securityPoolFactory, 30n] }))
+		const router = await deployContract(owner, encodeDeployData({ abi: routerArtifact.abi, bytecode: `0x${routerArtifact.evm.bytecode.object}`, args: [factory] }))
+		const collateral = await e2e.collateral()
+		await approveToken(other, collateral, router)
+		const balance = () => owner.readContract({ abi: erc20Artifact.abi, address: collateral, functionName: 'balanceOf', args: [other.account.address] })
+		const before = await balance()
+		const deadline = (await owner.getBlock()).timestamp + DAY
+		await writeContractAndWait(other, () => other.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [pool, unit, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, other.account.address, deadline, unit + fee] }))
+		expect(before - (await balance())).toBe(unit + fee)
 	})
 })

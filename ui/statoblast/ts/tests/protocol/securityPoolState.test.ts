@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { loadCentralSecurityPoolQuestion } from '@zoltar/ui-statoblast-shared/protocol/securityPoolState.js'
 import { createMockLoaderClient } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
-import { centralSecurityPoolRead, owner, securityPool, token, type CentralSecurityPoolMode } from '../features/security-pools/capitalFixture.js'
+import { capital, centralSecurityPoolRead, owner, securityPool, token, type CentralSecurityPoolMode } from '../features/security-pools/capitalFixture.js'
 
 test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disabled', 'frozen'])('bound question previews use native fee time and central inherited supply while %s', async mode => {
 	const blocks: (bigint | undefined)[] = []
@@ -21,6 +21,7 @@ test.each<CentralSecurityPoolMode>(['active', 'stale', 'runoff', 'sealed', 'disa
 		centralCheckpointTimestamp: 5_000n,
 		securityPoolAddress: securityPool,
 		collateralCustodyAddress: token,
+		underwriterLedgerAddress: capital,
 		feePrincipalRawCollateral: 100n,
 		settlementRawCollateral: 60n,
 		shareTokenSupplyAttoShares: 100n,

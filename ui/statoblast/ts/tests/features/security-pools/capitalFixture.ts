@@ -77,6 +77,7 @@ export type CentralSecurityPoolMode = 'active' | 'stale' | 'runoff' | 'sealed' |
 // Central security pool, question and collateral state reads for an underwriter ledger bound to `securityPool` at universe 42, question 7.
 export function centralSecurityPoolRead(name: string, mode: CentralSecurityPoolMode) {
 	switch (name) {
+		case 'aggregate3':
 		case 'refreshSecurityPoolFees':
 			return undefined
 		case 'priceValidUntil':

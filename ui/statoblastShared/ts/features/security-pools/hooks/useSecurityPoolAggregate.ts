@@ -13,14 +13,13 @@ import {
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
-	loadSecurityPoolCapitalSnapshot,
 	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
 	type SecurityPoolCapitalSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
-import { securityPoolReadClient, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
+import { loadCurrentCapitalSnapshot, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
@@ -33,13 +32,9 @@ import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 /** Describe what a reduction can remove at once and the portion that can still queue. */
 function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
-	// Stored demand still counts questions that are already final. The transaction releases them first, so a cut is possible even during a shortage.
-	const kept = position === undefined ? undefined : commitmentAfterFreeCut({ ...snapshot, demandRawCollateral: 0n }, position)
+	const kept = position === undefined ? undefined : commitmentAfterFreeCut(snapshot, position)
 	if (kept === undefined) return capitalCopy.reductionWaits
-	const amount = (commitment: bigint) => `${formatRoundedCurrencyBalance(commitment, collateral.decimals, 4, 'down')} ${collateral.symbol}`
-	// The cut never goes below the requested commitment.
-	if (snapshot.healthyCommitmentRawCollateral < snapshot.demandRawCollateral) return capitalCopy.reductionMayRemove(amount(targetCommitment > kept ? targetCommitment : kept))
-	return capitalCopy.reductionWithImmediateRemoval(amount(kept), targetCommitment >= kept)
+	return capitalCopy.reductionWithImmediateRemoval(`${formatRoundedCurrencyBalance(kept, collateral.decimals, 4, 'down')} ${collateral.symbol}`, targetCommitment >= kept)
 }
 
 function capitalComparison(label: string, before: bigint, after: bigint, units: number, symbol: string) {
@@ -176,7 +171,7 @@ export function useSecurityPoolAggregate(
 					},
 					validateBeforeSubmit: async () => {
 						const reader = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-						const latest = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
+						const latest = await loadCurrentCapitalSnapshot(reader, { securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
 						if (latest.chainId !== selected.chainId || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(poolChanged)
 						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
 							const before = selected.positions.find(position => position.liquidationStarted !== 0n)

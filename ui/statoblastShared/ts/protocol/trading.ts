@@ -6,6 +6,7 @@ import { collateralPresentation } from './collateral.js'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { QUESTION_LEDGER_QUESTION_OUTCOME_ABI } from './questionLedgerAbi.js'
 import { requireAddressValue, requireBigintValue } from './decoders.js'
+import { reserveFinalClaims } from './finalClaims.js'
 import { loadCentralSecurityPoolQuestion } from './securityPoolState.js'
 import type { LinearFeeState } from '@zoltar/statoblast-shared/statoblast/linearFees'
 import { decodeFunctionData, encodeFunctionData, getAddress, maxUint256, parseAbi, zeroAddress, type Address, type TransactionReceipt } from '@zoltar/core-shared/evm/ethereum'
@@ -115,7 +116,8 @@ async function loadTradingFundingIdentity(client: ReadClient, pool: Address) {
 		client.readContract({ address: pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'universeId' }),
 		client.readContract({ address: pool, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'questionId' }),
 	])
-	return { ...identity, universeId, questionId }
+	const underwriterLedger = requireAddressValue(await client.readContract({ address: identity.securityPool, abi: purchaseAbi, functionName: 'underwriterLedger', args: [universeId] }), 'capital contract')
+	return { ...identity, universeId, questionId, underwriterLedger }
 }
 
 export async function loadTradingCollateral(client: ReadClient, pool: Address, owner: Address, cachedIdentity?: Awaited<ReturnType<typeof loadTradingFundingIdentity>>) {
@@ -126,8 +128,9 @@ export async function loadTradingCollateral(client: ReadClient, pool: Address, o
 }
 type TradingCollateral = Awaited<ReturnType<typeof loadTradingCollateral>>
 
-function mintFeeCheckpoint(questionLedger: Address) {
-	return { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'refreshSecurityPoolFees', args: [] } as const
+/** What a purchase does before it checks capacity and quotes its fee. */
+function mintCheckpoints({ underwriterLedger }: TradingCollateral, questionLedger: Address) {
+	return [reserveFinalClaims(underwriterLedger), { address: questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'refreshSecurityPoolFees', args: [] }] as const
 }
 
 function mintSharesCall(questionLedger: Address, amount: bigint) {
@@ -145,7 +148,7 @@ function mintCapacityCall({ collateralCustody, universeId }: TradingCollateral) 
 export async function quoteTradingCollateral(client: ReadClient, collateral: TradingCollateral, questionLedger: Address, amount: bigint, reviewBlock?: bigint) {
 	const blockNumber = reviewBlock ?? (await client.getBlock()).number
 	if (blockNumber === undefined) throw new Error(shareErrors.mintReviewBlock)
-	const [, result, shares, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), ...mintQuoteCalls(collateral, questionLedger, amount), mintCapacityCall(collateral)] as const, blockNumber)
+	const [, , result, shares, capacity] = await readRequiredMulticall(client, [...mintCheckpoints(collateral, questionLedger), ...mintQuoteCalls(collateral, questionLedger, amount), mintCapacityCall(collateral)] as const, blockNumber)
 	if (!Array.isArray(result) || typeof result[2] !== 'boolean') throw new Error(shareErrors.feeQuote)
 	const [fee, estimatedResolutionFee, available] = result
 	if (typeof fee !== 'bigint' || fee < 0n || typeof estimatedResolutionFee !== 'bigint') throw new Error(shareErrors.feeQuote)
@@ -157,7 +160,7 @@ export async function quoteTradingCollateral(client: ReadClient, collateral: Tra
 type MintCandidate = { amount: bigint; fee: bigint; shares: bigint }
 
 async function readMintCandidates(client: ReadClient, collateral: TradingCollateral, questionLedger: Address, blockNumber: bigint, amounts: bigint[]) {
-	const [checkpoint, ...results] = await readOptionalMulticall(client, [mintFeeCheckpoint(questionLedger), ...amounts.flatMap(amount => mintQuoteCalls(collateral, questionLedger, amount))], blockNumber)
+	const [, checkpoint, ...results] = await readOptionalMulticall(client, [...mintCheckpoints(collateral, questionLedger), ...amounts.flatMap(amount => mintQuoteCalls(collateral, questionLedger, amount))], blockNumber)
 	if (checkpoint?.status !== 'success') throw new Error(maximumMintAmountUnavailable)
 	return amounts.flatMap((amount, index): MintCandidate[] => {
 		const [fee, shares] = results.slice(index * 2, index * 2 + 2)
@@ -171,7 +174,7 @@ async function readMintCandidates(client: ReadClient, collateral: TradingCollate
 export async function loadMaximumTradingMintAmount(client: ReadClient, collateral: TradingCollateral, questionLedger: Address) {
 	const blockNumber = (await client.getBlock()).number
 	if (blockNumber === undefined) throw new Error(maximumMintAmountUnavailable)
-	const [, wallet, capacity] = await readRequiredMulticall(client, [mintFeeCheckpoint(questionLedger), { address: collateral.token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [collateral.owner] }, mintCapacityCall(collateral)] as const, blockNumber)
+	const [, , wallet, capacity] = await readRequiredMulticall(client, [...mintCheckpoints(collateral, questionLedger), { address: collateral.token, abi: ABIS.mainnet.erc20, functionName: 'balanceOf', args: [collateral.owner] }, mintCapacityCall(collateral)] as const, blockNumber)
 	const maximum = getMinBigintValue([wallet, requireBigintValue(capacity, 'mint capacity')]) ?? 0n
 	if (maximum === 0n) return undefined
 	const quote = (amounts: bigint[]) => readMintCandidates(client, collateral, questionLedger, blockNumber, amounts)
@@ -385,6 +388,7 @@ const purchaseAbi = parseAbi([
 	'function getQuestionLedger(uint256 questionId,uint256 universeId) view returns (address)',
 	'function purchasePreview(uint256 universeId,uint256 questionId,uint256 amount) view returns (uint256 fee,uint256 estimatedResolutionFee,bool available)',
 	'function availableMintCapacity(uint256 universeId) view returns (uint256)',
+	'function underwriterLedger(uint256 universeId) view returns (address)',
 	'function createCompleteSet(uint256 universeId,uint256 questionId,uint256 mintRawCollateral,address recipient,uint256 minimumShares,uint256 maximumFee)',
 ])
 
