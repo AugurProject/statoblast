@@ -1,12 +1,10 @@
 import { createDeferred } from '../testUtils/deferred.js'
 /// <reference types="bun-types" />
 
-import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { describe, expect, mock, test } from 'bun:test'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { SimulationBanner } from '../../components/SimulationBanner.js'
-import type { SimulationController } from '../../simulation/controller.js'
 import { getSavedSimulationStateStorageSummary, persistSavedSimulationState, serializeSavedSimulationStateEnvelope } from '../../simulation/savedStates.js'
 import { parseSavedSimulationStateEnvelope } from '../simulation/savedStateStorage.js'
 import { installActiveEnvironmentForTesting } from '../../lib/activeEnvironment.js'
@@ -16,6 +14,7 @@ import { registerSimulationScenario } from '../../simulation/scenarios.js'
 import { installDomEnvironment } from '../testUtils/domEnvironment.js'
 import { fireEvent, waitFor, within } from '../testUtils/queries'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
+import { createSimulationController, serializeFakeSimulationState } from '../testUtils/simulationController.js'
 import { installTestRouting } from '../testUtils/testRouting.js'
 
 const SIMULATION_REP_MINT_AMOUNT = 1_000_000n * 10n ** 18n
@@ -33,67 +32,31 @@ registerSimulationScenario('securitypoolx2-auction', {
 	label: 'Question Ledger x2 Auction',
 })
 
-function createSimulationController(overrides: Partial<SimulationController> = {}): SimulationController {
-	const selectedAccount = '0x00000000000000000000000000000000000000a1' as Address
+const SAVED_BASELINE_RECORD = {
+	baseScenario: 'baseline',
+	genesisOutcome: 'yes',
+	id: 'saved-baseline-20260602123456',
+	name: 'Saved baseline',
+	savedAt: '2026-06-02T12:34:56.000Z',
+	serialized: serializeFakeSimulationState('Saved baseline'),
+}
 
-	return {
-		accounts: [selectedAccount],
-		advanceTime: async () => undefined,
-		bootstrapError: undefined,
-		bootstrapLabel: undefined,
-		bootstrapProgress: undefined,
-		bootstrapWarning: undefined,
-		blockCountSinceReset: 0n,
-		currentTimestamp: 1n,
-		currentScenario: 'baseline',
-		dispose: async () => undefined,
-		exportState: async name =>
-			serializeSavedSimulationStateEnvelope({
-				baseScenario: 'baseline',
-				genesisOutcome: 'yes',
-				name,
-				savedAt: '2026-06-02T12:34:56.000Z',
-				state: {
-					blocks: [],
-					blockCountSinceReset: 0n,
-					currentTimestamp: 1n,
-					queryDelayMilliseconds: 0,
-					repPerEthPrice: 10n ** 18n,
-					repPerUsdcPrice: 10n ** 6n,
-					selectedAccount,
-					snapshot: {},
-					transactionCountSinceReset: 0n,
-					transactionDelayMilliseconds: 0,
-				},
-				version: 1,
-			}),
-		isActive: true,
-		isBootstrapped: true,
-		isBootstrapping: false,
-		mintRep: async () => undefined,
-		advanceBlock: async () => undefined,
-		queryDelayMilliseconds: 0,
-		repPerEthPrice: 10n ** 18n,
-		repPerUsdcPrice: 10n ** 6n,
-		reset: async () => undefined,
-		selectAccount: async () => undefined,
-		selectedAccount,
-		simulationSource: {
-			kind: 'scenario',
-			scenario: 'baseline',
-		},
-		setQueryDelayMilliseconds: async () => undefined,
-		setRepPerEthPrice: async () => undefined,
-		setRepPerUsdcPrice: async () => undefined,
-		setTransactionDelayMilliseconds: async () => undefined,
-		setWalletMode: async () => undefined,
-		walletMode: 'connected',
-		subscribe: () => () => undefined,
-		transactionCountSinceReset: 0n,
-		transactionDelayMilliseconds: 0,
-		waitUntilReady: async () => undefined,
-		...overrides,
-	}
+/** The simulation source of a controller that loaded `SAVED_BASELINE_RECORD`. */
+const SAVED_BASELINE_SOURCE = {
+	baseScenario: 'baseline',
+	kind: 'saved-state',
+	name: 'Saved baseline',
+	savedAt: '2026-06-02T12:34:56.000Z',
+	stateId: 'saved-baseline-20260602123456',
+} as const
+
+const BROKEN_RECORD = {
+	baseScenario: 'baseline',
+	genesisOutcome: 'yes',
+	id: 'broken-state',
+	name: 'Broken state',
+	savedAt: '2026-06-02T12:35:56.000Z',
+	serialized: '{bad json',
 }
 
 function isDetailsElement(element: Element | null): element is HTMLDetailsElement {
@@ -601,37 +564,7 @@ describe('SimulationBanner', () => {
 
 	test('renders saved states in the scenario picker and opens the export modal', async () => {
 		const domEnvironment = installDomEnvironment()
-		domEnvironment.window.localStorage.setItem(
-			'zoltar.simulation.savedStates',
-			JSON.stringify([
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'saved-baseline-20260602123456',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					serialized: serializeSavedSimulationStateEnvelope({
-						baseScenario: 'baseline',
-						genesisOutcome: 'yes',
-						name: 'Saved baseline',
-						savedAt: '2026-06-02T12:34:56.000Z',
-						state: {
-							blocks: [],
-							blockCountSinceReset: 0n,
-							currentTimestamp: 1n,
-							queryDelayMilliseconds: 0,
-							repPerEthPrice: 10n ** 18n,
-							repPerUsdcPrice: 10n ** 6n,
-							selectedAccount: '0x00000000000000000000000000000000000000a1',
-							snapshot: {},
-							transactionCountSinceReset: 0n,
-							transactionDelayMilliseconds: 0,
-						},
-						version: 1,
-					}),
-				},
-			]),
-		)
+		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', JSON.stringify([SAVED_BASELINE_RECORD]))
 		const onRefresh = mock(async () => undefined)
 		const controller = createSimulationController()
 		const renderedComponent = await renderIntoDocument(<SimulationBanner controller={controller} onRefresh={onRefresh} />)
@@ -699,45 +632,7 @@ describe('SimulationBanner', () => {
 
 	test('shows a warning when corrupted saved states are ignored', async () => {
 		const domEnvironment = installDomEnvironment()
-		domEnvironment.window.localStorage.setItem(
-			'zoltar.simulation.savedStates',
-			JSON.stringify([
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'saved-baseline-20260602123456',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					serialized: serializeSavedSimulationStateEnvelope({
-						baseScenario: 'baseline',
-						genesisOutcome: 'yes',
-						name: 'Saved baseline',
-						savedAt: '2026-06-02T12:34:56.000Z',
-						state: {
-							blocks: [],
-							blockCountSinceReset: 0n,
-							currentTimestamp: 1n,
-							queryDelayMilliseconds: 0,
-							repPerEthPrice: 10n ** 18n,
-							repPerUsdcPrice: 10n ** 6n,
-							selectedAccount: '0x00000000000000000000000000000000000000a1',
-							snapshot: {},
-							transactionCountSinceReset: 0n,
-							transactionDelayMilliseconds: 0,
-						},
-						version: 1,
-					}),
-				},
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'broken-state',
-					name: 'Broken state',
-					savedAt: '2026-06-02T12:35:56.000Z',
-					serialized: '{bad json',
-				},
-			]),
-		)
+		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', JSON.stringify([SAVED_BASELINE_RECORD, BROKEN_RECORD]))
 		const onRefresh = mock(async () => undefined)
 		const controller = createSimulationController()
 		const renderedComponent = await renderIntoDocument(<SimulationBanner controller={controller} onRefresh={onRefresh} />)
@@ -753,45 +648,7 @@ describe('SimulationBanner', () => {
 
 	test('lets the user remove corrupted saved states from browser storage', async () => {
 		const domEnvironment = installDomEnvironment('http://localhost/#/zoltar?simulate=1&simState=broken-state')
-		domEnvironment.window.localStorage.setItem(
-			'zoltar.simulation.savedStates',
-			JSON.stringify([
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'saved-baseline-20260602123456',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					serialized: serializeSavedSimulationStateEnvelope({
-						baseScenario: 'baseline',
-						genesisOutcome: 'yes',
-						name: 'Saved baseline',
-						savedAt: '2026-06-02T12:34:56.000Z',
-						state: {
-							blocks: [],
-							blockCountSinceReset: 0n,
-							currentTimestamp: 1n,
-							queryDelayMilliseconds: 0,
-							repPerEthPrice: 10n ** 18n,
-							repPerUsdcPrice: 10n ** 6n,
-							selectedAccount: '0x00000000000000000000000000000000000000a1',
-							snapshot: {},
-							transactionCountSinceReset: 0n,
-							transactionDelayMilliseconds: 0,
-						},
-						version: 1,
-					}),
-				},
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'broken-state',
-					name: 'Broken state',
-					savedAt: '2026-06-02T12:35:56.000Z',
-					serialized: '{bad json',
-				},
-			]),
-		)
+		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', JSON.stringify([SAVED_BASELINE_RECORD, BROKEN_RECORD]))
 		const onRefresh = mock(async () => undefined)
 		const onEnvironmentChanged = mock(async () => undefined)
 		const controller = createSimulationController()
@@ -823,25 +680,7 @@ describe('SimulationBanner', () => {
 		const onEnvironmentChanged = mock(async () => undefined)
 		const controller = createSimulationController()
 		const renderedComponent = await renderIntoDocument(<SimulationBanner controller={controller} onEnvironmentChanged={onEnvironmentChanged} onRefresh={onRefresh} />)
-		const importedState = serializeSavedSimulationStateEnvelope({
-			baseScenario: 'baseline',
-			genesisOutcome: 'yes',
-			name: 'Imported state',
-			savedAt: '2026-06-02T12:34:56.000Z',
-			state: {
-				blocks: [],
-				blockCountSinceReset: 0n,
-				currentTimestamp: 1n,
-				queryDelayMilliseconds: 0,
-				repPerEthPrice: 10n ** 18n,
-				repPerUsdcPrice: 10n ** 6n,
-				selectedAccount: '0x00000000000000000000000000000000000000a1',
-				snapshot: {},
-				transactionCountSinceReset: 0n,
-				transactionDelayMilliseconds: 0,
-			},
-			version: 1,
-		})
+		const importedState = serializeFakeSimulationState('Imported state')
 
 		try {
 			const documentQueries = within(renderedComponent.container)
@@ -920,27 +759,7 @@ describe('SimulationBanner', () => {
 			expect(dialogQueries.getByRole('button', { name: 'Close' }).hasAttribute('disabled')).toBe(true)
 			expect(exportState).toHaveBeenCalledTimes(1)
 
-			exportedState.resolve(
-				serializeSavedSimulationStateEnvelope({
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					name: 'Pending save',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					state: {
-						blocks: [],
-						blockCountSinceReset: 0n,
-						currentTimestamp: 1n,
-						queryDelayMilliseconds: 0,
-						repPerEthPrice: 10n ** 18n,
-						repPerUsdcPrice: 10n ** 6n,
-						selectedAccount: controller.selectedAccount,
-						snapshot: {},
-						transactionCountSinceReset: 0n,
-						transactionDelayMilliseconds: 0,
-					},
-					version: 1,
-				}),
-			)
+			exportedState.resolve(serializeFakeSimulationState('Pending save'))
 			await waitFor(() => expect(onEnvironmentChanged).toHaveBeenCalledTimes(1))
 			expect(dialogQueries.getByRole('button', { name: 'Saving…' })).not.toBeNull()
 
@@ -1115,19 +934,7 @@ describe('SimulationBanner', () => {
 
 	test('shows cleanup navigation failures after its modal closes', async () => {
 		const domEnvironment = installDomEnvironment('http://localhost/#/zoltar?simulate=1&simState=broken-state')
-		domEnvironment.window.localStorage.setItem(
-			'zoltar.simulation.savedStates',
-			JSON.stringify([
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'broken-state',
-					name: 'Broken state',
-					savedAt: '2026-06-02T12:35:56.000Z',
-					serialized: '{bad json',
-				},
-			]),
-		)
+		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', JSON.stringify([BROKEN_RECORD]))
 		const controller = createSimulationController()
 		const onEnvironmentChanged = mock(async () => {
 			throw new Error('cleanup environment failed')
@@ -1186,13 +993,7 @@ describe('SimulationBanner', () => {
 		const onRefresh = mock(async () => undefined)
 		const builtInController = createSimulationController()
 		const customController = createSimulationController({
-			simulationSource: {
-				baseScenario: 'baseline',
-				kind: 'saved-state',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				stateId: 'saved-baseline-20260602123456',
-			},
+			simulationSource: SAVED_BASELINE_SOURCE,
 		})
 		const builtInRendered = await renderIntoDocument(<SimulationBanner controller={builtInController} onRefresh={onRefresh} />)
 		const customRendered = await renderIntoDocument(<SimulationBanner controller={customController} onRefresh={onRefresh} />)
@@ -1213,46 +1014,10 @@ describe('SimulationBanner', () => {
 
 	test('deletes a saved simulation state and refreshes the fallback scenario environment', async () => {
 		const domEnvironment = installDomEnvironment('http://localhost/#/zoltar?simulate=1&simState=saved-baseline-20260602123456')
-		domEnvironment.window.localStorage.setItem(
-			'zoltar.simulation.savedStates',
-			JSON.stringify([
-				{
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					id: 'saved-baseline-20260602123456',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					serialized: serializeSavedSimulationStateEnvelope({
-						baseScenario: 'baseline',
-						genesisOutcome: 'yes',
-						name: 'Saved baseline',
-						savedAt: '2026-06-02T12:34:56.000Z',
-						state: {
-							blocks: [],
-							blockCountSinceReset: 0n,
-							currentTimestamp: 1n,
-							queryDelayMilliseconds: 0,
-							repPerEthPrice: 10n ** 18n,
-							repPerUsdcPrice: 10n ** 6n,
-							selectedAccount: '0x00000000000000000000000000000000000000a1',
-							snapshot: {},
-							transactionCountSinceReset: 0n,
-							transactionDelayMilliseconds: 0,
-						},
-						version: 1,
-					}),
-				},
-			]),
-		)
+		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', JSON.stringify([SAVED_BASELINE_RECORD]))
 		const onRefresh = mock(async () => undefined)
 		const controller = createSimulationController({
-			simulationSource: {
-				baseScenario: 'baseline',
-				kind: 'saved-state',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				stateId: 'saved-baseline-20260602123456',
-			},
+			simulationSource: SAVED_BASELINE_SOURCE,
 		})
 		const replacementController = createSimulationController()
 		let bannerContainer: Element | undefined
@@ -1287,44 +1052,11 @@ describe('SimulationBanner', () => {
 
 	test('shows a storage deletion failure after the environment controller is replaced', async () => {
 		const domEnvironment = installDomEnvironment('http://localhost/#/zoltar?simulate=1&simState=saved-baseline-20260602123456')
-		const serializedRecords = JSON.stringify([
-			{
-				baseScenario: 'baseline',
-				genesisOutcome: 'yes',
-				id: 'saved-baseline-20260602123456',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				serialized: serializeSavedSimulationStateEnvelope({
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					state: {
-						blocks: [],
-						blockCountSinceReset: 0n,
-						currentTimestamp: 1n,
-						queryDelayMilliseconds: 0,
-						repPerEthPrice: 10n ** 18n,
-						repPerUsdcPrice: 10n ** 6n,
-						selectedAccount: '0x00000000000000000000000000000000000000a1',
-						snapshot: {},
-						transactionCountSinceReset: 0n,
-						transactionDelayMilliseconds: 0,
-					},
-					version: 1,
-				}),
-			},
-		])
+		const serializedRecords = JSON.stringify([SAVED_BASELINE_RECORD])
 		const storage = domEnvironment.window.localStorage
 		storage.setItem('zoltar.simulation.savedStates', serializedRecords)
 		const controller = createSimulationController({
-			simulationSource: {
-				baseScenario: 'baseline',
-				kind: 'saved-state',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				stateId: 'saved-baseline-20260602123456',
-			},
+			simulationSource: SAVED_BASELINE_SOURCE,
 		})
 		const replacementController = createSimulationController()
 		let bannerContainer: Element | undefined
@@ -1370,46 +1102,13 @@ describe('SimulationBanner', () => {
 
 	test('preserves a saved state and the active controller when deletion navigation fails', async () => {
 		const domEnvironment = installDomEnvironment('http://localhost/#/zoltar?simulate=1&simState=saved-baseline-20260602123456')
-		const serializedRecords = JSON.stringify([
-			{
-				baseScenario: 'baseline',
-				genesisOutcome: 'yes',
-				id: 'saved-baseline-20260602123456',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				serialized: serializeSavedSimulationStateEnvelope({
-					baseScenario: 'baseline',
-					genesisOutcome: 'yes',
-					name: 'Saved baseline',
-					savedAt: '2026-06-02T12:34:56.000Z',
-					state: {
-						blocks: [],
-						blockCountSinceReset: 0n,
-						currentTimestamp: 1n,
-						queryDelayMilliseconds: 0,
-						repPerEthPrice: 10n ** 18n,
-						repPerUsdcPrice: 10n ** 6n,
-						selectedAccount: '0x00000000000000000000000000000000000000a1',
-						snapshot: {},
-						transactionCountSinceReset: 0n,
-						transactionDelayMilliseconds: 0,
-					},
-					version: 1,
-				}),
-			},
-		])
+		const serializedRecords = JSON.stringify([SAVED_BASELINE_RECORD])
 		domEnvironment.window.localStorage.setItem('zoltar.simulation.savedStates', serializedRecords)
 		const advanceBlock = mock(async () => undefined)
 		const environmentReplacement = createDeferred<void>()
 		const controller = createSimulationController({
 			advanceBlock,
-			simulationSource: {
-				baseScenario: 'baseline',
-				kind: 'saved-state',
-				name: 'Saved baseline',
-				savedAt: '2026-06-02T12:34:56.000Z',
-				stateId: 'saved-baseline-20260602123456',
-			},
+			simulationSource: SAVED_BASELINE_SOURCE,
 		})
 		const onEnvironmentChanged = mock(async () => await environmentReplacement.promise)
 		const renderedComponent = await renderIntoDocument(<SimulationBanner controller={controller} onEnvironmentChanged={onEnvironmentChanged} onRefresh={async () => undefined} />)

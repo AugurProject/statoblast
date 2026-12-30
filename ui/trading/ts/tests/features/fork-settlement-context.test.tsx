@@ -80,13 +80,7 @@ function createConfirmingWalletClient() {
 }
 
 describe('live fork settlement context', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/?demo=0#/market',
 	})
 
@@ -102,8 +96,7 @@ describe('live fork settlement context', () => {
 			},
 			submit: async () => transactionHash,
 		}
-		const rendered = await renderIntoDocument(<SettlementControls market={market} services={services} account={account} walletClient={createConfirmingWalletClient()} balances={{ scope: shareBalanceScope(market), yes: 10n, no: 0n, invalid: 0n, lp: 0n }} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<SettlementControls market={market} services={services} account={account} walletClient={createConfirmingWalletClient()} balances={{ scope: shareBalanceScope(market), yes: 10n, no: 0n, invalid: 0n, lp: 0n }} />))
 		await settleEffects()
 		expect(reads).toBe(1)
 		expect(document.body.textContent).toContain('Branch not active')
@@ -121,23 +114,24 @@ describe('live fork settlement context', () => {
 		const baseWallet = createWalletClient({ account, transport: custom({ request: async () => undefined }) })
 		const walletClient = testDouble<NonNullable<SettlementControlsProps['walletClient']>>({ ...baseWallet, waitForTransactionReceipt: async () => ({ status: 'success' as const }) })
 		let submissions = 0
-		const rendered = await renderIntoDocument(
-			<SettlementControls
-				market={liveMarket}
-				balances={{ scope: shareBalanceScope(liveMarket), invalid: 10n ** 18n, yes: 10n ** 18n, no: 10n ** 18n, lp: 0n }}
-				account={account}
-				walletClient={walletClient}
-				services={{
-					createPublicClient: () => publicClient,
-					loadForkContext: async () => forkContext,
-					submit: async () => {
-						submissions++
-						return transactionHash
-					},
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<SettlementControls
+					market={liveMarket}
+					balances={{ scope: shareBalanceScope(liveMarket), invalid: 10n ** 18n, yes: 10n ** 18n, no: 10n ** 18n, lp: 0n }}
+					account={account}
+					walletClient={walletClient}
+					services={{
+						createPublicClient: () => publicClient,
+						loadForkContext: async () => forkContext,
+						submit: async () => {
+							submissions++
+							return transactionHash
+						},
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		const input = document.querySelector('input[inputmode="decimal"]')
 		if (!(input instanceof HTMLInputElement)) throw new Error('Redemption amount input missing')
 		await act(() => {
@@ -188,8 +182,7 @@ describe('live fork settlement context', () => {
 				services={services}
 			/>
 		)
-		const rendered = await renderIntoDocument(settlementView(account, walletClient, balances))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(settlementView(account, walletClient, balances)))
 
 		await settleEffects()
 		expect(contextLoads).toBe(1)
@@ -257,8 +250,7 @@ describe('live fork settlement context', () => {
 			},
 		}
 		const balances = { scope: shareBalanceScope(market), invalid: 1n, yes: 1n, no: 1n, lp: 0n }
-		const rendered = await renderIntoDocument(<SettlementControls market={market} balances={balances} account={account} walletClient={createConfirmingWalletClient()} services={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<SettlementControls market={market} balances={balances} account={account} walletClient={createConfirmingWalletClient()} services={services} />))
 		await settleEffects()
 		const target = Array.from(document.querySelectorAll('button')).find(candidate => candidate.textContent?.includes('Red') === true && candidate.closest('[aria-label="Settlement operation"]') === null)
 		if (!(target instanceof HTMLButtonElement)) throw new Error('Missing categorical fork target')
@@ -279,26 +271,27 @@ describe('live fork settlement context', () => {
 		const loadedAccounts: (string | undefined)[] = []
 		const publicClient = createPublicClient({ transport: custom({ request: async () => undefined }) })
 		const walletClient = createConfirmingWalletClient()
-		const rendered = await renderIntoDocument(
-			<SettlementControls
-				market={market}
-				balances={{ scope: shareBalanceScope(market), invalid: 0n, yes: 10n ** 18n, no: 0n, lp: 0n }}
-				account={account}
-				walletClient={walletClient}
-				services={{
-					createPublicClient: () => publicClient,
-					loadForkContext: async (_client, _market, loadedAccount) => {
-						loadedAccounts.push(loadedAccount)
-						return migrated ? migratedContext : forkContext
-					},
-					submit: async () => {
-						migrated = true
-						return transactionHash
-					},
-				}}
-			/>,
+		trackRendered(
+			await renderIntoDocument(
+				<SettlementControls
+					market={market}
+					balances={{ scope: shareBalanceScope(market), invalid: 0n, yes: 10n ** 18n, no: 0n, lp: 0n }}
+					account={account}
+					walletClient={walletClient}
+					services={{
+						createPublicClient: () => publicClient,
+						loadForkContext: async (_client, _market, loadedAccount) => {
+							loadedAccounts.push(loadedAccount)
+							return migrated ? migratedContext : forkContext
+						},
+						submit: async () => {
+							migrated = true
+							return transactionHash
+						},
+					}}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		await settleEffects()
 		// The migration record is read for the connected account.
 		expect(loadedAccounts).toEqual([account])

@@ -9,32 +9,26 @@ import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 import { stubElementWidths } from '../testUtils/elementWidths.js'
 
 describe('RouteSubNavigation', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('renders linked secondary tabs without extra route path text', async () => {
 		const routeChanges: string[] = []
-		const renderedComponent = await renderIntoDocument(
-			h(RouteSubNavigation, {
-				ariaLabel: 'Zoltar views',
-				onChange: value => {
-					routeChanges.push(value)
-				},
-				options: [
-					{ href: '#/zoltar?zoltarView=questions', label: 'Questions', value: 'questions' },
-					{ href: '#/zoltar?zoltarView=create', label: 'Create question', value: 'create' },
-					{ disabled: true, label: 'Migrate REP', value: 'migrate' },
-				],
-				value: 'questions',
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(RouteSubNavigation, {
+					ariaLabel: 'Zoltar views',
+					onChange: value => {
+						routeChanges.push(value)
+					},
+					options: [
+						{ href: '#/zoltar?zoltarView=questions', label: 'Questions', value: 'questions' },
+						{ href: '#/zoltar?zoltarView=create', label: 'Create question', value: 'create' },
+						{ disabled: true, label: 'Migrate REP', value: 'migrate' },
+					],
+					value: 'questions',
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByText('Zoltar > Questions')).toBeNull()
@@ -70,19 +64,20 @@ describe('RouteSubNavigation', () => {
 		const restoreElementWidths = stubElementWidths(() => 100, 400)
 
 		try {
-			const renderedComponent = await renderIntoDocument(
-				h(RouteSubNavigation, {
-					ariaLabel: 'Overflow views',
-					onChange: () => undefined,
-					options: [
-						{ label: 'First', value: 'first' },
-						{ label: 'Second', value: 'second' },
-						{ label: 'Third', value: 'third' },
-					],
-					value: 'first',
-				}),
+			trackRendered(
+				await renderIntoDocument(
+					h(RouteSubNavigation, {
+						ariaLabel: 'Overflow views',
+						onChange: () => undefined,
+						options: [
+							{ label: 'First', value: 'first' },
+							{ label: 'Second', value: 'second' },
+							{ label: 'Third', value: 'third' },
+						],
+						value: 'first',
+					}),
+				),
 			)
-			cleanupRenderedComponent = renderedComponent.cleanup
 			const documentQueries = within(document.body)
 			const tabStrip = document.body.querySelector('.route-subtab-nav')
 			if (!(tabStrip instanceof HTMLElement)) throw new Error('Expected route tab strip')

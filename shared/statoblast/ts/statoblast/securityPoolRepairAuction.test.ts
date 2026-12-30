@@ -174,14 +174,14 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(() => quoteSecurityPoolAuctionBid(snapshot, bidTerms)).toThrow('no repair auction')
 	})
 	test('rejects mismatched route, ledger, auction and bid owner bindings before funding', async () => {
-		for (const [address, name, value] of [
-			[controller, 'securityPool', bidder],
-			[auction, 'capital', bidder],
-			[capital, 'forkAuthority', bidder],
-			[auction, 'forkAuthority', bidder],
-			[auction, 'universeId', 7n],
+		for (const [address, name, value, expectedError] of [
+			[controller, 'securityPool', bidder, 'The fork contract for this auction belongs to another security pool.'],
+			[auction, 'capital', bidder, 'Auction identities do not match the selected branch.'],
+			[capital, 'forkAuthority', bidder, 'Auction identities do not match the selected branch.'],
+			[auction, 'forkAuthority', bidder, 'Auction identities do not match the selected branch.'],
+			[auction, 'universeId', 7n, 'Auction identities do not match the selected branch.'],
 		] as const) {
-			await expect(load(fixture({ [`${address}:${name}`]: value }))).rejects.toThrow()
+			await expect(load(fixture({ [`${address}:${name}`]: value }))).rejects.toThrow(expectedError)
 		}
 		await expect(load(fixture({ bids: [securityPool, false, false, 2n, 5n * unit] }))).rejects.toThrow('another wallet')
 		await expect(load(fixture({ previewBid: [securityPool, 1n, unit, 6n * unit, unit] }, { finalized: true }))).rejects.toThrow('fill identity')
@@ -200,10 +200,15 @@ describe('security pool collateral repair auction SDK', () => {
 		const snapshot = await load(fixture({}, { opened: false }))
 		expect(securityPoolAuctionOpeningReason(snapshot)).toBeUndefined()
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolAuctionOpenRequest(snapshot).data })).toEqual({ functionName: 'open', args: [] })
-		for (const patch of [{ lastSettlementTimestamp: 0n }, { priceValidUntil: 100n }, { acceptedExposureLimitRawCollateral: unit }, { acceptedRepExposureLimitAttoRep: unit }]) {
+		for (const [patch, expectedError] of [
+			[{ lastSettlementTimestamp: 0n }, 'Accept a fresh branch REP price report first.'],
+			[{ priceValidUntil: 100n }, 'Accept a fresh branch REP price report first.'],
+			[{ acceptedExposureLimitRawCollateral: unit }, 'The price report must cover the branch collateral exposure and auction REP inventory.'],
+			[{ acceptedRepExposureLimitAttoRep: unit }, 'The price report must cover the branch collateral exposure and auction REP inventory.'],
+		] as const) {
 			const blocked = await load(fixture(patch, { opened: false }))
-			expect(securityPoolAuctionOpeningReason(blocked)).toBeDefined()
-			expect(() => buildSecurityPoolAuctionOpenRequest(blocked)).toThrow()
+			expect(securityPoolAuctionOpeningReason(blocked)).toBe(expectedError)
+			expect(() => buildSecurityPoolAuctionOpenRequest(blocked)).toThrow(expectedError)
 		}
 		expect(securityPoolAuctionOpeningReason(await load(fixture({}, { opened: false, timestamp: 100_000n })))).toContain('closed')
 		expect(securityPoolAuctionOpeningReason(await load(fixture({ inventoryAttoRep: 3n * unit }, { opened: false })))).toContain('cannot back one collateral lot')
@@ -257,7 +262,15 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(request).toMatchObject({ account: bidder, to: auction, value: 0n })
 		expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'submitBid', args: [2n, 5n * unit, 2n * unit, 100_000n] })
 		expect(quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, minimumAttoRepPerLot: 4n * unit }).minimumPrincipalAttoRep).toBe(8n * unit)
-		for (const patch of [{ lots: 0n }, { minimumAttoRepPerLot: 1n }, { minimumAttoRepPerLot: 101n * unit }, { minimumAttoRepPerLot: 0n }, { lots: 1n << 128n }]) expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, ...patch })).toThrow()
+		for (const [patch, expectedError] of [
+			[{ lots: 0n }, 'Use positive whole lots and an exact REP price-grid multiple.'],
+			[{ minimumAttoRepPerLot: 1n }, 'Use positive whole lots and an exact REP price-grid multiple.'],
+			[{ minimumAttoRepPerLot: 101n * unit }, 'The minimum REP per lot exceeds the auction inventory.'],
+			[{ minimumAttoRepPerLot: 0n }, 'Use positive whole lots and an exact REP price-grid multiple.'],
+			[{ lots: 1n << 128n }, 'Bid collateral is out of range.'],
+		] as const) {
+			expect(() => quoteSecurityPoolAuctionBid(snapshot, { ...bidTerms, ...patch })).toThrow(expectedError)
+		}
 	})
 	test('Collateral balance and closing deadline block submission without increasing signed funding', async () => {
 		const snapshot = await load(fixture({}, { walletAttoEth: 2n * unit - 1n }))
@@ -448,9 +461,13 @@ describe('security pool collateral repair auction SDK', () => {
 	})
 })
 
-test('opening rejects an unaffordable default lot even when an intermediate lot count is viable', async () => {
+test.each([
 	// One 20-attoETH lot needs 21 attoREP and would fit; default rounding selects one 60-attoETH lot.
-	const snapshot = await load(fixture({ shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n, lotRawCollateral: 15n, targetLots: 4n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }, { opened: false }))
+	['even when an intermediate lot count is viable', { shortfallRawCollateral: 60n, minimumCommitmentRawCollateral: 15n, lotRawCollateral: 15n, targetLots: 4n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }],
+	['instead of searching lower REP grid bands', { shortfallRawCollateral: 58n, minimumCommitmentRawCollateral: 5n, lotRawCollateral: 6n, targetLots: 10n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 42n }],
+	['instead of retrying the commitment minimum', { shortfallRawCollateral: 61n, minimumCommitmentRawCollateral: 20n, lotRawCollateral: 21n, targetLots: 3n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }],
+])('opening rejects an unaffordable default lot %s', async (_case, terms) => {
+	const snapshot = await load(fixture(terms, { opened: false }))
 	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
 	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
 })
@@ -463,18 +480,6 @@ test('#1634 opening coverage must include the final rounded lot product', async 
 test('#1652 preflight identifies cumulative escrow exhaustion before bid ranking', async () => {
 	const snapshot = await load(fixture({ depositedRawCollateral: (1n << 128n) - 1n, maximumAdmissibleBidAttoRepPerLot: 0n }))
 	expect(() => quoteSecurityPoolAuctionBid(snapshot, bidTerms)).toThrow('Total bid collateral')
-})
-
-test('opening rejects an unaffordable default lot instead of searching lower REP grid bands', async () => {
-	const snapshot = await load(fixture({ shortfallRawCollateral: 58n, minimumCommitmentRawCollateral: 5n, lotRawCollateral: 6n, targetLots: 10n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 42n }, { opened: false }))
-	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
-	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
-})
-
-test('opening rejects an unaffordable default lot instead of retrying the commitment minimum', async () => {
-	const snapshot = await load(fixture({ shortfallRawCollateral: 61n, minimumCommitmentRawCollateral: 20n, lotRawCollateral: 21n, targetLots: 3n, securityMultiplierBps: 10_500n, repGrid: 21n, conservativePrice: unit, inventoryAttoRep: 21n }, { opened: false }))
-	expect(securityPoolAuctionOpeningReason(snapshot)).toContain('cannot back one collateral lot')
-	expect(() => buildSecurityPoolAuctionOpenRequest(snapshot)).toThrow('cannot back one collateral lot')
 })
 
 test('#1634 final coverage also reserves the branch chosen commitment', async () => {

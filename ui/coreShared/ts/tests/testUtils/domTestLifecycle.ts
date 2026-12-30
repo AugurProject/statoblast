@@ -16,6 +16,10 @@ export function installDomTestLifecycle(options: DomTestLifecycleOptions = {}) {
 	let restoreDomEnvironment: (() => void) | undefined
 	const renderedCleanups: Array<() => Promise<void> | void> = []
 
+	const cleanupRendered = async () => {
+		for (const cleanup of renderedCleanups.splice(0).reverse()) await cleanup()
+	}
+
 	beforeEach(async () => {
 		renderedCleanups.length = 0
 		resetTransactionActivityForTesting()
@@ -26,7 +30,7 @@ export function installDomTestLifecycle(options: DomTestLifecycleOptions = {}) {
 
 	afterEach(async () => {
 		try {
-			for (const cleanup of renderedCleanups.reverse()) await cleanup()
+			await cleanupRendered()
 			await options.afterTest?.()
 		} finally {
 			renderedCleanups.length = 0
@@ -38,6 +42,9 @@ export function installDomTestLifecycle(options: DomTestLifecycleOptions = {}) {
 	})
 
 	return {
+		/** Unmounts everything tracked so far now instead of after the test. */
+		cleanupRendered,
+		/** Unmounts `rendered` after the test and returns it. */
 		trackRendered<T extends { cleanup: () => Promise<void> | void }>(rendered: T): T {
 			renderedCleanups.push(rendered.cleanup)
 			return rendered

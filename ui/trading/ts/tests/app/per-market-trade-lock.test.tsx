@@ -52,12 +52,8 @@ async function typeAmount(value: string) {
 beforeEach(() => installTradingRouting())
 
 describe('per-market trade lock in the application shell', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
 			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
 		},
 		url: `http://localhost/#/market/${firstMarket.pool}`,
@@ -100,8 +96,7 @@ describe('per-market trade lock in the application shell', () => {
 				return await guardedWrite(async () => (quote.market.pool === firstMarket.pool ? firstHash : secondHash))
 			},
 		}
-		const rendered = await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={services} />)
-		cleanupRendered = rendered.cleanup
+		trackRendered(await renderIntoDocument(<App initializeEnvironment={async () => undefined} loadLiveDeployment={async () => configuration} liveTradingServices={services} />))
 		await waitFor(() => expect(document.body.textContent).toContain('First market'))
 		await act(async () => {
 			await actionButton('Connect wallet').click()

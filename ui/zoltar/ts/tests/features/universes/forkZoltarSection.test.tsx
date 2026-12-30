@@ -89,18 +89,10 @@ function isForkConfirmed() {
 }
 
 describe('ForkZoltarSection', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	async function renderSection(props: ForkZoltarSectionProps) {
-		const rendered = await renderIntoDocument(<ForkZoltarSection {...props} />)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<ForkZoltarSection {...props} />))
 		return rendered
 	}
 
@@ -166,12 +158,13 @@ describe('ForkZoltarSection', () => {
 
 	test('says no browser wallet was found instead of asking to connect when the browser has no wallet', async () => {
 		const walletActions = { hasInjectedWallet: false, isConnectingWallet: false, isManagingWallet: false, onConnect: () => undefined, onSwitchNetwork: () => undefined }
-		const rendered = await renderIntoDocument(
-			<WalletActionsProvider walletActions={walletActions}>
-				<ForkZoltarSection {...createProps({ accountAddress: undefined, zoltarForkApproval: { error: undefined, loading: false, value: 0n }, zoltarForkRepBalanceAttoRep: 1000n, zoltarUniverse: createUniverse() })} />
-			</WalletActionsProvider>,
+		trackRendered(
+			await renderIntoDocument(
+				<WalletActionsProvider walletActions={walletActions}>
+					<ForkZoltarSection {...createProps({ accountAddress: undefined, zoltarForkApproval: { error: undefined, loading: false, value: 0n }, zoltarForkRepBalanceAttoRep: 1000n, zoltarUniverse: createUniverse() })} />
+				</WalletActionsProvider>,
+			),
 		)
-		cleanupRenderedComponent = rendered.cleanup
 
 		expect(findApproveButton(document.body).hasAttribute('disabled')).toBe(true)
 		expect(document.body.textContent).toContain('No browser wallet found. Install or enable one to connect.')
@@ -342,8 +335,7 @@ describe('ForkZoltarSection', () => {
 				<ForkZoltarSection {...props} />
 			</ChainTimestampContext.Provider>
 		)
-		const renderedComponent = await renderIntoDocument(atChainTime(undefined))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(atChainTime(undefined)))
 		confirmFork()
 
 		expect(isForkButtonDisabled()).toBe(true)

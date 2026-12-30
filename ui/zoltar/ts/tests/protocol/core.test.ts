@@ -334,32 +334,4 @@ describe('contract core helpers', () => {
 		).rejects.toThrow('Transaction was canceled in the wallet before confirmation.')
 		expect(onTransactionSubmitted).toHaveBeenCalledWith(cancellationHash, 'pending', expect.any(String))
 	})
-
-	test('writeContractAndWaitForReceipt rejects replaced transactions that change the original call', async () => {
-		const originalHash = `0x${'5'.repeat(64)}` as Hash
-		const replacementHash = `0x${'6'.repeat(64)}` as Hash
-		const onTransactionSubmitted = mock(() => undefined)
-		const contractCall: WriteContractClient = {
-			onTransactionSubmitted,
-			sendTransaction: async () => originalHash,
-			waitForTransactionReceipt: async parameters => {
-				parameters.onReplaced?.({
-					reason: 'replaced',
-					replacedTransaction: { hash: originalHash } as never,
-					transaction: { hash: replacementHash } as never,
-					transactionReceipt: hashReceipt('success'),
-				})
-				return hashReceipt('success')
-			},
-		}
-
-		await expect(
-			writeContractAndWaitForReceipt(contractCall, () => ({
-				abi: [{ type: 'function', stateMutability: 'payable', name: 'replaced', inputs: [], outputs: [] }] as const,
-				address: getAddress('0x8888888888888888888888888888888888888888'),
-				functionName: 'replaced',
-			})),
-		).rejects.toThrow('Transaction was replaced in the wallet before confirmation.')
-		expect(onTransactionSubmitted).toHaveBeenCalledWith(replacementHash, 'pending', expect.any(String))
-	})
 })

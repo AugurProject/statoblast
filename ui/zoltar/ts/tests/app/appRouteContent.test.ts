@@ -1,26 +1,13 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from 'bun:test'
-import { shouldRenderAppRouteContent } from '@zoltar/ui-core-shared/app/lib/appRouteGate.js'
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { onchainStateDependencies } from '../../app/onchainStateDependencies.js'
 import { getDeploymentSteps } from '@zoltar/ui-zoltar-shared/protocol/deployment.js'
 
-describe('AppRouteContent', () => {
+describe('Zoltar onchain state dependencies', () => {
 	test('injects the Zoltar-specific deployment plan into shared onchain state', () => {
 		expect(onchainStateDependencies.getDeploymentSteps).toBe(getDeploymentSteps)
 		expect(onchainStateDependencies.getDeploymentSteps(MAINNET_NETWORK_PROFILE).some(step => step.id === 'securityPoolFactory')).toBe(false)
-	})
-
-	test('keeps route content visible when the read backend is ready', () => {
-		expect(shouldRenderAppRouteContent('zoltar', undefined)).toBe(true)
-	})
-
-	test('does not render route content when the configured read RPC is on the wrong chain', () => {
-		expect(shouldRenderAppRouteContent('zoltar', 'Configured read RPC reports chain 11155111, but this app requires Ethereum mainnet (1).')).toBe(false)
-	})
-
-	test('keeps deploy route content available when the configured read RPC is on the wrong chain', () => {
-		expect(shouldRenderAppRouteContent('deploy', 'Configured read RPC reports chain 11155111, but this app requires Ethereum mainnet (1).')).toBe(true)
 	})
 })

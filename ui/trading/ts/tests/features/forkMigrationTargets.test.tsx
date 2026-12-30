@@ -8,13 +8,7 @@ import { within } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { ForkMigrationTargets, MigratedShareLinks, type ForkMigrationContext, type ForkTarget } from '../../features/ForkMigrationTargets.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 
-let cleanup: (() => Promise<void>) | undefined
-
-installDomTestLifecycle({
-	afterTest: async () => {
-		await cleanup?.()
-		cleanup = undefined
-	},
+const { trackRendered } = installDomTestLifecycle({
 	url: 'http://localhost/?demo=1&scenario=forked-scalar#/market',
 })
 
@@ -81,8 +75,7 @@ async function click(element: HTMLElement) {
 describe('fork migration target selection', () => {
 	test('adds many arbitrary scalar outcomes and the invalid branch without raw packed input', async () => {
 		const context = scalarContext()
-		const rendered = await renderIntoDocument(<Harness context={context} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={context} />))
 		expect(within(rendered.container).getByRole('heading', { name: 'Fork question' })).toBeTruthy()
 		expect(rendered.container.textContent).toContain('Use the published temperature reading.')
 		expect(rendered.container.textContent).toContain('Display range')
@@ -112,8 +105,7 @@ describe('fork migration target selection', () => {
 	test('rejects a human value beyond the range without selecting another outcome', async () => {
 		const context = scalarContext()
 		const numTicks = BigInt(Number.MAX_SAFE_INTEGER) + 1n
-		const rendered = await renderIntoDocument(<Harness context={{ ...context, numTicks, question: { ...context.question, numTicks } }} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={{ ...context, numTicks, question: { ...context.question, numTicks } }} />))
 		const valueInput = inputByLabel(rendered.container, 'Scalar value')
 		await input(valueInput, '51')
 		expect(valueInput.value).toBe('51')
@@ -131,8 +123,7 @@ describe('fork migration target selection', () => {
 	test('exposes selected child shortcuts without redundant candidate status copy', async () => {
 		const context = scalarContext()
 		const readyTarget: ForkTarget = { outcomeIndex: getScalarOutcomeIndex(context, 25n), universeId: 11n, label: '-25 °C', canonicalPool: `0x${'11'.repeat(20)}`, branchActive: true, migrated: noMigratedShares }
-		const rendered = await renderIntoDocument(<ForkMigrationTargets context={{ ...context, availableTargets: [readyTarget] }} selectedTargets={[readyTarget]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<ForkMigrationTargets context={{ ...context, availableTargets: [readyTarget] }} selectedTargets={[readyTarget]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />))
 
 		expect(rendered.container.textContent).not.toContain('Branch to add')
 		expect(rendered.container.textContent).not.toContain('Selected branch')
@@ -143,8 +134,7 @@ describe('fork migration target selection', () => {
 	test('describes an undeployed target as lacking an active branch without promising an invalid batch will create it', async () => {
 		const context = scalarContext()
 		const missingTarget: ForkTarget = { outcomeIndex: getScalarOutcomeIndex(context, 25n), universeId: 11n, label: '-25 °C', canonicalPool: undefined, branchActive: false, migrated: noMigratedShares }
-		const rendered = await renderIntoDocument(<ForkMigrationTargets context={context} selectedTargets={[missingTarget]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<ForkMigrationTargets context={context} selectedTargets={[missingTarget]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />))
 
 		expect(rendered.container.textContent).not.toContain('will be created')
 		// An undeployed child universe has no prepared fork branch. A list that only holds selected targets does not repeat a Selected badge on every row.
@@ -153,8 +143,7 @@ describe('fork migration target selection', () => {
 
 	test('describes a target in an active branch without a pool as missing its pool', async () => {
 		const target: ForkTarget = { outcomeIndex: 1n, universeId: 11n, label: 'Red', canonicalPool: undefined, branchActive: true, migrated: noMigratedShares }
-		const rendered = await renderIntoDocument(<ForkMigrationTargets context={categoricalContext([target])} selectedTargets={[target]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<ForkMigrationTargets context={categoricalContext([target])} selectedTargets={[target]} sourceOutcome='YES' sourceBalance={10n} disabled={false} onChange={() => undefined} />))
 
 		expect(rendered.container.textContent).toContain('Not registered yet')
 		expect(rendered.container.textContent).not.toContain('Branch not active')
@@ -167,8 +156,7 @@ describe('fork migration target selection', () => {
 			{ outcomeIndex: 2n, universeId: 12n, label: 'Blue', canonicalPool: `0x${'22'.repeat(20)}`, branchActive: true, migrated: noMigratedShares },
 		]
 		const context = categoricalContext(targets)
-		const rendered = await renderIntoDocument(<Harness context={context} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={context} />))
 
 		expect(rendered.container.querySelector('.migration-outcome-list')).not.toBeNull()
 		expect(within(rendered.container).getByRole('heading', { name: 'Fork question' })).toBeTruthy()
@@ -191,13 +179,14 @@ describe('fork migration target selection', () => {
 			{ outcomeIndex: 2n, universeId: 12n, label: 'Blue', canonicalPool: `0x${'22'.repeat(20)}`, branchActive: true, migrated: noMigratedShares },
 		]
 		const context = categoricalContext(targets)
-		const rendered = await renderIntoDocument(
-			<>
-				<Harness context={context} />
-				<MigratedShareLinks context={context} />
-			</>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<>
+					<Harness context={context} />
+					<MigratedShareLinks context={context} />
+				</>,
+			),
 		)
-		cleanup = rendered.cleanup
 
 		const redButton = buttonByText(rendered.container, 'Red')
 		const redRow = redButton.closest('.migration-outcome-row')
@@ -218,8 +207,7 @@ describe('fork migration target selection', () => {
 	test('marks a scalar candidate as migrated when its deployed child universe already holds the share', async () => {
 		const context = scalarContext()
 		const migratedTarget: ForkTarget = { outcomeIndex: getScalarOutcomeIndex(context, 25n), universeId: 11n, label: '-25 °C', canonicalPool: `0x${'11'.repeat(20)}`, branchActive: true, migrated: { invalid: 0n, yes: 10n, no: 0n } }
-		const rendered = await renderIntoDocument(<Harness context={{ ...context, availableTargets: [migratedTarget] }} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={{ ...context, availableTargets: [migratedTarget] }} />))
 
 		await input(inputByLabel(rendered.container, 'Select scalar target'), '25')
 		expect(buttonByText(rendered.container, 'Add target').disabled).toBe(true)
@@ -230,14 +218,12 @@ describe('fork migration target selection', () => {
 	test('treats a balance that grew after migrating as not yet migrated there', async () => {
 		const targets: readonly ForkTarget[] = [{ outcomeIndex: 1n, universeId: 11n, label: 'Red', canonicalPool: `0x${'11'.repeat(20)}`, branchActive: true, migrated: { invalid: 0n, yes: 10n, no: 0n } }]
 		const context = categoricalContext(targets)
-		const rendered = await renderIntoDocument(<Harness context={context} sourceBalance={15n} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={context} sourceBalance={15n} />))
 		expect(buttonByText(rendered.container, 'Red').closest('.migration-outcome-row')?.textContent).not.toContain('Migrated')
 	})
 
 	test('uses the shared scalar outcome picker while keeping fork target conversion local', async () => {
-		const rendered = await renderIntoDocument(<Harness context={scalarContext()} />)
-		cleanup = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness context={scalarContext()} />))
 
 		expect(rendered.container.querySelector('.market-scalar-deploy')).not.toBeNull()
 		expect(inputByLabel(rendered.container, 'Select scalar target').getAttribute('type')).toBe('range')

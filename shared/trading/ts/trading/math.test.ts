@@ -36,5 +36,5 @@ test('exact-output quotes reject rounded results outside uint256 (#1724)', () =>
 test('a single raw input can buy multiple raw outputs without rounding its net input to zero', () => {
 	expect(quoteExactInput(1001n, 3003n, 1n, 30n).amountOut).toBe(2n)
 	expect(quoteExactOutput(1001n, 3003n, 2n, 30n).amountIn).toBe(1n)
-	expect(() => quoteExactInput(1001n, 1001n, 1n, 30n)).toThrow()
+	expect(() => quoteExactInput(1001n, 1001n, 1n, 30n)).toThrow('amountOut is out of range')
 })

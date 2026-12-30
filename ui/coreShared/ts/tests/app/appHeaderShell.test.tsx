@@ -5,59 +5,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { HeaderToolbar } from '../../components/HeaderToolbar.js'
 import { AppHeaderShell } from '../../app/components/AppHeaderShell.js'
 import { ProtocolAppFrame } from '../../app/components/ProtocolAppFrame.js'
 import { mountApp } from '../../app/appRoot.js'
-import type { SimulationController } from '../../simulation/controller.js'
 
 import { fireEvent, waitFor, within } from '../testUtils/queries'
 import { installDomEnvironment } from '../testUtils/domEnvironment.js'
+import { createSimulationController } from '../testUtils/simulationController.js'
 import { installTestRouting } from '../testUtils/testRouting.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
-
-function createSimulationController(): SimulationController {
-	const selectedAccount = '0x00000000000000000000000000000000000000a1' as Address
-	return {
-		accounts: [selectedAccount],
-		advanceTime: async () => undefined,
-		bootstrapError: undefined,
-		bootstrapLabel: undefined,
-		bootstrapProgress: undefined,
-		bootstrapWarning: undefined,
-		blockCountSinceReset: 0n,
-		currentScenario: 'baseline',
-		currentTimestamp: 1n,
-		dispose: async () => undefined,
-		exportState: async () => '{}',
-		isActive: true,
-		isBootstrapped: true,
-		isBootstrapping: false,
-		advanceBlock: async () => undefined,
-		mintRep: async () => undefined,
-		queryDelayMilliseconds: 0,
-		repPerEthPrice: 10n ** 18n,
-		repPerUsdcPrice: 10n ** 6n,
-		reset: async () => undefined,
-		selectAccount: async () => undefined,
-		selectedAccount,
-		setQueryDelayMilliseconds: async () => undefined,
-		setRepPerEthPrice: async () => undefined,
-		setRepPerUsdcPrice: async () => undefined,
-		setTransactionDelayMilliseconds: async () => undefined,
-		setWalletMode: async () => undefined,
-		walletMode: 'connected',
-		simulationSource: {
-			kind: 'scenario',
-			scenario: 'baseline',
-		},
-		subscribe: () => () => undefined,
-		transactionCountSinceReset: 0n,
-		transactionDelayMilliseconds: 0,
-		waitUntilReady: async () => undefined,
-	}
-}
 
 describe('AppHeaderShell', () => {
 	test('always shows a skip link and focuses app content without changing the hash', async () => {
