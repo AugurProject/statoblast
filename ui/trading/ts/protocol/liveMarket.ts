@@ -54,12 +54,8 @@ function resolvedOutcomeLabel(questionOutcome: number) {
 
 export function marketNewRiskBlocker(market: MarketLifecycle, nowSeconds: bigint) {
 	if (market.loadError !== undefined) return blockerCopy.marketDataUnavailable
-	if (market.tradingStatus !== undefined && market.tradingStatus !== 5) {
-		if (market.tradingStatus === 1) return blockerCopy.questionEnded
-		if (market.tradingStatus === 2) return blockerCopy.poolInactive
-		if (market.tradingStatus === 3) return blockerCopy.universeForked
-		if (market.tradingStatus === 4) return resolvedOutcomeLabel(market.questionOutcome)
-	}
+	if (market.tradingStatus === 1) return blockerCopy.questionEnded
+	if (market.tradingStatus === 2) return blockerCopy.universeForked
 	if (market.universeForkTime !== 0n) return blockerCopy.universeForked
 	if (market.systemState !== 0) return blockerCopy.poolInactive
 	if (market.questionOutcome !== 3) return resolvedOutcomeLabel(market.questionOutcome)

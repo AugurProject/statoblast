@@ -104,7 +104,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 	test('purchases above healthy capacity fail atomically', async () => {
 		await fixture.prepare()
 		const capacity = await fixture.owner().readContract({ ...(await settlementOf(fixture.owner(), securityPool().address)), functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
-		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(capacity + 1n)).rejects.toThrow('Healthy commitment insufficient')
 		expect((await questionState()).outcomeSupplyAttoShares).toBe(0n)
 		expect(await outstanding('purchase')).toBe(0n)
 	})

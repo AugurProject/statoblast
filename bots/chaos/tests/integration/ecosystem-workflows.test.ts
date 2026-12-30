@@ -542,7 +542,7 @@ describe('real ecosystem workflows through the production chaos runtime', () => 
 			settings.strategy.maximumEthPerOperationAttoEth = ONE_TOKEN / 200n
 			await execute('trading.pair.create')
 			const uninitializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())
-			expect(uninitializedPair?.status).toBe(5)
+			expect(uninitializedPair?.status).toBe(3)
 
 			await execute('trading.pair.initialize-eth')
 			const initializedPair = scan.snapshot.pairs.find(pair => pair.pool.toLowerCase() === current.pool.toLowerCase())

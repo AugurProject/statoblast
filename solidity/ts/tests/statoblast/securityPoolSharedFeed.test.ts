@@ -183,7 +183,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const afterAdverse = await capacity()
 		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
 		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
-		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Purchase exceeds healthy capacity')
+		await expect(fixture.mint(afterAdverse + unit)).rejects.toThrow('Healthy commitment insufficient')
 		await requestPriceWithValue(owner, coordinator, await getRequestPriceCostAttoEth(owner, coordinator), unit, 10n * unit)
 		const normal = await getPendingReportId(owner, coordinator)
 		// The pending recovery cannot restore capacity.
