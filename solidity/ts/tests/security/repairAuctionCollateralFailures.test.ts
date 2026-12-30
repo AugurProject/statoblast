@@ -63,7 +63,7 @@ describe('repair auction with a collateral token that refuses transfers or calls
 
 	test('a failed payment leaves no bid behind', async () => {
 		await block(winner.account.address, true)
-		await expect(bid(winner, 1n, LOW_ASK)).rejects.toThrow()
+		await expect(bid(winner, 1n, LOW_ASK)).rejects.toThrow('SafeERC20Ops token call reverted')
 		expect(await client.readContract({ ...auction, functionName: 'bidCount' })).toBe(0n)
 		expect(await client.readContract({ ...auction, functionName: 'depositedRawCollateral' })).toBe(0n)
 	})
@@ -72,7 +72,7 @@ describe('repair auction with a collateral token that refuses transfers or calls
 		await bid(loser, 4n, HIGH_ASK)
 		await bid(winner, 1n, LOW_ASK)
 		await block(loser.account.address, true)
-		await expect(refund(loser, 1n, loser.account.address)).rejects.toThrow()
+		await expect(refund(loser, 1n, loser.account.address)).rejects.toThrow('SafeERC20Ops token call reverted')
 		expect(await client.readContract({ ...auction, functionName: 'earlyRefundRawCollateral', args: [1n] })).toBe(4n * LOT)
 		await expect(refund(loser, 1n, zeroAddress)).rejects.toThrow('Auction refund recipient is required')
 		// One bidder's failed refund does not hold up the close or the winner.
