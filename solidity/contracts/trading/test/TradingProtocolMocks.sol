@@ -270,6 +270,12 @@ contract TradingMockQuestionLedger {
 
 	function refreshSecurityPoolFees() external {}
 
+	function underwriterLedger(uint256) external view returns (address) {
+		return address(this);
+	}
+
+	function tryExecuteReduction(uint96) external {}
+
 	function purchaseQuote(uint256, uint256, uint256) external pure returns (uint256, uint256) {
 		return (0, 0);
 	}

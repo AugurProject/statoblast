@@ -92,6 +92,7 @@ export async function loadCentralSecurityPoolQuestion(client: Pick<ReadClient, '
 	return {
 		securityPoolAddress: securityPool,
 		collateralCustodyAddress: collateralCustody,
+		underwriterLedgerAddress: capital,
 		feePrincipalRawCollateral: requireBigintValue(Reflect.get(stream, 'feePrincipalCash'), 'holding fee base amount'),
 		centralSettlement: true as const,
 		priceValidUntil: requireBigintValue(validUntilValue, 'accepted price expiry'),
