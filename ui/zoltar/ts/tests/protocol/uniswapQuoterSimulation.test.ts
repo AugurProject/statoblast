@@ -8,7 +8,7 @@ import { installActiveEnvironmentForTesting, resetActiveEnvironmentForTesting } 
 import type { ReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { createFakeBackend, createFakeSimulationProfile } from '@zoltar/ui-core-shared/tests/testUtils/fakeBackend.js'
-import { createSimulationController } from '@zoltar/ui-core-shared/tests/testUtils/simulationController.js'
+import { createSimulationController } from '@zoltar/ui-core-shared/tests/simulation/fakeSimulationController.js'
 
 afterEach(() => {
 	resetActiveEnvironmentForTesting()

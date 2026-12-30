@@ -12,7 +12,7 @@ import { mountApp } from '../../app/appRoot.js'
 
 import { fireEvent, waitFor, within } from '../testUtils/queries'
 import { installDomEnvironment } from '../testUtils/domEnvironment.js'
-import { createSimulationController } from '../testUtils/simulationController.js'
+import { createSimulationController } from '../simulation/fakeSimulationController.js'
 import { installTestRouting } from '../testUtils/testRouting.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 

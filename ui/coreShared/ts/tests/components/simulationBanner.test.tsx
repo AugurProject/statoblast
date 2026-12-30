@@ -14,7 +14,7 @@ import { registerSimulationScenario } from '../../simulation/scenarios.js'
 import { installDomEnvironment } from '../testUtils/domEnvironment.js'
 import { fireEvent, waitFor, within } from '../testUtils/queries'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
-import { createSimulationController, serializeFakeSimulationState } from '../testUtils/simulationController.js'
+import { createSimulationController, serializeFakeSimulationState } from '../simulation/fakeSimulationController.js'
 import { installTestRouting } from '../testUtils/testRouting.js'
 
 const SIMULATION_REP_MINT_AMOUNT = 1_000_000n * 10n ** 18n
