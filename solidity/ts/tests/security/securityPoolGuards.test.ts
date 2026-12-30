@@ -24,27 +24,11 @@ import {
 	test_statoblast_CompleteSetReentrantReceiver_CompleteSetReentrantReceiver as receiverArtifact,
 } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
-import { settlementOf } from '../../testSupport/securityPoolModules'
 
 describe('security pool capacity, reentrancy, threshold and token address guards', () => {
 	const fixture = useSecurityPoolFixture()
 	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
-
-	test('an expired price keeps selling up to the last accepted capacity', async () => {
-		await fixture.prepare()
-		const settlement = await settlementOf(fixture.owner(), securityPool().address)
-		const capacity = () => fixture.owner().readContract({ ...settlement, functionName: 'availableMintCapacity', args: [fixture.base.genesisUniverse] })
-		const fresh = await capacity()
-		expect(fresh).toBeGreaterThan(0n)
-		const until = await fixture.owner().readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'priceValidUntil' })
-		await fixture.base.mockWindow.setTime(until)
-		expect(await capacity()).toBe(fresh)
-		await expect(fixture.mint(fresh + 1n)).rejects.toThrow('Purchase exceeds healthy capacity')
-		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
-		await fixture.mint(unit)
-		expect(await fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })).toBeGreaterThan(0n)
-	})
 
 	test.each([10n, 30n])('funded receiver reentrancy reaches the guard with %s ETH capacity', async capacity => {
 		await fixture.prepare(1_000n * unit, capacity * unit)

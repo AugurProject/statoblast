@@ -1,12 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
-import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
-	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
-	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
-	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
-	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as settlementArtifact,
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
@@ -14,10 +9,9 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
-import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
-import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
+import { approveToken } from '../../testSupport/simulator/utils/utilities'
+import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { createE2E, NO, NONE, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 
@@ -25,18 +19,12 @@ import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
 // custody. No ledger may freeze claims before the honest side's curve-based reply.
 describe("a carried game's resumed curve keeps game, claim ledger and reporter ledger in agreement", () => {
 	const fixture = useSecurityPoolFixture()
-	const YES = 1
-	const NO = 2
+	const e2e = createE2E(fixture)
+	const { gameOf, securityPool } = e2e
+	const genesis = () => fixture.base.genesisUniverse
 	const sourcePool = () => fixture.poolFor(fixture.base.questionId).questionLedger
-	const securityPool = () => ({ abi: securityPoolArtifact.abi, address: fixture.securityPool })
-	const forker = () => ({ abi: forkerArtifact.abi, address: getInfraContractAddresses().questionForker })
-	const gameFor = (pool: Address) => fixture.owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'escalationGame' })
-	const readGame = <const Name extends 'getFinalQuestionResolution' | 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'forkResumed'>(game: Address, functionName: Name) => fixture.owner().readContract({ abi: gameArtifact.abi, address: game, functionName })
+	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'getEscalationGameEndDate' | 'forkResumed' | 'getBindingCapitalAttoRep'>(game: Address, functionName: Name) => fixture.owner().readContract({ ...e2e.game(game), functionName })
 	const depositRaw = (sender: WriteClient, pool: Address, outcome: number, amount: bigint) => writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
-	const deposit = async (sender: WriteClient, pool: Address, outcome: number, amount: bigint, universe = fixture.base.genesisUniverse) => {
-		await approveToken(sender, getRepTokenAddress(universe), pool)
-		await depositRaw(sender, pool, outcome, amount)
-	}
 	// The harness mines every transaction one second after the latest block, so a
 	// transaction lands at `timestamp` when the clock is first set to `timestamp - 1`.
 	const landNextTransactionAt = (timestamp: bigint) => fixture.base.mockWindow.setTime(timestamp - 1n)
@@ -45,26 +33,31 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		if (typeof block !== 'object' || block === null || !('timestamp' in block) || typeof block.timestamp !== 'string') throw new Error('Latest block has no timestamp')
 		return BigInt(block.timestamp)
 	}
-	const forkUnrelatedAndMaterializeYesChild = async (source: Address, materializeDelay = 0n) => {
+	/** Yes leads No by 150 to 100 REP, and an unrelated fork stops the game 600 seconds before its deadline. */
+	const interruptLateGame = async () => {
+		const { mockWindow, questionData } = fixture.base
+		await mockWindow.setTime(questionData.endTime + 1n)
+		await e2e.deposit(fixture.other(), sourcePool(), YES, 150n * unit)
+		await e2e.deposit(fixture.owner(), sourcePool(), NO, 100n * unit)
+		const parentEnd = await readGame(await gameOf(sourcePool()), 'getEscalationGameEndDate')
+		await mockWindow.setTime(parentEnd - 600n)
+		return parentEnd
+	}
+	const forkUnrelatedAndMaterializeYesChild = async ({ activationDelay = 0n, materializeDelay = 0n } = {}) => {
+		const { mockWindow } = fixture.base
 		const owner = fixture.owner()
-		const universe = fixture.base.genesisUniverse
-		const question = { ...fixture.base.questionData, title: 'unrelated fork question', endTime: (await fixture.base.mockWindow.getTime()) - 1n }
-		await createQuestion(owner, question, fixture.base.outcomes)
-		await approveToken(owner, getRepTokenAddress(universe), getZoltarAddress())
-		await forkUniverse(owner, universe, getQuestionId(question, fixture.base.outcomes))
-		await addRepToMigrationBalance(owner, universe, 1_000_000n * unit)
-		await splitMigrationRep(owner, universe, 1_000_000n * unit, [1n])
-		const controller = await owner.readContract({ ...securityPool(), functionName: 'forkController' })
-		const branch = { abi: forkArtifact.abi, address: controller }
-		const child = getChildUniverseId(universe, 1)
-		const forkTime = (await getUniverseData(owner, universe)).forkTime
-		await fixture.base.mockWindow.setTime(forkTime + 63n * DAY)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [universe, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
-		if (materializeDelay !== 0n) await fixture.base.mockWindow.setTime((await fixture.base.mockWindow.getTime()) + materializeDelay)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [source, child, true] }))
-		const pool = await owner.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [fixture.base.questionId, child] })
-		return { pool, game: await gameFor(pool), universe: child }
+		const forkTime = await e2e.forkOn(owner, genesis(), await e2e.unrelatedQuestion('unrelated fork question'))
+		await e2e.migrateWalletRep(owner, genesis(), 1_000_000n * unit, [YES])
+		await mockWindow.setTime(forkTime + 63n * DAY + activationDelay)
+		const universe = await e2e.startAndActivateBranch(genesis(), YES)
+		const activatedAt = await e2e.activationTime(universe)
+		if (materializeDelay !== 0n) await mockWindow.setTime((await mockWindow.getTime()) + materializeDelay)
+		return { ...(await e2e.materialize(sourcePool(), universe)), forkTime, activatedAt }
+	}
+	/** Child REP for the honest side, and approvals so that both sides can deposit in consecutive blocks. */
+	const fundReplies = async (child: { pool: Address; universe: bigint }) => {
+		await e2e.migrateWalletRep(fixture.other(), genesis(), 1_000n * unit, [YES])
+		for (const sender of [fixture.owner(), fixture.other()]) await approveToken(sender, getRepTokenAddress(child.universe), child.pool)
 	}
 
 	const schedules = async (game: Address, universe: bigint) => {
@@ -101,21 +94,16 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		const honest = fixture.other()
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-		await deposit(honest, sourcePool(), YES, 150n * unit)
-		await deposit(attacker, sourcePool(), NO, 100n * unit)
-		const parentGame = await gameFor(sourcePool())
-		const parentEnd = await readGame(parentGame, 'getEscalationGameEndDate')
-		await fixture.base.mockWindow.setTime(parentEnd - 600n)
-		const child = await forkUnrelatedAndMaterializeYesChild(sourcePool())
+		const parentEnd = await interruptLateGame()
+		const child = await forkUnrelatedAndMaterializeYesChild()
 		const initial = await schedules(child.game, child.universe)
 		expect(initial.collateralStateEnd).toBe(initial.gameEnd)
 		expect(initial.reporterEnd).toBe(initial.gameEnd)
-		await approveToken(honest, getRepTokenAddress(fixture.base.genesisUniverse), getZoltarAddress())
-		await addRepToMigrationBalance(honest, fixture.base.genesisUniverse, 1_000n * unit)
-		await splitMigrationRep(honest, fixture.base.genesisUniverse, 1_000n * unit, [1n])
-		await approveToken(attacker, getRepTokenAddress(child.universe), child.pool)
-		await approveToken(honest, getRepTokenAddress(child.universe), child.pool)
+		// Activation counts as the branch's first second of security pool time, so the curve resumes one second before it.
+		expect(initial.gameEnd).toBe(child.activatedAt - 1n + parentEnd - child.forkTime)
+		expect(await readGame(child.game, 'forkResumed')).toBe(true)
+		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(NONE)
+		await fundReplies(child)
 		await landNextTransactionAt(initial.gameEnd)
 		await depositRaw(attacker, child.pool, NO, 51n * unit)
 		const flippedAt = await latestBlockTimestamp()
@@ -123,6 +111,8 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		// Raising binding capital preserves a real reply interval in every ledger.
 		expect(afterFlip.gameEnd).toBeGreaterThan(initial.gameEnd + DAY)
 		expect(flippedAt).toBe(initial.gameEnd)
+		expect(await readGame(child.game, 'getBindingCapitalAttoRep')).toBe(150n * unit)
+		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(NONE)
 		expect(afterFlip.collateralStateEnd).toBe(afterFlip.gameEnd)
 		expect(afterFlip.reporterEnd).toBe(afterFlip.gameEnd)
 		expect(afterFlip.frozen).toBe(0n)
@@ -130,6 +120,8 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		const reporterLedger = await honest.readContract({ ...securityPool(), functionName: 'reporters' })
 		await depositRaw(honest, child.pool, YES, 77n * unit)
 		const afterReply = await schedules(child.game, child.universe)
+		expect(await readGame(child.game, 'getQuestionResolution')).toBe(NONE)
+		expect(afterReply.gameEnd).toBeGreaterThanOrEqual(afterFlip.gameEnd)
 		expect(afterReply.collateralStateEnd).toBe(afterReply.gameEnd)
 		expect(afterReply.reporterEnd).toBe(afterReply.gameEnd)
 		expect(afterReply.frozen).toBe(0n)
@@ -153,18 +145,46 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		expect((await schedules(child.game, child.universe)).reporterFinal).toBe(true)
 	})
 
+	test('a last-second flip leaves curve-based reply time when activation is five days late', async () => {
+		const attacker = fixture.owner()
+		const honest = fixture.other()
+		const parentEnd = await interruptLateGame()
+		const child = await forkUnrelatedAndMaterializeYesChild({ activationDelay: 5n * DAY })
+		// Activation counts as the branch's first second of security pool time, so the curve resumes one second before it.
+		const resumedAt = child.activatedAt - 1n
+		expect(await readGame(child.game, 'forkResumed')).toBe(true)
+		const initialEnd = await readGame(child.game, 'getEscalationGameEndDate')
+		expect(initialEnd).toBe(resumedAt + parentEnd - child.forkTime)
+		expect(initialEnd - resumedAt).toBeLessThan(600n)
+		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(NONE)
+
+		await fundReplies(child)
+		await landNextTransactionAt(initialEnd)
+		await depositRaw(attacker, child.pool, NO, 51n * unit)
+		expect(await latestBlockTimestamp()).toBe(initialEnd)
+		expect(await readGame(child.game, 'getBindingCapitalAttoRep')).toBe(150n * unit)
+		const afterFlip = await readGame(child.game, 'getEscalationGameEndDate')
+		expect(afterFlip).toBeGreaterThan(initialEnd + DAY)
+		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(NONE)
+
+		// Yes can actually execute its reply in the following block.
+		await depositRaw(honest, child.pool, YES, 77n * unit)
+		expect(await readGame(child.game, 'getQuestionResolution')).toBe(NONE)
+		const finalEnd = await readGame(child.game, 'getEscalationGameEndDate')
+		expect(finalEnd).toBeGreaterThanOrEqual(afterFlip)
+		await fixture.base.mockWindow.setTime(finalEnd + 1n)
+		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(BigInt(YES))
+		await expect(honest.simulateContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 1_000n * unit] })).rejects.toThrow('Invalid deposit preview')
+	})
+
 	// #1954: the branch clock runs from activation, so a continuation materialized after its inherited deadline has
 	// passed there must be final in the game, the claim ledger and the reporter ledger alike, at one deadline.
 	test('a late materialization finalizes the game, claim ledger and reporter ledger at one deadline', async () => {
 		const honest = fixture.other()
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
-		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
-		await deposit(honest, sourcePool(), YES, 150n * unit)
-		await deposit(fixture.owner(), sourcePool(), NO, 100n * unit)
-		const parentEnd = await readGame(await gameFor(sourcePool()), 'getEscalationGameEndDate')
-		await fixture.base.mockWindow.setTime(parentEnd - 600n)
-		const child = await forkUnrelatedAndMaterializeYesChild(sourcePool(), 90n * DAY)
+		await interruptLateGame()
+		const child = await forkUnrelatedAndMaterializeYesChild({ materializeDelay: 90n * DAY })
 		const reporterLedger = await honest.readContract({ ...securityPool(), functionName: 'reporters' })
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'checkpoint', args: [child.universe] }))
 		const late = await schedules(child.game, child.universe)
