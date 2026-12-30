@@ -36,7 +36,7 @@ describe('shares of a branch’s unsold REP against native security pool contrac
 		await e2e.choose(e2e.account(2), genesis, NO)
 		const child = await e2e.startAndActivateBranch(genesis, YES)
 		const forked = await loadSecurityPoolForkSnapshot({ client: owner, securityPool: fixture.securityPool, owner: holder.account.address, universeId: genesis })
-		expect(forked).toMatchObject({ fork: { chosenCommitment: 1_000n * unit, frozen: true, migrationPrepared: true }, branch: { chosenPledgedAttoRep: 1_720n * unit, ready: true } })
+		expect(forked).toMatchObject({ fork: { chosenPledgedAttoRep: 2_420n * unit, frozen: true, migrationPrepared: true }, branch: { chosenPledgedAttoRep: 1_720n * unit, ready: true } })
 
 		// The owners who chose Yes share the 700 REP of the third by commitment: 600 to 100.
 		const rep = 320n * unit

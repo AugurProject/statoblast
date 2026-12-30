@@ -115,7 +115,7 @@ async function assertLeftoverRepFormula(): Promise<void> {
 	const forkReference = await readFile('docs/reference/contracts/questionforker.html', 'utf8')
 	const tree = await readFile('solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol', 'utf8')
 	assert.match(capitalReference, /<code>L × k \/ K<\/code>/, 'Capital reference must identify the leftover REP share')
-	assert.match(tree, /return Math\.mulDiv\(amount, nodes\[node\.left\]\.commitment, node\.commitment\);/, 'The tree must split leftover REP by commitment')
+	assert.match(tree, /return amount == 0 \? 0 : Math\.mulDiv\(amount, nodes\[node\.left\]\.commitment, node\.commitment\);/, 'The tree must split leftover REP by commitment')
 	assert.match(forkReference, /<code>⌊R × min\(1, 2 × max\(S \/ D, C \/ K\)\)⌋<\/code>/, 'Fork reference must identify the REP for sale')
 	assert.match(coordinator, /_openRepairAuction\(child, branch, migratingPrincipalAttoRep - branch\.chosenPledgedAttoRep\);/, 'The sale must come from the REP of owners who did not choose the branch')
 }
