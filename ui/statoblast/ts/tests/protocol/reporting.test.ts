@@ -765,7 +765,7 @@ describe('reporting protocol client', () => {
 		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, vaultAddress, [claim])).resolves.toBeUndefined()
 		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, vaultAddress, [claim, claim])).rejects.toThrow('Deposit #3 in game 0x000000…0000f1 has already been claimed.')
 		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, vaultAddress, [{ ...claim, originGame: foreignGame }])).rejects.toThrow('Deposit #3 in game 0x000000…0000f9 is unavailable.')
-		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, alternateQuestionLedgerAddress, [claim])).rejects.toThrow()
+		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, alternateQuestionLedgerAddress, [claim])).rejects.toThrow('This deposit changed. Refresh and try again.')
 		consumed = true
 		await expect(verifyForkCarriedEscalationClaims(client, questionLedgerAddress, vaultAddress, [claim])).rejects.toThrow('Deposit #3 in game 0x000000…0000f1 has already been claimed.')
 	})
@@ -831,12 +831,4 @@ for (const remaining of [0n, 1n, 60n, 61n]) {
 			expect(sends).toBe(0)
 		}
 	})
-}
-
-for (const _advanceDuring of ['initial', 'deposit', 'preview'] as const) {
-	for (const _remaining of [0n, 1n, 60n, 61n]) {
-	}
-}
-
-for (const _delayedStep of [0, 1]) {
 }
