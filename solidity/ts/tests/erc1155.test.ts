@@ -6,14 +6,20 @@ import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilN
 import assert from '../testSupport/simulator/utils/assert'
 import { addressString } from '../testSupport/simulator/utils/bigint'
 import { createWriteClient, type WriteClient, writeContractAndWait } from '../testSupport/simulator/utils/clients'
-import { GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
+import { GENESIS_REPUTATION_TOKEN, MAX_UINT256, TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { ensureInfraDeployed } from '../testSupport/simulator/utils/contracts/deployStatoblast'
 import { ensureZoltarDeployed, forkUniverse, getZoltarAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { approveToken, getChildUniverseId, setupTestAccounts, sortStringArrayByKeccak } from '../testSupport/simulator/utils/utilities'
 import { shareTokenSupply } from '../testSupport/simulator/utils/contracts/statoblast'
-import { statoblast_tokens_ShareToken_ShareToken, test_statoblast_ERC1155ReceiverMock_ERC1155NonReceiver, test_statoblast_ERC1155ReceiverMock_ERC1155ReceiverMock, test_statoblast_ERC1155ReceiverMock_ShareTokenAuthorizationPoolMock } from '../types/contractArtifact'
+import {
+	statoblast_tokens_ShareToken_ShareToken,
+	test_statoblast_CoverageHelpersHarness_ERC1155CoverageHarness,
+	test_statoblast_ERC1155ReceiverMock_ERC1155NonReceiver,
+	test_statoblast_ERC1155ReceiverMock_ERC1155ReceiverMock,
+	test_statoblast_ERC1155ReceiverMock_ShareTokenAuthorizationPoolMock,
+} from '../types/contractArtifact'
 
 describe('ERC1155 Compliance Test Suite', () => {
 	const { getAnvilWindowEthereum, setBaselineSnapshot } = useIsolatedAnvilNode()
@@ -36,6 +42,12 @@ describe('ERC1155 Compliance Test Suite', () => {
 		)
 		if (canonical) await registerQuestionLedger(shareTokenAddress, 0n, client.account.address)
 		return shareTokenAddress
+	}
+
+	/** An ERC1155 whose internal mint and burn functions are public. */
+	const deployMintableToken = async () => {
+		const { abi, evm } = test_statoblast_CoverageHelpersHarness_ERC1155CoverageHarness
+		return await deployContract(client, encodeDeployData({ abi, bytecode: `0x${evm.bytecode.object}` }))
 	}
 
 	const deployReceiver = async () =>
@@ -76,7 +88,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 			args: [0n, outcome],
 		})
 
-	const transactWithShareToken = async (shareTokenAddress: Address, data: Hex) => await writeContractAndWait(client, async () => await client.sendTransaction({ to: shareTokenAddress, data }))
+	const transactWithToken = async (to: Address, data: Hex) => await writeContractAndWait(client, async () => await client.sendTransaction({ to, data }))
 
 	beforeAll(async () => {
 		mockWindow = getAnvilWindowEthereum()
@@ -200,7 +212,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 
 		test(`empty batch transfers reject zero recipients (withData=${withData})`, async () => {
 			const token = await deployShareToken()
-			await assert.rejects(transactWithShareToken(token, emptyBatch(client.account.address, zeroAddress)), /ERC1155: batch transfer target address must be non-zero/)
+			await assert.rejects(transactWithToken(token, emptyBatch(client.account.address, zeroAddress)), /ERC1155: batch transfer target address must be non-zero/)
 		})
 
 		test(`empty batch transfers enforce operator approval (withData=${withData})`, async () => {
@@ -214,7 +226,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 		test(`empty batch transfers invoke receiver acceptance and preserve payloads (withData=${withData})`, async () => {
 			const token = await deployShareToken()
 			const receiver = await deployReceiver()
-			const receipt = await client.getTransactionReceipt({ hash: await transactWithShareToken(token, emptyBatch(client.account.address, receiver)) })
+			const receipt = await client.getTransactionReceipt({ hash: await transactWithToken(token, emptyBatch(client.account.address, receiver)) })
 			const events = receipt.logs.filter(log => log.address === token).map(log => decodeEventLog({ abi: statoblast_tokens_ShareToken_ShareToken.abi, data: log.data, topics: log.topics }))
 			assert.strictEqual(events.length, 1)
 			assert.strictEqual(events[0]?.eventName, 'TransferBatch')
@@ -223,7 +235,7 @@ describe('ERC1155 Compliance Test Suite', () => {
 			assert.strictEqual(await client.readContract({ abi: receiverAbi, address: receiver, functionName: 'lastData' }), withData ? '0x1234' : '0x')
 			assert.strictEqual(await client.readContract({ abi: receiverAbi, address: receiver, functionName: 'lastFrom' }), client.account.address)
 			await writeContractAndWait(client, () => client.writeContract({ abi: receiverAbi, address: receiver, functionName: 'setBehavior', args: [true, false, false] }))
-			await assert.rejects(transactWithShareToken(token, emptyBatch(client.account.address, receiver)), /ERC1155: receiver rejected tokens by returning an unexpected batch-transfer selector/)
+			await assert.rejects(transactWithToken(token, emptyBatch(client.account.address, receiver)), /ERC1155: receiver rejected tokens by returning an unexpected batch-transfer selector/)
 			assert.strictEqual(await client.readContract({ abi: receiverAbi, address: receiver, functionName: 'batchReceiveCount' }), 1n)
 		})
 	}
@@ -340,62 +352,20 @@ describe('ERC1155 Compliance Test Suite', () => {
 			writeContractAndWait(operatorClient, () => operatorClient.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'burnCompleteSets', args: [1n, firstLedger, 1n] })),
 			/ShareToken caller is not authorized to burn complete sets/,
 		)
-	})
-
-	test('share token authorization and privileged supply operations expose every guard reason', async () => {
-		const shareTokenAddress = await deployShareToken()
-		const tokenAbi = statoblast_tokens_ShareToken_ShareToken.abi
-		const tokenId = await readTokenId(shareTokenAddress, 1)
-
-		await assert.rejects(registerQuestionLedger(shareTokenAddress, 1n, operatorClient.account.address, operatorClient), /ShareToken caller is not its security pool factory/)
-		await assert.rejects(registerQuestionLedger(shareTokenAddress, 0n, operatorClient.account.address), /ShareToken universe already has a canonical pool/)
-
+		// Neither can an outsider burn another account's shares, and a rejected call changes no supply.
 		await assert.rejects(
-			writeContractAndWait(operatorClient, () =>
-				operatorClient.writeContract({
-					abi: tokenAbi,
-					address: shareTokenAddress,
-					functionName: 'mintCompleteSets',
-					args: [0n, operatorClient.account.address, 1n],
-				}),
-			),
-			/ShareToken caller is not authorized to mint complete sets/,
+			writeContractAndWait(client, () => client.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'burnTokenId', args: [0n, 1, firstLedger] })),
+			/ShareToken caller is not authorized to burn this token id/,
 		)
 		await assert.rejects(
-			writeContractAndWait(client, () =>
-				client.writeContract({
-					abi: tokenAbi,
-					address: shareTokenAddress,
-					functionName: 'mintCompleteSets',
-					args: [0n, client.account.address, 0n],
-				}),
-			),
-			/Exchange rate undefined/,
-		)
-		await assert.rejects(
-			writeContractAndWait(operatorClient, () =>
-				operatorClient.writeContract({
-					abi: tokenAbi,
-					address: shareTokenAddress,
-					functionName: 'burnCompleteSets',
-					args: [0n, client.account.address, 1n],
-				}),
-			),
+			writeContractAndWait(client, () => client.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'burnCompleteSets', args: [0n, firstLedger, 1n] })),
 			/ShareToken caller is not authorized to burn complete sets/,
 		)
 		await assert.rejects(
-			writeContractAndWait(operatorClient, () =>
-				operatorClient.writeContract({
-					abi: tokenAbi,
-					address: shareTokenAddress,
-					functionName: 'burnTokenId',
-					args: [0n, 1, client.account.address],
-				}),
-			),
-			/ShareToken caller is not authorized to burn this token id/,
+			writeContractAndWait(operatorClient, () => operatorClient.writeContract({ abi: tokenAbi, address: shareTokenAddress, functionName: 'mintCompleteSets', args: [0n, firstLedger, 0n] })),
+			/Exchange rate undefined/,
 		)
-
-		assert.strictEqual(await shareTokenSupply(client, shareTokenAddress, tokenId), 0n, 'rejected privileged operations must not change supply')
+		assert.strictEqual(await shareTokenSupply(client, shareTokenAddress, await readTokenId(shareTokenAddress, 1)), 1n, 'rejected calls must not change supply')
 	})
 
 	test('share migration exposes precondition errors before canonical-pool migration begins', async () => {
@@ -937,67 +907,102 @@ describe('ERC1155 Compliance Test Suite', () => {
 		await assertSupplyModel('single-token burn')
 	})
 
-	test('coverage instrumentation traces read-only ERC1155 and share-token helpers through transactions', async () => {
-		const shareTokenAddress = await deployShareToken()
-		await mintCompleteSets(shareTokenAddress, client.account.address, 1n)
-		const invalidTokenId = await readTokenId(shareTokenAddress, 0)
-		const yesTokenId = await readTokenId(shareTokenAddress, 1)
-		const noTokenId = await readTokenId(shareTokenAddress, 2)
+	test('ERC1155 internal batch mint and burn helpers reject the zero address', async () => {
+		const tokenAddress = await deployMintableToken()
+		const tokenAbi = test_statoblast_CoverageHelpersHarness_ERC1155CoverageHarness.abi
+		const errorCases = [
+			{
+				data: encodeFunctionData({
+					abi: tokenAbi,
+					functionName: 'mintMany',
+					args: [zeroAddress, [], []],
+				}),
+				expected: /ERC1155: batch mint receiver must not be the zero address/,
+			},
+			{
+				data: encodeFunctionData({
+					abi: tokenAbi,
+					functionName: 'burnMany',
+					args: [zeroAddress, [], []],
+				}),
+				expected: /ERC1155: batch burn account must not be the zero address/,
+			},
+		]
 
-		// Keep direct transaction-backed calls here so the coverage harness still exercises the same helper paths explicitly.
-		await transactWithShareToken(
-			shareTokenAddress,
-			encodeFunctionData({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				functionName: 'supportsInterface',
-				args: ['0xd9b67a26'],
-			}),
-		)
-		await transactWithShareToken(
-			shareTokenAddress,
-			encodeFunctionData({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				functionName: 'balanceOf',
-				args: [client.account.address, yesTokenId],
-			}),
-		)
-		await transactWithShareToken(
-			shareTokenAddress,
-			encodeFunctionData({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				functionName: 'balanceOfBatch',
-				args: [
-					[client.account.address, client.account.address, client.account.address],
-					[invalidTokenId, yesTokenId, noTokenId],
-				],
-			}),
-		)
-		await transactWithShareToken(
-			shareTokenAddress,
-			encodeFunctionData({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				functionName: 'isApprovedForAll',
-				args: [client.account.address, operatorClient.account.address],
-			}),
-		)
-		await transactWithShareToken(
-			shareTokenAddress,
-			encodeFunctionData({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				functionName: 'balanceOfShares',
-				args: [0n, client.account.address],
-			}),
-		)
+		for (const { data, expected } of errorCases) {
+			await assert.rejects(transactWithToken(tokenAddress, data), expected)
+		}
+	})
 
-		assert.strictEqual(
+	test('ERC1155 arithmetic panics preserve balances and supplies across single and batch paths', async () => {
+		const tokenAddress = await deployMintableToken()
+		const tokenAbi = test_statoblast_CoverageHelpersHarness_ERC1155CoverageHarness.abi
+		const panic11 = /arithmetic operation resulted in underflow or overflow|0x11|4e487b71[0-9a-f]*11/i
+		const readBalance = async (id: bigint, account = client.account.address) =>
 			await client.readContract({
-				abi: statoblast_tokens_ShareToken_ShareToken.abi,
-				address: shareTokenAddress,
+				abi: tokenAbi,
+				address: tokenAddress,
 				functionName: 'balanceOf',
-				args: [client.account.address, yesTokenId],
+				args: [account, id],
+			})
+		const readSupply = async (id: bigint) => await shareTokenSupply(client, tokenAddress, id)
+		const rejectPanic = async (functionName: 'safeTransferFrom' | 'safeBatchTransferFrom' | 'mintOne' | 'mintMany' | 'burnOne' | 'burnMany', args: readonly unknown[]) => {
+			await assert.rejects(
+				transactWithToken(
+					tokenAddress,
+					encodeFunctionData({
+						abi: tokenAbi,
+						functionName,
+						args,
+					}),
+				),
+				panic11,
+			)
+		}
+
+		await transactWithToken(
+			tokenAddress,
+			encodeFunctionData({
+				abi: tokenAbi,
+				functionName: 'mintMany',
+				args: [client.account.address, [1n, 2n], [1n, 1n]],
 			}),
-			1n,
-			'read-only transaction execution should not change token balances',
 		)
+
+		await rejectPanic('safeTransferFrom', [client.account.address, operatorClient.account.address, 1n, 2n, '0x'])
+		assert.strictEqual(await readBalance(1n), 1n, 'failed single transfer must retain sender balance')
+		assert.strictEqual(await readBalance(1n, operatorClient.account.address), 0n, 'failed single transfer must not credit receiver')
+
+		await rejectPanic('safeBatchTransferFrom', [client.account.address, operatorClient.account.address, [1n, 2n], [1n, 2n], '0x'])
+		assert.deepStrictEqual([await readBalance(1n), await readBalance(2n)], [1n, 1n], 'failed batch transfer must roll back every sender debit')
+		assert.deepStrictEqual([await readBalance(1n, operatorClient.account.address), await readBalance(2n, operatorClient.account.address)], [0n, 0n], 'failed batch transfer must not partially credit the receiver')
+
+		await rejectPanic('burnOne', [client.account.address, 1n, 2n])
+		assert.deepStrictEqual([await readBalance(1n), await readSupply(1n)], [1n, 1n], 'failed single burn must retain balance and supply')
+
+		await rejectPanic('burnMany', [client.account.address, [1n, 2n], [1n, 2n]])
+		assert.deepStrictEqual([await readBalance(1n), await readBalance(2n), await readSupply(1n), await readSupply(2n)], [1n, 1n, 1n, 1n], 'failed batch burn must roll back every balance and supply update')
+
+		await transactWithToken(
+			tokenAddress,
+			encodeFunctionData({
+				abi: tokenAbi,
+				functionName: 'mintOne',
+				args: [client.account.address, 3n, MAX_UINT256],
+			}),
+		)
+		await rejectPanic('mintOne', [client.account.address, 3n, 1n])
+		assert.deepStrictEqual([await readBalance(3n), await readSupply(3n)], [MAX_UINT256, MAX_UINT256], 'failed single mint balance overflow must retain balance and supply')
+
+		await transactWithToken(
+			tokenAddress,
+			encodeFunctionData({
+				abi: tokenAbi,
+				functionName: 'mintMany',
+				args: [client.account.address, [4n], [MAX_UINT256]],
+			}),
+		)
+		await rejectPanic('mintMany', [client.account.address, [4n], [1n]])
+		assert.deepStrictEqual([await readBalance(4n), await readSupply(4n)], [MAX_UINT256, MAX_UINT256], 'failed batch mint balance overflow must retain balance and supply')
 	})
 })

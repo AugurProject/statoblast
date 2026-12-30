@@ -6,8 +6,10 @@ import { repositoryRoot } from './root.mts'
 
 test('local UI publishing probes the host node, builds the local publisher, and runs it', async () => {
 	const kuboImage = kuboImageFromDockerfile(await readFile(path.join(repositoryRoot, 'ui/Dockerfile'), 'utf8'))
-	const commands = localPublishSteps(kuboImage, '/dns4/host.docker.internal/tcp/5001').map(step => step.command.join(' '))
-	expect(commands).toEqual([
+	const steps = localPublishSteps(kuboImage, '/dns4/host.docker.internal/tcp/5001')
+	// The two probes only report whether Docker and the node answer; the build and the publication show their output.
+	expect(steps.map(step => step.quiet)).toEqual([true, true, false, false])
+	expect(steps.map(step => step.command.join(' '))).toEqual([
 		'docker info',
 		`docker run --rm --add-host=host.docker.internal:host-gateway --entrypoint ipfs ${kuboImage} --api /dns4/host.docker.internal/tcp/5001 --timeout=10s id`,
 		'docker build --target local-publisher -f ui/Dockerfile . -t zoltar-local-ipfs-publisher',

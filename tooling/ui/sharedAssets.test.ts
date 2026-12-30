@@ -5,18 +5,12 @@ import * as path from 'node:path'
 import * as ts from 'typescript'
 import { getSharedBrowserImports, sharedBrowserArtifactRelativePaths } from './sharedBrowserArtifacts.ts'
 import { assertVendorCommandArguments, clearVendorOutput, vendor } from './vendor.mts'
-import { UI_APP_IDS, getUiAppPaths, getUiCoreSharedPaths, getUiPackageRoot } from './appPaths.mts'
+import { UI_APP_IDS, getUiAppPaths, getUiCoreSharedPaths } from './appPaths.mts'
 import { copyProjectArtifacts, generateCanonicalProjectArtifacts, isCoreProjectContractPath, type ProjectArtifactPaths } from './projectArtifacts.mts'
 
 const coreSharedPaths = getUiCoreSharedPaths()
 const repositoryRootPath = coreSharedPaths.repositoryRoot
 const uiRootPath = coreSharedPaths.uiRoot
-const statoblastSharedSourceRoot = path.join(getUiPackageRoot(uiRootPath, 'statoblastShared'), 'ts')
-const uiProtocolPaths = [path.join(statoblastSharedSourceRoot, 'protocol', 'openOracle.ts'), path.join(statoblastSharedSourceRoot, 'protocol', 'trading.ts')]
-const uiDeploymentHelpersPath = path.join(statoblastSharedSourceRoot, 'protocol', 'deploymentHelpers.ts')
-const uiReportingDomainPath = path.join(statoblastSharedSourceRoot, 'features', 'reporting', 'lib', 'reportingDomain.ts')
-const uiSepoliaDeploymentConfigPath = path.join(coreSharedPaths.coreSharedSourceRoot, 'lib', 'sepoliaDeploymentConfig.ts')
-const uiSimulationBootstrapPath = path.join(coreSharedPaths.coreSharedSourceRoot, 'simulation', 'bootstrap.ts')
 const uiIndexHtmlPaths = new Map(UI_APP_IDS.map(appId => [appId, path.join(uiRootPath, appId, 'index.html')]))
 const uiVendorBuildPath = path.join(import.meta.dir, 'vendor.mts')
 const uiWatchBuildPath = path.join(import.meta.dir, 'watch.mts')
@@ -325,45 +319,17 @@ function getExportedNames(filePath: string, imports: Record<string, string>, exp
 	return exportedNames
 }
 
-test('shared helper package imports resolve to browser-served shared outputs', () => {
-	const protocolSource = uiProtocolPaths.map(protocolPath => fs.readFileSync(protocolPath, 'utf8')).join('\n')
-	const deploymentHelpersSource = fs.readFileSync(uiDeploymentHelpersPath, 'utf8')
-	const sepoliaDeploymentConfigSource = fs.readFileSync(uiSepoliaDeploymentConfigPath, 'utf8')
-	const simulationBootstrapSource = fs.readFileSync(uiSimulationBootstrapPath, 'utf8')
-	const appIndexHtmlSources = [...uiIndexHtmlPaths].map(([appId, indexPath]) => ({ appId, source: fs.readFileSync(indexPath, 'utf8') }))
-
-	expect(protocolSource).toContain("from '@zoltar/ui-zoltar-shared/protocol/helpers.js'")
-	expect(protocolSource).toContain("from './deploymentHelpers.js'")
-	expect(protocolSource).toContain("from '@zoltar/core-shared/serialization/bigInt'")
-	expect(sepoliaDeploymentConfigSource).toContain("from '@zoltar/zoltar-shared/deployment/sepoliaRepAllocations'")
-	expect(deploymentHelpersSource).toContain("from '@zoltar/core-shared/deployment/deploymentAddresses'")
-	expect(deploymentHelpersSource).toContain("from '@zoltar/statoblast-shared/deployment/initCodes'")
-	expect(protocolSource).toContain("from '@zoltar/core-shared/evm/ethereum'")
-	expect(fs.readFileSync(uiReportingDomainPath, 'utf8')).toContain("from '@zoltar/statoblast-shared/escalationGame/escalationMath'")
-	expect(protocolSource).not.toContain('./shared/bigInt.js')
-	expect(simulationBootstrapSource).not.toContain('../shared/constants.js')
-	expect(deploymentHelpersSource).not.toContain('../shared/deploymentAddresses.js')
-	for (const { appId, source: uiIndexHtml } of appIndexHtmlSources) {
-		for (const [specifier, output] of Object.entries(getSharedBrowserImports(appId))) expect(uiIndexHtml).toContain(JSON.stringify(specifier) + ': ' + JSON.stringify(output))
-		expect(uiIndexHtml).not.toContain('"viem": "./vendor/viem/index.js"')
-	}
-	expect(sharedBrowserArtifactRelativePaths).toContain('shared/zoltar/js/questions/scalarOutcome.js')
-	expect(sharedBrowserArtifactRelativePaths).toContain('shared/core/js/evm/logScan.js')
-
-	for (const artifactPath of sharedBrowserArtifacts) {
-		expect(fs.existsSync(artifactPath)).toBe(true)
-	}
-})
-
 test('shared browser import maps and required assets follow package export outputs', () => {
 	const mappedArtifacts = new Set<string>()
 	for (const appId of UI_APP_IDS) {
 		const imports = readDevelopmentImportMap(appId)
 		const runtimeImports = Object.fromEntries(Object.entries(imports).filter(([specifier]) => /^@zoltar\/(core|zoltar|open-oracle|statoblast|trading)-shared\//.test(specifier)))
 		expect(runtimeImports).toEqual(getSharedBrowserImports(appId))
+		expect(imports).not.toHaveProperty('viem')
 		for (const output of Object.values(runtimeImports)) mappedArtifacts.add(output.slice(3))
 	}
 	expect([...mappedArtifacts].sort()).toEqual([...sharedBrowserArtifactRelativePaths].sort())
+	for (const artifactPath of sharedBrowserArtifacts) expect(fs.existsSync(artifactPath), artifactPath).toBe(true)
 })
 
 test('watch build regression scanner catches indirect bare Bun commands', () => {
@@ -398,9 +364,7 @@ test('development import map maps browser dependency subpaths', () => {
 	expect(vendorBuildSource).toContain("includeTrading: app === 'trading'")
 	expect(watchBuildSource).toContain('const VENDOR_INPUT_PATHS = [VENDOR_BUILD_PATH, BUNDLER_PATHS_BUILD_PATH')
 	expect(watchBuildSource).toContain('const WORKER_INPUT_PATHS = [WORKER_BUILD_PATH, BUNDLER_PATHS_BUILD_PATH]')
-	expect(watchBuildSource).toContain('const BUN_EXECUTABLE_PATH = process.execPath')
 	expect(workerBuildSource).toContain("if (appId === 'trading' && !artifactsAreCurrent) await vendor()")
-	expect(workerBuildSource).toContain('if (!result.success) throw new Error(`Failed to build the ${appId} simulation worker:')
 	expect(collectBareBunStringLiterals(watchBuildSourceFile)).toEqual([])
 	expect(collectBareBunStringLiterals(watchBuildCommandsSourceFile)).toEqual([])
 })

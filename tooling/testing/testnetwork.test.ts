@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { expectComposeLauncher } from './packaging-parsers.ts'
 
 const testnetworkRoot = join(import.meta.dir, '..', '..', 'testnetwork')
 const composeFile = join(testnetworkRoot, 'compose.yaml')
@@ -9,13 +10,6 @@ const windowsLauncher = join(testnetworkRoot, 'start.bat')
 const liquidatorComposeFile = join(import.meta.dir, '..', '..', 'bots', 'liquidator', 'compose.yaml')
 const arbitragerComposeFile = join(import.meta.dir, '..', '..', 'bots', 'open-oracle-arbitrager', 'compose.yaml')
 const arbitragerExampleFile = join(import.meta.dir, '..', '..', 'bots', 'open-oracle-arbitrager', 'config', 'operator.example.json')
-
-const batchCommands = (source: string) =>
-	source
-		.replaceAll('\r\n', '\n')
-		.split('\n')
-		.map(line => line.trim().replaceAll(/\s+/g, ' '))
-		.filter(line => line !== '' && line.toLowerCase() !== '@echo off')
 
 describe('local test network packaging', () => {
 	test('builds a pinned Anvil image on the shared Zoltar network', async () => {
@@ -43,18 +37,7 @@ describe('local test network packaging', () => {
 	})
 
 	test('provides a location-independent Windows launcher', async () => {
-		expect(batchCommands(await readFile(windowsLauncher, 'utf8'))).toEqual([
-			'pushd "%~dp0" || exit /b 1',
-			'docker network inspect zoltar >nul 2>&1 || docker network create zoltar || exit /b 1',
-			'docker compose stop || goto finish',
-			'docker compose build || goto finish',
-			'docker compose up --no-build --force-recreate',
-			':finish',
-			'set "exit_code=%errorlevel%"',
-			'popd',
-			'pause',
-			'exit /b %exit_code%',
-		])
+		await expectComposeLauncher(windowsLauncher)
 	})
 
 	test('defaults both bots to one reader while the arbitrager owns its policy in saved settings', async () => {

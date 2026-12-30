@@ -1,28 +1,19 @@
 /// <reference types='bun-types' />
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import { useTransactionTrayController } from '../../app/hooks/useTransactionTrayController.js'
 import { getInFlightTransactionCount } from '../../transactions/transactionTray.js'
 import { hasPendingTransactionActivity, transactionActivity } from '../../transactions/transactionActivityStore.js'
-import { installDomEnvironment } from '../testUtils/domEnvironment.js'
+import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 import { render } from 'preact'
 
 describe('useTransactionTrayController', () => {
-	let cleanupDom: (() => void) | undefined
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	beforeEach(() => {
-		cleanupDom = installDomEnvironment().cleanup
-	})
-
-	afterEach(async () => {
-		await cleanupRendered?.()
-		cleanupRendered = undefined
-		transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
-		cleanupDom?.()
-		cleanupDom = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		afterTest: () => {
+			transactionActivity.value = { chainId: undefined, entries: [], ownerKey: undefined, storageKey: undefined }
+		},
 	})
 
 	async function mountController(options?: Parameters<typeof useTransactionTrayController>[0]) {
@@ -31,8 +22,7 @@ describe('useTransactionTrayController', () => {
 			controller = useTransactionTrayController(options)
 			return null
 		}
-		const rendered = await renderIntoDocument(<Harness />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness />))
 		const current = () => {
 			if (controller === undefined) throw new Error('Transaction tray controller did not initialize')
 			return controller

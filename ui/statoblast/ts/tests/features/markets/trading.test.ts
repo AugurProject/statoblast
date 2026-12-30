@@ -224,188 +224,36 @@ void describe('trading helpers', () => {
 		expect(getDefaultShareMigrationTargetOutcomeIndexes({ selectedShareOutcome: 'yes', shareBalances, shareMigrationTargets: undefined, tradingForkUniverse: scalarForkUniverse })).toBe('')
 	})
 
-	void test('blocks minting until a pool is loaded and the wallet is connected on Sepolia', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
+	const mintGuardInput: Parameters<typeof getTradingMintGuardMessage>[0] = {
+		currentTimestamp: 100n,
+		accountAddress: '0x1234567890123456789012345678901234567890',
+		settlementRawCollateral: 0n,
+		ethBalanceAttoEth: 10n ** 18n,
+		hasSelectedPool: true,
+		isOnActiveAppChain: true,
+		mintAmountInput: '1',
+		shareTokenSupplyAttoShares: 0n,
+		totalPoolHeldAttoRep: 0n,
+		mintingCapacityRawCollateral: 10n,
+	}
 
-				accountAddress: undefined,
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n,
-			}),
-		).toBe('Connect a wallet before minting complete sets.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: false,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n,
-			}),
-		).toBe('Select a question before minting.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 10n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: false,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n,
-			}),
-		).toBe('Switch to Sepolia.')
-	})
-
-	void test('surfaces the local mint block reasons before the transaction is sent', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: undefined,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: undefined,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n,
-			}),
-		).toBe('Loading mint capacity…')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 10n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: 10n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n,
-			}),
-		).toBe('No mint capacity remaining.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '100',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 20n * 10n ** 18n,
-				mintingCapacityRawCollateral: 0n,
-			}),
-		).toBe('No mint capacity. No position has an active commitment.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: 'abc',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n ** 18n,
-			}),
-		).toBe('Enter a valid mint amount.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 8n * 10n ** 17n,
-				ethBalanceAttoEth: 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '0.3',
-				shareTokenSupplyAttoShares: 10n ** 18n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 10n ** 18n,
-			}),
-		).toBe('Max mint capacity is 0.2\u00a0ETH.')
-
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 5n * 10n ** 17n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 0n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 2n * 10n ** 18n,
-			}),
-		).toBe('Need 0.51\u00a0more\u00a0ETH in this wallet to mint the selected amount and keep 0.01\u00a0ETH for gas.')
-	})
-
-	void test('blocks minting when migrated complete-set shares have no collateral exchange rate', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 0n,
-				ethBalanceAttoEth: 2n * 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '1',
-				shareTokenSupplyAttoShares: 10n * 10n ** 18n,
-				totalPoolHeldAttoRep: 20n * 10n ** 18n,
-				mintingCapacityRawCollateral: 2n * 10n ** 18n,
-			}),
-		).toBe('Minting is unavailable because this question has complete-set shares but no collateral.')
+	void test.each<[string, Partial<typeof mintGuardInput>, string]>([
+		['no wallet', { accountAddress: undefined, ethBalanceAttoEth: 10n }, 'Connect a wallet before minting complete sets.'],
+		['no selected question', { ethBalanceAttoEth: 10n, hasSelectedPool: false }, 'Select a question before minting.'],
+		['wrong chain', { ethBalanceAttoEth: 10n, isOnActiveAppChain: false }, 'Switch to Sepolia.'],
+		['unloaded capacity', { settlementRawCollateral: undefined, mintAmountInput: '100', shareTokenSupplyAttoShares: undefined }, 'Loading mint capacity…'],
+		['no remaining capacity', { settlementRawCollateral: 10n, mintAmountInput: '100', shareTokenSupplyAttoShares: 10n }, 'No mint capacity remaining.'],
+		['no active commitment', { mintAmountInput: '100', totalPoolHeldAttoRep: 20n * 10n ** 18n, mintingCapacityRawCollateral: 0n }, 'No mint capacity. No position has an active commitment.'],
+		['unreadable amount', { mintAmountInput: 'abc', mintingCapacityRawCollateral: 10n ** 18n }, 'Enter a valid mint amount.'],
+		['amount above the remaining capacity', { settlementRawCollateral: 8n * 10n ** 17n, mintAmountInput: '0.3', shareTokenSupplyAttoShares: 10n ** 18n, mintingCapacityRawCollateral: 10n ** 18n }, 'Max mint capacity is 0.2\u00a0ETH.'],
+		['too little ETH for the amount and gas', { ethBalanceAttoEth: 5n * 10n ** 17n, mintingCapacityRawCollateral: 2n * 10n ** 18n }, 'Need 0.51\u00a0more\u00a0ETH in this wallet to mint the selected amount and keep 0.01\u00a0ETH for gas.'],
+		['shares without collateral', { ethBalanceAttoEth: 2n * 10n ** 18n, shareTokenSupplyAttoShares: 10n * 10n ** 18n, totalPoolHeldAttoRep: 20n * 10n ** 18n, mintingCapacityRawCollateral: 2n * 10n ** 18n }, 'Minting is unavailable because this question has complete-set shares but no collateral.'],
+	])('blocks minting for %s', (_case, input, message) => {
+		expect(getTradingMintGuardMessage({ ...mintGuardInput, ...input })).toBe(message)
 	})
 
 	void test('allows minting when the pool has capacity and the wallet has enough ETH', () => {
-		expect(
-			getTradingMintGuardMessage({
-				currentTimestamp: 100n,
-
-				accountAddress: '0x1234567890123456789012345678901234567890',
-				settlementRawCollateral: 4n * 10n ** 17n,
-				ethBalanceAttoEth: 2n * 10n ** 18n,
-				hasSelectedPool: true,
-				isOnActiveAppChain: true,
-				mintAmountInput: '0.5',
-				shareTokenSupplyAttoShares: 10n ** 18n,
-				totalPoolHeldAttoRep: 0n,
-				mintingCapacityRawCollateral: 2n * 10n ** 18n,
-			}),
-		).toBeUndefined()
+		expect(getTradingMintGuardMessage({ ...mintGuardInput, settlementRawCollateral: 4n * 10n ** 17n, ethBalanceAttoEth: 2n * 10n ** 18n, mintAmountInput: '0.5', shareTokenSupplyAttoShares: 10n ** 18n, mintingCapacityRawCollateral: 2n * 10n ** 18n })).toBeUndefined()
 	})
 
 	void test('limits complete-set redemption to the wallet minimum across yes, no, and invalid', () => {

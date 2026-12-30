@@ -41,20 +41,13 @@ function scope(pool: Address) {
 }
 
 describe('portfolio overview', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: 'http://localhost/#/portfolio',
 	})
 
 	test('#1662 labels recovery-locked shares before migration without marking received-only credits', async () => {
 		const balances = { scope: scope(resolvedPool), yes: SET, no: SET, invalid: SET, lp: 0n, migrated: { invalid: 0n, yes: 0n, no: 0n }, sourceLocks: { invalid: false, yes: true, no: false } }
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} settings={DEFAULT_TRADE_SETTINGS} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} settings={DEFAULT_TRADE_SETTINGS} />))
 		expect(rendered.container.querySelectorAll('.holding-locked').length).toBe(1)
 		expect(rendered.container.querySelector('.holding-locked')?.textContent).toBe('Transfers locked')
 	})
@@ -64,8 +57,7 @@ describe('portfolio overview', () => {
 		const view = (selected: LiveMarket, slippageBps = 50n, yes = balances.yes) => (
 			<LivePortfolio entries={[{ market: selected, balances: { ...balances, yes }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} settings={{ ...DEFAULT_TRADE_SETTINGS, slippageBps }} />
 		)
-		const rendered = await renderIntoDocument(view(openMarket))
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(view(openMarket)))
 		const maximum = () => {
 			const label = Array.from(rendered.container.querySelectorAll('.metric-label')).find(node => node.textContent === 'Maximum insured Yes exit')
 			const text = label?.parentElement?.querySelector('.metric-field-value')?.textContent
@@ -82,19 +74,20 @@ describe('portfolio overview', () => {
 	})
 
 	test('summarizes total value and attention items and offers Sell or Redeem per row', async () => {
-		const rendered = await renderIntoDocument(
-			<LivePortfolio
-				entries={[
-					{ market: openMarket, balances: { scope: scope(openPool), yes: SET, no: SET, invalid: SET, lp: 0n }, error: undefined },
-					{ market: resolvedMarket, balances: { scope: scope(resolvedPool), yes: 2n * SET, no: 0n, invalid: 0n, lp: 0n }, error: undefined },
-				]}
-				balanceState='ready'
-				balanceError={undefined}
-				retryBalances={async () => undefined}
-				nowSeconds={NOW}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<LivePortfolio
+					entries={[
+						{ market: openMarket, balances: { scope: scope(openPool), yes: SET, no: SET, invalid: SET, lp: 0n }, error: undefined },
+						{ market: resolvedMarket, balances: { scope: scope(resolvedPool), yes: 2n * SET, no: 0n, invalid: 0n, lp: 0n }, error: undefined },
+					]}
+					balanceState='ready'
+					balanceError={undefined}
+					retryBalances={async () => undefined}
+					nowSeconds={NOW}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		const summary = rendered.container.querySelector('[aria-label="Portfolio summary"]')
 		expect(summary?.textContent).toContain('Total value3.00 ETH')
 		expect(summary?.textContent).not.toContain('Profit / loss')
@@ -117,8 +110,7 @@ describe('portfolio overview', () => {
 	})
 
 	test('Sell opens the ticket in Sell mode on the outcome the account holds', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 2n * SET, invalid: SET, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 2n * SET, invalid: SET, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />))
 		expect(rendered.container.querySelector(`[data-portfolio-pool="${openPool}"] a[aria-label="Sell: Open market"]`)?.getAttribute('href')).toBe(`#/market/${openPool}?ticket=sell-no`)
 		// The trading-closes reminder links to the same sell.
 		expect(rendered.container.querySelector('.portfolio-action-items a')?.getAttribute('href')).toBe(`#/market/${openPool}?ticket=sell-no`)
@@ -126,8 +118,7 @@ describe('portfolio overview', () => {
 
 	test('shows finalized shares as resolved and valued after their universe forks later', async () => {
 		const market = { ...resolvedMarket, universeForkTime: 1n }
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market, balances: { scope: scope(resolvedPool), yes: 2n * SET, no: 0n, invalid: 0n, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market, balances: { scope: scope(resolvedPool), yes: 2n * SET, no: 0n, invalid: 0n, lp: 0n }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />))
 		expect(rendered.container.querySelector('[aria-label="Portfolio summary"]')?.textContent).toContain('Total value2.00 ETH')
 		expect(rendered.container.querySelector('[aria-label="Portfolio summary"]')?.textContent).not.toContain('without a price')
 		const position = rendered.container.querySelector(`[data-portfolio-pool="${resolvedPool}"]`)
@@ -138,8 +129,7 @@ describe('portfolio overview', () => {
 	})
 
 	test('says when shares are left out of the total until resolution', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 0n, invalid: 0n, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 0n, invalid: 0n, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />))
 		expect(rendered.container.querySelector('[aria-label="Portfolio summary"]')?.textContent).toContain('Excludes shares that pay at resolution')
 		expect(rendered.container.querySelector(`[data-portfolio-pool="${openPool}"]`)?.textContent).toContain('other shares pay at resolution')
 		// A liquidity provider cannot sell; trading closing soon points at withdrawal instead.
@@ -148,27 +138,27 @@ describe('portfolio overview', () => {
 	})
 
 	test('lists every reason the total leaves value out', async () => {
-		const rendered = await renderIntoDocument(
-			<LivePortfolio
-				entries={[
-					{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: 0n, invalid: SET, lp: 0n }, error: undefined },
-					{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 0n, invalid: 0n, lp: SET }, error: undefined },
-				]}
-				balanceState='ready'
-				balanceError={undefined}
-				retryBalances={async () => undefined}
-				nowSeconds={NOW}
-			/>,
+		const rendered = trackRendered(
+			await renderIntoDocument(
+				<LivePortfolio
+					entries={[
+						{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: 0n, invalid: SET, lp: 0n }, error: undefined },
+						{ market: openMarket, balances: { scope: scope(openPool), yes: 0n, no: 0n, invalid: 0n, lp: SET }, error: undefined },
+					]}
+					balanceState='ready'
+					balanceError={undefined}
+					retryBalances={async () => undefined}
+					nowSeconds={NOW}
+				/>,
+			),
 		)
-		cleanupRendered = rendered.cleanup
 		const summary = rendered.container.querySelector('[aria-label="Portfolio summary"]')?.textContent
 		expect(summary).toContain('Excludes 1 position without a price')
 		expect(summary).toContain('Excludes shares that pay at resolution')
 	})
 
 	test('lists a market that needs several actions once, with a link for each', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: 0n, invalid: 0n, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: 0n, invalid: 0n, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />))
 		expect(rendered.container.querySelector('[aria-label="Portfolio summary"]')?.textContent).toContain('Needs attention1')
 		const rows = rendered.container.querySelectorAll('.portfolio-action-items li')
 		expect(rows).toHaveLength(1)
@@ -180,8 +170,7 @@ describe('portfolio overview', () => {
 	})
 
 	test('shows unpriced values as a muted dash rather than a headline 0 ETH or Unavailable', async () => {
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: SET, invalid: SET, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[{ market: forkedMarket, balances: { scope: scope(resolvedPool), yes: SET, no: SET, invalid: SET, lp: SET }, error: undefined }]} balanceState='ready' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} />))
 		const total = rendered.container.querySelector('.portfolio-summary-grid strong.is-unpriced')
 		expect(total?.querySelector('[aria-hidden="true"]')?.textContent).toBe('—')
 		expect(total?.querySelector('.visually-hidden')?.textContent).toBe('Unavailable')
@@ -197,8 +186,7 @@ describe('portfolio overview', () => {
 
 	test('offers the wallet action inline while disconnected and hides the summary', async () => {
 		let connects = 0
-		const rendered = await renderIntoDocument(<LivePortfolio entries={[]} balanceState='disconnected' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} walletAction={{ label: 'Connect wallet', disabled: false, onClick: () => (connects += 1) }} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LivePortfolio entries={[]} balanceState='disconnected' balanceError={undefined} retryBalances={async () => undefined} nowSeconds={NOW} walletAction={{ label: 'Connect wallet', disabled: false, onClick: () => (connects += 1) }} />))
 		const button = rendered.container.querySelector('.empty-state button')
 		expect(button?.textContent).toBe('Connect wallet')
 		if (!(button instanceof HTMLButtonElement)) throw new Error('Connect button missing')

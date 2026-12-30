@@ -28,7 +28,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	const requestPartial = (id: bigint, targetCommitment: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [id, targetCommitment] }))
 	const setPriceError = (error: number) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPriceError', args: [error] }))
 	const observe = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservation', args: [price] }))
-	const liquidationStarted = async (id: bigint) => BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[8])
+	const liquidationStarted = async (id: bigint) => BigInt((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] })).started)
 	const releasedRep = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })
 	const settleFreeCut = (id: bigint, target: bigint, demand = 0n) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'settleFreeCut', args: [id, demand, target] }))
 	const transfer = (source: bigint, receiver: bigint, rep: bigint, commitment: bigint, oldPrice: bigint, newPrice: bigint) =>
@@ -955,7 +955,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const unit = 10n ** 18n
 		await setPriceError(1_000_000)
 		const id = await create(105n * unit, 100n * unit, unit)
-		const start = async () => (await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] }))[7]
+		const start = async () => (await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [id] })).liquidationEpoch
 		await observe(2n * unit)
 		for (let count = 1; count < 32; count++) await observe(unit)
 		expect(await start()).toBe(1n)
@@ -984,19 +984,19 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await observe(unit)
 		for (let count = 0; count < 33; count++) {
 			await observe(2n * unit)
-			expect((await terms())[7]).toBe(0n)
+			expect((await terms()).liquidationEpoch).toBe(0n)
 			expect((await client.readContract({ abi: artifact.abi, address, functionName: 'repairSource', args: [id, 1n] })).epoch).toBe(0n)
 		}
 		await observe(4n * unit)
-		expect((await terms())[7]).toBe(36n)
-		expect((await terms())[3]).toBe(0n)
+		expect((await terms()).liquidationEpoch).toBe(36n)
+		expect((await terms()).elapsed).toBe(0n)
 	})
 
 	test('a report keeps the largest possible price and rejects a larger one', async () => {
 		const largest = 2n ** 192n - 1n
 		await create(10n, 10n, largest - 1n)
 		await observe(largest)
-		expect((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [1n] }))[0]).toBe(largest)
+		expect((await client.readContract({ abi: artifact.abi, address, functionName: 'liquidationTerms', args: [1n] })).liquidation).toBe(largest)
 		await expect(observe(largest + 1n)).rejects.toThrow('Observation out of range')
 	})
 

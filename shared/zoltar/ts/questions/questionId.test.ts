@@ -40,6 +40,6 @@ test('question ids distinguish question data and outcome labels', () => {
 })
 
 test('question times use the contract uint48 width', () => {
-	expect(() => getQuestionId({ ...questionData, endTime: 1n << 48n }, [])).toThrow()
+	expect(() => getQuestionId({ ...questionData, endTime: 1n << 48n }, [])).toThrow('value out of unsigned bounds')
 	expect(getQuestionId({ ...questionData, endTime: (1n << 48n) - 1n }, [])).toBeTypeOf('bigint')
 })

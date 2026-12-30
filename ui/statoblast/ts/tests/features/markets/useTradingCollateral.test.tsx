@@ -9,7 +9,7 @@ import { waitFor } from '@zoltar/ui-core-shared/tests/testUtils/queries.js'
 import { MAINNET_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { createMulticallStub, createReadContractStub } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import { useTradingCollateral } from '@zoltar/ui-statoblast-shared/features/markets/hooks/useTradingCollateral.js'
-import { renderHookWithProps } from '../../support/renderHook.js'
+import { renderHookWithProps } from '@zoltar/ui-core-shared/tests/testUtils/renderHook.js'
 import { capitalClient } from '../security-pools/capitalClient.js'
 import { capitalSnapshot, owner, securityPool, token } from '../security-pools/capitalFixture.js'
 

@@ -20,6 +20,7 @@ import { PAUSE_NOT_SAVED, RESUME_SUPERSEDED } from '#state/executor-deployment-r
 import { createPauseControls } from '../../src/runtime/pause-controls.ts'
 import { operatorStateFixture } from '../support/operator-state.ts'
 import { serveSepoliaChainIdRpc } from '../support/sepolia-rpc.ts'
+import { waitFor } from '../../../shared/tests/support/wait-for.ts'
 
 const temporaryDirectories: string[] = []
 const dashboards: { stop: (closeActiveConnections?: boolean) => void }[] = []
@@ -435,11 +436,6 @@ async function startRunningControlPlane() {
 	return { ...controlPlane, contacted: contacted.promise, openRpc: () => opened.resolve(), startSlowSave }
 }
 
-async function waitUntil(condition: () => boolean, description: string) {
-	for (let attempt = 0; attempt < 200 && !condition(); attempt++) await Bun.sleep(10)
-	if (!condition()) throw new Error(`Timed out waiting until ${description}`)
-}
-
 async function savedPaused(settingsFile: string) {
 	return (await loadOperatorSettings(settingsFile))?.paused
 }
@@ -448,7 +444,7 @@ test('pause stops the bot while another save still waits for its RPC endpoint', 
 	const { config, openRpc, pending, put, settingsFile, startSlowSave, state } = await startRunningControlPlane()
 	const slowSave = await startSlowSave()
 	const pause = put('/api/paused', { paused: true })
-	await waitUntil(() => state.paused, 'the bot is paused')
+	await waitFor(() => state.paused, 'the bot to pause')
 	expect(state.status).toBe('paused')
 	// The save is still queued, and a scan boundary reached meanwhile keeps the pause.
 	expect(await savedPaused(settingsFile)).toBe(false)
@@ -470,7 +466,7 @@ test('a resume queued or saved before the pause cannot start the bot again', asy
 	// The dashboard refuses a resume while another save is pending, before it reaches the queue.
 	expect((await put('/api/paused', { paused: false })).status).toBe(409)
 	const pause = put('/api/paused', { paused: true })
-	await waitUntil(() => state.paused, 'the bot is paused')
+	await waitFor(() => state.paused, 'the bot to pause')
 	applyQueuedExecutionSettings(config, state, pending)
 	expect(state.paused).toBe(true)
 
@@ -537,7 +533,7 @@ test('a complete configuration save already under way cannot start the bot again
 	const save = put('/api/configuration', { configuration: serializeOperatorSettings(loaded.settings, true), revision: loaded.revision })
 	await contacted
 	const pause = put('/api/paused', { paused: true })
-	await waitUntil(() => state.paused, 'the bot is paused')
+	await waitFor(() => state.paused, 'the bot to pause')
 	openRpc()
 	const saved = await save
 	expect(saved.status, await saved.clone().text()).toBe(200)

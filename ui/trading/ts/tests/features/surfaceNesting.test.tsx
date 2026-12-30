@@ -24,13 +24,7 @@ function nestedCardSurfaces(container: ParentNode) {
 }
 
 describe('trading surface nesting', () => {
-	let cleanupRendered: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRendered?.()
-			cleanupRendered = undefined
-		},
+	const { trackRendered } = installDomTestLifecycle({
 		url: `http://localhost/?demo=0#/market/${pool}`,
 	})
 
@@ -41,8 +35,7 @@ describe('trading surface nesting', () => {
 
 	test('keeps the market workspace, list, portfolio, and help routes free of cards inside cards', async () => {
 		installSilentInjectedWallet()
-		const rendered = await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<LiveTrading route={`market/${pool}`} configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('[role="tabpanel"] .tx-action-button') !== null, 'market workspace')
 		// The market question titles the page once, as the route heading, instead of repeating in an object header.
 		expect(document.querySelectorAll('.sticky-object-context')).toHaveLength(0)
@@ -58,26 +51,20 @@ describe('trading surface nesting', () => {
 		expect(document.querySelectorAll('.market-overview .probability')).toHaveLength(1)
 		expect(document.querySelector('.market-ticket .probability')).toBeNull()
 		await rendered.cleanup()
-		cleanupRendered = undefined
 
-		const list = await renderIntoDocument(<LiveTrading route='market' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = list.cleanup
+		const list = trackRendered(await renderIntoDocument(<LiveTrading route='market' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await waitForDom(() => document.querySelector('.market-record') !== null, 'market list')
 		expect(document.querySelector('form.market-list-search')).not.toBeNull()
 		expect(nestedCardSurfaces(document.body)).toEqual([])
 		await list.cleanup()
-		cleanupRendered = undefined
 
-		const portfolio = await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />)
-		cleanupRendered = portfolio.cleanup
+		const portfolio = trackRendered(await renderIntoDocument(<LiveTrading route='portfolio' configuration={configuration} configurationError={undefined} selectedUniverseId='1' onWorkflowLockChange={() => undefined} controllerServices={services} />))
 		await act(async () => buttonByLabel('Connect wallet').click())
 		await waitForDom(() => document.querySelector('.portfolio-position-row[data-portfolio-pool]') !== null && document.body.textContent?.includes('1 Yes') === true, 'portfolio positions')
 		expect(nestedCardSurfaces(document.body)).toEqual([])
 		await portfolio.cleanup()
-		cleanupRendered = undefined
 
-		const help = await renderIntoDocument(<Help />)
-		cleanupRendered = help.cleanup
+		trackRendered(await renderIntoDocument(<Help />))
 		expect(document.querySelectorAll('.section-block').length).toBeGreaterThan(0)
 		expect(nestedCardSurfaces(document.body)).toEqual([])
 	})

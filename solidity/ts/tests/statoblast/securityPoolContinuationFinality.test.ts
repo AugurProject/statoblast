@@ -33,7 +33,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		const address = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
 		const report = (universe: bigint, id: bigint) => owner.readContract({ abi: reporterArtifact.abi, address, functionName: 'question', args: [universe, id] })
 		const deadline = (universe: bigint, id: bigint) => owner.readContract({ ...coordinator, functionName: 'fixedQuestionFinalAfter', args: [universe, id] })
-		expect((await report(genesisUniverse, questionId))[0].finalAfter).toBe(0n)
+		expect((await report(genesisUniverse, questionId)).state.finalAfter).toBe(0n)
 		expect(await deadline(genesisUniverse, questionId)).toBe(0n)
 		await expect(report(genesisUniverse, questionId + 1n)).rejects.toThrow('Question not registered')
 		await expect(deadline(genesisUniverse, questionId + 1n)).rejects.toThrow('Question not registered')
@@ -41,7 +41,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 		await expect(deadline(123456n, questionId)).rejects.toThrow('Unknown security pool universe')
 
 		const { child } = await fixture.forkAndStartYesBranch()
-		expect((await report(child, fixture.secondQuestionId))[0].finalAfter).toBe(0n)
+		expect((await report(child, fixture.secondQuestionId)).state.finalAfter).toBe(0n)
 		expect(await deadline(child, fixture.secondQuestionId)).toBe(0n)
 		expect(await deadline(child, questionId)).toBeGreaterThan(0n)
 	})

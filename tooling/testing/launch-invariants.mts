@@ -24,7 +24,7 @@ export const inventory = [
 	},
 	{
 		property: 'Valid claim orders preserve payouts, burns and the remaining reserve',
-		suites: ['statoblast/ordinarySettlementRecovery', 'auditE2EContinuationMixedClaims', 'statoblast/securityPoolBasketRecovery'],
+		suites: ['statoblast/ordinarySettlementRecovery', 'security/continuationMixedClaims', 'statoblast/securityPoolBasketRecovery'],
 	},
 	{
 		property: 'Partial and failed repair sales account for sold lots, refunds and unsold REP',
@@ -32,7 +32,7 @@ export const inventory = [
 	},
 	{
 		property: 'Ordinary and forked escalation claims cannot exceed escrow or replay principal',
-		suites: ['statoblast/escalationMigration', 'escalationGame/localAccounting', 'audit4EscalationPayoutConservation'],
+		suites: ['statoblast/escalationMigration', 'escalationGame/localAccounting', 'security/escalationPayoutConservation'],
 	},
 	{
 		property: 'Trading conserves assets, holds no Invalid shares in the pair and rounds quotes in the required direction',

@@ -94,15 +94,15 @@ test('fresh execution rejects changed funding without submitting transactions', 
 
 test('rejects invalid inputs, policy bypasses, and concurrent signer work', async () => {
 	const { controller, gate } = fixture()
-	for (const inputs of [
-		{ seed: { source: 'custom', value: '1.5' } },
-		{ seed: { source: 'custom', value: '4294967296' } },
-		{ maxEthSpendAttoEth: { source: 'custom', value: '999999999999999999999' } },
-		{ minimumEthReserveAttoEth: { source: 'custom', value: '0' } },
-		{ calldata: { source: 'custom', value: '123' } },
-		{ workflowValidForBlocks: { source: 'custom', value: '1' } },
-	]) {
-		await expect(controller.handle({ ...wrap, action: 'preview', inputs })).rejects.toThrow()
+	for (const [inputs, message] of [
+		[{ seed: { source: 'custom', value: '1.5' } }, 'Enter a whole, non-negative number'],
+		[{ seed: { source: 'custom', value: '4294967296' } }, 'Selection seed must be between 0 and 4294967295'],
+		[{ maxEthSpendAttoEth: { source: 'custom', value: '999999999999999999999' } }, 'Maximum ETH spend exceeds operator policy'],
+		[{ minimumEthReserveAttoEth: { source: 'custom', value: '0' } }, 'ETH reserve is below operator policy'],
+		[{ calldata: { source: 'custom', value: '123' } }, 'Unknown operation input: calldata'],
+		[{ workflowValidForBlocks: { source: 'custom', value: '1' } }, 'Unknown operation input: workflowValidForBlocks'],
+	] as const) {
+		await expect(controller.handle({ ...wrap, action: 'preview', inputs })).rejects.toThrow(message)
 	}
 	gate.acquire('configuration')
 	await expect(controller.handle({ ...wrap, action: 'preview' })).rejects.toThrow('another operation')

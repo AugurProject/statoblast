@@ -165,7 +165,7 @@ describe('escalation game: pure attrition curve', () => {
 		for (const signature of removedSelectors) {
 			// Nine zero argument words cover the longest removed signature.
 			const data = `${toFunctionSelector(parseAbiItem(signature))}${'00'.repeat(32 * 9)}` as const
-			await expect(fixture.owner().call({ to: game, data })).rejects.toThrow()
+			await expect(fixture.owner().call({ to: game, data })).rejects.toThrow('execution reverted')
 		}
 		expect(await readGame(game, 'getOutcomeBalancesAttoRep')).toEqual(balances)
 	})

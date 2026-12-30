@@ -61,7 +61,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		await fixture.refreshPrice()
 		await fixture.authorize(0n)
 		expect(await demand()).toBeGreaterThan(0n)
-		await expect(withdraw(1_000n * unit)).rejects.toThrow()
+		await expect(withdraw(1_000n * unit)).rejects.toThrow('Owner collateral too low')
 		expect(await supply()).toBeGreaterThan(0n)
 	})
 
@@ -70,7 +70,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		await fixture.mint(8n * unit)
 		const game = await finalize()
 		await fixture.refreshPrice()
-		await expect(withdraw(1_000n * unit)).rejects.toThrow()
+		await expect(withdraw(1_000n * unit)).rejects.toThrow('Owner collateral too low')
 		const settlement = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'finalizeQuestion', args: [fixture.base.genesisUniverse, fixture.base.questionId] }))
 		await fixture.authorize(0n)
@@ -83,7 +83,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		expect(await supply()).toBe(beforeSupply)
 		// Reporting uses wallet REP; it neither escrows nor delays another owner's principal.
 		expect(await fixture.owner().readContract({ ...game, functionName: 'getDisputeBackingAttoRep' })).toBe(100n * unit)
-		await expect(withdraw(1n)).rejects.toThrow()
+		await expect(withdraw(1n)).rejects.toThrow('Insufficient owner principal')
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [QuestionOutcome.Yes, [0n]] }))
 		await redeemShares(fixture.other(), pool().address)
 		const shares = await balanceOfShares(fixture.other(), fixture.poolFor(fixture.base.questionId).shareToken, fixture.base.genesisUniverse, fixture.other().account.address)

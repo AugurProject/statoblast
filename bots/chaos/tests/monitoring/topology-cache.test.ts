@@ -235,7 +235,7 @@ describe('immutable topology sidecar', () => {
 			}),
 		).resolves.toBeUndefined()
 		// The same corrupted generation is rejected once the limits admit it, so the reset above came from the manifest check.
-		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: generousLimits, statePath })).rejects.toThrow()
+		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: generousLimits, statePath })).rejects.toThrow(/questions chunk \d+ digest does not match its immutable filename/)
 	})
 
 	test('rejects corrupted vault payloads even when current discovery limits allow the pool', async () => {
@@ -253,8 +253,8 @@ describe('immutable topology sidecar', () => {
 		if (vaultChunk === undefined) throw new Error('Immutable topology generation has no vault chunk')
 		await writeFile(join(generationPath, vaultChunk), '{not valid json', { mode: 0o600 })
 
-		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: { maxPools: 1, maxQuestions: 2, maxUniverses: 3 }, statePath })).rejects.toThrow()
-		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: generousLimits, statePath })).rejects.toThrow()
+		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: { maxPools: 1, maxQuestions: 2, maxUniverses: 3 }, statePath })).rejects.toThrow('vaults chunk 0 digest does not match its immutable filename')
+		await expect(loadImmutableTopologyCacheWithinLimits({ identity: identity(), limits: generousLimits, statePath })).rejects.toThrow('vaults chunk 0 digest does not match its immutable filename')
 	})
 
 	test('rejects an underreported collection before appending records beyond its manifest commitment', async () => {
@@ -367,7 +367,7 @@ describe('immutable topology sidecar', () => {
 		const statePath = await temporaryStatePath()
 		const expected = cache()
 		expect(await validateImmutableTopologySidecarIfPresent(statePath, identity())).toBe('absent')
-		await expect(stat(immutableTopologySidecarDirectory(statePath))).rejects.toThrow()
+		await expect(stat(immutableTopologySidecarDirectory(statePath))).rejects.toThrow('ENOENT')
 		await saveImmutableTopologyCache(statePath, identity(), expected)
 		const storePath = immutableTopologySidecarDirectory(statePath)
 		await mkdir(join(storePath, '.tmp-999-deadbeef-dead-beef-dead-beefdeadbeef'), { mode: 0o700 })

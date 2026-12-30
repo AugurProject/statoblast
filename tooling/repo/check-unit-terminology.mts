@@ -18,6 +18,7 @@ const serializedAtomicStringAllowlist = new Set([
 	'augurScan/tests/integration/postgres-capital-history.test.ts',
 	'augurScan/tests/integration/postgres-explorer-history.test.ts',
 	'augurScan/tests/unit/semantic-evidence.test.ts',
+	'augurScan/tests/integration/trading-activity.test.ts',
 	// Auction demand curves consume and return exact atomic integers as decimal strings.
 	'augurScan/src/operations.ts',
 	'augurScan/tests/browser/demo-api/operations-detail.ts',

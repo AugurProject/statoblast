@@ -168,7 +168,7 @@ describe('GlobalTransactionDialog', () => {
 		}
 	})
 
-	test('shows a nonblocking pending status and modal confirmed and failed statuses', async () => {
+	test('shows nonblocking pending, confirmed and failed statuses', async () => {
 		const hash = '0xabcd000000000000000000000000000000000000000000000000000000000001'
 		const pending: GlobalTransactionPresentation = { hash, title: 'Requesting Price', tone: 'pending' as const, rows: [{ label: 'Question ledger address', value: '0x0000000000000000000000000000000000000002' }] }
 		const renderedComponent = await renderIntoDocument(
@@ -260,6 +260,8 @@ describe('GlobalTransactionDialog', () => {
 		try {
 			const status = within(document.body).getByRole('region', { name: 'Transaction status' })
 			expect(status.textContent).toContain('Price request')
+			expect(within(status).getByText('Failed')).not.toBeNull()
+			expect(within(status).getByText('Transaction reverted')).not.toBeNull()
 			expect(within(status).getByText(hash)).not.toBeNull()
 			expect(document.querySelector('.transaction-step-hash a')).toBeNull()
 			await act(() => {
@@ -427,7 +429,7 @@ describe('GlobalTransactionDialog', () => {
 
 		const renderedComponent = await renderIntoDocument(<GlobalTransactionDialog activeUniverseId={7n} transaction={requested.active} />)
 		trackRendered(renderedComponent)
-		expect(within(document.body).queryByRole('dialog')).toBeNull()
+		expect(within(document.body).getByRole('region', { name: 'Transaction status' })).not.toBeNull()
 		expect(within(document.body).queryByText('Transaction universe mismatch')).toBeNull()
 		await act(() => {
 			render(<GlobalTransactionDialog activeUniverseId={8n} transaction={{ ...success, universeId: undefined }} />, renderedComponent.container)
@@ -557,28 +559,6 @@ describe('GlobalTransactionDialog', () => {
 		for (const identifierButton of identifierButtons) expect(identifierButton.textContent).toBe(questionId)
 	})
 
-	test('renders a dismissible pending transaction with its explanation and hash', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<GlobalTransactionDialog
-				transaction={{
-					detail: 'Waiting for confirmation.',
-					dismissKey: 'pending-question-creation',
-					hash: '0x2234000000000000000000000000000000000000000000000000000000000000',
-					title: 'Creating question',
-					tone: 'pending',
-				}}
-			/>,
-		)
-		trackRendered(renderedComponent)
-
-		const documentQueries = within(document.body)
-		expect(documentQueries.queryByRole('button', { name: 'Hide' }) !== null).toBe(true)
-		expect(documentQueries.getByRole('region', { name: 'Transaction status' })).not.toBeNull()
-		expect(documentQueries.getByText('Pending')).not.toBeNull()
-		expect(documentQueries.getByText('Waiting for confirmation.')).not.toBeNull()
-		expect(documentQueries.getByText('0x2234000000000000000000000000000000000000000000000000000000000000')).not.toBeNull()
-	})
-
 	test('renders a concise pending transaction when no extra explanation is needed', async () => {
 		const renderedComponent = await renderIntoDocument(
 			<GlobalTransactionDialog
@@ -597,13 +577,19 @@ describe('GlobalTransactionDialog', () => {
 		expect(document.body.querySelector('.global-transaction-notice-detail')).toBeNull()
 	})
 
-	test.each([
-		{ detail: 'Confirm the transaction in your wallet.', dismissKey: 'transaction-request-wallet-close', name: 'a wallet-awaiting request out of the way of app review', tone: 'awaiting-wallet' },
-		{ detail: 'Submitting in browser simulation. No wallet confirmation is required.', dismissKey: 'transaction-request-1', name: 'simulation preparation out of the way of the form', tone: 'preparing' },
-	] as const)('keeps $name', async ({ detail, dismissKey, tone }) => {
-		trackRendered(await renderIntoDocument(<GlobalTransactionDialog transaction={{ detail, dismissKey, title: 'Creating question', tone }} />))
+	test('shows a wallet-awaiting request without blocking app review', async () => {
+		trackRendered(await renderIntoDocument(<GlobalTransactionDialog transaction={{ detail: 'Confirm the transaction in your wallet.', dismissKey: 'transaction-request-wallet-close', title: 'Creating question', tone: 'awaiting-wallet' }} />))
 
-		expect(within(document.body).queryByRole('dialog')).toBeNull()
+		const status = within(document.body).getByRole('region', { name: 'Transaction status' })
+		expect(status.hasAttribute('aria-modal')).toBe(false)
+		expect(within(status).getByText('Confirm the transaction in your wallet.')).not.toBeNull()
+	})
+
+	test('renders nothing while a simulated transaction is preparing', async () => {
+		const rendered = await renderIntoDocument(<GlobalTransactionDialog transaction={{ detail: 'Submitting in browser simulation. No wallet confirmation is required.', dismissKey: 'transaction-request-1', title: 'Creating question', tone: 'preparing' }} />)
+		trackRendered(rendered)
+
+		expect(rendered.container.textContent).toBe('')
 	})
 
 	test('shows a terminal failure after a wallet-awaiting transaction resolves', async () => {
@@ -611,7 +597,8 @@ describe('GlobalTransactionDialog', () => {
 		const renderedComponent = await renderIntoDocument(<GlobalTransactionDialog transaction={{ dismissKey, title: 'Creating question', tone: 'awaiting-wallet' }} />)
 		trackRendered(renderedComponent)
 
-		expect(within(document.body).queryByRole('dialog')).toBeNull()
+		expect(within(document.body).queryByText('Failed')).toBeNull()
+		expect(within(document.body).queryByRole('alert')).toBeNull()
 
 		await act(() => {
 			render(<GlobalTransactionDialog transaction={{ detail: 'Rejected in wallet.', dismissKey, title: 'Creating question', tone: 'error' }} />, renderedComponent.container)
@@ -645,7 +632,7 @@ describe('GlobalTransactionDialog', () => {
 		await act(() => {
 			fireEvent.click(dismissButton)
 		})
-		expect(documentQueries.queryByRole('dialog')).toBeNull()
+		expect(documentQueries.queryByRole('region', { name: 'Transaction status' })).toBeNull()
 	})
 
 	test('does not hide a new request-scoped failure after the tray remounts', async () => {
@@ -669,27 +656,6 @@ describe('GlobalTransactionDialog', () => {
 		trackRendered(rerenderedComponent)
 		expect(within(document.body).getByRole('alert')).not.toBeNull()
 		expect(within(document.body).getByText('Rejected in wallet.')).not.toBeNull()
-	})
-
-	test('renders a failed submitted transaction with both the failure reason and hash link', async () => {
-		const renderedComponent = await renderIntoDocument(
-			<GlobalTransactionDialog
-				transaction={{
-					detail: 'Transaction reverted',
-					dismissKey: '0x4234000000000000000000000000000000000000000000000000000000000000',
-					hash: '0x4234000000000000000000000000000000000000000000000000000000000000',
-					title: 'Creating question',
-					tone: 'error',
-				}}
-			/>,
-		)
-		trackRendered(renderedComponent)
-
-		const documentQueries = within(document.body)
-		expect(documentQueries.getByText('Failed')).not.toBeNull()
-		expect(documentQueries.getByText('Transaction reverted')).not.toBeNull()
-		expect(documentQueries.getByText('0x4234000000000000000000000000000000000000000000000000000000000000')).not.toBeNull()
-		expect(documentQueries.getByRole('button', { name: 'Dismiss' })).not.toBeNull()
 	})
 
 	test('keeps a dismissed completed transaction hidden when remounted with the same dismiss key', async () => {
@@ -798,6 +764,7 @@ describe('GlobalTransactionDialog', () => {
 		trackRendered(renderedComponent)
 
 		expect(within(document.body).getByText('Pending')).not.toBeNull()
+		expect(within(document.body).getByText('Waiting for confirmation.')).not.toBeNull()
 		expect(within(document.body).getByText(transaction.hash)).not.toBeNull()
 
 		await act(() => {

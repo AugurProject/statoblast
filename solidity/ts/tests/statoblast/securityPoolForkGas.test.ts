@@ -12,7 +12,7 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolCollateralCustody_SecurityPoolCollateralCustody as custody,
 	statoblast_tokens_ShareToken_ShareToken as shares,
 } from '../../types/contractArtifact'
-import { createE2E, YES } from '../auditE2EHarness'
+import { createE2E, YES } from '../forkLifecycleHarness'
 import { collateralBalance } from './burnEvidence'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
