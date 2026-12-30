@@ -13,24 +13,38 @@ function uint(value: unknown, label: string): bigint {
 	throw new Error(`Invalid security pool ${label} response`)
 }
 
-/** Simulate one ledger checkpoint at the snapshot block and read the owner's claimable earnings and the demand it leaves. */
+/** Reserves every final claim, as a takeover does before it compares backing with demand. Position 0 does not exist, so nothing else changes. */
+export const reserveFinalClaimsCall = (address: Address) => ({ address, abi: securityPoolUnderwriterLedgerAbi, functionName: 'tryExecuteReduction', args: [0n] }) as const
+
+/**
+ * Simulate one ledger checkpoint at the snapshot block and read the owner's claimable earnings, the demand it leaves,
+ * and the demand of final questions that the next takeover releases on top of the fees.
+ */
 export async function loadSecurityPoolCheckpoint(client: ReadClient, snapshot: SecurityPoolCapitalSnapshot, multicallAddress: Address) {
 	let holdingFees: SecurityPoolHoldingFees = { accruedRawCollateral: 0n, elapsedSeconds: 0n }
+	let finalDemandRawCollateral = 0n
 	// An importing child has no fee clock, and its checkpoint does nothing.
 	const settlement = snapshot.importing ? undefined : await client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'collateralCustody', blockNumber: snapshot.blockNumber })
 	const earnings = await loadSecurityPoolClaimableEarnings(snapshot, async (contracts, blockNumber) => {
 		if (settlement === undefined) return await client.multicall({ contracts, allowFailure: false, blockNumber, multicallAddress })
 		const clock = { address: settlement, abi: securityPoolCollateralCustodyAbi, functionName: 'feeTimestamp', args: [snapshot.universeId] } as const
 		// The earnings reads start with the checkpoint. Read the clock on both sides of it so the interval matches the simulation.
-		const values = await client.multicall({ contracts: [clock, ...contracts, clock, { address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'demandRawCollateral' }], allowFailure: false, blockNumber, multicallAddress })
-		const elapsedSeconds = uint(values.at(-2), 'fee clock') - uint(values[0], 'fee clock')
-		const accruedRawCollateral = snapshot.demandRawCollateral - uint(values.at(-1), 'checkpointed demand')
+		const demand = { address: snapshot.underwriterLedger, abi: securityPoolUnderwriterLedgerAbi, functionName: 'demandRawCollateral' } as const
+		// A forked universe accepts no takeover, and the reserving call reverts there.
+		const reserve = snapshot.forkTime === 0n ? [reserveFinalClaimsCall(snapshot.underwriterLedger), demand] : []
+		const values = await client.multicall({ contracts: [clock, ...contracts, clock, demand, ...reserve], allowFailure: false, blockNumber, multicallAddress })
+		const after = 1 + contracts.length
+		const elapsedSeconds = uint(values[after], 'fee clock') - uint(values[0], 'fee clock')
+		const checkpointed = uint(values[after + 1], 'checkpointed demand')
+		const accruedRawCollateral = snapshot.demandRawCollateral - checkpointed
 		if (elapsedSeconds < 0n) throw new Error('Holding-fee checkpoint moved the fee clock backwards')
 		if (accruedRawCollateral < 0n) throw new Error('Holding-fee checkpoint increased security pool demand')
 		holdingFees = { accruedRawCollateral, elapsedSeconds }
-		return values.slice(1, -2)
+		if (reserve.length > 0) finalDemandRawCollateral = checkpointed - uint(values.at(-1), 'reserved demand')
+		if (finalDemandRawCollateral < 0n) throw new Error('Reserving final claims increased security pool demand')
+		return values.slice(1, after)
 	})
-	return { claimableFeesRawCollateral: earnings.feesRawCollateral, holdingFees }
+	return { claimableFeesRawCollateral: earnings.feesRawCollateral, holdingFees, finalDemandRawCollateral }
 }
 
 // Simulate the existing streams, including their scheduled stops, at the same

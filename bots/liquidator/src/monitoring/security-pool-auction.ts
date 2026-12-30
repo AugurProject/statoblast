@@ -4,6 +4,7 @@ import { verifyRuntimeIdentity } from '@zoltar/bot-shared/monitoring/runtime-ide
 import { boundCloneImplementation, repairAuctionCloneBindings, type SecurityPoolCapitalSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { record } from '@zoltar/bot-shared/infrastructure/json-validation'
 import type { ReadClient } from './read-client.ts'
+import { reserveFinalClaimsCall } from './security-pool-checkpoint.ts'
 import type { SecurityPoolPosition } from './security-pool-monitor.ts'
 
 /** A winning bid whose lots have not been claimed into its bidder's account. A takeover first claims this one bid into the bidder's position. */
@@ -90,7 +91,7 @@ export async function authenticateSecurityPoolAuction(client: ReadClient, snapsh
  * Simulate the individual claim at the pinned block. A keeper's claim can leave
  * distressed lots separate from an existing position, so use the returned ID.
  */
-export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint): Promise<SecurityPoolPosition | undefined> {
+export async function loadSecurityPoolAuctionPosition(client: ReadClient, multicall3: Address, snapshot: SecurityPoolCapitalSnapshot, auction: Awaited<ReturnType<typeof authenticateSecurityPoolAuction>>, bidId: bigint, finalClaimsPending: boolean): Promise<SecurityPoolPosition | undefined> {
 	if (bidId <= 0n || bidId > auction.bidCount) throw new Error('Auction bid is outside the authenticated registry')
 	const blockNumber = snapshot.blockNumber
 	const lens = await client.readContract({ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'lens', blockNumber })
@@ -120,6 +121,8 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 			materialize,
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'accountOf', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'liquidationStarted', args: [id] },
+			// The allowance depends on demand, and a takeover reserves final claims before it computes the allowance.
+			...(finalClaimsPending ? [reserveFinalClaimsCall(snapshot.underwriterLedger)] : []),
 			{ address: snapshot.commitmentIndex, abi: indexAbi, functionName: 'liquidationTerms', args: [id] },
 			{ address: snapshot.underwriterLedger, abi: capitalAbi, functionName: 'totals' },
 		],
@@ -127,8 +130,8 @@ export async function loadSecurityPoolAuctionPosition(client: ReadClient, multic
 		blockNumber,
 		multicallAddress: multicall3,
 	})
-	const terms = merged[3]
-	const totals = merged[4]
+	const terms: unknown = merged.at(-2)
+	const totals: unknown = merged.at(-1)
 	if (!Array.isArray(terms) || terms.length !== 9) throw new Error('Invalid liquidation terms')
 	if (!Array.isArray(totals) || totals.length !== 3) throw new Error('Invalid pool totals')
 	const account = record(merged[1], 'Merged auction position')
