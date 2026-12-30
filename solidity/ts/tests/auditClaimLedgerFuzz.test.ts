@@ -2,26 +2,27 @@ import { beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../types/contractArtifact'
 import { deployClaimLedger } from '../testSupport/boundClones'
+import { sendRaw } from '../testSupport/rawTransactions'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../testSupport/simulator/utils/utilities'
-import { fuzzDefault } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, fuzzFailures, positiveFuzzInteger, shrinkingEnabled } from './auditFuzzBudget'
+import { createXorshiftRandom, type XorshiftRandom } from './auditFuzzRandom'
+import { shrinkTrace } from './auditFuzzShrink'
 
 // Stateful fuzz of SecurityPoolClaimLedger collateral accounting against an eager, per-question
 // reference model (no trees, no lazy fees, no prefix sums). The model predicts for EVERY
 // operation whether it must succeed and the exact resulting state; any difference fails.
-// Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditClaimLedgerFuzz.test.ts
+// Long run: AUDIT_FUZZ_SEEDS=40 AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=150 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditClaimLedgerFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? fuzzDefault('6', '2'))
-const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
 // Seeds 9100038 and 51312 (#1463, minimum outcome rate 1 attoETH) erode a question with a fee stream until the next mint
 // exceeds the settlement principal bound.
 const PRINCIPAL_BOUND_SEEDS = [9100038, 51312]
-const REGRESSION_SEEDS = process.env['AUDIT_FUZZ_SEEDS'] === undefined ? PRINCIPAL_BOUND_SEEDS : []
-const STEPS = Number(process.env['AUDIT_FUZZ_STEPS'] ?? '150')
-const SHRINK_MS = Number(process.env['AUDIT_FUZZ_SHRINK_MS'] ?? '60000')
+const SEEDS = auditFuzzSeeds([...fuzzDefault([1, 2, 3, 4, 5, 6], [1, 2]), ...PRINCIPAL_BOUND_SEEDS])
+const STEPS = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 150)
+const SHRINK_MS = positiveFuzzInteger('AUDIT_FUZZ_SHRINK_MS', 60_000)
 const QUESTIONS = [1, 2, 3, 4, 5, 6] as const
 const SCALE = 10n ** 18n
 const UNIT_SCALE = 10n ** 9n
@@ -30,26 +31,6 @@ const UNIT_BOUND = 1n << 128n
 const RESPONSE = 259_200
 const START = 1_000
 const MAX_COLLATERAL_STATES = 16
-
-const makeRandom = (seed: number) => {
-	let state = BigInt(seed) * 0x9e3779b97f4a7c15n + 1n
-	const next = () => {
-		state ^= (state << 13n) & 0xffffffffffffffffn
-		state ^= state >> 7n
-		state ^= (state << 17n) & 0xffffffffffffffffn
-		return state & 0xffffffffffffffffn
-	}
-	return {
-		int: (maxExclusive: number) => Number(next() % BigInt(maxExclusive)),
-		big: (maxInclusive: bigint) => (maxInclusive <= 0n ? 0n : ((next() << 128n) | (next() << 64n) | next()) % (maxInclusive + 1n)),
-		pick: <T>(items: readonly T[]): T => {
-			const item = items[Number(next() % BigInt(items.length))]
-			if (item === undefined) throw new Error('empty pick')
-			return item
-		},
-	}
-}
-type Random = ReturnType<typeof makeRandom>
 
 type Op =
 	| { k: 'mint'; b: number; q: number; cash: bigint; ts: number }
@@ -448,7 +429,7 @@ const indexGrowthProblem = (model: Model, op: Op, before: ModelCollateralState, 
 }
 
 // Finalize mature claims, mostly in underfunded states.
-const settleOps = (model: Model, random: Random): Op[] => {
+const settleOps = (model: Model, random: XorshiftRandom): Op[] => {
 	if (random.int(4) !== 0) return []
 	const open = [...model.collateralStates].filter(([, state]) => !state.isSealed)
 	if (open.length === 0) return []
@@ -457,8 +438,8 @@ const settleOps = (model: Model, random: Random): Op[] => {
 	return [{ k: 'finalize', b, q: random.pick(QUESTIONS), ts: state.ts }]
 }
 
-// Random operation generator. It only reads the model; every emitted operation is concrete.
-const generate = (model: Model, random: Random, blockStart: number, index: number): Op[] => {
+// XorshiftRandom operation generator. It only reads the model; every emitted operation is concrete.
+const generate = (model: Model, random: XorshiftRandom, blockStart: number, index: number): Op[] => {
 	const ids = [...model.collateralStates.keys()]
 	const open = ids.filter(id => model.collateralStates.get(id)?.isSealed === false)
 	const needChild = ids.filter(id => {
@@ -592,24 +573,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 		baseline = await ethereum.anvilSnapshot()
 		const address: Address = await deployClaimLedger(client, client.account.address, minimum, Number(granularity))
 		const target = { abi: artifact.abi, address }
-		// Raw sends skip the provider's 100 ms receipt polling; a failed receipt is replayed for its reason.
-		const transact = async (data: Hex) => {
-			const request = { from: client.account.address, to: address, data, gas: '0x1000000', gasPrice: '0x0' }
-			const hash = await ethereum.requestRaw({ method: 'eth_sendTransaction', params: [request] })
-			for (let attempt = 0; attempt < 20_000; attempt++) {
-				const mined = await ethereum.requestRaw({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => undefined)
-				if (typeof mined === 'object' && mined !== null && 'status' in mined) {
-					if (mined.status === '0x1') return
-					const reason = await ethereum.requestRaw({ method: 'eth_call', params: [request, 'latest'] }).then(
-						() => 'reverted on chain (replay succeeds)',
-						error => String(error instanceof Error ? error.message : error),
-					)
-					throw new Error(reason)
-				}
-				await new Promise(resolve => setTimeout(resolve, 1))
-			}
-			throw new Error('no receipt')
-		}
+		const transact = (data: Hex) => sendRaw(ethereum, { from: client.account.address, to: address, data })
 		await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'createCollateralState', args: [START] }))
 		// Collateral states start with fees disabled; the reference model's root collateral state starts with fees enabled.
 		await transact(encodeFunctionData({ abi: artifact.abi, functionName: 'setFeeAccrualEnabled', args: [1n, true, START] }))
@@ -826,13 +790,13 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 	}
 
 	const runSeed = async (seed: number): Promise<string | undefined> => {
-		const random = makeRandom(seed)
+		const random = createXorshiftRandom(seed)
 		const minimum = random.pick([1n, 1n, 1n, SCALE / 2n, SCALE / 2n, (SCALE * 9n) / 10n, 333_333_333_333_333_333n, 333_333_333_333_333_333n, seed % 9 === 0 ? SCALE : SCALE - 1n])
 		// Derived from the seed so the random stream, and every existing seed's operations, stay unchanged.
 		const granularity = [1n, 16n, 4_096n][seed % 3] ?? 1n
 		const recorded: Op[] = []
 		// A separate stream adds finalizations between the generated operations.
-		const extra = makeRandom(seed ^ 0x2039)
+		const extra = createXorshiftRandom(seed ^ 0x2039)
 		let drained = false
 		const failure = await run(
 			minimum,
@@ -860,21 +824,16 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 		if (failure === undefined) return undefined
 		// Shrink: drop operations while the lifecycle still fails (any failure).
 		const replay = (ops: Op[]) => run(minimum, granularity, (_model, index) => (index < ops.length ? ops.slice(index, index + 1) : undefined), undefined).catch(error => String(error instanceof Error ? error.message : error))
-		let best = recorded
-		let bestFailure = failure
+		let shrunkFailure = failure
 		const deadline = Date.now() + SHRINK_MS
-		for (let chunk = Math.max(1, Math.floor(best.length / 2)); chunk >= 1 && Date.now() < deadline; chunk = Math.floor(chunk / 2)) {
-			for (let start = 0; start < best.length && Date.now() < deadline; ) {
-				const candidate = [...best.slice(0, start), ...best.slice(start + chunk)]
-				const result = await replay(candidate)
-				if (result !== undefined) {
-					best = candidate
-					bestFailure = result
-				} else start += chunk
-			}
-			if (chunk === 1) break
+		const reproduce = async (ops: Op[]) => {
+			const result = await replay(ops)
+			if (result === undefined) return undefined
+			shrunkFailure = result
+			return ops
 		}
-		return `seed ${seed} (minimum rate ${minimum}, fee end granularity ${granularity}): ${failure}\n--- shrunk to ${best.length} operations ---\n${best.map(show).join('\n')}\n--- shrunk failure ---\n${bestFailure}`
+		const shrunk = shrinkingEnabled() ? await shrinkTrace(recorded, reproduce, () => Date.now() < deadline) : recorded
+		return `(minimum rate ${minimum}, fee end granularity ${granularity}) ${failure}\n--- shrunk to ${shrunk.length} operations ---\n${shrunk.map(show).join('\n')}\n--- shrunk failure ---\n${shrunkFailure}`
 	}
 
 	test('#1463 mints into a fee-eroded question revert at the settlement principal bound', async () => {
@@ -922,16 +881,12 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 	})
 
 	test('random lifecycles match the reference model exactly', async () => {
-		const failures: string[] = []
-		const seeds = [...Array.from({ length: SEEDS }, (_, offset) => FIRST_SEED + offset), ...REGRESSION_SEEDS]
-		for (const seed of seeds) {
-			const failure = await runSeed(seed)
-			if (failure !== undefined) {
-				failures.push(failure)
-				console.log(failure)
-				if (failures.length >= 2) break
-			}
-		}
+		const failures = await fuzzFailures(
+			'auditClaimLedgerFuzz',
+			SEEDS.map(seed => ({ seed, steps: STEPS })),
+			2,
+			runSeed,
+		)
 		expect(failures).toEqual([])
 	})
 })

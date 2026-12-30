@@ -3,7 +3,7 @@ import { loadSecurityPoolCapitalSnapshot, loadSecurityPoolForkSnapshot, loadSecu
 import { readTakeoverTerms } from '@zoltar/ui-statoblast-shared/features/security-pools/hooks/useLiquidationTarget.js'
 import { loadSecurityPoolReportTakeover } from '@zoltar/ui-statoblast-shared/protocol/securityPoolReportTakeover.js'
 import { ReputationToken_ReputationToken as tokenArtifact } from '../../../../../../solidity/ts/types/contractArtifact'
-import { createE2E, NO, YES } from '../../../../../../solidity/ts/tests/auditE2EHarness'
+import { createE2E, NO, YES } from '../../../../../../solidity/ts/tests/forkLifecycleHarness'
 import { branchPriceReports } from '../../../../../../solidity/ts/tests/statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from '../../../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { writeContractAndWait } from '../../../../../../solidity/ts/testSupport/simulator/utils/clients'

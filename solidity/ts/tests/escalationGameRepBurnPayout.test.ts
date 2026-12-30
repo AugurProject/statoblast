@@ -4,7 +4,7 @@ import { statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifa
 import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { getRepTokenAddress, getZoltarAddress, getZoltarNonDecisionThreshold } from '../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../testSupport/simulator/utils/utilities'
-import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from './auditE2EHarness'
+import { BRANCH_GAS, type CarryLeaf, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from './forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 const K = 1_000n * unit

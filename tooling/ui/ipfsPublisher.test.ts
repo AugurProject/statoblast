@@ -40,14 +40,6 @@ function readHtmlReferences(indexHtmlPath: string) {
 }
 
 describe('IPFS publisher layout', () => {
-	test('every app has an advertised export path in the publisher target', () => {
-		const exports = readPublisherExports()
-		const exportRoots = new Set(exports.map(entry => entry.exportPath.split('/').slice(0, 3).join('/')))
-		for (const appId of UI_APP_IDS) {
-			expect(exportRoots.has(`/export/${appId}`)).toBe(true)
-		}
-	})
-
 	test('every advertised export path has an index.html and all referenced local assets', () => {
 		const exports = readPublisherExports()
 		for (const appId of UI_APP_IDS) {

@@ -197,7 +197,9 @@ describe('trading against authoritative Zoltar contracts', () => {
 		}
 		await expect(fixture.client.simulateContract({ abi: routerArtifact.abi, address: router, account: shareTokenAddress, functionName: 'onERC1155BatchReceived', args: [operator, account, exitIds, [exitAmount, entry.result.totalLongShares], request] })).rejects.toThrow('Transfer must be owner initiated')
 		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'setApprovalForAll', args: [operator, false] }))
-		await expect(fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(exactExitEth + 1n)] })).rejects.toThrow()
+		await expect(fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(exactExitEth + 1n)] })).rejects.toThrow(
+			'ERC1155: receiver rejected tokens during batch-transfer acceptance check',
+		)
 		expect(await Promise.all([shareBalance(account, 0n), shareBalance(account, 1n), shareBalance(account, 2n)])).toEqual(balancesBeforeSlippage)
 		await writeContractAndWait(fixture.client, () => fixture.client.writeContract({ abi: shareTokenAbi, address: shareTokenAddress, functionName: 'safeBatchTransferFrom', args: [account, router, [ids[0], ids[1]], [exitAmount, entry.result.totalLongShares], exitData(acceptedMinimumEth)] }))
 		expect((await shareBalance(refundRecipient, 1n)) - refundBefore).toBe(entry.result.totalLongShares - exitAmount - longCost)

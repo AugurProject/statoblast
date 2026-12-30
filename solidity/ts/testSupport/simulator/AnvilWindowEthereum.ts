@@ -492,14 +492,12 @@ export const getMockedEthSimulateWindowEthereum = async (rpcUrl?: string): Promi
 	}
 
 	// Time manipulation
-	const manipulateTime = async (blockTimeManipulation: BlockTimeManipulation) => {
+	const manipulateTime = async (blockTimeManipulation: BlockTimeManipulation): Promise<void> => {
 		if (blockTimeManipulation.type === 'AddToTimestamp') {
-			await request({
-				method: 'evm_increaseTime',
-				params: [`0x${blockTimeManipulation.deltaToAdd.toString(16)}`],
-			})
-			await request({ method: 'evm_mine', params: [] })
-			currentTimestamp += blockTimeManipulation.deltaToAdd
+			// Not evm_increaseTime: Anvil adds the host time that passed since the last block to it.
+			const latestBlockTimestamp = parseBlockTimestamp(await request({ method: 'eth_getBlockByNumber', params: ['latest', false] }))
+			if (latestBlockTimestamp === undefined) throw new Error('Cannot advance time without a latest block timestamp')
+			await manipulateTime({ type: 'SetTimestamp', timeToSet: latestBlockTimestamp + blockTimeManipulation.deltaToAdd })
 		} else if (blockTimeManipulation.type === 'SetTimestamp') {
 			const hexTimestamp = `0x${blockTimeManipulation.timeToSet.toString(16)}`
 			try {

@@ -1,0 +1,178 @@
+[
+	{
+		"name": "purchase during a settlement operation",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "require(!operationEntered, 'Settlement operation active');",
+		"to": "require(true || !operationEntered, 'Settlement operation active');",
+		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
+		"testName": "a purchase cannot enter from the collateral transfer of a redemption"
+	},
+	{
+		"name": "fork coordinator re-entry",
+		"file": "solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol",
+		"from": "require(!entered, 'Fork operation active');",
+		"to": "require(true || !entered, 'Fork operation active');",
+		"test": "solidity/ts/tests/statoblast/scriptedCounterpartyGuards.test.ts",
+		"testName": "the fork coordinator refuses a second operation while the underwriter ledger freezes"
+	},
+	{
+		"name": "price report re-entry",
+		"file": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
+		"from": "require(!processingReport, 'Report processing active');",
+		"to": "require(true || !processingReport, 'Report processing active');",
+		"test": "solidity/ts/tests/statoblast/scriptedCounterpartyGuards.test.ts",
+		"testName": "refuses to complete another report while the capital ledger accepts a price"
+	},
+	{
+		"name": "exposure escalation halt rounding",
+		"file": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
+		"from": "uint256 exposureEscalationHaltRawCollateral = Math.ceilDiv(aggregateExposureRawCollateral(), OPEN_INTEREST_DIVIDER);",
+		"to": "uint256 exposureEscalationHaltRawCollateral = aggregateExposureRawCollateral() / OPEN_INTEREST_DIVIDER;",
+		"test": "solidity/ts/tests/statoblast/scriptedCounterpartyGuards.test.ts",
+		"testName": "rounds the exposure escalation halt up to cover the last raw unit of exposure"
+	},
+	{
+		"name": "escalation threshold equality",
+		"file": "solidity/contracts/statoblast/factories/SecurityPoolFactory.sol",
+		"from": "> SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(supplyAttoRep), 'Escalation threshold too low');",
+		"to": ">= SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(supplyAttoRep), 'Escalation threshold too low');",
+		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
+		"testName": "registration needs a non-decision threshold strictly above the first escalation deposit"
+	},
+	{
+		"name": "foreign reporter game balance",
+		"file": "solidity/contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol",
+		"from": "securityPoolOf(questionLedger) != securityPool() || address(questionLedger.escalationGame()) != game) return 0;",
+		"to": "securityPoolOf(questionLedger) != securityPool() && address(questionLedger.escalationGame()) != game) return 0;",
+		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
+		"testName": "the reporter ledger reports no balance for a game its pool does not recognize"
+	},
+	{
+		"name": "non-WETH redemption payout",
+		"file": "solidity/contracts/trading/TwoWayConstantProductRouter.sol",
+		"from": "Collateral.send(collateral, context.request.payoutRecipient, collateralOut);",
+		"to": "Collateral.send(collateral, context.request.payoutRecipient, collateralOut / 2);",
+		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
+		"testName": "the router pays a redemption in the pool collateral when that is not WETH"
+	},
+	{
+		"name": "liquidity worth nothing",
+		"file": "solidity/contracts/trading/TwoWayConstantProductPair.sol",
+		"from": "require(yesOut > 0 || noOut > 0, 'Liquidity output is zero');",
+		"to": "require(true || yesOut > 0 || noOut > 0, 'Liquidity output is zero');",
+		"test": "solidity/ts/tests/trading/pairLiquidityOutputGuards.test.ts",
+		"testName": "liquidity worth neither share is refused instead of burned for nothing"
+	},
+	{
+		"name": "NO-only liquidity payout",
+		"file": "solidity/contracts/trading/TwoWayConstantProductPair.sol",
+		"from": "shareToken.safeTransferFrom(address(this), recipient, noTokenId, noOut, '');",
+		"to": "shareToken.safeTransferFrom(address(this), recipient, noTokenId, noOut - 1, '');",
+		"test": "solidity/ts/tests/trading/pairLiquidityOutputGuards.test.ts",
+		"testName": "a dust position pays only NO when its YES share rounds to zero"
+	},
+	{
+		"name": "finality at the child floor",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolFinality.sol",
+		"from": "collateralState.minimumFinalAfter < securityPoolTimestamp;",
+		"to": "collateralState.minimumFinalAfter <= securityPoolTimestamp;",
+		"test": "solidity/ts/tests/statoblast/claimFinalityFloorGuard.test.ts",
+		"testName": "an expired inherited deadline stays replaceable at the floor and is immutable one second later"
+	},
+	{
+		"name": "required fork cash rounding",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolSettlementMath.sol",
+		"from": "Math.mulDiv(units, numerator, denominator, Math.Rounding.Ceil) + remainder",
+		"to": "Math.mulDiv(units, numerator, denominator, Math.Rounding.Floor) + remainder",
+		"test": "solidity/ts/tests/statoblast/invariantMath.test.ts",
+		"testName": "settlement one-less/one-more bounds and oracle price brackets"
+	},
+	{
+		"name": "finalize after a fork",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "require(securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');",
+		"to": "require(true || securityPool().zoltar().getForkTime(universeId) == 0, 'Settlement universe forked');",
+		"test": "solidity/ts/tests/security/settlementDustEscrow.test.ts",
+		"testName": "public finalizeQuestion collects its dust and a later fork still seals"
+	},
+	{
+		"name": "question ledger activated twice",
+		"file": "solidity/contracts/statoblast/questions/QuestionLedger.sol",
+		"from": "require(address(parent()) != address(0) && !activated, 'Ledger already activated');",
+		"to": "require(address(parent()) != address(0) && (true || !activated), 'Ledger already activated');",
+		"test": "solidity/ts/tests/security/inheritedThresholdTie.test.ts",
+		"testName": "tie children cannot report or settle, can fork right away, and grandchildren conserve REP and cash"
+	},
+	{
+		"name": "minimum purchased shares",
+		"file": "solidity/contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol",
+		"from": "require(minted > 0 && minted >= minimumShares, 'Minimum shares not met');",
+		"to": "require(minted > 0 && (true || minted >= minimumShares), 'Minimum shares not met');",
+		"test": "solidity/ts/tests/statoblast/securityPoolCoordination.test.ts",
+		"testName": "completed and reverted purchases do not authorize ledger-directed accounting or minting"
+	},
+	{
+		"name": "commitment beyond the reported exposure",
+		"file": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
+		"from": "require(aggregateExposureRawCollateral() <= acceptedExposureLimitRawCollateral, 'Accepted report exposure exceeded');",
+		"to": "require(aggregateExposureRawCollateral() <= acceptedExposureLimitRawCollateral + 1, 'Accepted report exposure exceeded');",
+		"test": "solidity/ts/tests/statoblast/securityPoolSharedFeed.test.ts",
+		"testName": "accepted exposure remains a persistent cap even when no candidate is pending"
+	},
+	{
+		"name": "isolated bid during owner liquidation",
+		"file": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterOperationsDelegate.sol",
+		"from": "if (ownerLiquidating) return isolated;",
+		"to": "if (ownerLiquidating && !ownerLiquidating) return isolated;",
+		"test": "solidity/ts/tests/statoblast/securityPoolCapitalAuction.test.ts",
+		"testName": "#1999 neither expiry nor fresh evidence permits merging into an open liquidation"
+	},
+	{
+		"name": "takeover at the minimum commitment",
+		"file": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolCapitalMath.sol",
+		"from": "if (outstanding - fullCommitment < terms.minimumCommitment) fullCommitment = outstanding;",
+		"to": "if (outstanding - fullCommitment <= terms.minimumCommitment) fullCommitment = outstanding;",
+		"test": "solidity/ts/tests/statoblast/securityPoolCapitalTakeoverBounds.test.ts",
+		"testName": "takeover leaves 1000000000000000 commitment for 4200000000000000 attoREP near the minimum"
+	},
+	{
+		"name": "batch transfer of migrated shares",
+		"file": "solidity/contracts/statoblast/tokens/ShareToken.sol",
+		"from": "for (uint256 i; i < ids.length; i++) _requireTransferable(from, ids[i]);",
+		"to": "for (uint256 i = 1; i < ids.length; i++) _requireTransferable(from, ids[i]);",
+		"test": "solidity/ts/tests/statoblast/forkMigrationMultiPool.test.ts",
+		"testName": "migrates INVALID, YES, and NO entitlements into many outcomes of an unrelated scalar fork"
+	},
+	{
+		"name": "payout charged above its amount",
+		"file": "solidity/contracts/Collateral.sol",
+		"from": "&& token.balanceOf(address(this)) + amount == beforeSender,",
+		"to": "&& (true || token.balanceOf(address(this)) + amount == beforeSender),",
+		"test": "solidity/ts/tests/statoblast/securityPoolCollateral.test.ts",
+		"testName": "six-decimal collateral funds direct reports and round trips (LP recipient is lock: false)"
+	},
+	{
+		"name": "donation before the opening price",
+		"file": "solidity/contracts/trading/TwoWayConstantProductPair.sol",
+		"from": "require(totalSupply() > 0 || operator == address(this), 'Uninitialized donation');",
+		"to": "require(true || totalSupply() > 0 || operator == address(this), 'Uninitialized donation');",
+		"test": "solidity/ts/tests/trading/pairRouter.integration.test.ts",
+		"testName": "a donation cannot change the opening price before initialization"
+	},
+	{
+		"name": "exit share amounts",
+		"file": "solidity/contracts/trading/TwoWayConstantProductRouter.sol",
+		"from": "&& values[1] == context.request.maxLongSharesIn, 'Exit share amounts');",
+		"to": "&& (true || values[1] == context.request.maxLongSharesIn), 'Exit share amounts');",
+		"test": "solidity/ts/tests/trading/pairRouter.integration.test.ts",
+		"testName": "redeems directly transferred complete sets without operator approval and enforces LP deadlines"
+	},
+	{
+		"name": "buy hedge at the exact limit",
+		"file": "bots/open-oracle-arbitrager/contracts/OpenOracleArbitrageExecutor.sol",
+		"from": "require(result.hedgeAmountAttoWeth <= request.hedgeWethLimitAttoEth, 'Uniswap buy hedge exceeded maximum WETH');",
+		"to": "require(result.hedgeAmountAttoWeth < request.hedgeWethLimitAttoEth, 'Uniswap buy hedge exceeded maximum WETH');",
+		"test": "bots/open-oracle-arbitrager/tests/contracts/OpenOracleArbitrageExecutor.test.ts",
+		"testName": "atomically buys the report token through venue 0 with a capped WETH input and funds the dispute"
+	}
+]

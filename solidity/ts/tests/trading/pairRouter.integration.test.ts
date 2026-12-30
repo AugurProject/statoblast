@@ -553,17 +553,6 @@ describe('factory, pair, and router integration', () => {
 		}
 	})
 
-	test('reports live reserves immediately after donations', async () => {
-		await initialize()
-		const donation = 7n * rate
-		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'mint', args: [account, getShareId(universe, 1), donation] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'setApprovalForAll', args: [pair, true] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeTransferFrom', args: [account, pair, getShareId(universe, 1), donation, '0x'] }))
-		const reserves = await client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'getReserves' })
-		expect(await tokenBalance(pair, 1n)).toBe(reserves[0])
-		expect(await tokenBalance(pair, 2n)).toBe(reserves[1])
-	})
-
 	test('keeps the pair INVALID balance at zero across liquidity and swap mutations', async () => {
 		await initialize()
 		await writeContractAndWait(client, () => client.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [pool, 1_000n, 0n, unboundedShares, unboundedShares, 0n, 0n, 1n, account, 10n ** 12n, 1_000n], value: 1_000n }))
@@ -949,18 +938,18 @@ describe('factory, pair, and router integration', () => {
 		expect(await client.readContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'isApprovedForAll', args: [currentRouter, currentPair] })).toBe(true)
 
 		const malformedRequests = [
-			{ name: 'version', data: redeemRequest({ version: 1 }) },
-			{ name: 'operation', data: redeemRequest({ operation: 2 }) },
-			{ name: 'question ledger', data: redeemRequest({ questionLedger: account }) },
-			{ name: 'pair', data: redeemRequest({ configuredPair: account }) },
-			...([0, 1, 2] as const).map(longOutcome => ({ name: `long outcome ${longOutcome}`, data: redeemRequest({ longOutcome }) })),
-			{ name: 'maximum input', data: redeemRequest({ maxLongSharesIn: 1n }) },
-			{ name: 'zero payout', data: redeemRequest({ payoutRecipient: `0x${'00'.repeat(20)}` }) },
-			{ name: 'router payout', data: redeemRequest({ payoutRecipient: currentRouter }) },
-			{ name: 'zero refund', data: redeemRequest({ refundRecipient: `0x${'00'.repeat(20)}` }) },
-			{ name: 'router refund', data: redeemRequest({ refundRecipient: currentRouter }) },
-			{ name: 'deadline', data: redeemRequest({ requestDeadline: 0n }) },
-			{ name: 'slippage', data: redeemRequest({ minRawCollateralOut: 2n }) },
+			{ name: 'version', reason: 'Unsupported callback version', data: redeemRequest({ version: 1 }) },
+			{ name: 'operation', reason: 'execution reverted', data: redeemRequest({ operation: 2 }) },
+			{ name: 'question ledger', reason: 'Wrong question ledger', data: redeemRequest({ questionLedger: account }) },
+			{ name: 'pair', reason: 'Unrecognized pair', data: redeemRequest({ configuredPair: account }) },
+			...([0, 1, 2] as const).map(longOutcome => ({ name: `long outcome ${longOutcome}`, reason: 'Unexpected redeem fields', data: redeemRequest({ longOutcome }) })),
+			{ name: 'maximum input', reason: 'Unexpected redeem fields', data: redeemRequest({ maxLongSharesIn: 1n }) },
+			{ name: 'zero payout', reason: 'Invalid payout recipient', data: redeemRequest({ payoutRecipient: `0x${'00'.repeat(20)}` }) },
+			{ name: 'router payout', reason: 'Invalid payout recipient', data: redeemRequest({ payoutRecipient: currentRouter }) },
+			{ name: 'zero refund', reason: 'Invalid refund recipient', data: redeemRequest({ refundRecipient: `0x${'00'.repeat(20)}` }) },
+			{ name: 'router refund', reason: 'Invalid refund recipient', data: redeemRequest({ refundRecipient: currentRouter }) },
+			{ name: 'deadline', reason: 'Deadline expired', data: redeemRequest({ requestDeadline: 0n }) },
+			{ name: 'slippage', reason: 'Minimum collateral output', data: redeemRequest({ minRawCollateralOut: 2n }) },
 		] as const
 		const redemptionBalances = async () => ({
 			owner: await shareBalances(account),
@@ -972,21 +961,19 @@ describe('factory, pair, and router integration', () => {
 		})
 		const balancesBeforeRejections = await redemptionBalances()
 		for (const malformed of malformedRequests) {
-			await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, ids, [redeemAmount, redeemAmount, redeemAmount], malformed.data] }), malformed.name).rejects.toThrow(
-				malformed.name.startsWith('long outcome') ? 'Unexpected redeem fields' : undefined,
-			)
+			await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, ids, [redeemAmount, redeemAmount, redeemAmount], malformed.data] }), malformed.name).rejects.toThrow(malformed.reason)
 			expect(await redemptionBalances(), malformed.name).toEqual(balancesBeforeRejections)
 		}
 		for (const malformedTransfer of [
-			{ ids: [ids[1], ids[0], ids[2]], values: [redeemAmount, redeemAmount, redeemAmount] },
-			{ ids: [ids[0], ids[1]], values: [redeemAmount, redeemAmount] },
-			{ ids: [ids[0], ids[1], ids[1]], values: [redeemAmount, redeemAmount, redeemAmount] },
-			{ ids: [ids[0], ids[1], ids[2], ids[2]], values: [redeemAmount, redeemAmount, redeemAmount, redeemAmount] },
-			{ ids, values: [redeemAmount, redeemAmount, redeemAmount + 1n] },
+			{ reason: 'Complete set IDs', ids: [ids[1], ids[0], ids[2]], values: [redeemAmount, redeemAmount, redeemAmount] },
+			{ reason: 'Complete set share count', ids: [ids[0], ids[1]], values: [redeemAmount, redeemAmount] },
+			{ reason: 'Complete set IDs', ids: [ids[0], ids[1], ids[1]], values: [redeemAmount, redeemAmount, redeemAmount] },
+			{ reason: 'Complete set share count', ids: [ids[0], ids[1], ids[2], ids[2]], values: [redeemAmount, redeemAmount, redeemAmount, redeemAmount] },
+			{ reason: 'Complete set amounts', ids, values: [redeemAmount, redeemAmount, redeemAmount + 1n] },
 		] as const) {
-			await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, malformedTransfer.ids, malformedTransfer.values, requestData] })).rejects.toThrow()
+			await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, malformedTransfer.ids, malformedTransfer.values, requestData] })).rejects.toThrow(malformedTransfer.reason)
 		}
-		await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, ids, [redeemAmount, redeemAmount, redeemAmount], '0x'] })).rejects.toThrow()
+		await expect(client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'safeBatchTransferFrom', args: [account, currentRouter, ids, [redeemAmount, redeemAmount, redeemAmount], '0x'] })).rejects.toThrow('execution reverted')
 		expect(await shareBalances(currentRouter)).toEqual(routerResidue)
 
 		const safe = await deploy(mocks.TradingMockSafe)

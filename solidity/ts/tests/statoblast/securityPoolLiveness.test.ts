@@ -34,7 +34,7 @@ describe('Statoblast contract liveness', () => {
 		const question = () => caller.readContract({ ...claimLedger, functionName: 'question', args: [collateralStateId, questionId] })
 		const finalize = { ...settlement, functionName: 'finalizeQuestion' as const, args: [child, questionId] as const }
 		const before = await demand()
-		expect((await question())[1]).toBe(0n)
+		expect((await question()).frozenStateId).toBe(0n)
 		await expect(owner.readContract({ ...root, functionName: 'getQuestionLedger', args: [questionId, child] })).rejects.toThrow('Question pool unavailable')
 		// The fork fixed this question in the child, so it is final from the branch's activation.
 		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })).toBeGreaterThan(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTimeForNative', args: [child, 0] }))
@@ -44,7 +44,7 @@ describe('Statoblast contract liveness', () => {
 		expect(frozen).not.toBe(0n)
 		expect(await demand()).toBe(before - 10n * unit)
 		await writeContractAndWait(caller, () => caller.writeContract(finalize))
-		expect((await question())[1]).toBe(frozen)
+		expect((await question()).frozenStateId).toBe(frozen)
 		expect(await demand()).toBe(before - 10n * unit)
 	})
 })

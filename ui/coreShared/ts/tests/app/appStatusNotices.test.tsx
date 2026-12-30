@@ -9,25 +9,19 @@ import { fireEvent, within } from '../testUtils/queries'
 import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
 
 describe('AppStatusNotices', () => {
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	installDomTestLifecycle({
-		afterTest: async () => {
-			await cleanupRenderedComponent?.()
-			cleanupRenderedComponent = undefined
-		},
-	})
+	const { trackRendered } = installDomTestLifecycle()
 
 	test('does not render global transaction completion notices', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByText('Transaction complete')).toBeNull()
@@ -35,15 +29,16 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('does not render wrong-network notices in the page-level notice stack', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.queryByText('Wrong network')).toBeNull()
@@ -51,15 +46,16 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('shows a simulation bootstrap failure notice', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: 'Anvil boot failed',
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: 'Anvil boot failed',
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Could not start the simulation')).not.toBeNull()
@@ -67,15 +63,16 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('shows a read RPC mismatch notice', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: 'Configured read RPC reports chain 11155111, but this app requires Ethereum mainnet (1).',
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: 'Configured read RPC reports chain 11155111, but this app requires Ethereum mainnet (1).',
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Read RPC mismatch')).not.toBeNull()
@@ -83,23 +80,24 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('titles an out-of-date read RPC from its typed issue, not its message text', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: 'Configured read RPC is out of date.',
-				readBackendStatus: {
-					blockNumber: undefined,
-					blockTimestamp: undefined,
-					issue: 'stale',
-					rpcSource: 'default',
-					rpcUrl: 'https://ethereum.dark.florist',
-					transportMode: 'rpc',
-				},
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: 'Configured read RPC is out of date.',
+					readBackendStatus: {
+						blockNumber: undefined,
+						blockTimestamp: undefined,
+						issue: 'stale',
+						rpcSource: 'default',
+						rpcUrl: 'https://ethereum.dark.florist',
+						transportMode: 'rpc',
+					},
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Read RPC out of date')).not.toBeNull()
@@ -108,22 +106,23 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('warns when the read RPC comes from the page URL', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				readBackendStatus: {
-					blockNumber: undefined,
-					blockTimestamp: undefined,
-					rpcSource: 'url',
-					rpcUrl: 'https://query.example/path',
-					transportMode: 'rpc',
-				},
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					readBackendStatus: {
+						blockNumber: undefined,
+						blockTimestamp: undefined,
+						rpcSource: 'url',
+						rpcUrl: 'https://query.example/path',
+						transportMode: 'rpc',
+					},
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Custom RPC URL from page URL')).not.toBeNull()
@@ -133,22 +132,23 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('shows source and URL for a stored read RPC override', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				readBackendStatus: {
-					blockNumber: undefined,
-					blockTimestamp: undefined,
-					rpcSource: 'localStorage',
-					rpcUrl: 'https://storage.example/path',
-					transportMode: 'rpc',
-				},
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					readBackendStatus: {
+						blockNumber: undefined,
+						blockTimestamp: undefined,
+						rpcSource: 'localStorage',
+						rpcUrl: 'https://storage.example/path',
+						transportMode: 'rpc',
+					},
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Custom RPC URL active')).not.toBeNull()
@@ -160,27 +160,28 @@ describe('AppStatusNotices', () => {
 		['http://storage.example', 'RPC URL must use https:// unless it points to local loopback.'],
 		[undefined, 'RPC URL must be an absolute https:// URL, or http:// for local loopback.'],
 	] as const)('warns when a stored read RPC override is ignored (%s)', async (url, reason) => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: undefined,
-				readBackendMessage: undefined,
-				readBackendStatus: {
-					blockNumber: undefined,
-					blockTimestamp: undefined,
-					rejectedRpcOverride: {
-						reason,
-						source: 'localStorage',
-						url,
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: undefined,
+					readBackendMessage: undefined,
+					readBackendStatus: {
+						blockNumber: undefined,
+						blockTimestamp: undefined,
+						rejectedRpcOverride: {
+							reason,
+							source: 'localStorage',
+							url,
+						},
+						rpcSource: 'default',
+						rpcUrl: 'https://ethereum.dark.florist',
+						transportMode: 'provider',
 					},
-					rpcSource: 'default',
-					rpcUrl: 'https://ethereum.dark.florist',
-					transportMode: 'provider',
-				},
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Custom RPC URL ignored')).not.toBeNull()
@@ -189,15 +190,16 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('shows deployment setup and top-level errors without a wrong-network notice', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessage: 'Top-level error',
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: true,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessage: 'Top-level error',
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: true,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Setup incomplete').closest('.notice')?.getAttribute('data-message-tone')).toBe('error')
@@ -208,30 +210,32 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('leaves the setup notice off the deployment route, which already shows what is missing', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				isDeploymentRoute: true,
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: true,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					isDeploymentRoute: true,
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: true,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		expect(within(document.body).queryByText('Setup incomplete')).toBeNull()
 		expect(document.body.querySelector('[role="alert"]')).toBeNull()
 	})
 
 	test('shows every concurrent top-level error', async () => {
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				errorMessages: ['Deployment failed', 'Wallet refresh failed'],
-				readBackendMessage: undefined,
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					errorMessages: ['Deployment failed', 'Wallet refresh failed'],
+					readBackendMessage: undefined,
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 
 		const documentQueries = within(document.body)
 		expect(documentQueries.getByText('Deployment failed')).not.toBeNull()
@@ -240,8 +244,7 @@ describe('AppStatusNotices', () => {
 
 	test('lets the user dismiss a reported error until it clears and recurs', async () => {
 		const renderNotices = (errorMessages: string[]) => h(AppStatusNotices, { errorMessages, readBackendMessage: undefined, showApplicationDeploymentWarning: false, simulationBootstrapError: undefined })
-		const renderedComponent = await renderIntoDocument(renderNotices(['Network switch failed.']))
-		cleanupRenderedComponent = renderedComponent.cleanup
+		const renderedComponent = trackRendered(await renderIntoDocument(renderNotices(['Network switch failed.'])))
 		const documentQueries = within(document.body)
 		await act(() => fireEvent.click(documentQueries.getByRole('button', { name: 'Dismiss notice' })))
 		expect(documentQueries.queryByText('Network switch failed.')).toBeNull()
@@ -252,18 +255,19 @@ describe('AppStatusNotices', () => {
 
 	test('explains that content waits for an unreachable read RPC and offers a retry', async () => {
 		let retryCalls = 0
-		const renderedComponent = await renderIntoDocument(
-			h(AppStatusNotices, {
-				onRetryReadBackend: () => {
-					retryCalls += 1
-				},
-				readBackendMessage: 'Failed to validate the configured read RPC. Reason: Failed to fetch.',
-				readBackendStatus: { blockNumber: undefined, blockTimestamp: undefined, issue: 'unreachable', rpcSource: 'default', rpcUrl: 'https://rpc.example', transportMode: 'rpc' },
-				showApplicationDeploymentWarning: false,
-				simulationBootstrapError: undefined,
-			}),
+		trackRendered(
+			await renderIntoDocument(
+				h(AppStatusNotices, {
+					onRetryReadBackend: () => {
+						retryCalls += 1
+					},
+					readBackendMessage: 'Failed to validate the configured read RPC. Reason: Failed to fetch.',
+					readBackendStatus: { blockNumber: undefined, blockTimestamp: undefined, issue: 'unreachable', rpcSource: 'default', rpcUrl: 'https://rpc.example', transportMode: 'rpc' },
+					showApplicationDeploymentWarning: false,
+					simulationBootstrapError: undefined,
+				}),
+			),
 		)
-		cleanupRenderedComponent = renderedComponent.cleanup
 		const notice = within(document.body).getByRole('alert')
 		expect(notice.textContent).toContain('Read RPC unavailable')
 		expect(notice.textContent).toContain('Failed to validate the configured read RPC. Reason: Failed to fetch. Content stays unavailable until the read RPC responds. Retrying automatically.')
@@ -273,8 +277,7 @@ describe('AppStatusNotices', () => {
 	})
 
 	test('shows the Zoltar universe load failure', async () => {
-		const rendered = await renderIntoDocument(h(AppStatusNotices, { readBackendMessage: undefined, showApplicationDeploymentWarning: false, simulationBootstrapError: undefined, zoltarUniverseError: 'Universe service unavailable' }))
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(h(AppStatusNotices, { readBackendMessage: undefined, showApplicationDeploymentWarning: false, simulationBootstrapError: undefined, zoltarUniverseError: 'Universe service unavailable' })))
 		expect(within(document.body).getByText('Universe service unavailable')).not.toBeNull()
 	})
 })

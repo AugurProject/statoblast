@@ -272,7 +272,7 @@ test('verifies the executor bytecode without holding the journal lock and defers
 				verifications += 1
 				return true
 			}
-			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.toThrow()
+			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.toThrow('EISDIR')
 			await expect(acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, intentPath, { onReconciled: () => undefined, verifyExecutorDeployed })).rejects.not.toThrow('already locked')
 			expect(verifications).toBe(2)
 			expect(deploymentRecovery.pending).toBe(true)
@@ -306,7 +306,7 @@ test('keeps the signer blocker active when deployment intent persistence is unce
 		const deploymentRecovery = deploymentRecoveryState()
 		const parentFile = join(directory, 'not-a-directory')
 		await writeFile(parentFile, 'occupied', 'utf8')
-		await expect(persistExecutorDeploymentIntentForRecovery(join(parentFile, 'deployment.json'), intent, deploymentRecovery)).rejects.toThrow()
+		await expect(persistExecutorDeploymentIntentForRecovery(join(parentFile, 'deployment.json'), intent, deploymentRecovery)).rejects.toThrow('not-a-directory')
 		expect(deploymentRecovery).toEqual({ pending: true, transactionHash: intent.transactionHash })
 		expect(await acquireScanSignerOperation(createSignerOperationGate(), deploymentRecovery, join(parentFile, 'deployment.json'))).toBeUndefined()
 	} finally {

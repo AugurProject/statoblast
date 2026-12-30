@@ -6,6 +6,7 @@ import { createWriteClient, writeContractAndWait, type WriteClient } from '../..
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { getOpenOracleReportMeta, getPendingReportId, getRequestPriceCostAttoEth, loadOpenOracleEventState, openOracleSettle, openOracleSettleWithGasPrice, requestPriceWithValue, sharedFeedSettle } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { openOracleError } from './openOracleErrors'
 
 const REPORT_PENDING = 0n
 const REPORT_ACCEPTED = 1n
@@ -45,7 +46,7 @@ describe('Statoblast: shared price feed settlement bounty', () => {
 	test('the feed holds the bounty and OpenOracle offers no reward of its own', async () => {
 		const { sponsor, feed, bounty, report, candidate } = await prepare()
 		expect((await getOpenOracleReportMeta(sponsor, report)).settlerRewardAttoEth).toBe(0n)
-		expect((await candidate())[2]).toBe(bounty)
+		expect((await candidate()).bountyAttoEth).toBe(bounty)
 		expect(await sponsor.getBalance({ address: feed.address })).toBe(bounty)
 	})
 
@@ -57,7 +58,7 @@ describe('Statoblast: shared price feed settlement bounty', () => {
 		expect(await outcome()).toBe(REPORT_ACCEPTED)
 		expect(await credit(settler)).toBe(paid)
 		expect(await credit(sponsor)).toBe(sponsorBefore + bounty - paid)
-		expect((await candidate())[2]).toBe(0n)
+		expect((await candidate()).bountyAttoEth).toBe(0n)
 		expect(await sponsor.getBalance({ address: feed.address })).toBe(0n)
 		const split = receipt.logs.flatMap(log => {
 			if (log.address.toLowerCase() !== feed.address.toLowerCase()) return []
@@ -95,7 +96,7 @@ describe('Statoblast: shared price feed settlement bounty', () => {
 		await at(400n)
 		await sharedFeedSettle(settler, report)
 		const settled = await credit(settler)
-		await expect(sharedFeedSettle(settler, report)).rejects.toThrow()
+		await expect(sharedFeedSettle(settler, report)).rejects.toThrow(openOracleError('AlreadySettled'))
 		await expect(settler.writeContract({ ...feed, functionName: 'recoverReport', args: [report] })).rejects.toThrow('No report to recover')
 		expect(await credit(settler)).toBe(settled)
 		const { game, helper } = (await loadOpenOracleEventState(sponsor, report)).latest
@@ -104,8 +105,8 @@ describe('Statoblast: shared price feed settlement bounty', () => {
 
 	test('a settlement attempted before eligibility leaves the bounty in place', async () => {
 		const { settler, bounty, report, candidate } = await prepare()
-		await expect(sharedFeedSettle(settler, report)).rejects.toThrow()
-		expect((await candidate())[2]).toBe(bounty)
+		await expect(sharedFeedSettle(settler, report)).rejects.toThrow(openOracleError('SettleTooEarly'))
+		expect((await candidate()).bountyAttoEth).toBe(bounty)
 	})
 
 	test('above the base-fee ceiling the feed refuses, and a deferred report pays whoever recovers it', async () => {
@@ -119,7 +120,7 @@ describe('Statoblast: shared price feed settlement bounty', () => {
 		await setNextBlockBaseFee(ceiling + 1n)
 		await openOracleSettleWithGasPrice(sponsor, report, ceiling + 1n)
 		expect(await outcome()).toBe(REPORT_PENDING)
-		expect((await candidate())[2]).toBe(bounty)
+		expect((await candidate()).bountyAttoEth).toBe(bounty)
 		await at(100n)
 		await setNextBlockBaseFee(ceiling)
 		await writeContractAndWait(settler, () => settler.writeContract({ ...feed, functionName: 'recoverReport', args: [report], gasPrice: ceiling, gas: 6_000_000n }))

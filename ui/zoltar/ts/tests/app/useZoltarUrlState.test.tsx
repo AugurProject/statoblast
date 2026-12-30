@@ -1,9 +1,9 @@
 /// <reference types='bun-types' />
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { act } from 'preact/test-utils'
 import { useZoltarUrlState } from '../../app/hooks/useZoltarUrlState.js'
-import { installDomEnvironment } from '@zoltar/ui-core-shared/tests/testUtils/domEnvironment.js'
+import { installDomTestLifecycle } from '@zoltar/ui-core-shared/tests/testUtils/domTestLifecycle.js'
 import { installTestRouting } from '@zoltar/ui-core-shared/tests/testUtils/testRouting.js'
 import { renderIntoDocument } from '@zoltar/ui-core-shared/tests/testUtils/renderIntoDocument.js'
 import { renderUniverseBackdrop } from '@zoltar/ui-core-shared/tests/testUtils/universeBackdropHarness.js'
@@ -16,21 +16,11 @@ function requireState(state: ZoltarUrlState | undefined) {
 }
 
 describe('useZoltarUrlState', () => {
-	let cleanupDom: (() => void) | undefined
-	let cleanupRenderedComponent: (() => Promise<void>) | undefined
-
-	beforeEach(() => {
-		installTestRouting()
-		cleanupDom = installDomEnvironment(
-			'http://localhost/#/zoltar?network=sepolia&rpcUrl=https%3A%2F%2Frpc.example&simulate=1&simScenario=deployed&simState=saved-1&universe=7&zoltarView=create&openOracleView=trading&openOracleReportId=10&questionLedgersView=operate&questionLedger=0x1111111111111111111111111111111111111111',
-		).cleanup
-	})
-
-	afterEach(async () => {
-		await cleanupRenderedComponent?.()
-		cleanupRenderedComponent = undefined
-		cleanupDom?.()
-		cleanupDom = undefined
+	const { trackRendered } = installDomTestLifecycle({
+		beforeTest: () => {
+			installTestRouting()
+		},
+		url: 'http://localhost/#/zoltar?network=sepolia&rpcUrl=https%3A%2F%2Frpc.example&simulate=1&simScenario=deployed&simState=saved-1&universe=7&zoltarView=create&openOracleView=trading&openOracleReportId=10&questionLedgersView=operate&questionLedger=0x1111111111111111111111111111111111111111',
 	})
 
 	test('opens a universe from the page query and can switch from it to Genesis', async () => {
@@ -40,7 +30,7 @@ describe('useZoltarUrlState', () => {
 			hookState = useZoltarUrlState()
 			return <div />
 		}
-		cleanupRenderedComponent = (await renderIntoDocument(<Harness />)).cleanup
+		trackRendered(await renderIntoDocument(<Harness />))
 		expect(requireState(hookState).activeUniverseId).toBe(7n)
 		await act(() => requireState(hookState).setActiveUniverseId(0n))
 		expect(requireState(hookState).activeUniverseId).toBe(0n)
@@ -51,8 +41,7 @@ describe('useZoltarUrlState', () => {
 		const overflow = 1n << 256n
 		const maximum = overflow - 1n
 		window.history.replaceState({}, '', `/#/zoltar?universe=0x${overflow.toString(16)}`)
-		const backdrop = await renderUniverseBackdrop(useZoltarUrlState)
-		cleanupRenderedComponent = backdrop.cleanup
+		const backdrop = trackRendered(await renderUniverseBackdrop(useZoltarUrlState))
 		expect(backdrop.activeUniverseId()).toBe(0n)
 		expect(backdrop.backdropUniverseId()).toBe('0')
 		await backdrop.navigate(`/#/zoltar?universe=${maximum}`)
@@ -66,8 +55,7 @@ describe('useZoltarUrlState', () => {
 			hookState = useZoltarUrlState()
 			return <div />
 		}
-		const rendered = await renderIntoDocument(<Harness />)
-		cleanupRenderedComponent = rendered.cleanup
+		trackRendered(await renderIntoDocument(<Harness />))
 
 		expect(requireState(hookState).activeUniverseId).toBe(7n)
 		expect(requireState(hookState).zoltarView).toBe('create')
@@ -98,8 +86,7 @@ describe('useZoltarUrlState', () => {
 			hookState = useZoltarUrlState()
 			return <div />
 		}
-		const rendered = await renderIntoDocument(<Harness />)
-		cleanupRenderedComponent = rendered.cleanup
+		const rendered = trackRendered(await renderIntoDocument(<Harness />))
 		expect(requireState(hookState).forkQuestionId).toBe('')
 
 		const historyLength = window.history.length
@@ -113,7 +100,7 @@ describe('useZoltarUrlState', () => {
 		// A reload reads the choice back from the URL.
 		await rendered.cleanup()
 		hookState = undefined
-		cleanupRenderedComponent = (await renderIntoDocument(<Harness />)).cleanup
+		trackRendered(await renderIntoDocument(<Harness />))
 		expect(requireState(hookState).forkQuestionId).toBe('0x0b')
 		await act(() => requireState(hookState).setForkQuestionId(''))
 		expect(window.location.hash).toBe('#/zoltar?universe=7&zoltarView=fork')

@@ -1,0 +1,165 @@
+import { describe, expect, test } from 'bun:test'
+import { deployEscalationGameMath } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
+import { BRANCH_GAS, createE2E, expectedWinningClaim, INVALID, secondLargest, NO, YES } from '../forkLifecycleHarness'
+import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+
+const K = 1_000n * unit
+
+// Winner payouts, the two-fifths burn and the residual always add up
+// to the escrow, for every way of splitting the winning side, for a three-way contest that
+// Invalid wins in a continuation, and when REP burns push the fork threshold below the game's
+// non-decision threshold.
+describe('escalation payouts conserve escrow whatever the fork threshold does', () => {
+	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
+	const e2e = createE2E(fixture)
+
+	test('the escalation math never allocates more than winning principal plus binding capital', async () => {
+		const owner = fixture.owner()
+		const math = await deployEscalationGameMath(owner)
+		let seed = 0x9e3779b9n
+		const next = (bound: bigint) => {
+			seed = (seed * 6364136223846793005n + 1442695040888963407n) % 2n ** 64n
+			return (seed >> 11n) % bound
+		}
+		for (let round = 0; round < 40; round++) {
+			const nonDecision = 2n + next(10n ** (3n + next(24n)))
+			const winning = 1n + next(nonDecision)
+			// Binding capital is the second-largest balance: any value up to the threshold, above or below the winner in a fixed-outcome child.
+			const binding = next(nonDecision + 1n)
+			const parts = 1 + Number(next(7n))
+			const cuts = new Set<bigint>([winning])
+			for (let index = 1; index < parts; index++) cuts.add(1n + next(winning))
+			const ends = [...cuts].sort((left, right) => (left < right ? -1 : 1))
+			let start = 0n
+			let paid = 0n
+			let burned = 0n
+			for (const end of ends) {
+				const amount = end - start
+				const [payout, burn] = await owner.readContract({ ...math, functionName: 'computeWinningWithdrawal', args: [amount, end, binding, winning] })
+				expect({ payout, burn }).toEqual(expectedWinningClaim(amount, end, binding, winning))
+				expect(payout).toBeGreaterThanOrEqual(amount)
+				paid += payout
+				burned += burn
+				start = end
+			}
+			const [wholePayout, wholeBurn] = await owner.readContract({ ...math, functionName: 'computeCumulativeWinningWithdrawal', args: [winning, binding, winning] })
+			const context = `round ${round}: winning ${winning}, binding ${binding}, non-decision ${nonDecision}, parts ${ends.length}`
+			// Claims add up to the reserve exactly, however the winning side is split.
+			expect(paid, context).toBe(wholePayout)
+			expect(burned, context).toBe(wholeBurn)
+			expect(wholePayout + wholeBurn, context).toBeLessThanOrEqual(winning + binding)
+		}
+	})
+
+	test('Invalid wins a three-way contest in a continuation, and a threshold that falls mid-claim does not change later payouts', async () => {
+		const { base } = fixture
+		const owner = fixture.owner()
+		const U0 = base.genesisUniverse
+		const source = fixture.poolFor(base.questionId).questionLedger
+		const [r2, r3, r4, r5, r6] = [e2e.account(2), e2e.account(3), e2e.account(4), e2e.account(5), e2e.account(6)]
+		await fixture.prepare()
+		await fixture.mint(10n * unit)
+		const ledger = await e2e.reporterLedger()
+		await base.mockWindow.setTime(base.questionData.endTime + 1n)
+		const plan: readonly (readonly [WriteClient, number, bigint])[] = [
+			[r2, YES, 70n * K],
+			[r3, NO, 50n * K],
+			[r4, INVALID, 40n * K],
+		]
+		for (const [sender, outcome, amount] of plan) await e2e.deposit(sender, source, outcome, amount)
+		const game0 = await e2e.gameOf(source)
+		// All three outcomes hold at least 40k, so 40k left custody as surplus: Invalid's whole inherited principal.
+		expect(await e2e.gameBalance(game0)).toBe(120n * K)
+		await e2e.forkOn(r6, U0, await e2e.unrelatedQuestion('conservation: unrelated fork'))
+		await e2e.choose(owner, U0, YES)
+		const A = await e2e.startAndActivateBranch(U0, YES)
+		const child = await e2e.materialize(source, A)
+		const everyone = [fixture.owner(), fixture.other(), r2, r3, r4, r5, r6]
+		for (const holder of everyone) {
+			const balance = await e2e.rep(U0, holder.account.address)
+			if (balance > 0n) await e2e.migrateWalletRep(holder, U0, balance, [YES])
+		}
+		expect(await e2e.deposit(r4, child.pool, INVALID, 50n * K)).toBe(50n * K)
+		expect(await e2e.deposit(r5, child.pool, INVALID, 40n * K)).toBe(40n * K)
+		expect(await e2e.deposit(r3, child.pool, NO, 15n * K)).toBe(15n * K)
+		const balances = await e2e.balances(child.game)
+		expect(balances).toEqual([130n * K, 70n * K, 65n * K])
+		const binding = secondLargest(balances)
+		const backing = 120n * K + 105n * K
+		expect(await e2e.gameBalance(child.game)).toBe(backing)
+		const g = e2e.game(child.game)
+		const end = await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })
+		await base.mockWindow.setTime(end + 1n)
+		expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(INVALID))
+		const nonDecision = await owner.readContract({ ...g, functionName: 'nonDecisionThresholdAttoRep' })
+		const threshold = () => owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [A] })
+		const burnWallet = (sender: WriteClient, amount: bigint) => writeContractAndWait(sender, () => sender.writeContract({ ...e2e.zoltar(), functionName: 'burnRep', args: [A, amount], gas: BRANCH_GAS }))
+		const inherited = await e2e.lineageLeaves([game0], INVALID)
+		const local = await e2e.localLeaves(child.game, INVALID)
+		const [first] = inherited
+		const [second, third] = local
+		if (first === undefined || second === undefined || third === undefined) throw new Error('Missing Invalid leaves')
+		const supplyStart = await e2e.supply(A)
+		let externalBurn = 0n
+		let paid = 0n
+		let burned = 0n
+
+		// 1. Healthy threshold: the inherited leaf, whose principal already left as surplus, is paid in full.
+		expect(await threshold()).toBeGreaterThanOrEqual(nonDecision)
+		const firstExpected = expectedWinningClaim(first.amount, first.cumulative, binding, balances[INVALID])
+		expect(firstExpected.payout).toBe(40n * K + 16n * K)
+		// #1541: inherited depletion cannot consume a reporter's child-local deposit.
+		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(first.amount)
+		expect(await e2e.claimInherited(r6, child.pool, INVALID, [first])).toBe(firstExpected.payout)
+		expect((await owner.readContract({ ...g, functionName: 'getOutcomeState', args: [INVALID] })).inheritedUnresolvedTotalAttoRep).toBe(0n)
+		expect(await owner.readContract({ ...g, functionName: 'disputeStakedRepByVaultAttoRep', args: [second.depositor] })).toBe(second.amount)
+		paid += firstExpected.payout
+		burned += firstExpected.burn
+
+		// What the winners are not owed burns at once, while two winning deposits and a losing one are still untouched.
+		const residual = (await e2e.gameBalance(child.game)) - (await owner.readContract({ ...g, functionName: 'winningReserveAttoRep' }))
+		expect(residual).toBe(25n * K)
+		await e2e.sweep(r6, child.game)
+		expect(await e2e.gameBalance(child.game)).toBe(backing - paid - burned - residual)
+		await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+
+		// 2. Holders burn until the universe's fork threshold is below the game's non-decision threshold.
+		for (const holder of everyone) {
+			if ((await threshold()) < nonDecision) break
+			const balance = await e2e.rep(A, holder.account.address)
+			const keep = holder.account.address === r6.account.address ? 10n * K : 0n
+			if (balance <= keep) continue
+			await burnWallet(holder, balance - keep)
+			externalBurn += balance - keep
+		}
+		const reduced = await threshold()
+		expect(reduced).toBeLessThan(nonDecision)
+		const secondExpected = expectedWinningClaim(second.amount, second.cumulative, binding, balances[INVALID])
+		expect(secondExpected.payout).toBeGreaterThan(second.amount)
+		expect(await e2e.claimLocal(r6, child.pool, INVALID, [second.localIndex], second.depositor)).toBe(secondExpected.payout)
+		// #1540: consume local principal exactly once, without touching another owner.
+		expect(await owner.readContract({ ...g, functionName: 'disputeStakedRepByVaultAttoRep', args: [second.depositor] })).toBe(0n)
+		expect(await owner.readContract({ ...g, functionName: 'disputeStakedRepByVaultAttoRep', args: [third.depositor] })).toBe(third.amount)
+		paid += secondExpected.payout
+		burned += secondExpected.burn
+		// The claim's own haircut burn lowered the live threshold, which never matters to a payout.
+		expect(await threshold()).toBeLessThan(reduced)
+
+		// 3. A third party burns between two claims of the same game: the later claimant is paid the same.
+		await burnWallet(r6, 5n * K)
+		externalBurn += 5n * K
+		const thirdExpected = expectedWinningClaim(third.amount, third.cumulative, binding, balances[INVALID])
+		expect(await e2e.claimLocal(r6, child.pool, INVALID, [third.localIndex], third.depositor)).toBe(thirdExpected.payout)
+		paid += thirdExpected.payout
+		burned += thirdExpected.burn
+
+		// 4. The surplus was already burned, so the claims empty custody exactly.
+		expect(await e2e.gameBalance(child.game)).toBe(0n)
+		expect(await e2e.rep(A, ledger)).toBe(0n)
+		expect(await e2e.rep(A, child.pool)).toBe(0n)
+		expect(paid + burned + residual).toBe(backing)
+		expect(supplyStart - (await e2e.supply(A))).toBe(externalBurn + burned + residual)
+		expect(await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
+	})
+})

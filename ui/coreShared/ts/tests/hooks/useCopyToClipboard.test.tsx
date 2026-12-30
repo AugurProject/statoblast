@@ -1,0 +1,152 @@
+/// <reference types="bun-types" />
+
+import { describe, expect, test } from 'bun:test'
+import { act } from 'preact/test-utils'
+import type { Signal } from '@preact/signals'
+import { useCopyToClipboard } from '../../hooks/useCopyToClipboard.js'
+import { installDomTestLifecycle } from '../testUtils/domTestLifecycle.js'
+import { renderIntoDocument } from '../testUtils/renderIntoDocument.js'
+
+type CopyHook = {
+	copied: Signal<boolean>
+	copyError: Signal<string | undefined>
+	copyText: (text: string) => Promise<void>
+}
+
+describe('useCopyToClipboard', () => {
+	const { trackRendered } = installDomTestLifecycle()
+
+	function setClipboardWriteText(writeText: (text: string) => Promise<void>) {
+		Reflect.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: { writeText },
+			writable: true,
+		})
+	}
+
+	async function mountCopyHook() {
+		let hook: CopyHook | undefined
+		function Probe() {
+			hook = useCopyToClipboard()
+			return (
+				<output data-testid='copied'>
+					{hook.copied.value ? 'copied' : 'not-copied'}
+					{hook.copyError.value}
+				</output>
+			)
+		}
+		const renderedComponent = trackRendered(await renderIntoDocument(<Probe />))
+		const activeHook = hook
+		if (activeHook === undefined) throw new Error('hook did not mount')
+		return { activeHook, renderedComponent }
+	}
+
+	/** Replaces the window timers with recorders; scheduled callbacks run only when a test invokes them. */
+	function recordTimers() {
+		const timeoutCallbacks: Array<() => void> = []
+		const clearTimeoutIds: number[] = []
+		let nextTimerId = 1
+		window.setTimeout = ((callback: TimerHandler) => {
+			timeoutCallbacks.push(() => {
+				if (typeof callback === 'function') callback()
+			})
+			return nextTimerId++
+		}) as typeof window.setTimeout
+		window.clearTimeout = ((id: number) => {
+			clearTimeoutIds.push(id)
+		}) as typeof window.clearTimeout
+		return { clearTimeoutIds, timeoutCallbacks }
+	}
+
+	test('sets copied state to true during the success path and clears timeout on unmount', async () => {
+		setClipboardWriteText(async () => undefined)
+		const { clearTimeoutIds, timeoutCallbacks } = recordTimers()
+		const { activeHook, renderedComponent } = await mountCopyHook()
+		expect(timeoutCallbacks).toHaveLength(0)
+
+		await act(async () => {
+			await activeHook.copyText('copiable')
+		})
+		expect(activeHook.copied.value).toBe(true)
+		expect(timeoutCallbacks).toHaveLength(1)
+		await renderedComponent.cleanup()
+		expect(clearTimeoutIds.length).toBeGreaterThanOrEqual(1)
+	})
+
+	test('fires the reset timeout callback and sets copied state to false after success', async () => {
+		setClipboardWriteText(async () => undefined)
+		const { timeoutCallbacks } = recordTimers()
+		const { activeHook } = await mountCopyHook()
+		expect(timeoutCallbacks).toHaveLength(0)
+
+		await act(async () => {
+			await activeHook.copyText('copiable')
+		})
+		expect(activeHook.copied.value).toBe(true)
+		expect(timeoutCallbacks).toHaveLength(1)
+		await act(() => {
+			timeoutCallbacks[0]?.()
+		})
+		expect(activeHook.copied.value).toBe(false)
+	})
+
+	test('clears an existing reset timeout on clipboard errors', async () => {
+		setClipboardWriteText(async () => undefined)
+		const { clearTimeoutIds } = recordTimers()
+		const { activeHook } = await mountCopyHook()
+
+		await act(async () => {
+			await activeHook.copyText('good')
+		})
+		expect(activeHook.copied.value).toBe(true)
+
+		setClipboardWriteText(async () => {
+			throw new DOMException('copy blocked', 'NotAllowedError')
+		})
+
+		await act(async () => {
+			await activeHook.copyText('blocked')
+		})
+		expect(activeHook.copied.value).toBe(false)
+		expect(activeHook.copyError.value).toBe('Copy failed — select the value and copy it manually.')
+		expect(clearTimeoutIds.length).toBeGreaterThanOrEqual(1)
+	})
+
+	test.each([
+		{
+			name: 'an unavailable clipboard API',
+			installClipboard: () => {
+				Reflect.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+			},
+		},
+		{
+			name: 'ordinary clipboard implementation failures',
+			installClipboard: () =>
+				setClipboardWriteText(async () => {
+					throw new Error('unexpected clipboard implementation failure')
+				}),
+		},
+	])('reports $name without rejecting', async ({ installClipboard }) => {
+		installClipboard()
+		const { activeHook } = await mountCopyHook()
+
+		await expect(activeHook.copyText('copy me')).resolves.toBeUndefined()
+		expect(activeHook.copyError.value).toBe('Copy failed — select the value and copy it manually.')
+	})
+
+	test('does not hide timer failures after a successful clipboard write', async () => {
+		setClipboardWriteText(async () => undefined)
+		const { activeHook } = await mountCopyHook()
+		const timerError = new Error('timer failed')
+		window.setTimeout = ((_handler: TimerHandler, _timeout?: number): number => {
+			throw timerError
+		}) as typeof window.setTimeout
+
+		await expect(
+			act(async () => {
+				await activeHook.copyText('copy me')
+			}),
+		).rejects.toBe(timerError)
+		expect(activeHook.copyError.value).toBeUndefined()
+	})
+})

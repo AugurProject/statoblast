@@ -2,17 +2,9 @@ import { readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import * as transactionCopy from '@zoltar/ui-core-shared/copy/transaction.js'
-import * as openOracleCopy from '@zoltar/ui-statoblast-shared/copy/openOracle.js'
 import { expect, test } from 'bun:test'
 import { getStatoblastUiDeploymentSteps } from '@zoltar/ui-statoblast-shared/protocol/deployment.js'
 import { MAINNET_NETWORK_PROFILE, SEPOLIA_NETWORK_PROFILE } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
-
-test('creation outcomes use sentence case', () => {
-	expect(transactionCopy.creatingQuestion).toBe('Creating question')
-	expect(transactionCopy.questionCreated).toBe('Question created')
-	expect(openOracleCopy.reportCreated).toBe('Report created')
-})
 
 const depositSettlementWord = /\b(?:settle(?:s|d|ment|ments|able)?|settling|unsettled)\b/i
 

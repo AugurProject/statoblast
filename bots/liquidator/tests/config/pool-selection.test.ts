@@ -23,7 +23,7 @@ test('adds and removes support without changing sibling selections, approvals, o
 	expect(added.runtime.execute).toBe(settings.runtime.execute)
 	expect(updateSupportedSecurityPool(added, { ...request, supported: false }).selectedSecurityPools).toEqual([{ address: sibling, universeId: 1n }])
 	expect(() => updateSupportedSecurityPool(added, { ...request, chainId: -1 })).toThrow('different chain')
-	expect(() => updateSupportedSecurityPool(added, { ...request, address: 'broken' })).toThrow()
+	expect(() => updateSupportedSecurityPool(added, { ...request, address: 'broken' })).toThrow('address must be 40-char hex')
 })
 
 test('selections distinguish universes and reject malformed scopes', () => {

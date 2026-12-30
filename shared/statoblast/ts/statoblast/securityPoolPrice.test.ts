@@ -165,8 +165,12 @@ describe('security pool branch price SDK', () => {
 		expect(calls.some(call => call.functionName === 'minimumToken1ReportRawCollateral')).toBe(false)
 		expect(() => quoteSecurityPoolPriceFunding(snapshot, unit)).toThrow('closed')
 	})
-	test.each([{ securityPool: owner }, { reputationToken: owner }, { sharedPriceFeeds: owner }])('rejects mismatched canonical identities %j', async overrides => {
-		await expect(load(fixture(overrides).client)).rejects.toThrow()
+	test.each([
+		[{ securityPool: owner }, 'Price feed belongs to another security pool or branch.'],
+		[{ reputationToken: owner }, 'Price feed belongs to another security pool or branch.'],
+		[{ sharedPriceFeeds: owner }, 'Security pool price identities do not match.'],
+	])('rejects mismatched canonical identities %j', async (overrides, expectedError) => {
+		await expect(load(fixture(overrides).client)).rejects.toThrow(expectedError)
 	})
 	test('quotes upward REP rounding and exact wrap and bounty requirements', async () => {
 		const snapshot = await load(fixture({ minimumToken1ReportRawCollateral: 3n, balanceOf: 1n }).client)
@@ -216,7 +220,7 @@ test('a non-WETH collateral report uses raw-unit pricing and never adds token fu
 	expect(funding.wrap).toBe(0n)
 	expect(funding.requiredEth).toBe(funding.bounty)
 	expect(buildSecurityPoolPriceApprovalRequest(snapshot, 'collateral', funding.amountRawCollateral).to).toBe(collateralToken)
-	expect(() => buildSecurityPoolPriceWrapRequest(snapshot, 1n)).toThrow()
+	expect(() => buildSecurityPoolPriceWrapRequest(snapshot, 1n)).toThrow('No WETH wrapping is required.')
 })
 
 test('#1637 explicit funding below the minimum is rejected by both request builders', async () => {

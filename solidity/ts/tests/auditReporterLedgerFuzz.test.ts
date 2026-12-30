@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getAddress, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { boundCloneInitCode } from '../testSupport/boundClones'
+import { sendRaw } from '../testSupport/rawTransactions'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, type WriteClient } from '../testSupport/simulator/utils/clients'
@@ -16,20 +17,21 @@ import {
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterLedgerHarness as harness,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterAuthorityHarness as authorityArtifact,
 } from '../types/contractArtifact'
-import { fuzzDefault } from './auditFuzzBudget'
+import { auditFuzzSeeds, fuzzDefault, fuzzFailures, positiveFuzzInteger, shrinkingEnabled } from './auditFuzzBudget'
+import { createXorshiftRandom, type XorshiftRandom } from './auditFuzzRandom'
+import { shrinkTrace } from './auditFuzzShrink'
 
 // Stateful fuzz of SecurityPoolReporterLedger through its canonical game/authority harnesses and
 // the real Zoltar (real forks, real REP burns and child mints). The reference model keeps an
 // explicit balance, deadline and finalizing universe per question; it predicts whether each
 // call must succeed and the exact ledger state and token custody afterwards.
-// Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_FIRST_SEED=1 AUDIT_FUZZ_STEPS=120 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditReporterLedgerFuzz.test.ts
+// Long run: AUDIT_FUZZ_SEEDS=60 AUDIT_FUZZ_SEED_START=1 AUDIT_FUZZ_STEPS=120 AUDIT_FUZZ_SHRINK_MS=60000 bun ./tooling/testing/bun-test.mts --timeout 3000000 solidity/ts/tests/auditReporterLedgerFuzz.test.ts
 
-const SEEDS = Number(process.env['AUDIT_FUZZ_SEEDS'] ?? fuzzDefault('4', '1'))
-const FIRST_SEED = Number(process.env['AUDIT_FUZZ_FIRST_SEED'] ?? '1')
-const STEPS = Number(process.env['AUDIT_FUZZ_STEPS'] ?? '100')
-const SHRINK_MS = Number(process.env['AUDIT_FUZZ_SHRINK_MS'] ?? '60000')
+const STEPS = positiveFuzzInteger('AUDIT_FUZZ_STEPS', 100)
+const SHRINK_MS = positiveFuzzInteger('AUDIT_FUZZ_SHRINK_MS', 60_000)
 // Seed 51108 at 170 steps (#1463) needs a second drain pass: its first freeze matures a forked question into an unplanned final claim.
-const REGRESSION_SEEDS = process.env['AUDIT_FUZZ_SEEDS'] === undefined ? [{ seed: 51108, steps: 170 }] : []
+const SECOND_DRAIN = { seed: 51108, steps: 170 }
+const RUNS = auditFuzzSeeds([...fuzzDefault([1, 2, 3, 4], [1]), SECOND_DRAIN.seed]).map(seed => (seed === SECOND_DRAIN.seed ? SECOND_DRAIN : { seed, steps: STEPS }))
 // A drain pass can seal a universe and create final claims, so drains repeat until nothing is withdrawable.
 const MAX_DRAIN_PASSES = 6
 const DAY = 86_400
@@ -38,26 +40,6 @@ const THREE_DAYS = 3 * DAY
 const QUESTION_SLOTS = [0, 1, 2, 3, 4] as const // slots 0 and 1 are real Zoltar questions
 const OUTCOMES = [1, 2] as const
 const erc20 = repTokenArtifact.abi
-
-const makeRandom = (seed: number) => {
-	let state = BigInt(seed) * 0x9e3779b97f4a7c15n + 1n
-	const next = () => {
-		state ^= (state << 13n) & 0xffffffffffffffffn
-		state ^= state >> 7n
-		state ^= (state << 17n) & 0xffffffffffffffffn
-		return state & 0xffffffffffffffffn
-	}
-	return {
-		int: (maxExclusive: number) => Number(next() % BigInt(maxExclusive)),
-		big: (maxInclusive: bigint) => (maxInclusive <= 0n ? 0n : ((next() << 128n) | (next() << 64n) | next()) % (maxInclusive + 1n)),
-		pick: <T>(items: readonly T[]): T => {
-			const item = items[Number(next() % BigInt(items.length))]
-			if (item === undefined) throw new Error('empty pick')
-			return item
-		},
-	}
-}
-type Random = ReturnType<typeof makeRandom>
 
 // Universes are named by their outcome path from the genesis universe ('' , '1', '12', ...).
 type Op =
@@ -264,7 +246,7 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 	}
 }
 
-const generate = (model: Model, random: Random, index: number, threshold: bigint): Op[] => {
+const generate = (model: Model, random: XorshiftRandom, index: number, threshold: bigint): Op[] => {
 	const ids = [...model.books.keys()]
 	const u = random.pick(ids)
 	const book = model.books.get(u)
@@ -437,26 +419,12 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 		baseline = await ethereum.anvilSnapshot()
 		let lastTime = baseTime
 		const owner = client.account.address
-		// Raw sends with explicit block timestamps; a failed receipt is replayed for its reason.
+		// Raw sends with explicit block timestamps.
 		const transact = async (to: Address | undefined, data: Hex, timestamp: number): Promise<Address | undefined> => {
 			if (timestamp <= lastTime) throw new Error(`fuzz: timestamp ${timestamp} is not after ${lastTime}`)
 			await ethereum.requestRaw({ method: 'evm_setNextBlockTimestamp', params: [`0x${timestamp.toString(16)}`] })
 			lastTime = timestamp
-			const request = { from: owner, ...(to === undefined ? {} : { to }), data, gas: '0x1000000', gasPrice: '0x0' }
-			const hash = await ethereum.requestRaw({ method: 'eth_sendTransaction', params: [request] })
-			for (let attempt = 0; attempt < 20_000; attempt++) {
-				const mined = await ethereum.requestRaw({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => undefined)
-				if (typeof mined === 'object' && mined !== null && 'status' in mined) {
-					if (mined.status === '0x1') return 'contractAddress' in mined && typeof mined.contractAddress === 'string' ? getAddress(mined.contractAddress) : undefined
-					const reason = await ethereum.requestRaw({ method: 'eth_call', params: [request, 'latest'] }).then(
-						() => 'reverted on chain (replay succeeds)',
-						error => String(error instanceof Error ? error.message : error),
-					)
-					throw new Error(reason)
-				}
-				await new Promise(resolve => setTimeout(resolve, 1))
-			}
-			throw new Error('no receipt')
+			return sendRaw(ethereum, { from: owner, to, data })
 		}
 		const aux = (to: Address | undefined, data: Hex) => transact(to, data, lastTime + 1)
 		const authority = await aux(undefined, encodeDeployData({ abi: authorityArtifact.abi, bytecode: `0x${authorityArtifact.evm.bytecode.object}`, args: [getZoltarAddress()] }))
@@ -657,7 +625,7 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 	}
 
 	const runSeed = async (seed: number, steps: number): Promise<string | undefined> => {
-		const random = makeRandom(seed)
+		const random = createXorshiftRandom(seed)
 		const recorded: Op[] = []
 		const failure = await run(
 			drainThenCheck((model, index, threshold) => (index < steps ? generate(model, random, index, threshold) : undefined)),
@@ -673,21 +641,16 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 			).catch(error => String(error instanceof Error ? error.message : error))
 			return result !== undefined && failureClass(result) === wanted ? result : undefined
 		}
-		let best = recorded
-		let bestFailure = failure
+		let shrunkFailure = failure
 		const deadline = Date.now() + SHRINK_MS
-		for (let chunk = Math.max(1, Math.floor(best.length / 2)); chunk >= 1 && Date.now() < deadline; chunk = Math.floor(chunk / 2)) {
-			for (let start = 0; start < best.length && Date.now() < deadline; ) {
-				const candidate = [...best.slice(0, start), ...best.slice(start + chunk)]
-				const result = await replay(candidate)
-				if (result !== undefined) {
-					best = candidate
-					bestFailure = result
-				} else start += chunk
-			}
-			if (chunk === 1) break
+		const reproduce = async (ops: Op[]) => {
+			const result = await replay(ops)
+			if (result === undefined) return undefined
+			shrunkFailure = result
+			return ops
 		}
-		return `seed ${seed}: ${failure}\n--- shrunk to ${best.length} operations ---\n${best.map(show).join('\n')}\n--- shrunk failure ---\n${bestFailure}`
+		const shrunk = shrinkingEnabled() ? await shrinkTrace(recorded, reproduce, () => Date.now() < deadline) : recorded
+		return `${failure}\n--- shrunk to ${shrunk.length} operations ---\n${shrunk.map(show).join('\n')}\n--- shrunk failure ---\n${shrunkFailure}`
 	}
 
 	test('random lifecycles match the reference model exactly', async () => {
@@ -718,16 +681,7 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 				undefined,
 			),
 		).toBeUndefined()
-		const failures: string[] = []
-		const runs = [...Array.from({ length: SEEDS }, (_, offset) => ({ seed: FIRST_SEED + offset, steps: STEPS })), ...REGRESSION_SEEDS]
-		for (const { seed, steps } of runs) {
-			const failure = await runSeed(seed, steps)
-			if (failure !== undefined) {
-				failures.push(failure)
-				console.log(failure)
-				if (failures.length >= 2) break
-			}
-		}
+		const failures = await fuzzFailures('auditReporterLedgerFuzz', RUNS, 2, (seed, steps = STEPS) => runSeed(seed, steps))
 		expect(failures).toEqual([])
 	})
 })

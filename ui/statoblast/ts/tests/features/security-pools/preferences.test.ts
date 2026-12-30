@@ -3,7 +3,7 @@ import { parseSecurityPoolAmount, securityPoolAmountOrUndefined, securityPoolUns
 test('exact token amounts reject negative, exponential and overprecision values', () => {
 	expect(parseSecurityPoolAmount('9007199254740993.000000000000000001')).toBe(9007199254740993000000000000000001n)
 	for (const value of ['', '-1', '1e3', '0.0000000000000000001']) {
-		expect(() => parseSecurityPoolAmount(value)).toThrow()
+		expect(() => parseSecurityPoolAmount(value)).toThrow('Enter a nonnegative amount with up to 18 decimal places.')
 		expect(securityPoolAmountOrUndefined(value)).toBeUndefined()
 	}
 	expect(securityPoolAmountOrUndefined('0')).toBe(0n)

@@ -80,7 +80,9 @@ describe('Trading: security-pool-funded complete sets', () => {
 			const state = { ...(await loadMintFees(owner, central, blockNumber)), cashRawCollateral: central.settlementRawCollateral, outcomeSupplyAttoShares: central.shareTokenSupplyAttoShares }
 			for (const cash of [1n, 2n, unit / 100n, unit, 3n * unit + 1n]) {
 				if (elapsed === 0n && cash === 1n) {
-					await expect(loadMintPurchaseQuote(owner, { pool: native.questionLedger, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId }, central.collateralCustodyAddress, cash, blockNumber)).rejects.toThrow()
+					await expect(loadMintPurchaseQuote(owner, { pool: native.questionLedger, universeId: fixture.base.genesisUniverse, questionId: fixture.base.questionId }, central.collateralCustodyAddress, cash, blockNumber)).rejects.toThrow(
+						'This purchase cannot cover holding fees after reserving the minimum payout and resolution fee',
+					)
 					continue
 				}
 				const fee = await owner.readContract({ ...(await settlementOf(owner, fixture.securityPool)), functionName: 'purchaseQuote', args: [fixture.base.genesisUniverse, fixture.base.questionId, cash], blockNumber })
