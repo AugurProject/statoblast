@@ -568,7 +568,7 @@ window.statoblastDocsSearch = [
     "fragment": "i-bid-refunds",
     "heading": "I-BID-REFUNDS Bid and refund ownership",
     "path": "reference/invariants.html",
-    "text": "Early refund eligibility must be proven by the auction’s irreversible losing condition. Only the bidder can take back a bid’s unused collateral, independently of winner activation. The auction cannot require an unbounded scan of losing bids before honest winners can act. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolRepairAuction.sol and securityPoolAuctionSafetyBounds.test.ts"
+    "text": "Early refund eligibility must be proven by the auction’s irreversible losing condition. Only the bidder can take back a bid’s unused collateral, independently of winner activation. The auction cannot require an unbounded scan of losing bids before honest winners can act. Type Conservation Enforcement status Reviewed preservation Primary evidence SecurityPoolRepairAuction.sol and auditAuctionEngineFuzz.test.ts"
   },
   {
     "fragment": "i-price-acceptance",
