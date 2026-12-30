@@ -51,8 +51,6 @@ export type AuctionLifecycleReplay = {
 	lotRawCollateral?: bigint
 	targetLots?: bigint
 	inventoryAttoRep?: bigint
-	conservativePrice?: bigint
-	minimumCollateralAttoRepPerLot?: bigint
 	maximumBidAttoRepPerLot?: bigint
 	attoRepPerLot?: bigint
 	filledLots?: bigint
@@ -757,8 +755,6 @@ export function reduceAuctionEvent(state: ReplayState, log: ReplayLog) {
 			lotRawCollateral: requireBigInt(log.args, 'lotRawCollateral'),
 			targetLots: requireBigInt(log.args, 'targetLots'),
 			inventoryAttoRep: requireBigInt(log.args, 'inventoryAttoRep'),
-			conservativePrice: requireBigInt(log.args, 'conservativePrice'),
-			minimumCollateralAttoRepPerLot: requireBigInt(log.args, 'minimumCollateralAttoRepPerLot'),
 			maximumBidAttoRepPerLot: requireBigInt(log.args, 'maximumBidAttoRepPerLot'),
 		})
 		return

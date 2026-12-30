@@ -4,7 +4,7 @@ import { decodeStoredValue } from '@zoltar/ui-core-shared/lib/storedValueReader.
 import type { NetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { statoblastDisplayCache } from './statoblastPageCache.js'
 
-type BranchProgress = Pick<NonNullable<SecurityPoolForkSnapshot['branch']>, 'universeId' | 'outcomeIndex' | 'prepared' | 'started' | 'ready' | 'parentCash'>
+type BranchProgress = Pick<NonNullable<SecurityPoolForkSnapshot['branch']>, 'universeId' | 'outcomeIndex' | 'prepared' | 'started' | 'ready' | 'collateralFromParent'>
 export type ForkPageDisplay = Pick<SecurityPoolForkSnapshot, 'chainId' | 'securityPool' | 'owner' | 'universeId' | 'timestamp' | 'forkTime' | 'choiceDeadline' | 'activationDeadline' | 'choice'> & { branch: BranchProgress | undefined }
 
 export function forkDisplayCache(profile: NetworkProfile, securityPool: Address, owner: Address, universeId: bigint, outcomeIndex?: bigint) {
@@ -23,7 +23,7 @@ export function forkDisplayCache(profile: NetworkProfile, securityPool: Address,
 				choice: { recorded: choice.boolean('recorded'), outcomeIndex: choice.bigint('outcomeIndex') },
 				branch: read.optional('branch', key => {
 					const branch = read.record(key)
-					return { universeId: branch.bigint('universeId'), outcomeIndex: branch.bigint('outcomeIndex'), prepared: branch.boolean('prepared'), started: branch.boolean('started'), ready: branch.boolean('ready'), parentCash: branch.bigint('parentCash') }
+					return { universeId: branch.bigint('universeId'), outcomeIndex: branch.bigint('outcomeIndex'), prepared: branch.boolean('prepared'), started: branch.boolean('started'), ready: branch.boolean('ready'), collateralFromParent: branch.bigint('collateralFromParent') }
 				}),
 			}
 		}),

@@ -6,7 +6,7 @@ import { securityPoolTakeoverFill, securityPoolTakeoverSource } from '@zoltar/st
 const unit = 10n ** 18n
 const providers = 2048n
 const commitment = unit / 50n
-const multiplier = 10_500n
+const multiplier = 13_000n
 const minimum = unit / 1000n
 const pledge = (commitment * multiplier * 3n) / 20_000n
 const initial = commitment * providers
@@ -152,7 +152,7 @@ describe('Statoblast: economic scenarios with 2,048 providers', () => {
 			return value - gas * attoEthPerGas
 		}
 		const nanoEth = 10n ** 9n
-		const marginal = (31n * nanoEth) / 10n
+		const marginal = (77n * nanoEth) / 20n
 		expect(net(4n, nanoEth)).toBeGreaterThan(0n)
 		expect(net(4n, marginal)).toBeLessThan(0n)
 		expect(net(1n, marginal)).toBeGreaterThan(0n)

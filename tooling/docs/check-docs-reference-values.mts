@@ -27,6 +27,7 @@ assertCoordinatorDataFunctionInventory(coordinatorData, compiledContractArtifact
 assertCoordinatorDataEventAndEnumDeclarations(coordinatorData, compiledContractArtifacts, priceCoordinatorTypes)
 await assertCoordinatorParameterTableValues(openOracleIntegration, priceCoordinator, priceCoordinatorTypes)
 await assertAuctionClearingFormula()
+await assertLeftoverRepFormula()
 
 async function assertNoNarrativeDocumentationSnapshots(): Promise<void> {
 	const validatorPaths = ['tooling/docs/check-docs-examples.mts', 'tooling/docs/check-docs-example-ownership.mts', 'tooling/docs/check-docs-reference-values.mts']
@@ -100,8 +101,21 @@ function assertOpenOracleVendorAndEventDocs(): void {
 
 async function assertAuctionClearingFormula(): Promise<void> {
 	const forkReference = await readFile('docs/reference/contracts/questionforker.html', 'utf8')
+	const invariants = await readFile('docs/reference/invariants.html', 'utf8')
 	const auction = await readFile('solidity/contracts/statoblast/securityPool/repair/SecurityPoolRepairAuction.sol', 'utf8')
-	assert.match(forkReference, /<code>q = max\(m, f\)<\/code>/, 'Auction reference must identify its uniform clearing formula')
-	assert.match(auction, /result\.attoRepPerLot = Math\.max\(marginal, floorAttoRepPerLot\);/, 'Reference clearing formula must match the auction')
-	assert.match(auction, /result\.soldAttoRep = result\.filledLots \* result\.attoRepPerLot;/, 'Only grid-priced principal is sold')
+	assert.match(forkReference, /<code>F = min\(T, D\)<\/code>/, 'Auction reference must identify its clearing formula')
+	assert.match(invariants, /<code>min\(T, D\)<\/code>/, 'Auction invariant must identify the same winning lots')
+	assert.match(auction, /uint256 filledLots = Math\.min\(targetLots, nodes\[root\]\.subtreeLots\);/, 'Reference clearing formula must match the auction')
+	assert.match(auction, /result\.attoRepPerLot = bids\[_lotAt\(filledLots\)\]\.minimumAttoRepPerLot;/, 'Every winning lot receives the highest winning limit')
+}
+
+async function assertLeftoverRepFormula(): Promise<void> {
+	const capitalReference = await readFile('docs/reference/contracts/securitypoolfactory.html', 'utf8')
+	const coordinator = await readFile('solidity/contracts/statoblast/securityPool/fork/SecurityPoolForkCoordinator.sol', 'utf8')
+	const forkReference = await readFile('docs/reference/contracts/questionforker.html', 'utf8')
+	const tree = await readFile('solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentTree.sol', 'utf8')
+	assert.match(capitalReference, /<code>L × k \/ K<\/code>/, 'Capital reference must identify the leftover REP share')
+	assert.match(tree, /return amount == 0 \? 0 : Math\.mulDiv\(amount, nodes\[node\.left\]\.commitment, node\.commitment\);/, 'The tree must split leftover REP by commitment')
+	assert.match(forkReference, /<code>⌊R × min\(1, 2 × max\(S \/ D, C \/ K\)\)⌋<\/code>/, 'Fork reference must identify the REP for sale')
+	assert.match(coordinator, /_openRepairAuction\(child, branch, migratingPrincipalAttoRep - branch\.chosenPledgedAttoRep\);/, 'The sale must come from the REP of owners who did not choose the branch')
 }
