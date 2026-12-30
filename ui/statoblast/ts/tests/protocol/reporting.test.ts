@@ -23,75 +23,96 @@ const missingForkContinuationGetterMessage = 'The contract function "forkContinu
 
 const questionResult = { exists: true, createdAt: 10n, outcomeCount: 2n, question: { title: 'Question', description: 'Description', startTime: 1n, endTime: 2n, numTicks: 1n, displayValueMin: 0n, displayValueMax: 0n, answerUnit: '' } }
 
-// Mocks the reads behind loadReportingDetails for an active escalation game; deposit pages come from the supplied reader.
-function createActiveReportingClient(getDeposits: (outcomeIndex: number, startIndex: bigint) => unknown, continuation?: { resumedAt: bigint; fixedOutcome: number }) {
+const outcomeArgument = (args: readonly unknown[]) => {
+	if (typeof args[0] !== 'number') throw new Error('Expected an outcome argument')
+	return args[0]
+}
+
+// Reads the loader makes for a deployed escalation game that ends at 150.
+const activeGameReads: Record<string, unknown> = {
+	startBondAttoRep: 7n,
+	nonDecisionThresholdAttoRep: 50n,
+	startTime: 12n,
+	requiredSupportAttoRep: 22n,
+	getBindingCapitalAttoRep: 11n,
+	getOutcomeState: (args: readonly unknown[]) => ({ balance: [1n, 14n, 3n][outcomeArgument(args)] ?? 0n }),
+	getEscalationGameEndDate: 150n,
+	finalAfter: 150n,
+	getForkTime: 0n,
+	canTriggerOwnFork: true,
+	hasReachedNonDecision: true,
+	forkContinuation: false,
+	getQuestionsByIds: [questionResult],
+	getForkThresholdAttoRep: 100n,
+}
+
+const noDeployedGameReads: Record<string, unknown> = { getForkThresholdAttoRep: 100n, getQuestionsByIds: [questionResult] }
+
+const viewerWalletReads: Record<string, unknown> = { securityPoolOf: vaultAddress, repToken: repTokenAddress, balanceOf: 100n, allowance: 100n }
+
+/** Mocks the client behind loadReportingDetails; it rejects every contract read that `reads` does not name. */
+function createReportingClient({
+	blockNumber = 88n,
+	gameAddress = escalationGameAddress,
+	gameCode = '0x1234',
+	principalByOutcome,
+	questionOutcome = 3n,
+	reads = activeGameReads,
+	systemState = 0n,
+	timestamp = 88n,
+}: {
+	blockNumber?: bigint
+	gameAddress?: Address
+	gameCode?: Hex
+	principalByOutcome?: readonly [bigint, bigint, bigint]
+	questionOutcome?: bigint
+	reads?: Record<string, unknown>
+	systemState?: bigint
+	timestamp?: bigint
+} = {}) {
 	return testDouble<Parameters<typeof loadReportingDetails>[0]>({
-		getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-		getBlockNumber: async () => 88n,
-		getCode: async () => '0x1234' as Hex,
+		getBlock: async () => ({ ...createBlockWithTimestamp(timestamp), number: blockNumber }),
+		getBlockNumber: async () => blockNumber,
+		getCode: async () => gameCode,
 		multicall: createMulticallStub(async request => {
-			if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
 			const functionName = getContractFunctionName(request.contracts[0])
-			if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-			if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 150n, 3n, 0n, false]
+			if (functionName === 'getOutcomeLabel') return ['Yes', 'No']
+			if (functionName === 'questionId') return [1n, gameAddress, 20n, 3n, zoltarAddress, 5n, systemState, questionOutcome, zeroAddress]
+			if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome' && principalByOutcome !== undefined) return [principalByOutcome[Number(request.contracts[0]?.args?.[1])]]
 			throw new Error(`Unexpected multicall contract: ${functionName}`)
 		}),
 		readContract: createReadContractStub(async request => {
-			if (request.functionName === 'startBondAttoRep') return 7n
-			if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
-			if (request.functionName === 'startTime') return 12n
-			if (request.functionName === 'requiredSupportAttoRep') return 22n
-			if (request.functionName === 'getBindingCapitalAttoRep') return 11n
-			if (request.functionName === 'getOutcomeState') {
-				const args = request.args
-				if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected outcome state args')
-				return { balance: [1n, 14n, 3n][args[0]] ?? 0n }
-			}
-			if (request.functionName === 'getEscalationGameEndDate') return 150n
-			if (request.functionName === 'finalAfter') return continuation !== undefined && continuation.resumedAt === 0n ? 2n ** 256n - 1n : 150n
-			if (request.functionName === 'getQuestionOutcome') return 3
-			if (request.functionName === 'getForkTime') return 0n
-			if (request.functionName === 'canTriggerOwnFork') return continuation === undefined || continuation.fixedOutcome === 3
-			if (request.functionName === 'hasReachedNonDecision') return true
-			if (request.functionName === 'getQuestionsByIds') return [questionResult]
-			if (request.functionName === 'getForkThresholdAttoRep') return 100n
-			if (request.functionName === 'escalationGame') return escalationGameAddress
-			if (request.functionName === 'forkContinuation') return continuation !== undefined
-			if (request.functionName === 'forkResumed') return (continuation?.resumedAt ?? 0n) !== 0n
-			if (request.functionName === 'fixedQuestionOutcome') return continuation?.fixedOutcome ?? 3
-			if (request.functionName === 'getDeposits') {
-				const args = request.args
-				if (!Array.isArray(args) || typeof args[0] !== 'number' || typeof args[1] !== 'bigint') throw new Error('Expected deposit outcome args')
-				return getDeposits(args[0], args[1])
-			}
-			throw new Error(`Unexpected readContract function: ${request.functionName}`)
+			if (!Object.hasOwn(reads, request.functionName)) throw new Error(`Unexpected readContract function: ${request.functionName}`)
+			const read = reads[request.functionName]
+			return typeof read === 'function' ? read(request.args ?? []) : read
 		}),
+	})
+}
+
+function createContinuationClient({ fixedOutcome, resumedAt }: { fixedOutcome: number; resumedAt: bigint }) {
+	return createReportingClient({
+		reads: {
+			...activeGameReads,
+			canTriggerOwnFork: fixedOutcome === 3,
+			finalAfter: resumedAt === 0n ? 2n ** 256n - 1n : 150n,
+			fixedQuestionOutcome: fixedOutcome,
+			forkContinuation: true,
+			forkResumed: resumedAt !== 0n,
+		},
 	})
 }
 
 describe('reporting protocol client', () => {
 	test('blocks an unresumed continuation and a fixed inherited game', async () => {
-		const waiting = await loadReportingDetails(
-			createActiveReportingClient(() => [], { resumedAt: 0n, fixedOutcome: 3 }),
-			questionLedgerAddress,
-			undefined,
-		)
+		const waiting = await loadReportingDetails(createContinuationClient({ fixedOutcome: 3, resumedAt: 0n }), questionLedgerAddress, undefined)
 		expect(waiting.reportingBlockedReason).toBe('Resume the continuation game before reporting.')
 		// No deadline means no curve start yet, not a start at the uint256 sentinel.
 		if (waiting.status === 'not-started') throw new Error('Expected an active reporting game')
 		expect(waiting.activationTime).toBeUndefined()
-		const fixed = await loadReportingDetails(
-			createActiveReportingClient(() => [], { resumedAt: 10n, fixedOutcome: 1 }),
-			questionLedgerAddress,
-			undefined,
-		)
+		const fixed = await loadReportingDetails(createContinuationClient({ fixedOutcome: 1, resumedAt: 10n }), questionLedgerAddress, undefined)
 		expect(fixed.reportingBlockedReason).toBe('This branch inherits a fixed question outcome; new reports are closed.')
 		expect(fixed.canTriggerOwnFork).toBe(false)
-		const resumed = await loadReportingDetails(
-			createActiveReportingClient(() => [], { resumedAt: 10n, fixedOutcome: 3 }),
-			questionLedgerAddress,
-			undefined,
-		)
+		const resumed = await loadReportingDetails(createContinuationClient({ fixedOutcome: 3, resumedAt: 10n }), questionLedgerAddress, undefined)
 		expect(resumed.reportingBlockedReason).toBeUndefined()
 	})
 
@@ -122,7 +143,7 @@ describe('reporting protocol client', () => {
 	})
 
 	test('reads every game value of the snapshot at the snapshot block', async () => {
-		const base = createActiveReportingClient(() => [])
+		const base = createReportingClient()
 		const gameReads: Array<[string, bigint | undefined]> = []
 		const client = {
 			...base,
@@ -148,7 +169,7 @@ describe('reporting protocol client', () => {
 
 	test('reads the ledger and game at the same block when the first report lands', async () => {
 		const blockNumber = 77n
-		const base = createActiveReportingClient(() => [])
+		const base = createReportingClient()
 		let head = blockNumber - 1n
 		const client = {
 			...base,
@@ -170,20 +191,12 @@ describe('reporting protocol client', () => {
 	})
 
 	test('requires child settlement when a fork lands exactly at the game end', async () => {
-		const base = createActiveReportingClient(() => [])
 		for (const [forkTime, expectedState] of [
 			[149n, 'migration-required'],
 			[150n, 'migration-required'],
 			[151n, 'locked'],
 		] as const) {
-			const client = {
-				...base,
-				readContract: createReadContractStub(async request => {
-					if (request.functionName === 'getForkTime') return forkTime
-					if (request.functionName === 'hasReachedNonDecision') return false
-					return base.readContract(request)
-				}),
-			}
+			const client = createReportingClient({ reads: { ...activeGameReads, getForkTime: forkTime, hasReachedNonDecision: false } })
 			expect((await loadReportingDetails(client, questionLedgerAddress, undefined)).settlementState).toBe(expectedState)
 		}
 	})
@@ -481,63 +494,14 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps proof deposits visible after optional unresolved parent escalation-deposit accounting cleanup', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ed')
-		const poolHeldVaultRepBackingAttoRep = 70n
-		const escrowedRep = 30n
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 1n }),
-			getBlockNumber: async () => 1n,
-			getCode: async () => '0x1234' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') {
-					const outcome = request.contracts[0]?.args?.[1]
-					return [outcome === 1 ? 30n : 0n]
-				}
-				if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 150n, 3n, 0n, false]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'securityPoolOf') return vaultAddress
-				if (request.functionName === 'startBondAttoRep') return 7n
-				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
-				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'requiredSupportAttoRep') return 22n
-				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
-				if (request.functionName === 'getOutcomeState') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected outcome state args')
-					if (args[0] === 0) return { balance: 1n }
-					if (args[0] === 1) return { balance: 14n }
-					if (args[0] === 2) return { balance: 3n }
-					throw new Error(`Unexpected outcome state index: ${args[0].toString()}`)
-				}
-				if (request.functionName === 'getEscalationGameEndDate') return 150n
-				if (request.functionName === 'finalAfter') return 150n
-				if (request.functionName === 'getQuestionOutcome') return 3
-				if (request.functionName === 'getForkTime') return 0n
-				if (request.functionName === 'canTriggerOwnFork') return true
-				if (request.functionName === 'hasReachedNonDecision') return true
-				if (request.functionName === 'forkContinuation') return false
-				if (request.functionName === 'repToken') return repTokenAddress
-				if (request.functionName === 'balanceOf') return 100n
-				if (request.functionName === 'allowance') return 100n
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'escalationGame') return escalationGameAddress
-				if (request.functionName === 'disputeStakedRepByVaultAttoRep') return escrowedRep
-				if (request.functionName === 'securityVaults') return [100n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [true, escrowedRep, [false, true, false]]
-				if (request.functionName === 'backingUnitsToAttoRep') return poolHeldVaultRepBackingAttoRep
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'getDeposits') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
-					return args[0] === 1 ? [{ amountAttoRep: escrowedRep, cumulativeAmountAttoRep: escrowedRep, depositor: viewerAddress }] : []
-				}
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+		const client = createReportingClient({
+			blockNumber: 1n,
+			principalByOutcome: [0n, 30n, 0n],
+			reads: {
+				...activeGameReads,
+				...viewerWalletReads,
+				getDeposits: (args: readonly unknown[]) => (outcomeArgument(args) === 1 ? [{ amountAttoRep: 30n, cumulativeAmountAttoRep: 30n, depositor: viewerAddress }] : []),
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, viewerAddress)
@@ -555,63 +519,16 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails marks unrelated external-fork unresolved parent deposits as migration-required, not withdrawable', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ef')
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 1n }),
-			getBlockNumber: async () => 1n,
-			getCode: async () => '0x1234' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') {
-					const outcome = request.contracts[0]?.args?.[1]
-					return [outcome === 1 ? 30n : 0n]
-				}
-				if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 150n, 3n, 123n, false]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'securityPoolOf') return vaultAddress
-				if (request.functionName === 'startBondAttoRep') return 7n
-				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
-				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'requiredSupportAttoRep') return 22n
-				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
-				if (request.functionName === 'getOutcomeState') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected outcome state args')
-					if (args[0] === 0) return { balance: 1n }
-					if (args[0] === 1) return { balance: 14n }
-					if (args[0] === 2) return { balance: 3n }
-					throw new Error(`Unexpected outcome state index: ${args[0].toString()}`)
-				}
-				if (request.functionName === 'getEscalationGameEndDate') return 150n
-				if (request.functionName === 'finalAfter') return 150n
-				if (request.functionName === 'getQuestionOutcome') return 3
-				if (request.functionName === 'getForkTime') return 123n
-				if (request.functionName === 'hasReachedNonDecision') return false
-				if (request.functionName === 'forkData') return [0n, zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, false, false, 0n, 0n]
-				if (request.functionName === 'forkContinuation') return false
-				if (request.functionName === 'repToken') return repTokenAddress
-				if (request.functionName === 'balanceOf') return 100n
-				if (request.functionName === 'allowance') return 100n
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'escalationGame') return escalationGameAddress
-				if (request.functionName === 'disputeStakedRepByVaultAttoRep') return 9n
-				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [false, 0n, [false, false, false]]
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'getDeposits') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
-					if (args[0] === 1) {
-						return [{ amountAttoRep: 9n, cumulativeAmountAttoRep: 17n, depositor: viewerAddress }]
-					}
-					return []
-				}
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+		const client = createReportingClient({
+			blockNumber: 1n,
+			principalByOutcome: [0n, 30n, 0n],
+			reads: {
+				...activeGameReads,
+				...viewerWalletReads,
+				getForkTime: 123n,
+				hasReachedNonDecision: false,
+				getDeposits: (args: readonly unknown[]) => (outcomeArgument(args) === 1 ? [{ amountAttoRep: 9n, cumulativeAmountAttoRep: 17n, depositor: viewerAddress }] : []),
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, viewerAddress)
@@ -635,38 +552,17 @@ describe('reporting protocol client', () => {
 		{ blockTimestamp: 123n + 4_838_400n + 1n, forkActivationTime: 0n, expected: 'migration-required' },
 	] as const)('loadReportingDetails keeps inherited settlement available independently of old per-vault migration deadlines ($forkActivationTime, $blockTimestamp)', async ({ blockTimestamp, forkActivationTime, expected }) => {
 		const forkDataReads: unknown[] = []
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(blockTimestamp), number: 88n }),
-			getBlockNumber: async () => 1n,
-			getCode: async () => '0x1234' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const functionName = getContractFunctionName(request.contracts[0])
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'startBondAttoRep') return 7n
-				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
-				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'requiredSupportAttoRep') return 22n
-				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
-				if (request.functionName === 'getOutcomeState') return { balance: 1n }
-				if (request.functionName === 'getEscalationGameEndDate') return 150n
-				if (request.functionName === 'finalAfter') return 150n
-				if (request.functionName === 'getQuestionOutcome') return 3
-				if (request.functionName === 'getForkTime') return 123n
-				if (request.functionName === 'hasReachedNonDecision') return false
-				if (request.functionName === 'forkContinuation') return false
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'getDeposits') return []
-				if (request.functionName === 'forkData') {
-					forkDataReads.push(request.args)
+		const client = createReportingClient({
+			timestamp: blockTimestamp,
+			reads: {
+				...activeGameReads,
+				getForkTime: 123n,
+				hasReachedNonDecision: false,
+				forkData: (args: readonly unknown[]) => {
+					forkDataReads.push(args)
 					return [0n, zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, false, true, 0n, forkActivationTime]
-				}
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+				},
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, undefined)
@@ -678,59 +574,17 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails keeps parent settlement locked when the unrelated external fork happened after escalation ended', async () => {
 		const viewerAddress = getAddress('0x00000000000000000000000000000000000000ee')
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-			getBlockNumber: async () => 88n,
-			getCode: async () => '0x1234' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				if (functionName === 'getLocalUnresolvedPrincipalByVaultAndOutcome') return [0n]
-				if (functionName === 'startBondAttoRep') return [7n, 50n, 12n, 22n, 11n, [1n, 14n, 3n], 99n, 3n, 120n, false]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'securityPoolOf') return vaultAddress
-				if (request.functionName === 'startBondAttoRep') return 7n
-				if (request.functionName === 'nonDecisionThresholdAttoRep') return 50n
-				if (request.functionName === 'startTime') return 12n
-				if (request.functionName === 'requiredSupportAttoRep') return 22n
-				if (request.functionName === 'getBindingCapitalAttoRep') return 11n
-				if (request.functionName === 'getOutcomeState') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected outcome state args')
-					if (args[0] === 0) return { balance: 1n }
-					if (args[0] === 1) return { balance: 14n }
-					if (args[0] === 2) return { balance: 3n }
-					throw new Error(`Unexpected outcome state index: ${args[0].toString()}`)
-				}
-				if (request.functionName === 'getEscalationGameEndDate') return 99n
-				if (request.functionName === 'finalAfter') return 99n
-				if (request.functionName === 'getQuestionOutcome') return 3
-				if (request.functionName === 'getForkTime') return 120n
-				if (request.functionName === 'hasReachedNonDecision') return false
-				if (request.functionName === 'forkContinuation') return false
-				if (request.functionName === 'repToken') return repTokenAddress
-				if (request.functionName === 'balanceOf') return 100n
-				if (request.functionName === 'allowance') return 100n
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'escalationGame') return escalationGameAddress
-				if (request.functionName === 'disputeStakedRepByVaultAttoRep') return 9n
-				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [false, 0n, [false, false, false]]
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'getDeposits') {
-					const args = request.args
-					if (!Array.isArray(args) || typeof args[0] !== 'number') throw new Error('Expected deposit outcome args')
-					if (args[0] === 1) {
-						return [{ amountAttoRep: 9n, cumulativeAmountAttoRep: 17n, depositor: viewerAddress }]
-					}
-					return []
-				}
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+		const client = createReportingClient({
+			principalByOutcome: [0n, 0n, 0n],
+			reads: {
+				...activeGameReads,
+				...viewerWalletReads,
+				getEscalationGameEndDate: 99n,
+				finalAfter: 99n,
+				getForkTime: 120n,
+				hasReachedNonDecision: false,
+				getDeposits: (args: readonly unknown[]) => (outcomeArgument(args) === 1 ? [{ amountAttoRep: 9n, cumulativeAmountAttoRep: 17n, depositor: viewerAddress }] : []),
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, viewerAddress)
@@ -741,31 +595,19 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails keeps pool-level finality and previews the live reduced bond when no game exists', async () => {
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-			getBlockNumber: async () => 88n,
-			getCode: async () => '0x' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, 0n, 1n, zeroAddress]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'getForkThresholdAttoRep') return 9n
-				if (request.functionName === 'escalationGame') return zeroAddress
-				if (request.functionName === 'getEscalationMigrationEntitlementStatus') return [false, 0n, [false, false, false]]
-				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'repToken') return repTokenAddress
-				if (request.functionName === 'balanceOf') return 100n
-				if (request.functionName === 'allowance') {
-					expect(request.args).toEqual([vaultAddress, questionLedgerAddress])
+		const client = createReportingClient({
+			gameAddress: zeroAddress,
+			gameCode: '0x',
+			questionOutcome: 1n,
+			reads: {
+				...noDeployedGameReads,
+				...viewerWalletReads,
+				getForkThresholdAttoRep: 9n,
+				allowance: (args: readonly unknown[]) => {
+					expect(args).toEqual([vaultAddress, questionLedgerAddress])
 					return 0n
-				}
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+				},
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, vaultAddress)
@@ -783,26 +625,15 @@ describe('reporting protocol client', () => {
 
 	test('loadReportingDetails skips forkContinuation when escalation game code is missing', async () => {
 		let forkContinuationRead = false
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-			getBlockNumber: async () => 88n,
-			getCode: async () => '0x' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'forkContinuation') {
+		const client = createReportingClient({
+			gameCode: '0x',
+			reads: {
+				...noDeployedGameReads,
+				forkContinuation: () => {
 					forkContinuationRead = true
 					throw new Error(missingForkContinuationGetterMessage)
-				}
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+				},
+			},
 		})
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, undefined)
@@ -812,47 +643,20 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails requires the forkContinuation getter for deployed escalation games', async () => {
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-			getBlockNumber: async () => 88n,
-			getCode: async () => '0x1234' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, escalationGameAddress, 20n, 3n, zoltarAddress, 5n, 0n, 3n, zeroAddress]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				if (request.functionName === 'forkContinuation') throw new Error(missingForkContinuationGetterMessage)
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
+		const client = createReportingClient({
+			reads: {
+				...noDeployedGameReads,
+				forkContinuation: () => {
+					throw new Error(missingForkContinuationGetterMessage)
+				},
+			},
 		})
 
 		await expect(loadReportingDetails(client, questionLedgerAddress, undefined)).rejects.toThrow(missingForkContinuationGetterMessage)
 	})
 
 	test('loadReportingDetails keeps a known child outcome locked until the pool becomes operational', async () => {
-		const client = testDouble<Parameters<typeof loadReportingDetails>[0]>({
-			getBlock: async () => ({ ...createBlockWithTimestamp(88n), number: 88n }),
-			getBlockNumber: async () => 88n,
-			getCode: async () => '0x' as Hex,
-			multicall: createMulticallStub(async request => {
-				if (getContractFunctionName(request.contracts[0]) === 'getOutcomeLabel') return ['Yes', 'No']
-				const firstContract = request.contracts[0]
-				const functionName = getContractFunctionName(firstContract)
-				if (functionName === 'questionId') return [1n, zeroAddress, 20n, 3n, zoltarAddress, 5n, 2n, 1n, zeroAddress]
-				throw new Error(`Unexpected multicall contract: ${functionName}`)
-			}),
-			readContract: createReadContractStub(async request => {
-				if (request.functionName === 'getForkThresholdAttoRep') return 100n
-				if (request.functionName === 'securityVaults') return [0n, 0n, 0n, 0n, 0n]
-				if (request.functionName === 'getQuestionsByIds') return [questionResult]
-				throw new Error(`Unexpected readContract function: ${request.functionName}`)
-			}),
-		})
+		const client = createReportingClient({ gameAddress: zeroAddress, gameCode: '0x', questionOutcome: 1n, systemState: 2n, reads: noDeployedGameReads })
 
 		const details = await loadReportingDetails(client, questionLedgerAddress, undefined)
 
@@ -864,8 +668,13 @@ describe('reporting protocol client', () => {
 	})
 
 	test('loadReportingDetails never searches deposits during a page read', async () => {
-		const client = createActiveReportingClient(() => {
-			throw new Error('Deposit pages belong to the foreground search.')
+		const client = createReportingClient({
+			reads: {
+				...activeGameReads,
+				getDeposits: () => {
+					throw new Error('Deposit pages belong to the foreground search.')
+				},
+			},
 		})
 		const details = await loadReportingDetails(client, questionLedgerAddress, undefined)
 		if (details.status !== 'active') throw new Error('Expected active reporting details')
