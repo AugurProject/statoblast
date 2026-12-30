@@ -261,6 +261,66 @@ describe('audit: leftover REP of a fork goes to the owners who chose the branch'
 		expect(before - (await pledgeOf(ledger, holder))).toBeLessThan(2n * unit)
 	})
 
+	// After sharing, the tree can count a position as short although its own REP covers it by a few raw units. Those units can hide
+	// the last missing unit of another position, so all commitment counts as backed while that position is still in liquidation.
+	test('a position that lacks one raw unit can still be quoted and taken over in a branch with less commitment than collateral', async () => {
+		const commitment = 200n * unit
+		const context = await forkInto(
+			[
+				{ pledged: 1_000n * unit + 380n, commitment, choice: YES },
+				{ pledged: 1_000n * unit - 1_000_000n, commitment, choice: YES },
+				{ pledged: 1_300n * unit, commitment: 600n * unit },
+			],
+			799n * unit,
+		)
+		const { ledger, owner, child } = context
+		const token = getRepTokenAddress(child)
+		const [holder, keeper] = [e2e.account(1), e2e.account(5)]
+		const index = { abi: indexArtifact.abi, address: await owner.readContract({ ...ledger, functionName: 'commitmentIndex' }) }
+		const positionOf = async (client: WriteClient) => {
+			const { positionId } = await owner.readContract({ ...ledger, functionName: 'ownerAccount', args: [client.account.address] })
+			return { id: positionId, ...(await owner.readContract({ ...index, functionName: 'accountOf', args: [positionId] })) }
+		}
+		const deposit = async (client: WriteClient, amount: bigint) => {
+			await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [client.account.address, amount] }))
+			await approveToken(client, token, ledger.address)
+			await writeContractAndWait(client, () => client.writeContract({ ...ledger, functionName: 'deposit', args: [amount] }))
+		}
+		await e2e.migrateWalletRep(owner, context.genesis, 5_000n * unit, [YES])
+		// The other owner is healthy up to exactly this price. The holder adds REP until it lacks one raw unit there.
+		const price = (await positionOf(owner)).maxHealthyPrice
+		await deposit(holder, (((commitment - 1n) * price) / unit) * 2n - (await positionOf(holder)).rep)
+		const { report } = await branchPriceReports(fixture, context.genesis, YES)
+		// The first report starts the liquidation. The second leaves only the missing unit.
+		await report((46n * unit) / 10n, 90n * unit)
+		await fixture.base.mockWindow.advanceTime(7_300n)
+		const liquidationEpoch = await owner.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' })
+		await report((price * 95n) / 100n, 90n * unit)
+		const short = await positionOf(holder)
+		expect(await owner.readContract({ ...index, functionName: 'isShort', args: [(await positionOf(owner)).id] })).toBe(false)
+		expect(await owner.readContract({ ...index, functionName: 'isShort', args: [short.id] })).toBe(true)
+		const { commitment: total } = await owner.readContract({ ...ledger, functionName: 'totals' })
+		expect(await owner.readContract({ ...index, functionName: 'healthyCommitment', args: [price] })).toBe(total)
+		expect(await owner.readContract({ ...ledger, functionName: 'demandRawCollateral' })).toBeGreaterThan(total)
+
+		await deposit(keeper, 1_500n * unit)
+		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'setCommitment', args: [10n * unit], gas: BRANCH_GAS }))
+		const epoch = await owner.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' })
+		const bounds = { maximumOwnerPrincipal: MAX_UINT256, maximumOwnerCommitment: MAX_UINT256, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch }
+		// Commitment does not exceed demand, so nothing is spare and no commitment can be cut.
+		const [, , spare, , , , , openSince] = await owner.readContract({ ...index, functionName: 'liquidationTerms', args: [short.id] })
+		expect([spare, openSince]).toEqual([0n, liquidationEpoch])
+		const receiver = await positionOf(keeper)
+		await writeContractAndWait(keeper, () => keeper.writeContract({ ...ledger, functionName: 'takeOverWithBounds', args: [short.id, 100n * unit, 0n, 1_500n * unit, bounds], gas: BRANCH_GAS }))
+		// The takeover moves only the few raw units that restore full backing, and the liquidation ends.
+		const [repaired, received] = [await positionOf(holder), await positionOf(keeper)]
+		const moved = short.commitment - repaired.commitment
+		expect(moved > 0n && moved < 100n).toBe(true)
+		expect(received.commitment - receiver.commitment).toBe(moved)
+		expect(received.rep - receiver.rep).toBe(short.rep - repaired.rep)
+		expect(await owner.readContract({ ...index, functionName: 'isShort', args: [short.id] })).toBe(false)
+	})
+
 	test('the share moves into the next fork without anyone touching it, and the owner who stays away then loses its own', async () => {
 		const { owner, child } = await forkInto(pair, 100n * unit)
 		const [stays, moves] = [e2e.account(0), e2e.account(1)]

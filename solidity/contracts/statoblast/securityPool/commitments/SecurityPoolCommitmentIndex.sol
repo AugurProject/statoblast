@@ -441,6 +441,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		uint256 backed = healthyCommitment(price);
 		if (backed >= demand) return lots * deficit;
 		(, uint256 total) = totals();
+		// Nothing is spare. After leftover REP is shared, `backed` can also equal `total` while a position lacks a raw unit.
+		if (total <= demand) return 0;
 		return lots * Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
 	}
 
