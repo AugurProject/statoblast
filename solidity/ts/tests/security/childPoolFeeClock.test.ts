@@ -14,16 +14,18 @@ import {
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
+import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, getZoltarForkThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { forkUniverse, getRepTokenAddress, getZoltarForkThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
+import { createE2E } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 
 describe('Shared security pool child fee clock', () => {
 	const fixture = useSecurityPoolFixture()
+	const e2e = createE2E(fixture)
 	test.each([
 		{ own: false, delay: 0n },
 		{ own: false, delay: 10n * DAY },
@@ -36,21 +38,15 @@ describe('Shared security pool child fee clock', () => {
 		const owner = fixture.owner()
 		const securityPool = { abi: securityPoolArtifact.abi, address: fixture.securityPool }
 		const parent = fixture.poolFor(base.questionId).questionLedger
-		const forkQuestion = { ...base.questionData, title: 'Unrelated child fee fork', endTime: (await base.mockWindow.getTime()) - 1n, startTime: 0n }
 		if (own) await base.mockWindow.setTime(base.questionData.endTime + 1n)
-		else await createQuestion(owner, forkQuestion, base.outcomes)
-		await approveToken(owner, getRepTokenAddress(base.genesisUniverse), getZoltarAddress())
-		await forkUniverse(owner, base.genesisUniverse, own ? base.questionId : getQuestionId(forkQuestion, base.outcomes))
+		const forkTime = await e2e.forkOn(owner, base.genesisUniverse, own ? base.questionId : await e2e.unrelatedQuestion('Unrelated child fee fork'))
 		const controller = await owner.readContract({ ...securityPool, functionName: 'forkController' })
 		const fork = { abi: forkArtifact.abi, address: controller }
 		await writeContractAndWait(owner, () => writeForkChoice(owner, fork.address, base.genesisUniverse, 1n))
 		// Fund a future child report without depending on underwriter principal withdrawals.
 		await writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(base.genesisUniverse), functionName: 'transfer', args: [owner.account.address, 1_000_000n * unit] }))
 		const reportingRep = 1_000n * unit + 2n * (await getZoltarForkThreshold(owner, base.genesisUniverse))
-		await addRepToMigrationBalance(owner, base.genesisUniverse, reportingRep)
-		await splitMigrationRep(owner, base.genesisUniverse, reportingRep, [1n])
-		const forkTime = (await getUniverseData(owner, base.genesisUniverse)).forkTime
-		const child = getChildUniverseId(base.genesisUniverse, 1n)
+		await e2e.migrateWalletRep(owner, base.genesisUniverse, reportingRep, [1])
 		const engine = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const sourceStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
@@ -58,8 +54,7 @@ describe('Shared security pool child fee clock', () => {
 		expect(frozenCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
 		await base.mockWindow.setTime(forkTime + 63n * DAY + delay)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'startBranch', args: [base.genesisUniverse, 1n] }))
-		await writeContractAndWait(owner, () => owner.writeContract({ ...fork, functionName: 'activateBranch', args: [child] }))
+		const child = await e2e.startAndActivateBranch(base.genesisUniverse, 1)
 		const activatedAt = (await owner.getBlock()).timestamp
 		const clock = await owner.readContract({ ...fork, functionName: 'clocks', args: [child] })
 		expect(clock[0]).toBe(forkTime)
@@ -119,7 +114,7 @@ describe('Shared security pool child fee clock', () => {
 			await manipulatePriceOracle(owner, base.mockWindow, oracle, unit, 100n * unit)
 			if (delay !== 0n) await refresh()
 			expect(await feeRate()).toBe(0n)
-			const nextQuestion = { ...forkQuestion, title: 'Later fork must preserve finalized child cash', endTime: end }
+			const nextQuestion = { ...base.questionData, startTime: 0n, title: 'Later fork must preserve finalized child cash', endTime: end }
 			await createQuestion(owner, nextQuestion, base.outcomes)
 			await forkUniverse(owner, child, getQuestionId(nextQuestion, base.outcomes))
 			await refresh()

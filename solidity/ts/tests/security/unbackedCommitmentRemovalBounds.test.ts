@@ -2,6 +2,7 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from '../statoblast/securityPoolCapitalTestFixture'
+import { capitalTotals } from './capitalTotals'
 
 // Bounds of the unbacked commitment a takeover or an owner's cut removes. The removal
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
@@ -15,7 +16,7 @@ describe('removing unbacked commitment never leaves a commitment below the minim
 	const MINIMUM = 10n ** 15n
 	const admin = () => fixture.client()
 	const harnessWrite = (functionName: 'setPriceError' | 'seedDemand', value: bigint) => writeContractAndWait(admin(), () => admin().writeContract({ ...fixture.harness, functionName, args: [value] }))
-	const totals = () => admin().readContract({ ...fixture.capital, functionName: 'totals' })
+	const totals = () => capitalTotals(fixture)
 	const started = (id: bigint) => admin().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
 	const cut = (offset: number, id: bigint) => writeContractAndWait(fixture.client(offset), () => fixture.client(offset).writeContract({ ...fixture.capital, functionName: 'settleFreeCut', args: [id] }))
@@ -41,13 +42,13 @@ describe('removing unbacked commitment never leaves a commitment below the minim
 		const { id, required, supported } = await underwater(commitment, 100n * E + commitment / 2n + 1n, 2n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7200n)
 		const receiver = fixture.client(alice)
-		const before = (await totals())[1]
+		const before = (await totals()).commitment
 		await writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, fixture.capital.address, id, commitment, 0n, 0n)))
 		const remaining = await fixture.position(id)
 		const retained = remaining.rep + (await fixture.owner(bob)).freeAttoRep
 		// One raw unit at price 2 and multiplier 1.05 rounds up to 3 attoREP.
 		expect(required - retained).toBe(6n)
-		expect(before - (await totals())[1]).toBe(commitment === MINIMUM ? 0n : commitment - supported - 1n)
+		expect(before - (await totals()).commitment).toBe(commitment === MINIMUM ? 0n : commitment - supported - 1n)
 		expect(await started(id)).toBe(0n)
 	})
 
@@ -109,7 +110,7 @@ describe('removing unbacked commitment never leaves a commitment below the minim
 		expect(await started(id)).toBe(start)
 		expect((await fixture.owner(keeper)).positionId).toBe(0n)
 		expect((await fixture.owner(bob)).freeAttoRep).toBe(0n)
-		expect((await totals())[2]).toBe(100n * E + supported)
+		expect((await totals()).healthy).toBe(100n * E + supported)
 	})
 
 	// Without spare the call removes nothing. A repair needs only the quarter-minimum deficit,
@@ -160,13 +161,13 @@ describe('removing unbacked commitment never leaves a commitment below the minim
 		const required = await admin().readContract({ ...fixture.capital, functionName: 'requiredRep', args: [100n * E, 10_000n] })
 		await fixture.deposit(bob, required)
 		const b = await fixture.authorize(bob, 100n * E)
-		expect((await totals())[2]).toBe(200n * E)
+		expect((await totals()).healthy).toBe(200n * E)
 
 		// REP weakens by 1%, well inside the 2% band on either side of the accepted price.
 		await fixture.price((101n * E) / 100n)
 		const conservative = await admin().readContract({ ...fixture.capital, functionName: 'conservativePrice' })
 		const backed = (((required * 10_000n) / 10_500n) * E) / conservative
-		expect((await totals())[2]).toBe(100n * E + backed)
+		expect((await totals()).healthy).toBe(100n * E + backed)
 		expect(await started(b)).toBe(0n)
 		await fixture.deposit(keeper, 1_000n * E)
 		await expect(takeOver(b, 100n * E)).rejects.toThrow('Adverse observation missing')

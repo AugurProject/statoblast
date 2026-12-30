@@ -2,6 +2,7 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from '../statoblast/securityPoolCapitalTestFixture'
+import { capitalTotals } from './capitalTotals'
 
 // Two equal deficits once needed an unpaid transaction to make either takeover payable.
 // A receiver can now back either position directly, without choosing who loses the spare.
@@ -12,7 +13,7 @@ describe('a target restored by removing unbacked commitment no longer blocks eve
 	const keeper = 2
 	const setDemandForPurchase = (amount: bigint) => writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'seedDemand', args: [amount] }))
 	const takeOver = (id: bigint, commitment: bigint) => writeContractAndWait(fixture.client(keeper), async () => fixture.client(keeper).sendTransaction(await takeoverRequest(fixture.client(keeper), fixture.capital.address, id, commitment, 0n, 10_000n * E)))
-	const totals = () => fixture.client().readContract({ ...fixture.capital, functionName: 'totals' })
+	const healthyCommitment = async () => (await capitalTotals(fixture)).healthy
 	const started = (id: bigint) => fixture.client().readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 
 	test.each([true, false])('both takeovers make progress without reducing the other share (reverse %s)', async reverse => {
@@ -28,7 +29,7 @@ describe('a target restored by removing unbacked commitment no longer blocks eve
 		await fixture.price(2n * E)
 		expect(await started(a)).toBeGreaterThan(0n)
 		expect(await started(b)).toBeGreaterThan(0n)
-		expect((await totals())[2]).toBe(100n * E - 1n)
+		expect(await healthyCommitment()).toBe(100n * E - 1n)
 
 		await fixture.deposit(keeper, 1_000n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7_200n)
@@ -49,6 +50,6 @@ describe('a target restored by removing unbacked commitment no longer blocks eve
 		expect((await fixture.owner(reverse ? alice : bob)).freeAttoRep).toBe(4n)
 		expect(await fixture.position(receiver)).toMatchObject({ rep: 1210n * E - 4n, commitment: 150n * E })
 		expect(await fixture.position(second)).toMatchObject({ rep: 0n, commitment: 0n })
-		expect((await totals())[2]).toBeGreaterThanOrEqual(150n * E)
+		expect(await healthyCommitment()).toBeGreaterThanOrEqual(150n * E)
 	})
 })

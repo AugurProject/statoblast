@@ -13,6 +13,7 @@ import { loadOpenOracleEventState, wrapWeth } from '../../testSupport/simulator/
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple, type OpenOracleGame } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { ReportOutcome } from './priceReports'
 
 const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 
@@ -75,7 +76,7 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 		// The report's callbackGasLimit is 4,000,000 + 600,000: nothing cheaper settles it.
 		expect(gas).toBeGreaterThanOrEqual(4_600_000n)
 		expect(await settledAt(sponsor, report)).not.toBe(0)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
 		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(true)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
 	})
@@ -95,7 +96,7 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 
 		const { gas } = await settleWithLeastGas(attacker, report, 9_900_000n, 10_700_000n, 10_000n)
 		expect(gas).toBeGreaterThanOrEqual(10_000_000n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
 	})
 
@@ -137,7 +138,7 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 		const attacker = fixture.owner()
 		const hash = await attacker.sendTransaction({ to: getInfraContractAddresses().openOracle, data: await settleData(attacker, report), gas: 16_000_000n })
 		expect((await attacker.waitForTransactionReceipt({ hash })).status).toBe('success')
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
 	})
 
 	test('ordinary report: the cheapest settlement that succeeds accepts the price', async () => {
@@ -149,7 +150,7 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		const { gas } = await settleWithLeastGas(attacker, report, 100_000n, 4_200_000n, 10_000n)
 		expect(gas).toBeGreaterThanOrEqual(4_000_000n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
 		expect(await settledAt(sponsor, report)).not.toBe(0)
 	})
 
@@ -206,11 +207,11 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 			expect((await attacker.waitForTransactionReceipt({ hash })).status).toBe('success')
 		}
 		// The relay routes each settlement to the game's own creator, so the feed's candidate and price are untouched.
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [candidate] })).toBe(0n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [candidate] })).toBe(ReportOutcome.Pending)
 		expect(await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })).toBe(candidate)
 		expect(await sponsor.readContract({ ...feed, functionName: 'lastPrice' })).toBe(lastPrice)
 		const hash = await attacker.sendTransaction({ to: openOracle, data: await settleData(attacker, candidate), gas: 6_000_000n })
 		expect((await attacker.waitForTransactionReceipt({ hash })).status).toBe('success')
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [candidate] })).toBe(1n)
+		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [candidate] })).toBe(ReportOutcome.Accepted)
 	})
 })
