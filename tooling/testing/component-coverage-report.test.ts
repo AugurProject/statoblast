@@ -40,7 +40,7 @@ test('#1523 publishes exact test-file evidence and refuses missing or cross-comm
 		const directory = join(root, 'bots/chaos/coverage/ci')
 		await writeFile(join(directory, 'commit.txt'), git('rev-parse', 'HEAD'))
 		await writeFile(join(directory, 'unit/lcov.info'), lcov)
-		await expect(reportComponentCoverage('chaos', directory, root)).rejects.toThrow()
+		await expect(reportComponentCoverage('chaos', directory, root)).rejects.toThrow(/ENOENT.*unit\/junit\.xml/)
 		await writeFile(join(directory, 'unit/junit.xml'), '<testsuites><testsuite><testcase file="tests/value.test.ts" name="value" time="0.25"/></testsuite></testsuites>')
 		const report = await reportComponentCoverage('chaos', directory, root)
 		expect(report.instrumentedLines).toEqual({ covered: 1, measured: 2 })

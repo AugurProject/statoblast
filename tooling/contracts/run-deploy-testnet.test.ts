@@ -163,7 +163,7 @@ test('headless deployment forwards termination and removes its temporary bundle'
 			wrapper.kill('SIGTERM')
 			expect(await wrapper.exited).toBe(143)
 			expect(await readdir(testRoot)).toEqual(['child-pid'])
-			expect(() => process.kill(parsedDeploymentChildPid, 0)).toThrow()
+			expect(() => process.kill(parsedDeploymentChildPid, 0)).toThrow('ESRCH')
 		} finally {
 			if (deploymentChildPid !== undefined) killIfRunning(deploymentChildPid)
 		}

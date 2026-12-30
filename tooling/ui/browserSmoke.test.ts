@@ -152,7 +152,7 @@ test.skipIf(process.platform === 'win32')('browser cleanup escalates when Chromi
 	const pid = browser.pid
 	if (pid === undefined) throw new Error('Expected the cleanup fixture to have a process ID')
 	await expect(terminateBrowserProcess(browser, profilePath, { forceTimeoutMilliseconds: 1_000, gracefulTimeoutMilliseconds: 10 })).resolves.toBeUndefined()
-	expect(() => process.kill(pid, 0)).toThrow()
+	expect(() => process.kill(pid, 0)).toThrow('ESRCH')
 	expect(await Bun.file(profilePath).exists()).toBe(false)
 	await expect(withChromiumTestLock(async () => 'released', { port: await getAvailablePort() })).resolves.toBe('released')
 })
@@ -194,7 +194,7 @@ const withFakeChromiumFixture = async (prefix: string, run: (fixture: { executab
 
 const expectRecordedProcessReaped = async (pidPath: string) => {
 	const pid = Number((await readFile(pidPath, 'utf8')).trim())
-	expect(() => process.kill(pid, 0)).toThrow()
+	expect(() => process.kill(pid, 0)).toThrow('ESRCH')
 }
 
 test.skipIf(process.platform === 'win32')('stalled DevTools discovery times out and reaps Chromium', async () => {
