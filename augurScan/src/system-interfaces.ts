@@ -17,6 +17,7 @@ export const systemInterfaces = {
 	...generatedSystemInterfaces,
 	proxyDeployer: { type: 'raw', reason: 'Zero-salt CREATE2 deployer accepts raw init code, without a Solidity ABI.' },
 	delegationManager: dependency('delegationManager', ['redeemDelegations']),
+	usdc: dependency('usdc', ['AuthorizationCanceled', 'AuthorizationUsed']),
 	uniswapV2Factory: dependency('uniswapV2Factory', ['PairCreated']),
 	uniswapV2Pair: dependency('uniswapV2Pair', ['Sync']),
 	uniswapV3Factory: dependency('uniswapV3Factory', ['PoolCreated']),

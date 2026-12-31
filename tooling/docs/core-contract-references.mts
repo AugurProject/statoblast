@@ -192,12 +192,11 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '812b85224ee097a62e08bc4f8d05e567b5c9812ff6e19fc266319e0e45e0a440',
+		compiledAbiFingerprint: 'e7799fb38176756ce351f14c4381da319caf2a0ec757aa5a236ff2f69f995dea',
 		name: 'ReputationToken',
-		purpose: 'Implements universe-specific ERC-20 REP, ERC-2612 permits, and ERC-3009 transfers while enforcing the supply ceiling maintained by Zoltar.',
-		readAbiFingerprint: '61b89df4fb81c7faff5bc51f04593d33d577925e23cfdf22c44b3cd9b3e1cf5d',
-		readSurface:
-			'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances; and `nonces`, `DOMAIN_SEPARATOR`, and `authorizationState` to build and check ERC-2612 and ERC-3009 signatures.',
+		purpose: 'Implements universe-specific ERC-20 REP while enforcing the supply ceiling maintained by Zoltar.',
+		readAbiFingerprint: 'fbae829271f2da29f9cb4b7b9738a3efc8c9cb2077e4d6de78a02ef69a754335',
+		readSurface: 'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; and the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances and allowances.',
 		readDeclarations: [
 			{
 				name: 'getTotalTheoreticalSupply',
@@ -225,18 +224,6 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				name: 'allowance',
 				sourcePath: 'solidity/contracts/ERC20.sol',
-			},
-			{
-				name: 'nonces',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'DOMAIN_SEPARATOR',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-			},
-			{
-				name: 'authorizationState',
-				sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
 			},
 		],
 		readStorageDeclarations: [
@@ -326,58 +313,6 @@ export const coreContractReferences: ContractReference[] = [
 				],
 				preconditions: 'Source and destination are nonzero; source has sufficient balance; caller has sufficient allowance, including when caller equals source.',
 				signals: '`Transfer` only',
-			},
-			{
-				call: '`permit(owner, spender, value, deadline, v, r, s)`',
-				caller: "Anyone presenting the owner's valid ERC-2612 signature",
-				effect: "Sets the signed allowance and advances the owner's permit nonce.",
-				declarations: [
-					{
-						name: 'permit',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Deadline has not passed; signature matches the current chain, token domain, owner, spender, value, and nonce.',
-				signals: '`Approval`',
-			},
-			{
-				call: '`transferWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "Anyone presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the signed recipient.',
-				declarations: [
-					{
-						name: 'transferWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`receiveWithAuthorization(from, to, value, validAfter, validBefore, nonce, v, r, s)`',
-				caller: "The signed recipient presenting the source's valid ERC-3009 signature",
-				effect: 'Consumes the authorization nonce and transfers the exact signed amount to the caller-bound recipient.',
-				declarations: [
-					{
-						name: 'receiveWithAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'Caller equals the signed recipient; the strict validity window is open; the nonce is unused; signature fields and source balance are valid.',
-				signals: '`AuthorizationUsed` and `Transfer`',
-			},
-			{
-				call: '`cancelAuthorization(authorizer, nonce, v, r, s)`',
-				caller: "Anyone presenting the authorizer's valid ERC-3009 cancellation signature",
-				effect: 'Marks the authorization nonce as consumed without transferring tokens.',
-				declarations: [
-					{
-						name: 'cancelAuthorization',
-						sourcePath: 'solidity/contracts/vendor/authorization/ERC20Authorization.sol',
-					},
-				],
-				preconditions: 'The nonce is unused and the cancellation signature matches the authorizer.',
-				signals: '`AuthorizationCanceled`',
 			},
 		],
 	},

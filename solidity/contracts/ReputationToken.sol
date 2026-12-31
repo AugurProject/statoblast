@@ -3,11 +3,10 @@ pragma solidity 0.8.39;
 
 import { DecimalStrings } from './DecimalStrings.sol';
 import { ERC20 } from './ERC20.sol';
-import { ERC20Authorization } from './vendor/authorization/ERC20Authorization.sol';
 
 /// @notice Represents REP in a child universe.
 /// @dev Only Zoltar initializes supply and authorizes mints and burns. Burning reduces theoretical supply.
-contract ReputationToken is ERC20Authorization {
+contract ReputationToken is ERC20 {
 	uint256 private totalTheoreticalSupplyAttoRep;
 	address public immutable zoltar;
 	uint256 public universeId;
