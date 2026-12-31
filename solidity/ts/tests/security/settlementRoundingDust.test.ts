@@ -1,3 +1,4 @@
+import { quoteAtCheckpoint } from '../../testSupport/quoteAtCheckpoint'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { decodeEventLog, type Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../../types/contractArtifact'
@@ -31,7 +32,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 	}
 	const question = async (questionId: bigint) => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [collateralStateId, questionId] }))[0]
 	const totals = async () => await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] })
-	const units = async () => await client.readContract({ ...target(), functionName: 'scaledUnits', args: [collateralStateId] })
+	const units = async () => (await client.readContract({ ...target(), functionName: 'collateralStates', args: [collateralStateId] })).units
 	// One hour of a fee stream leaves each share's value non-integral, so later burns round.
 	const seed = async (cash: bigint) => {
 		await mint(1n, cash, 0)
@@ -102,10 +103,10 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await mint(2n, 1_000_000n)
 		const shares = (await question(2n)).outcomeSupplyAttoShares
 		const [, , feesBefore] = await totals()
-		const [quotedBefore] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, 2n, shares] })
+		const { rawCash: quotedBefore } = await quoteAtCheckpoint(client, address, collateralStateId, 2n, shares)
 		let paid = 0n
 		for (let burn = 0; burn < 20; burn++) paid += await redeem(1n, 7n)
-		const [quotedAfter] = await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, 2n, shares] })
+		const { rawCash: quotedAfter } = await quoteAtCheckpoint(client, address, collateralStateId, 2n, shares)
 		expect(quotedAfter).toBe(quotedBefore)
 		const [, , feesAfter] = await totals()
 		// Each 7-share burn is worth just under 7 raw units; the dropped fractions become fee escrow.
@@ -137,7 +138,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 	test('a second purchase rounds fractional principal up in both the quote and the ledger', async () => {
 		await seed(1_000_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, hour] }))
-		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [collateralStateId] })
+		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [collateralStateId] })
 		await createChildCollateralStateWithSourceFees(client, address, collateralStateId, childCash)
 		const child = 2n
 		const read = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
@@ -168,7 +169,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await seed(1_000_000n)
 		// The child snapshots the source's raw cash over its units, so carried fee dust moves its index off one.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, hour] }))
-		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [collateralStateId] })
+		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [collateralStateId] })
 		await createChildCollateralStateWithSourceFees(client, address, collateralStateId, childCash)
 		const child = 2n
 		const childQuestion = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]

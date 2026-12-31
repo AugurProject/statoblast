@@ -71,7 +71,7 @@ describe('Wallet reporting without standalone vault backing', () => {
 
 	test('an orphan game cannot accept wallet deposits or mutate canonical accounting', async () => {
 		const sender = fixture.other()
-		const orphan = await deployStandaloneEscalationGame(sender, pool().address, token())
+		const orphan = await deployStandaloneEscalationGame(sender, pool().address)
 		await writeContractAndWait(sender, () => sender.writeContract({ abi: gameArtifact.abi, address: orphan, functionName: 'start', args: [100n * unit, 200n * unit] }))
 		await approveToken(sender, token(), orphan)
 		const before = await snapshot(sender)

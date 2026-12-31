@@ -86,11 +86,11 @@ export function sharesToRawCollateral(pool: PoolSnapshot, attoShares: bigint) {
 }
 
 export function escalationWithdrawalSafe(snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
-	if (pool.escalationNonDecisionState !== 0) return false
+	if (pool.escalationHasReachedNonDecision) return false
 	const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (universe === undefined) return false
 	// The chain decides finality on the security pool clock, so a fork before the native deadline can still leave the question final.
-	return amount(universe.forkTime) === 0n || pool.questionOutcome !== BINARY_OUTCOME_NONE || pool.escalationHasReachedNonDecision
+	return amount(universe.forkTime) === 0n || pool.questionOutcome !== BINARY_OUTCOME_NONE
 }
 
 export function approvePool(snapshot: EcosystemSnapshot, pool: PoolSnapshot, required: bigint) {

@@ -167,6 +167,7 @@ export {
 	buildSecurityPoolForkPreparationRequest,
 	buildSecurityPoolForkStartRequest,
 	buildSecurityPoolForkFinalizeRequest,
+	decodeBranchStage,
 	decodeForkPhase,
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,

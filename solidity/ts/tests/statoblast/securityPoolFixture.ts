@@ -49,7 +49,7 @@ export function useSecurityPoolFixture(economicsOverrides: Partial<SecurityPoolE
 	let secondEndTime: bigint
 	const owner = () => base.client
 	const other = () => createWriteClient(base.mockWindow, TEST_ADDRESSES[1])
-	const poolFor = (questionId: bigint, universeId = base.genesisUniverse, parent = zeroAddress, namespace = securityPool) => getQuestionLedgerAddresses(parent, universeId, questionId, securityMultiplierBps, namespace)
+	const poolFor = (questionId: bigint, universeId = base.genesisUniverse, parent = zeroAddress, namespace = securityPool) => getQuestionLedgerAddresses(parent, universeId, questionId, namespace)
 	const deploySecurityPool = async (policy = questionAdmissionPolicy, configuration = economics, originOverrides: Partial<{ collateralToken: Address; minimumReportCollateral: bigint; universeId: bigint; securityMultiplierBps: bigint; reportPriorityFeeAttoEthPerGas: bigint }> = {}) => {
 		const infrastructure = getInfraContractAddresses()
 		const origin = {

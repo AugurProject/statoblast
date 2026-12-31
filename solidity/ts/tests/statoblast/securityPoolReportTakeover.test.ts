@@ -19,6 +19,7 @@ import { loadOpenOracleEventState, openOracleSettle, withdrawSettledReportFundin
 import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 function operationBatch(intent: {
@@ -95,8 +96,8 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		expect(conservative).toBeGreaterThan(4n * unit)
 		expect(await sponsor.readContract({ ...feed, functionName: 'liquidationPrice' })).toBe(liquidation)
 		expect(await sponsor.readContract({ ...feed, functionName: 'conservativePrice' })).toBe(conservative)
-		expect(await sponsor.readContract({ ...capital(), functionName: 'liquidationPrice' })).toBe(liquidation)
-		expect(await sponsor.readContract({ ...capital(), functionName: 'conservativePrice' })).toBe(conservative)
+		expect(await readLedgerPrice(sponsor, capital().address, 'liquidation')).toBe(liquidation)
+		expect(await readLedgerPrice(sponsor, capital().address, 'conservative')).toBe(conservative)
 	})
 	test('a competing settler executes the funded sponsor takeover before they can take it', async () => {
 		const { sponsor, feed, intent } = await prepare()
@@ -128,7 +129,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await openOracleSettle(fixture.owner(), report)
 		const receiver = await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)
 		const pledge = 400n * unit
-		const conservativePrice = await sponsor.readContract({ ...capital(), functionName: 'conservativePrice' })
+		const conservativePrice = await readLedgerPrice(sponsor, capital().address, 'conservative')
 		const required = ceilDiv(ceilDiv(100n * unit * conservativePrice, unit) * multiplier, 10_000n)
 		const maximumReward = 2n * (required - pledge) < pledge ? 2n * (required - pledge) : pledge
 		expect(maximumReward === pledge).toBe(severe)
@@ -152,7 +153,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await fixture.refreshPrice(fixture.base.questionId, (firstHealthPrice + (await healthPrice())) / 2n)
 		// The price alone restores the repaired vault, yet it stays above what the vault could bear before the repair.
 		expect(await isShort()).toBe(false)
-		expect(await sponsor.readContract({ ...capital(), functionName: 'liquidationPrice' })).toBeGreaterThan(firstHealthPrice)
+		expect(await readLedgerPrice(sponsor, capital().address, 'liquidation')).toBeGreaterThan(firstHealthPrice)
 		expect(await liquidationEpochOf(sponsor, fixture.underwriterLedger, positionId)).toBe(0n)
 		await fixture.base.mockWindow.advanceTime(7201n)
 		const deadline = (await sponsor.getBlock()).timestamp + 1000n
@@ -248,7 +249,7 @@ describe('Statoblast: report sponsor takeover priority', () => {
 		await openOracleSettle(fixture.owner(), report)
 		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).targetHealthFactorBps).toBe(10_000n)
 		await expect(sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args })).rejects.toThrow('Takeover price epoch changed')
-		const epoch = await sponsor.readContract({ ...capital(), functionName: 'acceptedPriceEpoch' })
+		const epoch = await readLedgerPrice(sponsor, capital().address, 'epoch')
 		await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...capital(), functionName: 'takeOverWithBounds', args: [intent.positionId, intent.commitment, intent.minimumTakeoverReward, intent.maximumOwnAttoRep, { ...bounds, expectedAcceptedPriceEpoch: epoch }] }))
 		expect((await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)).commitment).toBe(intent.commitment)
 	})

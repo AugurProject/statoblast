@@ -21,6 +21,7 @@ import { createQuestion } from '../../testSupport/simulator/utils/contracts/zolt
 import { manipulatePriceOracle } from '../../testSupport/simulator/utils/contracts/statoblastTestUtils'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { sourceGameOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 describe('Statoblast: native fork reporter registration', () => {
 	const fixture = useSecurityPoolFixture({})
@@ -95,7 +96,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
 		const capped = 2n * (required - before.principal)
 		expect(capped).toBeLessThan(before.principal)
-		const price = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const price = await readLedgerPrice(owner, capital.address, 'conservative')
 		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
 		const full = outstanding - ((((before.principal - capped) * 10_000n) / multiplier) * unit) / price
 		expect(full).toBeGreaterThan(100n * unit)
@@ -128,7 +129,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] }) }
 		const pool = { abi: poolArtifact.abi, address: childPool }
 		const game = await owner.readContract({ ...pool, functionName: 'escalationGame' })
-		const oracle = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+		const oracle = await owner.readContract({ ...securityPool(), functionName: 'priceFeed', args: [child] })
 		const token = getRepTokenAddress(child)
 		await manipulatePriceOracle(owner, fixture.base.mockWindow, oracle, unit, 100n * unit)
 		await writeContractAndWait(reporter, () => reporter.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [100n * unit, reporter.account.address] }))
@@ -159,7 +160,7 @@ describe('Statoblast: native fork reporter registration', () => {
 		const required = await owner.readContract({ ...capital, functionName: 'requiredRep', args: [outstanding, 10_000n] })
 		const capped = 2n * (required - before.principal)
 		expect(capped).toBeLessThan(before.principal)
-		const price = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const price = await readLedgerPrice(owner, capital.address, 'conservative')
 		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
 		const full = outstanding - ((((before.principal - capped) * 10_000n) / multiplier) * unit) / price
 		expect(full).toBeGreaterThan(100n * unit)

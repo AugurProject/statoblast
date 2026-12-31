@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact,
-	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { YES } from '../forkLifecycleHarness'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // #1241, #1242, #1363 and #2132: the repair sale once took its REP per lot from price reports. A stale quote, a report one
 // unit higher or a dispute could then cancel the sale, and a false report could raise the REP each winner received.
@@ -32,7 +32,7 @@ describe('no price report can change a collateral repair auction', () => {
 		await fixture.authorize(200n * unit, other)
 		await fixture.mint(10n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, parentPrice)
-		expect(await owner.readContract({ abi: ledgerArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptedPrice' })).toBe(parentPrice)
+		expect(await readLedgerPrice(owner, fixture.underwriterLedger, 'accepted')).toBe(parentPrice)
 		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		const context = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
@@ -54,26 +54,25 @@ describe('no price report can change a collateral repair auction', () => {
 		const [first, ...rest] = sales
 		if (first === undefined) throw new Error('Missing sale')
 		expect(first.terms).toEqual([5n * unit, 1_000n * unit, 5n, unit, 200n * unit])
-		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n, raisedRawCollateral: 5n * unit })
+		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n })
 		expect(first.fills.map(fill => fill.filledLots)).toEqual([2n, 2n, 1n])
 		for (const sale of rest) expect(sale).toEqual(first)
 	})
 
 	test('a branch accepts no price report from its first choice until it activates', async () => {
-		const prepareFeed = async (child: bigint) => {
+		const expectNoFeed = async (child: bigint) => {
 			const owner = fixture.owner()
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
+			expect(await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })).toBe(zeroAddress)
 			const forks = await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' })
 			expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'isPriceReportingOpen', args: [child] })).toBe(false)
 		}
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, undefined, undefined, prepareFeed)
+		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, undefined, undefined, expectNoFeed)
 		const ledger = { abi: ledgerArtifact.abi, address: context.capital }
 		const open = () => context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'isPriceReportingOpen', args: [context.child] })
 		// While bidding is open, in its last seconds, and after it closed but before anyone activates the branch.
 		for (const time of [undefined, context.deadline - 100n, context.deadline + DAY]) {
 			if (time !== undefined) await context.mock.setTime(time)
-			expect(await open()).toBe(false)
-			await expect(context.report()).rejects.toThrow('Security pool reporting window closed')
+			await expectNoFeed(context.child)
 		}
 		await context.finalize(context.deadline + 2n * DAY)
 		// The branch opens without a valid price; the first report provides one.
@@ -88,7 +87,7 @@ describe('no price report can change a collateral repair auction', () => {
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
 		const bid = await context.bid(context.other, 5n)
 		await context.finalize()
-		const outcome = async () => ({ sale: await context.owner.readContract({ ...auction, functionName: 'previewSettlement' }), fill: await context.owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] }) })
+		const outcome = async () => ({ sale: await context.owner.readContract({ ...auction, functionName: 'previewFinalization' }), fill: await context.owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] }) })
 		const settled = await outcome()
 		expect(settled.fill).toMatchObject({ filledLots: 5n, principalAttoRep: 30n * unit, refundRawCollateral: 0n })
 		await context.report(10n * unit, 20n * unit)

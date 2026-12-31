@@ -59,7 +59,6 @@ function installChain() {
 		finalAfter: 1n,
 		fixedQuestionOutcome: 3,
 		forkContinuation: true,
-		forkResumed: true,
 		getBindingCapitalAttoRep: 0n,
 		getEscalationGameEndDate: 1n,
 		getForkThresholdAttoRep: 100n,

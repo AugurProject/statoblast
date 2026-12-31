@@ -36,7 +36,7 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		]
 		for (const [sender, outcome, amount] of plan) await e2e.deposit(sender, source, outcome, amount)
 		const game0 = await e2e.gameOf(source)
-		const read = <Name extends 'forkResumed' | 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'getFinalQuestionResolution' | 'startTime' | 'getQuestionResolution'>(game: Address, functionName: Name) => owner.readContract({ ...e2e.game(game), functionName })
+		const read = <Name extends 'requiredSupportAttoRep' | 'getEscalationGameEndDate' | 'getFinalQuestionResolution' | 'startTime' | 'getQuestionResolution'>(game: Address, functionName: Name) => owner.readContract({ ...e2e.game(game), functionName })
 		const activation = await read(game0, 'startTime')
 		const end0 = await read(game0, 'getEscalationGameEndDate')
 		// Run the origin game five days past activation so the cost curve has started to rise.
@@ -63,7 +63,6 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		const childA = await e2e.materialize(source, A)
 		const anchorA = await resumedAt(A)
 		// The continuation resumes at its branch activation with the origin's elapsed time and cost.
-		expect(await read(childA.game, 'forkResumed')).toBe(true)
 		// It keeps the origin game's start on the shared security pool timeline, so its elapsed time is fork0 - activation.
 		expect(await read(childA.game, 'startTime')).toBe(activation)
 		expect(await base.mockWindow.getTime()).toBeLessThan(anchorA + DAY)
@@ -85,7 +84,7 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		expect(await e2e.gameBalance(childA.game)).toBe(backing)
 		const endA = await read(childA.game, 'getEscalationGameEndDate')
 		// A may fork at any time; this one lands a week after U0's branches could first activate.
-		const forkAt = (await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkRecapitalizationDeadline', args: [U0] })) + WEEK
+		const forkAt = (await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkSchedule', args: [U0] })).activationDeadline + WEEK
 		expect(forkAt).toBe(fork0 + 10n * WEEK)
 		expect(forkAt).toBeLessThan(endA)
 		await base.mockWindow.setTime(forkAt + DAY)
@@ -107,7 +106,6 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 
 		// ---- prompt grandchild AA ----
 		const childAA = await e2e.materialize(childA.pool, AA)
-		expect(await read(childAA.game, 'forkResumed')).toBe(true)
 		expect(await read(childAA.game, 'startTime')).toBe(activation)
 		expect(await e2e.balances(childAA.game)).toEqual(balancesA)
 		expect(await e2e.gameBalance(childAA.game)).toBe(backing)
@@ -150,7 +148,6 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		const anchorAB = await resumedAt(AB)
 		expect(anchorAB).toBeGreaterThan(anchorAA)
 		const childAB = await e2e.materialize(childA.pool, AB)
-		expect(await read(childAB.game, 'forkResumed')).toBe(true)
 		expect(await read(childAB.game, 'startTime')).toBe(activation)
 		const endAB = await read(childAB.game, 'getEscalationGameEndDate')
 		expect(endAB).toBe(anchorAB + remainingA)

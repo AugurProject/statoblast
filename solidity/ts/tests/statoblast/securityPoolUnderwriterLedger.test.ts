@@ -5,6 +5,7 @@ import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityP
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
 import { collateralBalance, burnedCollateralBalance, receiptBurns } from './burnEvidence'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const alice = 0
 const bob = 1
@@ -46,8 +47,9 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await demand(amount)
 	}
 	const repSupply = () => client().readContract({ ...f.token, functionName: 'totalSupply' })
-	const ledgerCollateral = () => collateralBalance(client(), f.harness.address, f.capital.address)
-	const harnessCollateral = () => collateralBalance(client(), f.harness.address, f.harness.address)
+	// The harness stands in for settlement, which holds every fee until it is paid out.
+	const feeCash = () => collateralBalance(client(), f.harness.address, f.harness.address)
+	const ledgerCash = () => collateralBalance(client(), f.harness.address, f.capital.address)
 	const burnedCollateral = () => burnedCollateralBalance(client(), f.harness.address)
 
 	test('imported capacity cannot back purchases before the first accepted price', async () => {
@@ -56,7 +58,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await writeContractAndWait(client(), () => client().writeContract({ ...controller, functionName: 'beginImport' }))
 		await writeContractAndWait(client(), () => client().writeContract({ ...controller, functionName: 'importChoices', args: [0n, 1n, false] }))
 		await writeContractAndWait(client(), () => client().writeContract({ ...controller, functionName: 'finishImport', args: [0n] }))
-		const price = await client().readContract({ ...f.capital, address: fresh.ledger, functionName: 'conservativePrice' })
+		const price = await readLedgerPrice(client(), fresh.ledger, 'conservative')
 		expect(price).toBe(0n)
 		expect(await client().readContract({ ...f.commitments, address: fresh.index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(20n * E)
 		const purchase = () => client().simulateContract({ ...controller, functionName: 'setDemandForPurchase', args: [E] })
@@ -93,7 +95,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)
 		expect((await position(id)).commitment).toBe(100n * E)
-		expect(await ledgerCollateral()).toBe(0n)
+		expect(await feeCash()).toBe(0n)
 	})
 	test('#1552 anyone serves exactly the requested reduction once it is ready', async () => {
 		await deposit(alice, 210n * E)
@@ -244,7 +246,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await capacity()).toBe(0n)
 		await writeContractAndWait(client(), () => client().writeContract({ ...f.harness, functionName: 'exportChoice', args: [client(alice).account.address] }))
 		expect(await position(id)).toMatchObject({ rep: 105n * E, commitment: 100n * E })
-		expect(await ledgerCollateral()).toBe(0n)
+		expect(await feeCash()).toBe(0n)
 		await expect(withdraw(alice, E)).rejects.toThrow('Capital universe inactive')
 	})
 
@@ -433,7 +435,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const id = await authorize(alice, 100n * E)
 		await authorize(alice, 120n * E + 1n)
 		expect((await position(id)).commitment).toBe(120n * E + 1n)
-		expect(await ledgerCollateral()).toBe(0n)
+		expect(await feeCash()).toBe(0n)
 	})
 
 	test('a takeover reward moves only source principal and adds no nominal commitment', async () => {
@@ -507,7 +509,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(2n * E)
 		await expect(authorize(alice, 100n * E)).rejects.toThrow('Chosen health target unmet')
 		await getAnvilWindowEthereum().advanceTime(3601n)
-		await price(3n * E)
+		await price(2n * E)
 		const nextStart = await liquidationStarted(id)
 		expect(nextStart).toBe(previousStart)
 		const takeover = async () => takeOver(keeper, id, 50n * E, 0n, 1_000n * E)
@@ -540,7 +542,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(enlarged.commitment + repaired.commitment).toBe(200n * E)
 	})
 
-	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and renewal', async () => {
+	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and a deeper report', async () => {
 		await priceError(500_000n)
 		await price(E)
 		await deposit(alice, 130n * E)
@@ -570,17 +572,20 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(600n)
 		expect(await clockStart()).toBe(started)
 		await price(2n * E)
-		expect(await clockStart()).toBe(started)
+		// The deeper shortage moves the clock later without ending the auction.
+		const moved = await clockStart()
+		expect(moved).toBeGreaterThan(started)
+		expect(moved).toBeLessThan(await timestamp())
 		expect(await paidSoFar()).toBe(paid)
 		const renewed = await terms()
 		expect(renewed.liquidation).toBe(liquidation)
 		expect(renewed.conservative).toBeGreaterThan(conservative)
 		await deposit(alice, E)
-		expect(await clockStart()).toBe(started)
+		expect(await clockStart()).toBe(moved)
 		expect(await paidSoFar()).toBe(paid)
 	})
 
-	test('an adverse renewal updates the repair price and preserves the trigger and elapsed time', async () => {
+	test('an adverse renewal updates the repair price, keeps the trigger and ages only the earlier shortage', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
@@ -593,12 +598,18 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await readLedger('isPriceValid')).toBe(false)
 		expect(await liquidationStarted(id)).toBe(previousStart)
 		await price(3n * E)
-		// The observation timestamp changes but the reward clock keeps running.
-		expect((await liquidationTerms(id)).elapsed).toBe((await timestamp()) - previousStart)
-		expect(await liquidationStarted(id)).toBe(previousStart)
+		// The added shortage starts at age zero, so the age is averaged over the whole shortage.
+		const observedAt = await timestamp()
+		const shortageAt = async (repairPrice: bigint) => 100n * E - (await client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [repairPrice] }))
+		const expectedElapsed = ((observedAt - previousStart) * (await shortageAt(2n * E))) / (await shortageAt(3n * E))
+		const nextStart = observedAt - expectedElapsed
+		expect(expectedElapsed).toBeGreaterThan(0n)
+		expect(expectedElapsed).toBeLessThan(observedAt - previousStart)
+		expect((await liquidationTerms(id)).elapsed).toBe(expectedElapsed)
+		expect(await liquidationStarted(id)).toBe(nextStart)
 		// The deposit backs the position at 2 REP but not at 3, so the first report still marks the start.
 		await deposit(alice, 105n * E)
-		expect(await liquidationStarted(id)).toBe(previousStart)
+		expect(await liquidationStarted(id)).toBe(nextStart)
 		expect(await liquidationTerms(id)).toMatchObject({ liquidation: 2n * E, conservative: 3n * E })
 	})
 
@@ -678,11 +689,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(keeper, 1_000n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
-		await price(2n * E)
+		await price(3n * E)
 		const started = await liquidationStarted(id)
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		await price(3n * E)
 		await price(2n * E)
+		await price(3n * E)
 		expect(await liquidationStarted(id)).toBe(started)
 		await takeOver(keeper, id, 50n * E, 0n, 1_000n * E)
 		expect((await position(id)).rep).toBe((105n * E) / 2n)
@@ -735,18 +746,17 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await price(E, 100n)
-		const initialEth = await ledgerCollateral()
+		const initialEth = await feeCash()
 		const initialRep = await repBalance(f.capital.address)
 		const burnedBefore = await burnedCollateral()
 		const supplyBefore = await repSupply()
-		const harnessBefore = await harnessCollateral()
 		await fundFees(86_400n * E)
 		await getAnvilWindowEthereum().advanceTime(200n)
 		const refresh = await price(E)
 		const refreshBurns = await receiptBurns(client(), refresh)
 		expect(refreshBurns.unassignedRawCollateral).toBe(0n)
 		expect(await burnedCollateral()).toBe(burnedBefore + refreshBurns.unassignedRawCollateral)
-		expect(await harnessCollateral()).toBe(harnessBefore)
+		expect(await ledgerCash()).toBe(0n)
 		const before = await position(id)
 		expect(before.feesRawCollateral).toBeGreaterThanOrEqual(200n * E)
 		await getAnvilWindowEthereum().advanceTime(86_401n)
@@ -756,8 +766,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 		// All income remains assigned to the backing that earned it.
 		expect(after.feesRawCollateral + (await burnedCollateral()) - burnedBefore).toBe(86_400n * E)
 		expect(await repSupply()).toBe(supplyBefore)
-		expect(await harnessCollateral()).toBe(harnessBefore)
-		expect(await ledgerCollateral()).toBe(initialEth + after.feesRawCollateral)
+		expect(await ledgerCash()).toBe(0n)
+		expect(await feeCash()).toBe(initialEth + after.feesRawCollateral)
 		expect(await repBalance(f.capital.address)).toBe(initialRep)
 	})
 
@@ -767,7 +777,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 			const id = mode === 'empty' ? 0n : await authorize(alice, 100n * E)
 			if (mode === 'unhealthy') await sellBeforeDecline(100n * E)
 			await price(mode === 'unhealthy' ? 2n * E : E, mode === 'stale' ? 100n : 100_000n)
-			const originalEth = await ledgerCollateral()
+			const originalEth = await feeCash()
 			const originalRep = await repBalance(f.capital.address)
 			const burnedBefore = await burnedCollateral()
 			const supplyBefore = await repSupply()
@@ -796,7 +806,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 			expect(await burnedCollateral()).toBe(burnedBefore)
 			await writeContractAndWait(client(keeper), () => client(keeper).writeContract({ ...f.capital, functionName: 'flushBurn' }))
 			expect(await burnedCollateral()).toBe(burnedBefore + 86_400n * E - earned.feesRawCollateral)
-			expect(await ledgerCollateral()).toBe(originalEth + earned.feesRawCollateral)
+			expect(await feeCash()).toBe(originalEth + earned.feesRawCollateral)
 			// A late resolution fee follows the same frozen commitments, never a new provider.
 			await writeContractAndWait(client(), () => client().writeContract({ ...f.harness, functionName: 'fundResolutionFees', value: E }))
 			await getAnvilWindowEthereum().advanceTime(3n * 86_400n + 1n)
@@ -804,7 +814,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 			const final = await position(id)
 			expect(final.feesRawCollateral).toBe(86_401n * earnedPerUnit)
 			expect(await readLedger('pendingBurnCash')).toBe(E - earnedPerUnit)
-			expect(await repBalance(f.capital.address)).toBe(originalRep)
+			// The freeze sent the pledged REP to the fork coordinator; only free REP stays.
+			expect(await repBalance(f.capital.address)).toBe(mode === 'empty' ? originalRep : 0n)
 			expect(await repSupply()).toBe(supplyBefore)
 		})
 	}
@@ -1059,7 +1070,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		const earned = (await position(id)).feesRawCollateral
 		expect(earned).toBeLessThan(86_400n * E)
 		expect(earned + (await burnedCollateral()) - burnedBefore).toBe(86_400n * E)
-		expect(await ledgerCollateral()).toBe(earned)
+		expect(await feeCash()).toBe(earned)
 	})
 
 	test('stale time preserves equal fees and removing unsupported commitment restores a share of new ones', async () => {

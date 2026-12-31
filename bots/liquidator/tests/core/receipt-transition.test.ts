@@ -19,8 +19,8 @@ test('takeover expiry requires consistent final receipt-block evidence (#1372)',
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const newEpoch = securityPoolClient({ acceptedPriceEpoch: 3n })
-	const unchanged = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const newEpoch = securityPoolClient({ latestObservationEpoch: 3n })
+	const unchanged = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = newEpoch.observation.snapshot.blockHash
 	const updatedReaders = [{ client: newEpoch.client, endpoint: 'https://read.example' }]
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, updatedReaders, 1, MULTICALL)).toBe('Accepted price epoch changed')
@@ -84,7 +84,7 @@ test.each([0n, 1n])('a takeover expires only when its named liquidation start is
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 5n, repairSource: { epoch } })
+	const fixture = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 5n, repairSource: { epoch } })
 	receipt.blockHash = fixture.observation.snapshot.blockHash
 	const reason = await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	expect(reason).toBe(epoch === 0n ? 'Target liquidation start changed' : undefined)
@@ -95,7 +95,7 @@ test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	const explain = async (before: bigint, after: bigint) => {
-		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, demandRawCollateral: 100n, liquidationStarted: 5n, repairAuctionPositions: [], totals: (_args: readonly unknown[], blockNumber: bigint) => [500n, 200n, blockNumber === intent.submissionBlock ? before : after] })
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, demandRawCollateral: 100n, liquidationStarted: 5n, repairAuctionPositions: [], totals: (_args: readonly unknown[], blockNumber: bigint) => [500n, 200n, blockNumber === intent.submissionBlock ? before : after] })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
 		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	}
@@ -109,7 +109,7 @@ test.each(['takeOverWithBounds', 'takeOverBatch', 'takeOverRepairAuctionBid'] as
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	const explain = async (before: bigint, after: bigint) => {
-		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 5n, repairAuctionPositions: [], maturedDemand: (blockNumber: bigint) => (blockNumber === intent.submissionBlock ? before : after) })
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 5n, repairAuctionPositions: [], maturedDemand: (blockNumber: bigint) => (blockNumber === intent.submissionBlock ? before : after) })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
 		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	}
@@ -123,7 +123,7 @@ test('a queued auction position at receipt alone cannot establish a queue change
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverRepairAuctionBid')
 	const bidder = getAddress('0x0000000000000000000000000000000000000077')
 	const fixture = securityPoolClient({
-		acceptedPriceEpoch: 2n,
+		latestObservationEpoch: 2n,
 		repairAuctionPositions: [{ bidder, principal: 5n, commitment: 5n, liquidationStarted: 5n, claimed: true, earnedRawCollateral: 0n }],
 		ownerAccount: { positionId: 7n },
 		accountOf: { owner: bidder, queued: true, rep: 105n, commitment: 100n, maxHealthyPrice: 1n, feesRawCollateral: 0n, targetCommitment: 99n },
@@ -139,9 +139,9 @@ test('an inactive universe explains a reverted auction fill but price expiry alo
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverWithBounds')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const fresh = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const fresh = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = fresh.observation.snapshot.blockHash
-	const explain = async (overrides: Record<string, unknown>) => explainTakeoverReceiptExpiry(intent, receipt, [{ client: securityPoolClient({ acceptedPriceEpoch: 2n, ...overrides }).client, endpoint: 'https://read.example' }], 1, MULTICALL)
+	const explain = async (overrides: Record<string, unknown>) => explainTakeoverReceiptExpiry(intent, receipt, [{ client: securityPoolClient({ latestObservationEpoch: 2n, ...overrides }).client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	const timestamp = fresh.observation.snapshot.timestamp
 	expect(await explain({})).toBeUndefined()
 	expect(await explain({ priceValidUntil: timestamp + 1n })).toBeUndefined()
@@ -157,12 +157,12 @@ test('a competing repair one transaction ahead explains the reverted takeover (#
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
 	// Liquidating when the takeover was signed, repaired before it landed.
-	const repaired = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
+	const repaired = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: (_args: readonly unknown[], blockNumber?: bigint) => (blockNumber === intent.submissionBlock ? 100n : 0n) })
 	receipt.blockHash = repaired.observation.snapshot.blockHash
 	// Verify the clock transition independently of the commitment-change fallback.
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: repaired.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer liquidating')
 	// A takeover signed against a position that was never liquidating is not an expiry: it must still pause.
-	const neverLiquidating = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: 0n })
+	const neverLiquidating = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: 0n })
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: neverLiquidating.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
 })
 
@@ -175,13 +175,13 @@ test('a claimed repair auction bid that won no lots reports no position change f
 	// The bidder's own position closed, so reading it would wrongly report the target as no longer live.
 	const closedOwnPosition = { ownerAccount: { positionId: 7n }, accountOf: { owner: bidder, queued: false, rep: 0n, commitment: 0n, maxHealthyPrice: 0n, feesRawCollateral: 0n, targetCommitment: 0n } }
 	const explain = async (principal: bigint) => {
-		const fixture = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
+		const fixture = securityPoolClient({ latestObservationEpoch: 2n, repairAuctionPositions: claimedBid(principal), ...closedOwnPosition })
 		receipt.blockHash = fixture.observation.snapshot.blockHash
 		return explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)
 	}
 	expect(await explain(0n)).toBeUndefined()
 	expect(await explain(5n)).toBe('Target position is no longer live')
-	const isolated = securityPoolClient({ acceptedPriceEpoch: 2n, repairAuctionPositions: [{ bidder, principal: 0n, commitment: 0n, liquidationStarted: 0, claimed: false, earnedRawCollateral: 0n }], isolatedBidPosition: 8n, ...closedOwnPosition })
+	const isolated = securityPoolClient({ latestObservationEpoch: 2n, repairAuctionPositions: [{ bidder, principal: 0n, commitment: 0n, liquidationStarted: 0, claimed: false, earnedRawCollateral: 0n }], isolatedBidPosition: 8n, ...closedOwnPosition })
 	receipt.blockHash = isolated.observation.snapshot.blockHash
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: isolated.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer live')
 })
@@ -438,11 +438,11 @@ test('an atomic batch expiry requires a proven change to a signed leg', async ()
 	const { intent, receipt } = await securityPoolReceiptIntent('takeOverBatch')
 	receipt.status = 'reverted'
 	receipt.blockNumber = 123n
-	const fixture = securityPoolClient({ acceptedPriceEpoch: 2n })
+	const fixture = securityPoolClient({ latestObservationEpoch: 2n })
 	receipt.blockHash = fixture.observation.snapshot.blockHash
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: fixture.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBeUndefined()
-	const restored = securityPoolClient({ acceptedPriceEpoch: 2n, liquidationStarted: (args: readonly unknown[], blockNumber?: bigint) => (args[0] === 2n && blockNumber === receipt.blockNumber ? 0n : 100n) })
+	const restored = securityPoolClient({ latestObservationEpoch: 2n, liquidationStarted: (args: readonly unknown[], blockNumber?: bigint) => (args[0] === 2n && blockNumber === receipt.blockNumber ? 0n : 100n) })
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: restored.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Target position is no longer liquidating')
-	const updated = securityPoolClient({ acceptedPriceEpoch: 3n })
+	const updated = securityPoolClient({ latestObservationEpoch: 3n })
 	expect(await explainTakeoverReceiptExpiry(intent, receipt, [{ client: updated.client, endpoint: 'https://read.example' }], 1, MULTICALL)).toBe('Accepted price epoch changed')
 })

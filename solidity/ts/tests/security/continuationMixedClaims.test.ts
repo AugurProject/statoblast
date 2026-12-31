@@ -29,7 +29,7 @@ describe('continuation games mix inherited and local claims across generations',
 		await fixture.mint(10n * unit)
 		const ledger = await e2e.reporterLedger()
 		const engine = await e2e.settlement()
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const plan: readonly (readonly [WriteClient, number, bigint])[] = [
 			[r2, YES, 30n * K],
@@ -48,8 +48,7 @@ describe('continuation games mix inherited and local claims across generations',
 		const A = await e2e.startAndActivateBranch(U0, YES)
 		const childA = await e2e.materialize(source, A)
 		const gA = e2e.game(childA.game)
-		expect(await owner.readContract({ ...gA, functionName: 'forkResumed' })).toBe(true)
-		expect(await owner.readContract({ ...gA, functionName: 'nonDecisionState' })).toBe(0n)
+		expect(await owner.readContract({ ...gA, functionName: 'hasReachedNonDecision' })).toBe(false)
 		expect(await owner.readContract({ ...gA, functionName: 'winnerHaircutPaidByFork' })).toBe(false)
 		expect(await e2e.gameBalance(childA.game)).toBe(inheritedBacking)
 		expect(await e2e.balances(childA.game)).toEqual([5n * K, 70n * K, 50n * K])
@@ -135,7 +134,7 @@ describe('continuation games mix inherited and local claims across generations',
 				for (let attempt = 0; attempt < 2; attempt++) expect(await e2e.claimLocal(r5, childA.pool, NO, [0n], r5.account.address)).toBe(0n)
 				// Everything left in custody is reserved for the unclaimed winners.
 				expect(await owner.readContract({ ...gA, functionName: 'winningReserveAttoRep' })).toBe(backing - paid - burn)
-				await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+				expect((await owner.simulateContract({ ...gA, functionName: 'settleGame' })).result).toBe(0n)
 			}
 		}
 		// Reward coordinates run across the inherited/local boundary: 150k of 190k is reward eligible.
@@ -153,7 +152,7 @@ describe('continuation games mix inherited and local claims across generations',
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'withdrawFromEscalationGame', args: [YES, [3n]] })).rejects.toThrow('Bad deposit index')
 		expect(backing).toBe(paid + burn)
 		expect(supplyBefore - (await e2e.supply(A))).toBe(40n * K)
-		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+		expect((await owner.simulateContract({ ...gA, functionName: 'settleGame' })).result).toBe(0n)
 		expect(await e2e.gameBalance(childA.game)).toBe(0n)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(await e2e.rep(A, childA.pool)).toBe(0n)
@@ -182,7 +181,7 @@ describe('continuation games mix inherited and local claims across generations',
 		if (originYes === undefined) throw new Error('Missing origin leaf')
 		await expect(e2e.simulateInheritedClaim(owner, childA.pool, YES, originYes)).rejects.toThrow('Question not final')
 		await expect(owner.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow('Question not final')
-		await expect(owner.simulateContract({ ...gA, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+		await expect(owner.simulateContract({ ...gA, functionName: 'settleGame' })).rejects.toThrow('Question not final')
 		await expect(r2.simulateContract({ abi: poolArtifact.abi, address: childA.pool, functionName: 'depositWalletRepToEscalationGame', args: [YES, 10n * K] })).rejects.toThrow('Forked')
 		expect(snapshot[YES].map(leaf => leaf.amount)).toEqual([30n * K, 40n * K, 20n * K, 40n * K])
 		expect(snapshot[NO].map(leaf => leaf.amount)).toEqual([25n * K, 25n * K, 30n * K])
@@ -231,7 +230,7 @@ describe('continuation games mix inherited and local claims across generations',
 		}
 		const residualAA = await e2e.gameBalance(childAA.game)
 		const escrowAA = await owner.readContract({ ...e2e.game(childAA.game), functionName: 'getDisputeBackingAttoRep' })
-		if (residualAA === 0n && escrowAA === 0n) await expect(owner.simulateContract({ ...e2e.game(childAA.game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+		if (residualAA === 0n && escrowAA === 0n) expect((await owner.simulateContract({ ...e2e.game(childAA.game), functionName: 'settleGame' })).result).toBe(0n)
 		else await e2e.sweep(r6, childAA.game)
 		expect(await owner.readContract({ ...e2e.game(childAA.game), functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
 		expect(await e2e.rep(AA, ledger)).toBe(0n)
@@ -257,7 +256,7 @@ describe('continuation games mix inherited and local claims across generations',
 		const residualAB = await e2e.gameBalance(childAB.game)
 		expect(residualAB).toBe(backingAB - settledAB.paid - localPaid - burnAB)
 		const escrowAB = await owner.readContract({ ...e2e.game(childAB.game), functionName: 'getDisputeBackingAttoRep' })
-		if (residualAB === 0n && escrowAB === 0n) await expect(owner.simulateContract({ ...e2e.game(childAB.game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+		if (residualAB === 0n && escrowAB === 0n) expect((await owner.simulateContract({ ...e2e.game(childAB.game), functionName: 'settleGame' })).result).toBe(0n)
 		else await e2e.sweep(r6, childAB.game)
 		expect(await owner.readContract({ ...e2e.game(childAB.game), functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
 		expect(await e2e.rep(AB, ledger)).toBe(0n)
@@ -273,7 +272,8 @@ describe('continuation games mix inherited and local claims across generations',
 		const gotAB = await e2e.redeemShares(trader, childAB.pool)
 		expect(gotAA.cash).toBe(sealedCash)
 		expect(gotAB.cash).toBe(0n)
-		expect(await e2e.cash(engine)).toBe(0n)
+		// Only the origin's fees stay in custody, for its underwriters.
+		expect(await e2e.cash(engine)).toBe(await e2e.owedFees(U0))
 		expect(await e2e.shareBalance(trader.account.address, AA, YES)).toBe(0n)
 		expect(await e2e.shareBalance(trader.account.address, AB, NO)).toBe(0n)
 		expect(await e2e.rep(AA, engine)).toBe(0n)

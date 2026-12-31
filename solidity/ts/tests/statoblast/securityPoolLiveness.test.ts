@@ -24,8 +24,10 @@ describe('Statoblast contract liveness', () => {
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		const window = fixture.base.mockWindow
 		await window.setTime(forkTime + 63n * DAY)
+		// Until its activation a branch reads its inherited time.
+		const inheritedTime = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
-		const [, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
+		const { activatedAt } = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'getBranchStatus', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })
@@ -37,7 +39,7 @@ describe('Statoblast contract liveness', () => {
 		expect((await question()).frozenStateId).toBe(0n)
 		await expect(owner.readContract({ ...root, functionName: 'getQuestionLedger', args: [questionId, child] })).rejects.toThrow('Question pool unavailable')
 		// The fork fixed this question in the child, so it is final from the branch's activation.
-		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })).toBeGreaterThan(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTimeForNative', args: [child, 0] }))
+		expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })).toBeGreaterThan(inheritedTime)
 		await window.setTime(activatedAt + 1n)
 		await writeContractAndWait(caller, () => caller.writeContract(finalize))
 		const [, frozen] = await question()

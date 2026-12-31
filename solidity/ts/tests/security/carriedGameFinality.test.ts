@@ -23,7 +23,7 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 	const { gameOf, securityPool } = e2e
 	const genesis = () => fixture.base.genesisUniverse
 	const sourcePool = () => fixture.poolFor(fixture.base.questionId).questionLedger
-	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'getEscalationGameEndDate' | 'forkResumed' | 'getBindingCapitalAttoRep'>(game: Address, functionName: Name) => fixture.owner().readContract({ ...e2e.game(game), functionName })
+	const readGame = <const Name extends 'getFinalQuestionResolution' | 'getQuestionResolution' | 'getEscalationGameEndDate' | 'getBindingCapitalAttoRep'>(game: Address, functionName: Name) => fixture.owner().readContract({ ...e2e.game(game), functionName })
 	const depositRaw = (sender: WriteClient, pool: Address, outcome: number, amount: bigint) => writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
 	// The harness mines every transaction one second after the latest block, so a
 	// transaction lands at `timestamp` when the clock is first set to `timestamp - 1`.
@@ -101,7 +101,6 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		expect(initial.reporterEnd).toBe(initial.gameEnd)
 		// Activation counts as the branch's first second of security pool time, so the curve resumes one second before it.
 		expect(initial.gameEnd).toBe(child.activatedAt - 1n + parentEnd - child.forkTime)
-		expect(await readGame(child.game, 'forkResumed')).toBe(true)
 		expect(await readGame(child.game, 'getFinalQuestionResolution')).toBe(NONE)
 		await fundReplies(child)
 		await landNextTransactionAt(initial.gameEnd)
@@ -152,7 +151,6 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		const child = await forkUnrelatedAndMaterializeYesChild({ activationDelay: 5n * DAY })
 		// Activation counts as the branch's first second of security pool time, so the curve resumes one second before it.
 		const resumedAt = child.activatedAt - 1n
-		expect(await readGame(child.game, 'forkResumed')).toBe(true)
 		const initialEnd = await readGame(child.game, 'getEscalationGameEndDate')
 		expect(initialEnd).toBe(resumedAt + parentEnd - child.forkTime)
 		expect(initialEnd - resumedAt).toBeLessThan(600n)
@@ -188,7 +186,6 @@ describe("a carried game's resumed curve keeps game, claim ledger and reporter l
 		const reporterLedger = await honest.readContract({ ...securityPool(), functionName: 'reporters' })
 		await writeContractAndWait(honest, () => honest.writeContract({ abi: reporterArtifact.abi, address: reporterLedger, functionName: 'checkpoint', args: [child.universe] }))
 		const late = await schedules(child.game, child.universe)
-		expect(await readGame(child.game, 'forkResumed')).toBe(true)
 		expect(late.collateralStateEnd).toBe(late.gameEnd)
 		expect(late.reporterEnd).toBe(late.gameEnd)
 		expect(late.gameEnd).toBeLessThan(await latestBlockTimestamp())

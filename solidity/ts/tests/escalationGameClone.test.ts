@@ -35,7 +35,7 @@ describe('escalation game clones', () => {
 		await report()
 		expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'escalationGame' })).toBe(predicted)
 		const code = await fixture.owner().getCode({ address: predicted })
-		const bindings = `0x${pool().slice(2).padStart(64, '0')}${getRepTokenAddress(fixture.base.genesisUniverse).slice(2).padStart(64, '0')}` as const
+		const bindings = `0x${pool().slice(2).padStart(64, '0')}` as const
 		expect(code?.toLowerCase()).toBe(boundCloneRuntimeCode(implementation, bindings).toLowerCase())
 		expect(getAddress(await fixture.owner().readContract({ abi: gameArtifact.abi, address: predicted, functionName: 'questionLedger' }))).toBe(getAddress(pool()))
 		expect(await fixture.owner().readContract({ abi: gameArtifact.abi, address: predicted, functionName: 'startTime' })).toBeGreaterThan(fixture.base.questionData.endTime)

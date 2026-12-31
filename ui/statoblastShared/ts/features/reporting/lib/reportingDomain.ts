@@ -49,9 +49,8 @@ export function isPoolQuestionFinalized(details: Pick<ReportingDetails, 'questio
 export function getEscalationPhase(details: ActiveReportingDetails): EscalationPhase {
 	if (isPoolQuestionFinalized(details)) return 'Resolved'
 	if (details.hasReachedNonDecision) return 'Fork Triggered'
-	// The contract attrition clock only advances once block.timestamp is strictly past activationTime; a continuation
-	// that has not resumed has no start yet.
-	if (details.activationTime === undefined || details.currentTime <= details.activationTime) return 'Pending Start'
+	// The contract attrition clock only advances once block.timestamp is strictly past activationTime.
+	if (details.currentTime <= details.activationTime) return 'Pending Start'
 	if (hasEscalationTimedOut(details)) return 'Timed Out'
 	return 'Active'
 }
@@ -276,7 +275,6 @@ export function previewReportingDeadline(details: ReportingDetails, outcome: Rep
 	const projected = projectEscalationDeposit({ forkContinuation: details.forkContinuation, amountAttoRep: amount, balancesAttoRep: getEscalationBalanceTuple(details.sides), nonDecisionThresholdAttoRep: details.nonDecisionThresholdAttoRep, outcome, startBondAttoRep: details.startBondAttoRep })
 	if (projected === undefined) return undefined
 	if (projected.reachesNonDecision) return { deadline: details.currentTime, extension: 0n, reachesNonDecision: true }
-	if (details.activationTime === undefined || (details.forkContinuation && details.forkResumed !== true)) return undefined
 	const projectedDeadline = projectEscalationEndTime({
 		activationTime: details.activationTime,
 		balancesAttoRep: projected.projectedBalancesAttoRep,
@@ -303,7 +301,6 @@ export function reportingReplyWindow(details: ReportingDetails | undefined, outc
 	const projection = previewReportingDeadline(details, outcome, minimum === 0n ? 1n : minimum)
 	if (projection === undefined || projection.reachesNonDecision) return undefined
 	const activation = active === undefined ? projection.deadline : active.activationTime
-	if (activation === undefined) return undefined
 	const elapsed = projection.deadline - activation
 	/** Zero when the side already has this much reply time. */
 	function contribution(seconds: bigint) {

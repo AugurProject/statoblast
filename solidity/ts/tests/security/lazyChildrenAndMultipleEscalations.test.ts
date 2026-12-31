@@ -72,7 +72,7 @@ describe('lazy materialization and a second escalated question keep reporter cla
 		const residual = await e2e.gameBalance(child.game)
 		expect(residual).toBe(backing - paid)
 		const escrow = await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })
-		if (residual === 0n && escrow === 0n) await expect(e2e.sweep(r6, child.game)).rejects.toThrow('No sweepable REP')
+		if (residual === 0n && escrow === 0n) expect((await owner.simulateContract({ ...g, functionName: 'settleGame' })).result).toBe(0n)
 		else await e2e.sweep(r6, child.game)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		expect(supplyA - (await e2e.supply(A))).toBe(residual)

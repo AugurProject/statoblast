@@ -76,14 +76,6 @@ contract QuestionForker {
 		_activate(prepared.pool, child, prepared.sourceGame);
 	}
 
-	/// @notice Deploys `questionLedger`'s question in an already forked `targetUniverse` without activating it, so its
-	/// shares can migrate; callable by anyone.
-	/// @dev A live universe has no prepare-only state: `materialize` activates the child there in the same call.
-	function prepare(IQuestionLedger questionLedger, uint256 targetUniverse) external returns (IQuestionLedger child) {
-		require(zoltar.getForkTime(targetUniverse) != 0, 'Only a forked universe prepares without activation');
-		child = _deploy(questionLedger, targetUniverse).child;
-	}
-
 	/// @dev Returns the target's ledger, deploying it from its derived parent when missing; `operational` reports an
 	/// existing ledger already in operation, which callers return unchanged.
 	function _deploy(IQuestionLedger questionLedger, uint256 targetUniverse) private returns (PreparedQuestion memory prepared) {
@@ -110,8 +102,7 @@ contract QuestionForker {
 		prepared.sourceGame = reporterState.sourceGame;
 		if (address(prepared.child) == address(0)) {
 			IQuestionLedger source = prepared.sourceGame == address(0) ? _nearestAncestorLedger(factory, securityPool, questionId, targetUniverse) : EscalationGame(prepared.sourceGame).questionLedger();
-			// The factory creates the branch's shared price feed if needed and registers the child with the
-			// question's share token as it deploys it. A child in an already forked universe starts forked.
+			// The factory registers the child with the question's share token as it deploys it. A child in an already forked universe starts forked.
 			prepared.child = factory.deployChildQuestionLedger(source, targetUniverse);
 			_requireFromFactory(prepared.child, factory);
 			securityPool.registerChildQuestionLedger(prepared.child);
@@ -122,7 +113,7 @@ contract QuestionForker {
 	function _activate(ISecurityPool securityPool, IQuestionLedger child, address sourceGame) private {
 		if (sourceGame != address(0)) {
 			_continueReporterGame(securityPool, child, EscalationGame(sourceGame));
-			// The continuation game registers as the reporter source before it resumes.
+			// The continuation game registers as the reporter source before activation schedules its deadline.
 			securityPool.registerReporterGame(address(child.escalationGame()));
 		}
 		child.activate();

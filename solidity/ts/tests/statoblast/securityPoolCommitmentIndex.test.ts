@@ -16,6 +16,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	let address: Address
 	let harness: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
+	// The index previews at its latest report. The harness previews at any price and restores the recorded one.
+	const previewReduction = async (id: bigint, price: bigint, demand: bigint) => (await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [id, price, demand] })).result
 	const eligible = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitment', args: [price] })
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
@@ -51,7 +53,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		})
 		let hash
 		for (const entry of pending) {
-			const preview = await client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [entry.id, acceptedPrice(price), demand] })
+			const preview = await previewReduction(entry.id, acceptedPrice(price), demand)
 			if (preview.status === 5n) hash = await tryExecutePositionReduction(entry.id, price, demand)
 		}
 		if (hash !== undefined) return hash
@@ -91,6 +93,24 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		expect(await eligible(10n)).toBe(34n)
 		expect(await eligible(maximum)).toBe(34n)
 		expect(await totals()).toEqual([39n, 39n])
+	})
+
+	test('#2119 a shortage starts aging at the first report, even when demand exceeds all commitment', async () => {
+		// A fork child can open like this, so no earlier price covers its demand.
+		await create(100n, 10n, 10n)
+		await create(300n, 30n, 100n)
+		const demand = 60n
+		const observeShortage = (price: bigint) => writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recordObservationWithDemand', args: [price, demand] }))
+		await observeShortage(11n)
+		const start = (await client.getBlock()).timestamp
+		expect(await liquidationStarted(1n)).toBe(start)
+		await getAnvilWindowEthereum().advanceTime(600n)
+		// The second report leaves the other position short too.
+		await observeShortage(101n)
+		const now = (await client.getBlock()).timestamp
+		const [exposed, shortage] = [demand - (await eligible(11n)), demand - (await eligible(101n))]
+		expect(exposed).toBeLessThan(shortage)
+		expect(now - (await liquidationStarted(1n))).toBe(((now - start) * exposed) / shortage)
 	})
 
 	test('non-dividing fees round down on the left both before and after the tree is touched', async () => {
@@ -185,7 +205,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await requestPartial(id, 40n)
 		// At twice the initial price, 50 of 100 units remain backed. The
 		// requested reduction removes 60 nominal units and 10 backed units.
-		const preview = (demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, acceptedPrice(2n * unit), demand] })
+		const preview = (demand: bigint) => previewReduction(id, acceptedPrice(2n * unit), demand)
 		expect(await preview(41n)).toMatchObject({ status: 4n, healthyCommitment: 50n, spareCommitment: 9n, commitmentReduction: 60n })
 		expect(await preview(40n)).toMatchObject({ status: 5n, healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 60n })
 		expect(await account(id)).toMatchObject({ commitment: 100n, targetCommitment: 40n })
@@ -822,7 +842,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		const later = (await client.getBlock()).timestamp
 		expect(await liquidationStarted(first)).toBe(oldStart)
 		expect(await liquidationStarted(second)).toBe(later)
-		// Repeated adverse reports keep the existing clock until a repair or price recovery.
+		// While the pool covers demand, repeated adverse reports keep the existing clock until a repair or price recovery.
 		await observe(15n)
 		expect(await liquidationStarted(first)).toBe(oldStart)
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'recover', args: [first, 160n, 10n, 16n] }))
@@ -1053,7 +1073,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, zeroAddress, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [1n, 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 	})
 

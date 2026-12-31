@@ -23,6 +23,7 @@ import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { securityPoolEconomics, unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // The creator-chosen configuration every security pool clone binds.
 const securityPoolConfigurationInputs = parseAbiParameters(
@@ -146,12 +147,12 @@ describe('Statoblast: central security pool and native question integration', ()
 		await fixture.base.mockWindow.impersonateAccount(created)
 		await fixture.base.mockWindow.setBalance(created, unit)
 		const sender = createWriteClient(fixture.base.mockWindow, BigInt(created))
-		await writeContractAndWait(sender, () => sender.writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [created, fixture.base.genesisUniverse] }))
+		await writeContractAndWait(sender, () => sender.writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] }))
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [created, fixture.base.genesisUniverse] })).toBe(getAddress(feed))
 		expect(await count()).toBe(before + 1n)
 		expect(await range(before - 1n, 2n)).toEqual([getAddress(fixture.securityPool), getAddress(created)])
 		// An account the factory did not deploy cannot open a namespace or leave a registry entry.
-		await expect(writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.other().account.address, fixture.base.genesisUniverse] }))).rejects.toThrow('Security pool is not canonical')
+		await expect(writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] }))).rejects.toThrow('Security pool is not canonical')
 		expect(await count()).toBe(before + 1n)
 		await expect(range(before + 1n, 1n)).rejects.toThrow('Security pool range count too large')
 	})
@@ -257,7 +258,7 @@ describe('Statoblast: central security pool and native question integration', ()
 		// The simulator executes and reports reverting transactions before mining them.
 		await expect(fixture.owner().sendTransaction({ to: pool, data, gas: 1_000_000n })).rejects.toThrow('execution reverted')
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'totalFreeAttoRep' })).toBe(0n)
-		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, 1n, 0n, zeroAddress, 0n] })).rejects.toThrow('Only canonical shared feed')
+		await expect(fixture.other().writeContract({ ...capital(), functionName: 'acceptPrice', args: [unit, 1, zeroAddress, 0n] })).rejects.toThrow('Only canonical shared feed')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'setDemandForPurchase', args: [0n] })).rejects.toThrow('Only demand accounting')
 		await expect(fixture.other().writeContract({ ...capital(), functionName: 'applySettlement', args: [1n, 0n] })).rejects.toThrow('Only capital settlement')
 	})
@@ -319,7 +320,7 @@ describe('Statoblast: central security pool and native question integration', ()
 	test('late question registration cannot reprice, dilute or move existing positions', async () => {
 		await fixture.prepare()
 		const accountBefore = await ownerAccount()
-		const acceptedPrice = await fixture.owner().readContract({ ...capital(), functionName: 'acceptedPrice' })
+		const acceptedPrice = await readLedgerPrice(fixture.owner(), capital().address, 'accepted')
 		const validUntil = await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' })
 		for (let i = 0; i < 8; i++) {
 			const question = makeQuestion(`Permissionless late question ${i}`, fixture.base.questionData.endTime + BigInt(i + 1))
@@ -328,7 +329,7 @@ describe('Statoblast: central security pool and native question integration', ()
 			await fixture.register(id)
 		}
 		expect(await ownerAccount()).toEqual(accountBefore)
-		expect(await fixture.owner().readContract({ ...capital(), functionName: 'acceptedPrice' })).toBe(acceptedPrice)
+		expect(await readLedgerPrice(fixture.owner(), capital().address, 'accepted')).toBe(acceptedPrice)
 		expect(await fixture.owner().readContract({ ...capital(), functionName: 'priceValidUntil' })).toBe(validUntil)
 		const receipt = await fixture.owner().waitForTransactionReceipt({ hash: await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'claimEarnings', args: [fixture.owner().account.address] })) })
 		expect(receipt.gasUsed).toBeLessThan(500_000n)

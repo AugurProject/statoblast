@@ -67,14 +67,16 @@ describe('Security pool purchase and checkpoint ownership', () => {
 		const streams = { abi: streamsArtifact.abi, address: await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' }) }
 		// No purchase has funded the purchase-fee schedule yet, so its outstanding amount is exactly what this purchase streams.
 		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(0n)
-		const capitalBefore = await getERC20Balance(owner, collateral, capital)
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const settlementBefore = await getERC20Balance(owner, collateral, settlement)
 		const buyerBefore = await getERC20Balance(owner, collateral, buyer.account.address)
 		const cash = 10n * unit
 		await fixture.mint(cash)
-		// The buyer pays the cash to settlement and the fee to the underwriter ledger; nothing else moves the underwriter ledger's collateral here.
+		// The buyer pays the cash and the fee to settlement, which keeps the fee owed to the underwriter ledger.
 		const fee = buyerBefore - (await getERC20Balance(owner, collateral, buyer.account.address)) - cash
 		expect(fee).toBeGreaterThan(0n)
-		expect((await getERC20Balance(owner, collateral, capital)) - capitalBefore).toBe(fee)
+		expect(await getERC20Balance(owner, collateral, capital)).toBe(0n)
+		expect((await getERC20Balance(owner, collateral, settlement)) - settlementBefore).toBe(cash + fee)
 		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(fee)
 		// The security pool, a question ledger and an arbitrary account cannot add an unfunded purchase-fee stream.
 		const pool = fixture.poolFor(fixture.base.questionId).questionLedger
@@ -82,9 +84,9 @@ describe('Security pool purchase and checkpoint ownership', () => {
 			await fixture.base.mockWindow.impersonateAccount(caller)
 			await fixture.base.mockWindow.setBalance(caller, unit)
 			const client = createWriteClient(fixture.base.mockWindow, BigInt(caller))
-			await expect(client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundVestedFees', args: [unit] })).rejects.toThrow('Only capital settlement')
+			await expect(client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundFees', args: [PURCHASE_FEES, unit] })).rejects.toThrow('Only capital settlement')
 		}
-		await expect(buyer.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundVestedFees', args: [unit] })).rejects.toThrow('Only capital settlement')
+		await expect(buyer.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'fundFees', args: [PURCHASE_FEES, unit] })).rejects.toThrow('Only capital settlement')
 		expect(await owner.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [PURCHASE_FEES] })).toBe(fee)
 	})
 })

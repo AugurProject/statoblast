@@ -24,29 +24,12 @@ import { fundCoordinatorInitialReport, getOpenOracleReportMeta, getOpenOracleRep
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { openOracleError } from './openOracleErrors'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
+import { formatStorageSlot, getUintMappingStorageSlot } from '../../testSupport/storage'
 
 describe('Statoblast: central capital shared price feed', () => {
 	const fixture = useSecurityPoolFixture()
 	const feed = () => fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [fixture.base.genesisUniverse] })
-
-	test('the canonical observation reports the accepted price, exposure limits and expiry', async () => {
-		const owner = fixture.owner()
-		const target = { abi: feedArtifact.abi, address: await feed() }
-		const current = () => owner.readContract({ ...target, functionName: 'canonicalObservation' })
-		const [empty, initialEpoch] = await current()
-		expect(initialEpoch).toBe(0n)
-		expect(empty).toMatchObject({ price: 0n, timestamp: 0n, validUntil: 0n })
-		await fixture.deposit(1000n * unit)
-		await requestPriceWithValue(owner, target.address, await getRequestPriceCostAttoEth(owner, target.address), unit, 10n * unit)
-		expect([...(await current())]).toEqual([empty, 0n])
-		await fixture.base.mockWindow.advanceTime(481n)
-		await openOracleSettle(owner, await getPendingReportId(owner, target.address))
-		const [observation, epoch] = await current()
-		expect(epoch).toBe(1n)
-		expect(observation).toMatchObject({ price: unit, exposureLimitRawCollateral: 999n * unit, repExposureLimitAttoRep: 1000n * unit, validUntil: observation.timestamp + 780n })
-		await fixture.base.mockWindow.setTime(observation.validUntil)
-		expect([...(await current())]).toEqual([observation, epoch])
-	})
 
 	test('#1624 recovery rejects a settled positive price with a zero liquidation bound', async () => {
 		await fixture.prepare()
@@ -180,7 +163,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		// The 2x multiplier leaves 200 REP of backing units.
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const demand = () => owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const adversePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const adversePrice = await readLedgerPrice(owner, capital.address, 'conservative')
 		const afterAdverse = await capacity()
 		const bufferedPrice = (adversePrice * 5n + 3n) / 4n
 		expect(afterAdverse).toBe((200n * unit * unit) / bufferedPrice - (await demand()))
@@ -309,16 +292,16 @@ describe('Statoblast: central capital shared price feed', () => {
 		const shared = { abi: feedArtifact.abi, address: await feed() }
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		expect(await owner.readContract({ ...shared, functionName: 'lastPrice' })).toBe(0n)
-		expect(await owner.readContract({ ...capital, functionName: 'acceptedPrice' })).toBe(0n)
+		expect(await readLedgerPrice(owner, capital.address, 'accepted')).toBe(0n)
 		for (const functionName of ['conservativePrice', 'liquidationPrice'] as const) {
 			expect(await owner.readContract({ ...shared, functionName })).toBe(0n)
-			expect(await owner.readContract({ ...capital, functionName })).toBe(0n)
 		}
+		for (const name of ['conservative', 'liquidation'] as const) expect(await readLedgerPrice(owner, capital.address, name)).toBe(0n)
 
 		const price = 2n * unit
 		await fixture.refreshPrice(fixture.secondQuestionId, price)
 		expect(await owner.readContract({ ...shared, functionName: 'lastPrice' })).toBe(price)
-		expect(await owner.readContract({ ...capital, functionName: 'acceptedPrice' })).toBe(price)
+		expect(await readLedgerPrice(owner, capital.address, 'accepted')).toBe(price)
 		const precision = 10_000_000n
 		const uncertainty = await owner.readContract({ ...shared, functionName: 'targetPriceErrorForDispute' })
 		const scaled = price * precision
@@ -331,9 +314,9 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(liquidationPrice).toBeLessThan(price)
 		expect(conservativePrice).toBeGreaterThan(price)
 		expect(await owner.readContract({ ...shared, functionName: 'conservativePrice' })).toBe(conservativePrice)
-		expect(await owner.readContract({ ...capital, functionName: 'conservativePrice' })).toBe(conservativePrice)
+		expect(await readLedgerPrice(owner, capital.address, 'conservative')).toBe(conservativePrice)
 		expect(await owner.readContract({ ...shared, functionName: 'liquidationPrice' })).toBe(liquidationPrice)
-		expect(await owner.readContract({ ...capital, functionName: 'liquidationPrice' })).toBe(liquidationPrice)
+		expect(await readLedgerPrice(owner, capital.address, 'liquidation')).toBe(liquidationPrice)
 		const settled = await owner.readContract({ ...shared, functionName: 'lastSettlementTimestamp' })
 		for (const question of [fixture.base.questionId, fixture.secondQuestionId]) {
 			const target = { abi: coordinatorArtifact.abi, address: fixture.poolFor(question).priceFeed }
@@ -569,13 +552,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const fundedQuestions: SetupTransaction[] = []
 		const claims: SetupTransaction[] = []
 		for (let i = 0; i < 128; i++) {
-			const pool = getAddress(
-				`0x${BigInt(100_000 + i)
-					.toString(16)
-					.padStart(40, '0')}`,
-			)
 			const questionId = 1n << BigInt(i * 2)
-			fundedQuestions.push({ from: fixture.securityPool, to: settlement, data: encodeFunctionData({ abi: settlementArtifact.abi, functionName: 'registerQuestion', args: [pool, universe, questionId] }) })
 			fundedQuestions.push({ from: fixture.securityPool, to: collateral, data: encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'transfer', args: [settlement, unit] }) })
 			claims.push({ from: settlement, to: claimLedger, data: encodeFunctionData({ abi: claimLedgerArtifact.abi, functionName: 'mint', args: [collateralStateId, questionId, unit, now] }) })
 			const end = now + 500n + (1n << BigInt(i % 47))
@@ -591,21 +568,24 @@ describe('Statoblast: central capital shared price feed', () => {
 		await writeContractAndWait(root, () => root.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'finishForkImport', args: [128n * unit] }))
 		const validUntil = Number((await owner.getBlock()).timestamp + 1_000n)
 		// Leave an older whole-tree observation above newer partial-range stamps.
-		// Only the canonical feed delivers accepted prices, with its acceptance epoch and uncertainty.
+		// Only the canonical feed delivers accepted prices.
 		const canonicalFeed = await feed()
 		const feedClient = createWriteClient(mock, BigInt(canonicalFeed))
 		await mock.impersonateAccount(canonicalFeed)
 		await mock.setBalance(canonicalFeed, unit)
-		const epoch = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'acceptedEpoch' })
-		const uncertainty = await owner.readContract({ abi: feedArtifact.abi, address: canonicalFeed, functionName: 'targetPriceErrorForDispute' })
-		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, epoch, uncertainty, zeroAddress, 0n] }))
-		// A purchase pays its fee to the underwriter ledger before services asks the ledger to vest it.
-		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [fixture.underwriterLedger, unit] }))
+		for (const price of [unit, unit + 127n]) await writeContractAndWait(feedClient, () => feedClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptPrice', args: [price, validUntil, zeroAddress, 0n] }))
+		// Only settlement can start a purchase-fee schedule. A purchase would leave the fee in custody and record the debt.
+		await writeContractAndWait(root, () => root.writeContract({ abi: tokenArtifact.abi, address: collateral, functionName: 'transfer', args: [settlement, unit] }))
+		const universes = normalizeStorageLayout(getContractOutput(loadContractsJson(join(import.meta.dir, '..')), 'contracts/statoblast/securityPool/settlement/SecurityPoolCollateralCustody.sol', 'SecurityPoolCollateralCustody')).find(entry => entry.label === 'universes')
+		if (universes === undefined) throw new Error('Missing settlement universe storage')
+		const { owedCapitalFees } = await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [universe] })
+		await mock.request({ method: 'anvil_setStorageAt', params: [settlement, formatStorageSlot(getUintMappingStorageSlot(universe, BigInt(universes.slot)) + 2n), toHex(owedCapitalFees + unit, { size: 32 })] })
+		expect((await owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'universes', args: [universe] })).owedCapitalFees).toBe(owedCapitalFees + unit)
 		const services = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		await mock.impersonateAccount(services)
 		await mock.setBalance(services, unit)
 		const servicesClient = createWriteClient(mock, BigInt(services))
-		await writeContractAndWait(servicesClient, () => servicesClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'fundVestedFees', args: [unit], value: 0n }))
+		await writeContractAndWait(servicesClient, () => servicesClient.writeContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'fundFees', args: [0, unit], value: 0n }))
 		expect((await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'totals' })).commitment).toBe(768n * unit)
 		expect((await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [collateralStateId] })).rawCash).toBeGreaterThan(0n)
 		// A sparse new expiry previously forced expensive cold expiry-tree writes.
@@ -621,7 +601,7 @@ describe('Statoblast: central capital shared price feed', () => {
 		const receipt = await owner.waitForTransactionReceipt({ hash })
 		const shared = await feed()
 		expect(await owner.readContract({ abi: feedArtifact.abi, address: shared, functionName: 'reportOutcome', args: [reportId] })).toBe(1n)
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptedPrice' })).toBe(unit + 129n)
+		expect(await readLedgerPrice(owner, fixture.underwriterLedger, 'accepted')).toBe(unit + 129n)
 		const budget = await owner.readContract({ abi: feedArtifact.abi, address: shared, functionName: 'getSettlementCallbackGasLimit' })
 		expect(receipt.gasUsed).toBeLessThan(budget)
 		// Any capital transaction can resume the shared deferred budget outside
@@ -650,8 +630,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await fixture.owner().readContract({ abi: feedArtifact.abi, address: await feed(), functionName: 'securityPool' })).toBe(fixture.securityPool)
 		const implementation = getInfraContractAddresses().sharedPoolPriceFeedImplementation
 		for (const address of [secondFeed, await feed()]) expect((await fixture.owner().getCode({ address }))?.slice(22, 62).toLowerCase()).toBe(implementation.slice(2).toLowerCase())
-		await expect(fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.other().account.address, fixture.base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
-		await expect(fixture.owner().simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, 123456789n], account: fixture.securityPool })).rejects.toThrow('REP token missing')
+		await expect(fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
+		await expect(fixture.owner().simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [123456789n], account: fixture.securityPool })).rejects.toThrow('REP token missing')
 		const ownNamespace = await fixture.other().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.other().account.address, fixture.base.genesisUniverse] })
 		expect(ownNamespace).toBe(zeroAddress)
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.securityPool, fixture.base.genesisUniverse] })).toBe(await feed())

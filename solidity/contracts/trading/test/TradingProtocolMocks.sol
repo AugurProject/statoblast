@@ -191,6 +191,11 @@ contract TradingMockShareToken {
 
 contract TradingMockCoreFactory {
 	mapping(address => address) public securityPools;
+	/// @dev One WETH serves every pool, as in the real factory, which reads it from its price feed implementation.
+	TradingMockWeth public immutable weth = new TradingMockWeth();
+	function sharedPriceFeedImplementation() external view returns (address) {
+		return address(this);
+	}
 	function setSecurityPool(address questionLedger, address securityPool) external {
 		securityPools[questionLedger] = securityPool;
 	}
@@ -215,14 +220,8 @@ contract TradingMockQuestionLedger {
 	TradingMockQuestionData public immutable questionData;
 	TradingMockForker public immutable questionForker;
 	SystemState public systemState = SystemState.Operational;
-	TradingMockWeth public collateralToken = new TradingMockWeth();
+	TradingMockWeth public immutable collateralToken;
 	function collateralCustody() external view returns (address) {
-		return address(this);
-	}
-	function weth() external view returns (TradingMockWeth) {
-		return collateralToken;
-	}
-	function priceFeed() external view returns (address) {
 		return address(this);
 	}
 	uint256 public sharesPerEth;
@@ -243,6 +242,7 @@ contract TradingMockQuestionLedger {
 	constructor(TradingMockShareToken token, TradingMockCoreFactory coreFactory, TradingMockZoltar mockZoltar, TradingMockQuestionData mockQuestionData, TradingMockForker mockForker, uint256 mockUniverseId, uint256 mockQuestionId, uint256 initialSharesPerEth) {
 		shareToken = token;
 		securityPoolFactory = coreFactory;
+		collateralToken = coreFactory.weth();
 		zoltar = mockZoltar;
 		questionData = mockQuestionData;
 		questionForker = mockForker;

@@ -2,7 +2,7 @@ import { getSettlementRawCollateral } from '../../testSupport/simulator/utils/co
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
@@ -88,8 +88,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		for (const securityMultiplierBps of [13_000n, 15_000n]) {
 			const created = await fixture.deploySecurityPool(undefined, undefined, { securityMultiplierBps })
 			await fixture.register(fixture.base.questionId, created)
-			const native = await fixture.owner().readContract({ ...securityPool(created), functionName: 'getQuestionLedger', args: [fixture.base.questionId, fixture.base.genesisUniverse] })
-			expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: native, functionName: 'statoblastSecurityMultiplierBps' })).toBe(securityMultiplierBps)
+			expect(await fixture.owner().readContract({ ...securityPool(created), functionName: 'statoblastSecurityMultiplierBps' })).toBe(securityMultiplierBps)
 		}
 	})
 
@@ -220,8 +219,13 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		}
 		const source = await owner.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'escalationGame' })
 		const forkTime = (await getUniverseData(owner, fixture.base.genesisUniverse)).forkTime
-		const completion = await owner.readContract({ abi: gameArtifact.abi, address: source, functionName: 'getEscalationGameEndDate' })
-		expect(forkTime === completion).toBe(sameBlock)
+		const undecidedAt = (await owner.getLogs({ address: source, fromBlock: 0n })).flatMap(log => {
+			const event = decodeEventLog({ abi: gameArtifact.abi, data: log.data, topics: log.topics })
+			return event.eventName === 'NonDecisionReached' ? [event.args.nonDecisionTime] : []
+		})
+		// The origin universe's security pool time is the native time.
+		expect(undecidedAt).toHaveLength(1)
+		expect(forkTime === undecidedAt[0]).toBe(sameBlock)
 		if (migrationDivisor !== 0n) {
 			for (const account of TEST_ADDRESSES) {
 				const sender = createWriteClient(fixture.base.mockWindow, account)
@@ -238,7 +242,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		const escrow = () => owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })
 		const originalEscrow = await escrow()
 		// The fork fixed this question in the child, so its game ends when the branch activates and reporters are paid at once.
-		const [, activatedAt] = await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'clocks', args: [child] })
+		const { activatedAt } = await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'getBranchStatus', args: [child] })
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getEscalationGameEndDate' })).toBe(BigInt(activatedAt) - 1n)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getFinalQuestionResolution' })).toBe(1n)
 		const capital = await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] })

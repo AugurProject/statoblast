@@ -122,7 +122,7 @@ describe('escalation payouts conserve escrow whatever the fork threshold does', 
 		expect(residual).toBe(25n * K)
 		await e2e.sweep(r6, child.game)
 		expect(await e2e.gameBalance(child.game)).toBe(backing - paid - burned - residual)
-		await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+		expect((await owner.simulateContract({ ...g, functionName: 'settleGame' })).result).toBe(0n)
 
 		// 2. Holders burn until the universe's fork threshold is below the game's non-decision threshold.
 		for (const holder of everyone) {

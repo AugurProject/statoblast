@@ -30,7 +30,6 @@ describe('escalation fork clock', () => {
 
 		await mockWindow.setTime(forkTime + DAY)
 		await fixture.resumeEscalationFromFork(escalationGameAddress)
-		assert.ok(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGameAddress, functionName: 'forkResumed' }), 'the continuation must resume after its universe already forked')
 		const resumedAt = forkTime + DAY
 		assert.strictEqual(await readCost(), expectedCost, 'a fork before resume must add no elapsed time and must not underflow')
 

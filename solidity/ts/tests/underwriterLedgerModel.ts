@@ -90,6 +90,10 @@ export type Model = {
 	observations: { time: bigint; liq: bigint; repair: bigint }[]
 	/** The report that last moved the pool from covered to short. */
 	shortageStart: number
+	/** When the shortage's reward clock began. A report that deepens the shortage moves it later. */
+	shortageSince: bigint
+	/** Highest conservative price since the shortage started. */
+	shortagePeak: bigint
 	/** Conservative price of the last recorded report. */
 	repair: bigint
 	liq: bigint
@@ -104,7 +108,6 @@ export type Model = {
 	everImported: boolean
 	forkTime: bigint
 	frozenBacking: bigint
-	backingReleased: boolean
 	owners: ModelOwner[]
 	positions: ModelPosition[]
 	streams: { start: bigint; end: bigint; eth: bigint }[]
@@ -133,6 +136,8 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	cons: 0n,
 	observations: [],
 	shortageStart: 0,
+	shortageSince: 0n,
+	shortagePeak: 0n,
 	repair: 0n,
 	liq: 0n,
 	epoch: 0n,
@@ -146,7 +151,6 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	everImported: false,
 	forkTime: 0n,
 	frozenBacking: 0n,
-	backingReleased: false,
 	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
 	positions: [],
 	streams: [],
@@ -246,9 +250,9 @@ export const startOf = (m: Model, p: ModelPosition) => {
 }
 export const paidOn = (m: Model, p: ModelPosition, start: number) => p.paid[Math.max(start, m.shortageStart)] ?? 0n
 const clockStart = (m: Model, start: number) => {
-	const observation = m.observations[Math.max(start, m.shortageStart, droppedReports(m) + 1) - 1]
+	const observation = m.observations[Math.max(start, droppedReports(m) + 1) - 1]
 	if (observation === undefined) throw new Error('Model observation missing')
-	return observation.time
+	return max(observation.time, m.shortageSince)
 }
 export const started = (m: Model, id: bigint) => {
 	const p = findPosition(m, id)
@@ -416,15 +420,14 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	return true
 }
 // Live nominal spare is shared in proportion to the current shortfalls.
-// Auction lots divide independently so a claim cannot spend another lot's share.
+// The quote treats the unclaimed auction position as one whole; no takeover or cut can use it before a claim.
 export const allowance = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return 0n
 	const total = totalCommitment(m)
 	const healthy = eligible(m, m.cons)
-	const lots = lotsOf(m, p)
-	const perLot = max(0n, p.k - support(m, p)) / lots
-	if (healthy >= m.demand) return lots * perLot
-	return lots * ((perLot * max(0n, total - m.demand)) / (total - healthy))
+	const deficit = max(0n, p.k - (units(p) * WAD) / m.cons)
+	if (healthy >= m.demand) return deficit
+	return (deficit * max(0n, total - m.demand)) / (total - healthy)
 }
 
 /** The free cut inside a complete takeover. It leaves the source its minimum and may be smaller than one. */
@@ -443,7 +446,20 @@ const observe = (m: Model) => {
 	const previous = m.repair
 	m.repair = m.cons
 	// A covered interval cannot vest rewards for a subsequent pool shortfall.
-	if (eligible(m, m.repair) < m.demand && eligible(m, previous) >= m.demand) m.shortageStart = m.observations.length
+	const backed = eligible(m, m.repair)
+	if (backed >= m.demand) return
+	if (m.observations.length === 1 || eligible(m, previous) >= m.demand) {
+		m.shortageStart = m.observations.length
+		m.shortageSince = m.now
+		m.shortagePeak = m.repair
+		return
+	}
+	// Only a price above every earlier one of this shortage adds shortage that has not aged.
+	if (m.repair <= m.shortagePeak) return
+	const shortage = m.demand - backed
+	const aged = min(shortage, max(0n, m.demand - eligible(m, m.shortagePeak)))
+	m.shortageSince = m.now - (aged * min(m.now - m.shortageSince, 2n * HOUR)) / shortage
+	m.shortagePeak = m.repair
 }
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const p = findPosition(m, id)
@@ -506,7 +522,6 @@ export type Operation =
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
 	| { c: 'export'; o: number }
-	| { c: 'releaseBacking' }
 
 export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
@@ -955,6 +970,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			if (m.forkTime === 0n) m.forkTime = m.now - op.back
 			if (!op.freeze || m.frozen) return undefined
 			checkpoint(m)
+			// The freeze sends the pledged REP to the fork authority.
 			m.frozenBacking = totalRep(m)
 			m.frozen = true
 			return undefined
@@ -966,12 +982,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			owner.forkChoiceExported = true
 			return undefined
 		}
-		case 'releaseBacking':
-			requireModel(m.frozen, 'Fork backing release unavailable')
-			// The ledger releases on every call; the fork coordinator's `migrationPrepared` calls it once.
-			if (m.backingReleased) throw new Error('MODEL: frozen backing released twice')
-			m.backingReleased = true
-			return undefined
 		default:
 			throw new Error('Unknown operation')
 	}

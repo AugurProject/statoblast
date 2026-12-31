@@ -41,6 +41,7 @@ interface IQuestionLedger {
 	function initializeSettlement() external;
 	function refreshSecurityPoolFees() external;
 
+	function parent() external view returns (IQuestionLedger);
 	function questionId() external view returns (uint256);
 	function universeId() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
@@ -48,8 +49,6 @@ interface IQuestionLedger {
 	function shareToken() external view returns (IShareToken);
 	function repToken() external view returns (ReputationToken);
 	function securityPoolFactory() external view returns (ISecurityPoolFactory);
-	function priceFeed() external view returns (SharedPoolPriceFeed);
-	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external;
 
 	function requireCompleteSetMintOpen() external view;
 	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external;
@@ -70,7 +69,7 @@ interface ISecurityPoolFactory {
 	function maximumReportPriorityFeeAttoEthPerGas() external view returns (uint256);
 	function sharedPriceFeedImplementation() external view returns (SharedPoolPriceFeed);
 	function zoltar() external view returns (Zoltar);
-	function ensurePriceFeed(address securityPool, uint256 universeId) external returns (address);
+	function ensurePriceFeed(uint256 universeId) external returns (address);
 
 	struct QuestionLedgerDeployment {
 		IQuestionLedger questionLedger;

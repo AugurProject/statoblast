@@ -62,16 +62,15 @@ describe('Statoblast: production security pool module deployment', () => {
 		expect(actual).toEqual([...expected])
 	})
 
-	test('question ledger bindings match the eight ABI words and getters', async () => {
+	test('question ledger bindings match the six ABI words and getters', async () => {
 		const client = fixture.owner()
 		const { genesisUniverse, questionId } = fixture.base
-		const { questionLedger, shareToken, priceFeed } = fixture.poolFor(questionId)
-		const multiplier = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'statoblastSecurityMultiplierBps' })
-		const expected = [fixture.securityPool, zeroAddress, shareToken, priceFeed, getRepTokenAddress(genesisUniverse), genesisUniverse, questionId, multiplier] as const
+		const { questionLedger, shareToken } = fixture.poolFor(questionId)
+		const expected = [fixture.securityPool, zeroAddress, shareToken, getRepTokenAddress(genesisUniverse), genesisUniverse, questionId] as const
 		const code = await client.getCode({ address: questionLedger })
 		if (code === undefined) throw new Error('Question ledger clone runtime missing')
-		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,address,address,address,address,uint256,uint256,uint256'), expected))
-		const getters = ['securityPool', 'parent', 'shareToken', 'priceFeed', 'repToken', 'universeId', 'questionId', 'statoblastSecurityMultiplierBps'] as const
+		expect(`0x${code.slice(2 + 45 * 2)}`).toBe(encodeAbiParameters(parseAbiParameters('address,address,address,address,uint256,uint256'), expected))
+		const getters = ['securityPool', 'parent', 'shareToken', 'repToken', 'universeId', 'questionId'] as const
 		expect(await Promise.all(getters.map(functionName => client.readContract({ abi: questionArtifact.abi, address: questionLedger, functionName })))).toEqual([...expected])
 	})
 

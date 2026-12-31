@@ -7,6 +7,8 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 import { Collateral } from '../../../Collateral.sol';
 import { Constants } from '../../../Constants.sol';
 import { IERC20 } from '../../../IERC20.sol';
+import { SafeERC20Ops } from '../../../SafeERC20Ops.sol';
+import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { SecurityPoolUnderwriterLedger } from '../capital/SecurityPoolUnderwriterLedger.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoolRepairAuctionCapital.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -18,8 +20,10 @@ import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.so
 /// There is no other minimum than one REP grid unit, so competition sets the result and a winner may start with thin backing.
 /// If REP lost so much value that a lot's share is worth less than the lot costs, honest bidders stay away and the
 /// shortfall remains. The coordinator holds the REP. What the auction does not sell goes to the owners who chose the branch.
-/// @dev The bid AVL tree freezes at closing and tracks claimed winning lots.
+/// @dev The bid AVL tree freezes at closing.
 contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
+	using SafeERC20Ops for IERC20;
+
 	/// @dev The bidder's own address receives any winning lots in the capital
 	/// ledger; the flags share the bidder's slot. `settled` records the refund,
 	/// `claimed` the underwriter ledger's claim of the bid.
@@ -31,21 +35,10 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 minimumAttoRepPerLot;
 	}
 
+	/// @dev The sale raises `filledLots * lotRawCollateral` and sells `filledLots * attoRepPerLot` REP.
 	struct Clearing {
 		uint256 attoRepPerLot;
 		uint256 filledLots;
-		uint256 raisedRawCollateral;
-		uint256 soldAttoRep;
-		bool raiseLimitReached;
-	}
-
-	/// @dev Gross clearing is the bid book result. Net collateral is the amount the child receives.
-	struct Settlement {
-		Clearing gross;
-		uint256 unsoldAttoRep;
-		uint256 netRawCollateral;
-		uint256 surplusRawCollateral;
-		uint256 remainingShortfallRawCollateral;
 	}
 
 	struct Fill {
@@ -61,7 +54,6 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint96 right;
 		uint8 height;
 		uint128 subtreeLots;
-		uint128 claimedWinningLots;
 	}
 
 	uint256 private constant MINIMUM_GRID_STEPS_PER_LOT = 100;
@@ -71,7 +63,6 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	uint256 public lotRawCollateral;
 	uint256 public targetLots;
 	uint256 public maximumBidAttoRepPerLot;
-	uint256 public depositedRawCollateral;
 	uint256 public bidCount;
 	Clearing public clearing;
 	mapping(uint256 => Bid) public bids;
@@ -89,7 +80,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function forkAuthority() public view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.FORK_AUTHORITY, RepairAuctionBindings.WORDS);
 	}
-	function securityPool() external view returns (address) {
+	function securityPool() public view returns (address) {
 		return SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.SECURITY_POOL, RepairAuctionBindings.WORDS);
 	}
 	function universeId() public view returns (uint256) {
@@ -98,12 +89,16 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	function closesAt() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.CLOSES_AT, RepairAuctionBindings.WORDS);
 	}
+	/// @notice Collateral of every bid so far, including refunded ones.
+	function depositedRawCollateral() public view returns (uint256) {
+		return nodes[root].subtreeLots * lotRawCollateral;
+	}
 	/// @notice REP the fork coordinator holds for this sale; it never enters this contract.
 	function inventoryAttoRep() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.INVENTORY_ATTO_REP, RepairAuctionBindings.WORDS);
 	}
 	function shortfallRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(RepairAuctionBindings.SHORTFALL_ATTO_ETH, RepairAuctionBindings.WORDS);
+		return SecurityPoolBoundClones.word(RepairAuctionBindings.SHORTFALL_RAW_COLLATERAL, RepairAuctionBindings.WORDS);
 	}
 	function capital() public view returns (SecurityPoolUnderwriterLedger) {
 		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.CAPITAL, RepairAuctionBindings.WORDS));
@@ -112,7 +107,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return IERC20(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.COLLATERAL_TOKEN, RepairAuctionBindings.WORDS));
 	}
 	function minimumLotRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_ATTO_ETH, RepairAuctionBindings.WORDS);
+		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_RAW_COLLATERAL, RepairAuctionBindings.WORDS);
 	}
 	/// @notice Bids are positive multiples of this REP amount per lot, so it is also the lowest bid.
 	function repGrid() public view returns (uint256) {
@@ -159,13 +154,12 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		require(lots > 0 && lots <= type(uint128).max / lot, 'Auction bid must fund exact whole lots');
 		uint256 bidCash = lots * lot;
 		require(bidCash <= maximumCash, 'Bid exceeds maximum collateral');
-		require(bidCash <= type(uint128).max - depositedRawCollateral, 'Auction deposits exceed the supported range');
+		require(bidCash <= type(uint128).max - depositedRawCollateral(), 'Auction deposits exceed the supported range');
 		require(minimumAttoRepPerLot != 0 && minimumAttoRepPerLot % repGrid() == 0, 'Auction bid must use the REP price grid');
 		require(minimumAttoRepPerLot <= maximumBidAttoRepPerLot, 'Auction bid exceeds the REP share of one lot');
 		// Equal limits fill in submission order, so a new bid ranks after every equal one.
 		require(!_isBidExcluded(minimumAttoRepPerLot), 'Better bids already exclude this bid');
 		require(bidCount < type(uint96).max, 'Auction bid identifiers exhausted');
-		depositedRawCollateral += bidCash;
 		bidId = ++bidCount;
 		bids[bidId] = Bid({ bidder: msg.sender, settled: false, claimed: false, lots: lots, minimumAttoRepPerLot: minimumAttoRepPerLot });
 		nodes[bidId].height = 1;
@@ -177,37 +171,27 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		capital().registerRepairAuctionBidder(msg.sender);
 	}
 
-	/// @notice The settlement the current book gives. After finalization the recorded outcome is immutable.
-	function previewSettlement() public view returns (Settlement memory sale) {
-		sale.gross = previewFinalization();
-		sale.unsoldAttoRep = inventoryAttoRep() - sale.gross.soldAttoRep;
-		uint256 shortfall = shortfallRawCollateral();
-		sale.netRawCollateral = Math.min(sale.gross.raisedRawCollateral, shortfall);
-		sale.surplusRawCollateral = sale.gross.raisedRawCollateral - sale.netRawCollateral;
-		sale.remainingShortfallRawCollateral = shortfall - sale.netRawCollateral;
-	}
-
 	/// @notice Closing never requires a bidder transaction. Even a native child fork cannot
 	/// cancel the sale, as that fork's own phases start at branch activation.
-	/// The event and stored clearing are gross. The coordinator receives the net result,
-	/// transfers sold REP to child capital and shares the remaining inventory among the owners who chose the branch.
-	function finalize() external nonReentrant returns (Clearing memory result) {
-		address authority = forkAuthority();
-		require(msg.sender == authority, 'Only collateral repair auction fork authority');
+	/// The auction burns what it raised above the shortfall and approves the pool's collateral custody for the rest, which
+	/// custody pulls in the same transaction. The coordinator transfers sold REP to child capital and shares the remaining
+	/// inventory among the owners who chose the branch.
+	function finalize() external nonReentrant returns (Clearing memory result, uint256 netRawCollateral) {
+		require(msg.sender == forkAuthority(), 'Only collateral repair auction fork authority');
 		require(!finalized && block.timestamp >= closesAt(), 'Collateral repair auction closing unavailable');
-		Settlement memory sale = previewSettlement();
+		result = previewFinalization();
 		finalized = true;
-		Clearing memory gross = sale.gross;
-		clearing = gross;
-		emit RepairAuctionFinalized(gross.attoRepPerLot, gross.filledLots, gross.raisedRawCollateral, gross.soldAttoRep);
+		clearing = result;
+		uint256 raisedRawCollateral = result.filledLots * lotRawCollateral;
+		emit RepairAuctionFinalized(result.attoRepPerLot, result.filledLots, raisedRawCollateral, result.filledLots * result.attoRepPerLot);
+		netRawCollateral = Math.min(raisedRawCollateral, shortfallRawCollateral());
 		// Lots of at least the minimum commitment can raise more than the deficit: equal lots round up, and a
 		// deficit below the minimum sells one whole minimum lot. The child accepts only the deficit, so burn the rest.
 		// A token that refuses the burn address must not stop the branch: the surplus then stays here, and nothing can take it out.
-		if (sale.surplusRawCollateral != 0) {
-			try this.burnSurplus(sale.surplusRawCollateral) {} catch {}
+		if (raisedRawCollateral != netRawCollateral) {
+			try this.burnSurplus(raisedRawCollateral - netRawCollateral) {} catch {}
 		}
-		result = Clearing({ attoRepPerLot: gross.attoRepPerLot, filledLots: gross.filledLots, raisedRawCollateral: sale.netRawCollateral, soldAttoRep: gross.soldAttoRep, raiseLimitReached: gross.raiseLimitReached });
-		Collateral.send(collateralToken(), authority, sale.netRawCollateral);
+		collateralToken().safeApprove(address(ISecurityPool(securityPool()).collateralCustody()), netRawCollateral);
 	}
 
 	/// @dev External only so that finalize can catch a failed transfer.
@@ -222,22 +206,12 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	}
 
 	/// @notice The underwriter ledger claims each bid once; a repeated claim only reports it.
-	/// A winning bid's lots leave the unclaimed count of every subtree on its path.
 	/// @return position The bid as it was before this call, so `claimed` reports a repeat.
 	function claimBid(uint256 bidId) external onlyCapital returns (BidPosition memory position) {
 		position = bidPosition(bidId);
 		if (position.claimed) return position;
 		bids[bidId].claimed = true;
-		uint256 filledLots = position.filledLots;
-		emit BidClaimed(bidId, position.bidder, filledLots);
-		if (filledLots == 0) return position;
-		// Finalization froze the tree, so this path is the bid's permanent path.
-		uint256 id = root;
-		while (true) {
-			nodes[id].claimedWinningLots += _amount128(filledLots);
-			if (id == bidId) return position;
-			id = _before(bidId, id) ? nodes[id].left : nodes[id].right;
-		}
+		emit BidClaimed(bidId, position.bidder, position.filledLots);
 	}
 
 	/// @notice The bidder takes back one bid's unused collateral to `recipient`: the whole
@@ -267,20 +241,9 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// @notice Highest grid-aligned limit that a new bid can enter at this block, or zero while no bid can enter.
 	/// Inclusive demand gives every existing equal-price bid its submission priority.
 	function maximumAdmissibleBidAttoRepPerLot() external view returns (uint256) {
-		if (block.timestamp >= closesAt() || lotRawCollateral > type(uint128).max - depositedRawCollateral) return 0;
-		uint256 grid = repGrid();
-		uint256 low = 1;
-		if (_isBidExcluded(grid)) return 0;
-		uint256 high = maximumBidAttoRepPerLot / grid;
-		while (low < high) {
-			uint256 middle = low + (high - low + 1) / 2;
-			if (_isBidExcluded(middle * grid)) {
-				high = middle - 1;
-			} else {
-				low = middle;
-			}
-		}
-		return low * grid;
+		if (block.timestamp >= closesAt() || lotRawCollateral > type(uint128).max - depositedRawCollateral()) return 0;
+		uint256 binding = _bindingAttoRepPerLot();
+		return binding == 0 ? maximumBidAttoRepPerLot : binding - repGrid();
 	}
 
 	/// @notice The clearing the current book gives. Once finalized, this returns the recorded clearing.
@@ -289,10 +252,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		uint256 filledLots = Math.min(targetLots, nodes[root].subtreeLots);
 		if (filledLots == 0) return result;
 		result.filledLots = filledLots;
-		result.raiseLimitReached = filledLots == targetLots;
 		result.attoRepPerLot = bids[_lotAt(filledLots)].minimumAttoRepPerLot;
-		result.raisedRawCollateral = filledLots * lotRawCollateral;
-		result.soldAttoRep = filledLots * result.attoRepPerLot;
 	}
 
 	function previewBid(uint256 bidId) public view returns (Fill memory fill) {
@@ -321,12 +281,17 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 
 	/// @notice Next unclaimed winning bid in price order, excluding afterBidId.
 	/// Zero starts or ends a sweep. The frozen tree preserves cursors even after
-	/// claims. Subtrees without unclaimed winning lots skip losers and claimed winners.
+	/// claims. The work grows with the claimed winners between the cursor and the result, so read this off-chain.
 	function nextUnclaimedWinningBid(uint256 afterBidId) external view returns (uint256) {
 		require(finalized, 'Auction has not been finalized');
 		require(afterBidId <= bidCount, 'Auction cursor does not exist');
 		uint256 cutoff = afterBidId == 0 ? 0 : _bidPrefix(afterBidId) + bids[afterBidId].lots;
-		return _nextUnclaimedWinner(root, 0, cutoff);
+		while (cutoff < clearing.filledLots) {
+			uint256 bidId = _lotAt(cutoff + 1);
+			if (!bids[bidId].claimed) return bidId;
+			cutoff += bids[bidId].lots;
+		}
+		return 0;
 	}
 
 	function bidderBidCount(address bidder) external view returns (uint256) {
@@ -337,19 +302,15 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return bidderIds[bidder][index];
 	}
 
-	function _isBidExcluded(uint256 minimum) private view returns (bool) {
-		return _pricePrefix(minimum) >= targetLots;
+	/// @dev Ask of the bid that fills the last lot, or zero while lots remain.
+	function _bindingAttoRepPerLot() private view returns (uint256) {
+		return nodes[root].subtreeLots < targetLots ? 0 : bids[_lotAt(targetLots)].minimumAttoRepPerLot;
 	}
 
-	function _nextUnclaimedWinner(uint256 id, uint256 start, uint256 cutoff) private view returns (uint256) {
-		if (id == 0 || start + nodes[id].subtreeLots <= cutoff || _unclaimedWinningLots(id, start) == 0) return 0;
-		Node storage node = nodes[id];
-		uint256 found = _nextUnclaimedWinner(node.left, start, cutoff);
-		if (found != 0) return found;
-		uint256 before = start + nodes[node.left].subtreeLots;
-		uint256 end = before + bids[id].lots;
-		if (end > cutoff && !bids[id].claimed && _acceptedPrefix(end) > _acceptedPrefix(before)) return id;
-		return _nextUnclaimedWinner(node.right, end, cutoff);
+	/// @dev A new bid ranks after every equal one, so it can win a lot only by asking for less than the binding bid.
+	function _isBidExcluded(uint256 minimum) private view returns (bool) {
+		uint256 binding = _bindingAttoRepPerLot();
+		return binding != 0 && minimum >= binding;
 	}
 
 	/// @dev Price-time priority: the tree orders equal limits by bid id, so the winning
@@ -357,26 +318,6 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 	/// marginal limit cannot crowd out equal bids submitted before it.
 	function _acceptedPrefix(uint256 rawLots) private view returns (uint256) {
 		return Math.min(rawLots, clearing.filledLots);
-	}
-
-	function _unclaimedWinningLots(uint256 id, uint256 start) private view returns (uint256) {
-		Node storage node = nodes[id];
-		return _acceptedPrefix(start + node.subtreeLots) - _acceptedPrefix(start) - node.claimedWinningLots;
-	}
-
-	/// @dev Lots of every bid whose limit is at most `minimumRepPerLot`.
-	function _pricePrefix(uint256 minimumRepPerLot) private view returns (uint256 lots) {
-		uint256 id = root;
-		while (id != 0) {
-			Node storage node = nodes[id];
-			uint256 limit = bids[id].minimumAttoRepPerLot;
-			if (limit <= minimumRepPerLot) {
-				lots += nodes[node.left].subtreeLots + bids[id].lots;
-				id = node.right;
-			} else {
-				id = node.left;
-			}
-		}
 	}
 
 	function _bidPrefix(uint256 target) private view returns (uint256 lots) {

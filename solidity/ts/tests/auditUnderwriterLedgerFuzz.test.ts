@@ -296,9 +296,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (roll < 70) return generateTime(m, random)
 		if (roll < 80) return { c: 'fundEth', amount: randomAmount(random, 3, 18) }
 		if (roll < 84) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
-		if (roll < 88) return { c: 'checkpoint', o }
-		// Like the fork coordinator, the harness releases frozen backing at most once.
-		if (roll < 92) return m.backingReleased ? { c: 'checkpoint', o } : { c: 'releaseBacking' }
+		if (roll < 92) return { c: 'checkpoint', o }
 		if (roll < 94) return { c: 'deposit', o, amount: randomAmount(random, 0, 20) }
 		if (roll < 96) return { c: 'commit', o, value: 0n }
 		if (roll < 97) return generatePrice(m, random)
@@ -623,8 +621,6 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			}
 			case 'export':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'exportChoice', args: [ownerAddress(op.o)] }))]
-			case 'releaseBacking':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'releaseForkBacking' }))]
 			default:
 				throw new Error('Unknown operation')
 		}
@@ -688,13 +684,13 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			}
 		}
 		const first = (data: string) => word(data, 0)
-		const capitalScalar = (functionName: 'acceptedPrice' | 'conservativePrice' | 'liquidationPrice' | 'acceptedPriceEpoch' | 'demandRawCollateral' | 'totalFreeAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
+		const capitalScalar = (functionName: 'demandRawCollateral' | 'totalFreeAttoRep' | 'priceValidUntil' | 'frozen' | 'pendingBurnCash') =>
 			add(
 				ledger,
 				cached(`capital.${functionName}`, () => encodeFunctionData({ abi: capitalAbi, functionName })),
 				first,
 			)
-		const indexScalar = (functionName: 'lastPositionId') =>
+		const indexScalar = (functionName: 'lastPositionId' | 'repairPrice' | 'latestObservationEpoch') =>
 			add(
 				index,
 				cached(`index.${functionName}`, () => encodeFunctionData({ abi: indexAbi, functionName })),
@@ -713,10 +709,13 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 				cached(`balance.${asset}.${holder}`, () => encodeFunctionData({ abi: tokenAbi, functionName: 'balanceOf', args: [holder] })),
 				first,
 			)
-		const accepted = capitalScalar('acceptedPrice')
-		const conservativePrice = capitalScalar('conservativePrice')
-		const liquidation = capitalScalar('liquidationPrice')
-		const epoch = capitalScalar('acceptedPriceEpoch')
+		const latestPrices = add(
+			index,
+			cached('index.latestPrices', () => encodeFunctionData({ abi: indexAbi, functionName: 'latestPrices' })),
+			pairFrom,
+		)
+		const conservativePrice = indexScalar('repairPrice')
+		const epoch = indexScalar('latestObservationEpoch')
 		const demand = capitalScalar('demandRawCollateral')
 		const totalFree = capitalScalar('totalFreeAttoRep')
 		const validUntil = capitalScalar('priceValidUntil')
@@ -802,9 +801,9 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 		const [aggregate, timestamp] = await Promise.all([adminClient().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), latestTimestamp()])
 		returned = aggregate
 		return {
-			accepted: accepted(),
+			accepted: latestPrices()[0],
 			conservative: conservativePrice(),
-			liquidation: liquidation(),
+			liquidation: latestPrices()[1],
 			epoch: epoch(),
 			validUntil: validUntil(),
 			demand: demand(),
@@ -982,7 +981,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	const serviceEth = a.wethBalances[owners + 2]
 	if (ledgerRep === undefined || ledgerEth === undefined || burnedEth === undefined || serviceEth === undefined) throw new Error('Balance read missing')
 	// (a) custody: every held REP and collateral unit has exactly one claimant, including cash held by the fee service until withdrawal.
-	check('CONSERVATION.rep', ledgerRep + (m.backingReleased ? m.frozenBacking : 0n), a.indexTotals[0] + leftoverDust(m) + a.totalFree)
+	check('CONSERVATION.rep', ledgerRep + m.frozenBacking, a.indexTotals[0] + leftoverDust(m) + a.totalFree)
 	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingRawCollateral + a.pendingBurn)
 	// (c) every funded unit is credited, still vesting, or burned: no dust is created or lost.
 	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingRawCollateral + a.pendingBurn, m.fundedEth)

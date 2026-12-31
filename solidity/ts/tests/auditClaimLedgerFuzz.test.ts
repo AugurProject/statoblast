@@ -102,12 +102,12 @@ const cashFor = (cash: bigint, units: bigint, redeemed: bigint, remainder = 0n) 
 }
 const reserved = (model: Model, supply: bigint) => (supply * model.minimum + SCALE - 1n) / SCALE
 const netCash = (collateralState: ModelCollateralState) => collateralState.cash * UNIT_SCALE - collateralState.remainder
-const requiredCash = (collateralState: ModelCollateralState) => ceilDiv(ceilDiv(collateralState.units * collateralState.targetNumerator, collateralState.targetDenominator) + collateralState.remainder, UNIT_SCALE)
-const isCashFunded = (collateralState: ModelCollateralState) => collateralState.cash >= requiredCash(collateralState)
+const requiredCollateral = (collateralState: ModelCollateralState) => ceilDiv(ceilDiv(collateralState.units * collateralState.targetNumerator, collateralState.targetDenominator) + collateralState.remainder, UNIT_SCALE)
+const isCashFunded = (collateralState: ModelCollateralState) => collateralState.cash >= requiredCollateral(collateralState)
 const isFunded = (collateralState: ModelCollateralState) => isCashFunded(collateralState) && collateralState.enabled
 const feeBudget = (model: Model, collateralState: ModelCollateralState, state: ModelQuestion) => {
 	// A paused stream is sized for the cash at which it resumes, in a later child funded to the inherited target.
-	const net = (isCashFunded(collateralState) ? collateralState.cash : requiredCash(collateralState)) * UNIT_SCALE - collateralState.remainder
+	const net = (isCashFunded(collateralState) ? collateralState.cash : requiredCollateral(collateralState)) * UNIT_SCALE - collateralState.remainder
 	if (net === 0n || collateralState.units === 0n) return 0n
 	const floor = reserved(model, state.supply)
 	if (floor > (state.units * net) / (collateralState.units * UNIT_SCALE)) return 0n
@@ -627,7 +627,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 		}
 
 		const readCollateralState = async (collateralStateId: number) => {
-			const [value, required] = await Promise.all([client.readContract({ ...target, functionName: 'collateralStates', args: [BigInt(collateralStateId)] }), client.readContract({ ...target, functionName: 'requiredCash', args: [BigInt(collateralStateId)] })])
+			const [value, required] = await Promise.all([client.readContract({ ...target, functionName: 'collateralStates', args: [BigInt(collateralStateId)] }), client.readContract({ ...target, functionName: 'requiredCollateral', args: [BigInt(collateralStateId)] })])
 			return { required, cash: value[0], units: value[1], feeCash: value[2], ts: Number(value[6]), isSealed: value[7], enabled: value[10], minimumFinalAfter: Number(value[11]), offset: Number(value[12]) }
 		}
 		const readFrozen = async (frozenId: number) => {
@@ -641,7 +641,7 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 			if (expected === undefined) return undefined
 			const [chain, ...questions] = await Promise.all([readCollateralState(collateralStateId), ...QUESTIONS.map(id => client.readContract({ ...target, functionName: 'scaledQuestion', args: [BigInt(collateralStateId), BigInt(id)] }))])
 			const where = `collateral state ${collateralStateId}`
-			if (chain.required !== requiredCash(expected)) return `${where}: required cash ${chain.required} != model ${requiredCash(expected)}`
+			if (chain.required !== requiredCollateral(expected)) return `${where}: required cash ${chain.required} != model ${requiredCollateral(expected)}`
 			if (chain.cash !== expected.cash) return `${where}: cash ${chain.cash} != model ${expected.cash}`
 			if (chain.units !== expected.units) return `${where}: units ${chain.units} != model ${expected.units}`
 			if (chain.feeCash !== expected.feeCash) return `${where}: feeCash ${chain.feeCash} != model ${expected.feeCash}`
@@ -665,7 +665,6 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 				// Claim weights are compared exactly above; their cash value changes with redemption dust.
 				if (frozenStateId === 0n) liveUnits += state.units
 				if (quotes && want.supply !== 0n) {
-					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'redemptionValueAtCheckpoint', args: [BigInt(collateralStateId), BigInt(id), want.supply] })
 					const frozen = want.frozen === 0 ? undefined : model.frozen.get(want.frozen)
 					const [view, reserveId] = await client.readContract({ ...target, functionName: 'question', args: [BigInt(collateralStateId), BigInt(id)] })
 					const projection = cashProjection(want, expected, frozen)
@@ -676,11 +675,10 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					const frozenCash = (collateralState: ModelFrozen) => (collateralState.source === collateralStateId ? cashFor(collateralState.cash, collateralState.units, want.units) : 0n)
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== collateralStateId ? 0n : want.units
-					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
 					const [localSupply, localCash] = await client.readContract({ ...target, functionName: 'questionClaim', args: [BigInt(collateralStateId), BigInt(id)] })
 					const wantLocalSupply = frozen !== undefined && frozen.source !== collateralStateId ? 0n : want.supply
 					if (localSupply !== wantLocalSupply || localCash !== wantCash) return `${label}: local question claim (${localSupply}, ${localCash}) != model (${wantLocalSupply}, ${wantCash})`
-					// At the checkpoint the quotes agree except for sealed active claims.
+					// At the checkpoint the payable quote agrees except for sealed active claims.
 					// Frozen reserves belonging to this source remain payable after sealing.
 					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemption', args: [BigInt(collateralStateId), BigInt(id), want.supply, expected.ts] })
 					const blocked = expected.isSealed && frozen === undefined

@@ -6,7 +6,6 @@ import { ISecurityPoolRepairAuctionCapital } from '../../interfaces/ISecurityPoo
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
 import { SharedPoolPriceFeed } from '../../oracle/SharedPoolPriceFeed.sol';
-import { OraclePriceMath } from '../../oracle/OraclePriceMath.sol';
 
 import { SecurityPoolCapitalState } from './SecurityPoolCapitalState.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
@@ -61,11 +60,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// @dev The ledger has authenticated the canonical feed, which validated the price (open
 	/// reporting, fresh report, nonzero liquidation price), checkpointed accrued fees and reserved matured claims.
 	/// `reporter` funded the report. The index keeps its fee budget only if the pool is short at this price.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
-		acceptedPriceEpoch = epoch;
-		acceptedPrice = price;
-		conservativePrice = OraclePriceMath.conservativePrice(price, uncertainty);
-		liquidationPrice = OraclePriceMath.liquidationPrice(price, uncertainty);
+	function acceptPrice(uint256 price, uint48 validUntil, address reporter, uint256 reporterBudgetAttoRep) external onlyDelegateCall {
 		priceValidUntil = validUntil;
 		commitmentIndex.recordObservation(price, demandRawCollateral, reporter, reporterBudgetAttoRep);
 		emit CapitalPriceAccepted(price, validUntil);
@@ -126,6 +121,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 			require(owner.positionId != 0 && ownerAddress != forkAuthority(), 'Insufficient owner principal');
 			_requireOpen();
 			require(isPriceValid(), 'Capital price stale');
+			uint256 conservativePrice = commitmentIndex.repairPrice();
 			require(commitmentIndex.healthyCommitment(conservativePrice) >= demandRawCollateral, 'Security pool backing insufficient');
 			SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(owner.positionId);
 			uint256 multiplier = securityMultiplierBps();
@@ -141,7 +137,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// @dev Pays to a recipient the owner chooses, so a token that refuses the owner
 	/// cannot strand the collateral earnings.
 	function claimEarnings(address ownerAddress, address recipient) external onlyDelegateCall {
-		require(recipient != address(0) && recipient != address(this), 'Invalid earnings recipient');
+		require(recipient != address(0) && recipient != address(this) && recipient != collateralCustody(), 'Invalid earnings recipient');
 		_creditOwner(ownerAddress);
 		Owner storage owner = owners[ownerAddress].account;
 		uint256 collateralFees = owner.feesRawCollateral;
@@ -236,14 +232,14 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 	/// @dev Check the signed assumptions against the settled receiver. Only sponsored operations can omit the epoch.
 	/// The takeover must leave the receiver fully backed, so a liquidating receiver also ends its own liquidation.
 	function _checkedReceiver(Owner storage receiver, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
-		require(acceptedPriceEpoch == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
+		require(commitmentIndex.latestObservationEpoch() == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
 		require(_target(receiver) == bounds.expectedTargetHealthFactorBps, 'Takeover owner target changed');
 		if (receiver.positionId != 0) existing = commitmentIndex.accountOf(receiver.positionId);
 		require(!existing.queued, 'Receiver reduction pending');
 	}
 
 	function _requiredRep(uint256 commitment, uint256 health, uint256 multiplier) private view returns (uint256) {
-		return CapitalMath.requiredRepOf(commitment, conservativePrice, multiplier, health);
+		return CapitalMath.requiredRepOf(commitment, commitmentIndex.repairPrice(), multiplier, health);
 	}
 
 	/// @dev Permissionless claims must not combine different liquidation prices,

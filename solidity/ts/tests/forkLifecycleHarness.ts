@@ -92,6 +92,8 @@ export function createE2E(fixture: Fixture) {
 	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
+	/** Fee cash that settlement holds for the universe's underwriters. */
+	const owedFees = async (universe: bigint) => (await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'universes', args: [universe] })).owedCapitalFees
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
 	const burned = () => rep(fixture.base.genesisUniverse, addressString(BURN_ADDRESS))
 	const forkTime = async (universe: bigint) => (await getUniverseData(owner(), universe)).forkTime
@@ -100,7 +102,7 @@ export function createE2E(fixture: Fixture) {
 	const game = (address: Address) => ({ abi: gameArtifact.abi, address })
 	const ledgerQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'question', args: [universe, questionId] })
 	const ledgerState = async (universe: bigint) => {
-		const [liveAttoRep, finalAttoRep, , , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
+		const [liveAttoRep, finalAttoRep, , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
 		return { liveAttoRep, finalAttoRep, exists, isSealed }
 	}
 	const gameBalance = async (address: Address) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'balanceOfGame', args: [address] })
@@ -138,7 +140,7 @@ export function createE2E(fixture: Fixture) {
 	/** Each branch step is its own transaction, as on mainnet. `finalize` can be skipped to interleave an auction. */
 	const startBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
-		const choiceDeadline = await owner().readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [parent] })
+		const choiceDeadline = (await owner().readContract({ ...target, functionName: 'getForkSchedule', args: [parent] })).choiceDeadline
 		if (choiceDeadline === 0n) throw new Error('Parent fork schedule unavailable')
 		if ((await mock().getTime()) < choiceDeadline) await mock().setTime(choiceDeadline)
 		await freeze(parent, sender)
@@ -149,7 +151,7 @@ export function createE2E(fixture: Fixture) {
 	const activateBranch = async (parent: bigint, outcome: number, sender = owner()) => {
 		const target = await coordinator()
 		const child = getChildUniverseId(parent, outcome)
-		const deadline = await owner().readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [parent] })
+		const deadline = (await owner().readContract({ ...target, functionName: 'getForkSchedule', args: [parent] })).activationDeadline
 		if (deadline === 0n) throw new Error('Parent fork schedule unavailable')
 		if ((await mock().getTime()) < deadline) await mock().setTime(deadline)
 		await writeContractAndWait(sender, () => sender.writeContract({ ...target, functionName: 'activateBranch', args: [child], gas: BRANCH_GAS }))
@@ -160,7 +162,7 @@ export function createE2E(fixture: Fixture) {
 		return activateBranch(parent, outcome, sender)
 	}
 	const activationTime = async (universe: bigint) => {
-		const [, activatedAt] = await owner().readContract({ ...(await coordinator()), functionName: 'clocks', args: [universe] })
+		const { activatedAt } = await owner().readContract({ ...(await coordinator()), functionName: 'getBranchStatus', args: [universe] })
 		return BigInt(activatedAt)
 	}
 	const materialize = async (source: Address, child: bigint, sender = owner()) => {
@@ -239,7 +241,7 @@ export function createE2E(fixture: Fixture) {
 		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [outcome, [...indexes]], gas: BRANCH_GAS }))
 		return (await rep(universe, beneficiary)) - before
 	}
-	const sweep = (sender: WriteClient, address: Address) => writeContractAndWait(sender, () => sender.writeContract({ ...game(address), functionName: 'sweepResidualRepToQuestionLedger', gas: BRANCH_GAS }))
+	const sweep = (sender: WriteClient, address: Address) => writeContractAndWait(sender, () => sender.writeContract({ ...game(address), functionName: 'settleGame', gas: BRANCH_GAS }))
 	const shares = (questionId = fixture.base.questionId) => ({ abi: shareArtifact.abi, address: fixture.poolFor(questionId).shareToken })
 	const shareBalance = (holder: Address, universe: bigint, outcome: number, questionId = fixture.base.questionId) => owner().readContract({ ...shares(questionId), functionName: 'balanceOf', args: [holder, getShareId(universe, outcome)] })
 	const migrateShares = async (sender: WriteClient, universe: bigint, outcome: number, branches: number[], questionId = fixture.base.questionId) =>
@@ -270,6 +272,7 @@ export function createE2E(fixture: Fixture) {
 		collateralStateTotals,
 		rep,
 		cash,
+		owedFees,
 		supply,
 		burned,
 		forkTime,

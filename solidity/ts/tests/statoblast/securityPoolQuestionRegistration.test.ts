@@ -101,8 +101,8 @@ describe('Statoblast: security pool canonical question registration', () => {
 		expect(deployments.map(deployment => getAddress(deployment.questionLedger))).toContain(getAddress(ledger))
 		const source = fixture.base.genesisUniverse
 		const child = getChildUniverseId(source, 1)
-		// Only the pool itself may create a feed for a universe its fork coordinator does not know yet.
-		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] })).rejects.toThrow('Unknown security pool universe')
+		// Only a security pool may create its own feeds.
+		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [child] })).rejects.toThrow('Security pool is not canonical')
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner, source, fixture.base.questionId)
@@ -115,11 +115,9 @@ describe('Statoblast: security pool canonical question registration', () => {
 		await fixture.base.mockWindow.setTime((await getUniverseData(owner, source)).forkTime + 63n * DAY)
 		const { result: childLedger } = await other.simulateContract({ ...forker, functionName: 'materialize', args: [ledger, child, false] })
 		const preparation = await writeContractAndWait(other, () => other.writeContract({ ...forker, functionName: 'materialize', args: [ledger, child, false] }))
-		const childRead = { abi: ledgerArtifact.abi, address: childLedger }
-		// Deploying the child ledger creates its branch's shared feed.
+		// Activating the branch created its shared feed.
 		const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
 		expect(getAddress(feed)).not.toBe(zeroAddress)
-		expect(getAddress(await owner.readContract({ ...childRead, functionName: 'priceFeed' }))).toBe(getAddress(feed))
 		const childSnapshot = await readQuestionSnapshot(owner, childLedger)
 		const [initialization, deployment, ...rest] = await deploymentEvents(preparation, childLedger)
 		expect(initialization).toEqual({ name: 'QuestionAccountingCheckpoint', args: { reason: 1n, settlementRawCollateral: 0n, shareTokenSupplyAttoShares: 0n, lastSettlementSecurityPoolTime: expect.any(BigInt) } })
@@ -127,5 +125,8 @@ describe('Statoblast: security pool canonical question registration', () => {
 		// Registration reconciles, then activation refreshes the fee stream.
 		const childFigures = { settlementRawCollateral: childSnapshot.questionCash, shareTokenSupplyAttoShares: childSnapshot.outcomeSupplyAttoShares, lastSettlementSecurityPoolTime: BigInt(childSnapshot.poolTime) }
 		expect(rest).toEqual([2n, 0n].map(reason => ({ name: 'QuestionAccountingCheckpoint', args: { reason, ...childFigures } })))
+		// Anyone may repeat the registration later. The child has left fork migration, so nothing is reconciled again.
+		const repeated = await writeContractAndWait(other, () => other.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'registerChildQuestionLedger', args: [childLedger] }))
+		expect(await deploymentEvents(repeated, childLedger)).toEqual([])
 	})
 })

@@ -21,8 +21,7 @@ interface PoolProtocolBindingAuthentication {
 /** Authenticates the immutable oracle and token bindings that authorize pool transactions. */
 export async function authenticatePoolProtocolBindings(authentication: PoolProtocolBindingAuthentication) {
 	const { blockNumber, canonicalRepToken, client, configuredOpenOracle, configuredWeth, coordinator, pool } = authentication
-	const [poolOpenOracle, coordinatorOpenOracle, coordinatorWeth, coordinatorRepToken] = await drainConcurrent([
-		client.readContract({ abi: questionLedgerAbi, address: pool, blockNumber, functionName: 'openOracle' }),
+	const [coordinatorOpenOracle, coordinatorWeth, coordinatorRepToken] = await drainConcurrent([
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'openOracle' }),
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'weth' }),
 		client.readContract({ abi: sharedPoolPriceFeedAbi, address: coordinator, blockNumber, functionName: 'reputationToken' }),
@@ -40,7 +39,6 @@ export async function authenticatePoolProtocolBindings(authentication: PoolProto
 	])
 	requireGraphEdge(getAddress(feedPool), getAddress(securityPool), 'Shared feed security pool edge')
 	requireGraphEdge(getAddress(canonicalFeed), coordinator, 'Canonical shared feed edge')
-	requireGraphEdge(getAddress(poolOpenOracle), configuredOpenOracle, `Pool ${pool} OpenOracle edge`)
 	requireGraphEdge(getAddress(coordinatorOpenOracle), configuredOpenOracle, `Coordinator ${coordinator} OpenOracle edge`)
 	requireGraphEdge(getAddress(coordinatorWeth), configuredWeth, `Coordinator ${coordinator} WETH edge`)
 	requireGraphEdge(getAddress(coordinatorRepToken), canonicalRepToken, `Coordinator ${coordinator} REP edge`)

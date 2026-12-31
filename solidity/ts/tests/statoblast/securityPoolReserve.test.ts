@@ -2,12 +2,13 @@ import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 describe('Statoblast: natural underwriting capacity', () => {
 	const f = useCapitalTestFixture()
 	const setError = (error: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setPriceError', args: [error] }))
 	/** Conservative price after REP loses the 20% safety buffer, which limits sales, withdrawals and exits. */
-	const buffered = async () => ((await f.client().readContract({ ...f.capital, functionName: 'conservativePrice' })) * 5n + 3n) / 4n
+	const buffered = async () => ((await readLedgerPrice(f.client(), f.capital.address, 'conservative')) * 5n + 3n) / 4n
 	const backing = (p: bigint) => f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [p] })
 	const available = () => f.client().readContract({ ...f.capital, functionName: 'remainingActiveCapacity' })
 	const demand = (d: bigint) => writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'setDemandForPurchase', args: [d] }))

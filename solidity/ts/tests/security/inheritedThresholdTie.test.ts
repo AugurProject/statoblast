@@ -30,7 +30,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		const ledger = await e2e.reporterLedger()
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
@@ -50,7 +50,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		const balances = await e2e.balances(game0)
 		const binding = secondLargest(balances)
 		const live = balances[YES] + balances[NO]
-		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'nonDecisionState' })).toBe(1n)
+		expect(await owner.readContract({ ...e2e.game(game0), functionName: 'hasReachedNonDecision' })).toBe(true)
 		expect(await e2e.gameBalance(game0)).toBe(live)
 
 		// ---- generation one: an unrelated question forks the universe ----
@@ -69,7 +69,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		for (const child of [childA, childB]) {
 			await approveToken(r2, getRepTokenAddress(child.universe), child.pool)
 			const g = e2e.game(child.game)
-			expect(await owner.readContract({ ...g, functionName: 'nonDecisionState' })).toBe(2n)
+			expect(await owner.readContract({ ...g, functionName: 'hasReachedNonDecision' })).toBe(true)
 			expect(await owner.readContract({ ...g, functionName: 'fixedQuestionOutcome' })).toBe(NONE)
 			expect(await owner.readContract({ ...g, functionName: 'canTriggerOwnFork' })).toBe(true)
 			expect(await owner.readContract({ ...g, functionName: 'winnerHaircutPaidByFork' })).toBe(false)
@@ -82,7 +82,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 				const first = leaves[outcome]?.[0]
 				if (first !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, outcome, first)).rejects.toThrow('Question not final')
 			}
-			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+			await expect(owner.simulateContract({ ...g, functionName: 'settleGame' })).rejects.toThrow('Question not final')
 		}
 		// Zoltar imposes no parent cooldown: the tie child can trigger its own fork as soon as it is active.
 		const ownFork = { abi: forkerArtifact.abi, address: e2e.forker().address, functionName: 'forkZoltarWithOwnEscalationGame' } as const
@@ -104,7 +104,10 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		const haircut = thresholdA / burnDivisor
 		expect(await e2e.rep(A, thirdParty.account.address)).toBe(walletA)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
-		expect(supplyA - (await e2e.supply(A))).toBe(live)
+		// The own fork hands both the reporting REP and the pool's pledged REP to Zoltar.
+		const [pledgedA] = await owner.readContract({ ...(await e2e.coordinator()), functionName: 'forks', args: [A] })
+		expect(pledgedA).toBeGreaterThan(0n)
+		expect(supplyA - (await e2e.supply(A))).toBe(live + pledgedA)
 		expect(await owner.readContract({ ...e2e.zoltar(), functionName: 'getMigrationRepBalanceAttoRep', args: [ledger, A] })).toBe(live - haircut)
 		const [stateA] = await e2e.ledgerQuestion(A, q)
 		expect(stateA.balanceAttoRep).toBe(live - haircut)
@@ -118,7 +121,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			[childA.pool, 'Pool inactive'],
 		] as const)
 			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow(reason)
-		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'settleGame' })).rejects.toThrow('Question not final')
 
 		await e2e.choose(owner, A, YES)
 		const grandchildren = []
@@ -136,10 +139,12 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			const g = e2e.game(game)
 			expect(await owner.readContract({ ...g, functionName: 'fixedQuestionOutcome' })).toBe(BigInt(outcome))
 			expect(await owner.readContract({ ...g, functionName: 'winnerHaircutPaidByFork' })).toBe(true)
-			expect(await owner.readContract({ ...g, functionName: 'forkResumed' })).toBe(true)
 			// The fork decided this question in the grandchild, so it is final from the branch's activation.
 			expect(await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })).toBe(resumedAt)
 			expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(outcome))
+			// Its stakes still meet the threshold, but the fixed outcome decides.
+			expect(await owner.readContract({ ...g, functionName: 'hasReachedNonDecision' })).toBe(true)
+			expect(await owner.readContract({ ...g, functionName: 'canTriggerOwnFork' })).toBe(false)
 			for (const losing of OUTCOMES) {
 				const loser = leaves[losing]?.[0]
 				if (losing !== outcome && loser !== undefined) await expect(e2e.simulateInheritedClaim(owner, pool, losing, loser)).rejects.toThrow('Not winning outcome')
@@ -179,7 +184,8 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			cashTable.push({ grandchild: ['Invalid', 'Yes', 'No'][outcome], cash: got.cash })
 		}
 		expect(cashOut).toBe(sealedCash)
-		expect(await e2e.cash(engine)).toBe(0n)
+		// Only the origin's fees stay in custody, for its underwriters.
+		expect(await e2e.cash(engine)).toBe(await e2e.owedFees(U0))
 		expect(await e2e.cash(coordinator)).toBe(0n)
 	})
 })

@@ -25,7 +25,7 @@ describe('Statoblast: exact question ledger clone failures (#1504)', () => {
 			// reason, so this also detects a forwarding path that invokes that decoder.
 			const code: Hex = `0x3073${target.slice(2)}1461${decoderJump}5761${length}61002a60003961${length}6000fd${payload.slice(2)}5b61${genericLength}61${decoderOffset}60003961${genericLength}6000f3${generic}`
 			await fixture.base.mockWindow.request({ method: 'anvil_setCode', params: [target, code] })
-			const data = encodeFunctionData({ abi: ledgerArtifact.abi, functionName: 'burnEscalationWinnerHaircut', args: [0n] })
+			const data = encodeFunctionData({ abi: ledgerArtifact.abi, functionName: 'initializeSettlement', args: [] })
 			await expect(fixture.base.mockWindow.request({ method: 'eth_call', params: [{ to: address, data }, 'latest'] })).rejects.toMatchObject({ data: payload })
 		})
 	}

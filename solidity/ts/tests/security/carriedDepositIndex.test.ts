@@ -39,7 +39,7 @@ describe('carried claims name a deposit by its own game and index', () => {
 	const deployGame = async (): Promise<Game> => {
 		const questionLedger = await deployContract(client, encodeDeployData({ abi: proofTestPoolArtifact.abi, bytecode: `0x${proofTestPoolArtifact.evm.bytecode.object}`, args: [getZoltarAddress(), 0n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: ReputationToken_ReputationToken.abi, address: repToken, functionName: 'approve', args: [questionLedger, MAX_UINT256] }))
-		const escalationGame = await deployStandaloneEscalationGame(client, questionLedger, repToken)
+		const escalationGame = await deployStandaloneEscalationGame(client, questionLedger)
 		await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'setEscalationGame', args: [escalationGame] }))
 		return { escalationGame, questionLedger }
 	}

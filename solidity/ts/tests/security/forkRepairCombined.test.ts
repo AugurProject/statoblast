@@ -20,7 +20,7 @@ const near = (actual: bigint, expected: bigint, tolerance: bigint) => expect(act
 
 // One pool through three forks in a row: a tiny shortfall with late REP, a real shortfall whose auction fails and whose branch
 // forks before it activates, and a fork without a shortfall. After each fork every unit of REP and collateral is accounted for.
-describe('sale limit, commitment shares, automatic backing and separate claims together', () => {
+describe('REP to sell, commitment shares, automatic backing and separate claims together', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n }, 20_000n)
 	const e2e = createE2E(fixture)
 
@@ -37,7 +37,7 @@ describe('sale limit, commitment shares, automatic backing and separate claims t
 		}
 		const auctionOf = (child: bigint) => owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [child] })
 		/** Source collateral that a branch carries. */
-		const cashOf = async (child: bigint) => (await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] }))[4]
+		const cashOf = async (child: bigint) => (await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [child] })).collateralFromParent
 		/** The ledger owns every unit of REP it holds except less than one step (two units at 2x) of each sharing so far. */
 		const checkConservation = async (child: bigint, expectedRep: bigint, supply: bigint, cash: bigint) => {
 			const ledger = await ledgerOf(child)

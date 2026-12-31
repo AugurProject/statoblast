@@ -97,7 +97,7 @@ describe('Statoblast: chosen underwriting carries its own reduction', () => {
 		await moveTo(forkTime + 9n * week)
 		await finalize(child)
 		const childCapital = await owner.readContract({ ...rootTarget(), functionName: 'underwriterLedger', args: [child] })
-		const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })
+		const branch = await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [child] })
 		// 10,000 of the 11,105.05 pledged REP chose this branch.
 		const carried = (200n * E * 1_000_000n) / 1_110_505n
 		expect(branch.collateralFromParent).toBe(carried)

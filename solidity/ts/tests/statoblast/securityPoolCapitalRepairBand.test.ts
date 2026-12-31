@@ -12,9 +12,9 @@ const READY = 5n
 
 describe('a position between the liquidation and conservative price stays repairable', () => {
 	const f = useCapitalTestFixture(E, { priceDurationSeconds: 100_000n, funded: true })
-	const { getAnvilWindowEthereum, client, timestamp, price, priceError, demand, owner, position, ownerCollateral, liquidationStarted, readLedger, totals, deposit, setCommitment, authorize, settleFreeCut, tryExecuteReduction } = f
+	const { getAnvilWindowEthereum, client, timestamp, price, priceError, demand, owner, position, ownerCollateral, liquidationStarted, readLedger, readPrice, totals, deposit, setCommitment, authorize, settleFreeCut, tryExecuteReduction } = f
 	const healthy = async () => (await totals()).healthy
-	const preview = async (id: bigint) => client().readContract({ ...f.commitments, functionName: 'previewReduction', args: [id, await readLedger('conservativePrice'), await readLedger('demandRawCollateral')] })
+	const preview = async (id: bigint) => client().readContract({ ...f.commitments, functionName: 'previewReduction', args: [id, await readLedger('demandRawCollateral')] })
 	const take = (receiver: number, id: bigint, amount: bigint) => f.takeOver(receiver, id, amount, 0n, 10_000n * E)
 	const commit = async (provider: number, rep: bigint, commitment: bigint) => {
 		await deposit(provider, rep)
@@ -22,8 +22,8 @@ describe('a position between the liquidation and conservative price stays repair
 	}
 	const expectEligibleOrTakeable = async (id: bigint) => {
 		const source = await position(id)
-		if (source.commitment === 0n || source.maxHealthyPrice >= (await readLedger('conservativePrice'))) return
-		expect(source.maxHealthyPrice < (await readLedger('liquidationPrice'))).toBe(true)
+		if (source.commitment === 0n || source.maxHealthyPrice >= (await readPrice('conservative'))) return
+		expect(source.maxHealthyPrice < (await readPrice('liquidation'))).toBe(true)
 		expect(await liquidationStarted(id)).not.toBe(0n)
 	}
 
@@ -39,8 +39,8 @@ describe('a position between the liquidation and conservative price stays repair
 		expect((await position(malloryId)).queued).toBe(true)
 		await price((101n * E) / 100n)
 		const band = await position(malloryId)
-		expect(band.maxHealthyPrice < (await readLedger('conservativePrice'))).toBe(true)
-		expect(band.maxHealthyPrice >= (await readLedger('liquidationPrice'))).toBe(true)
+		expect(band.maxHealthyPrice < (await readPrice('conservative'))).toBe(true)
+		expect(band.maxHealthyPrice >= (await readPrice('liquidation'))).toBe(true)
 		await demand(100n * E)
 		await setCommitment(bob, 0n)
 		expect((await position(bobId)).commitment).toBe(100n * E)
@@ -67,12 +67,12 @@ describe('a position between the liquidation and conservative price stays repair
 		// Taking 10 ETH would leave 90 ETH at max healthy price 4.23: in the band.
 		await take(carol, malloryId, 10n * E)
 		const band = await position(malloryId)
-		expect(band.maxHealthyPrice >= (await readLedger('liquidationPrice'))).toBe(true)
-		expect(band.maxHealthyPrice < (await readLedger('conservativePrice'))).toBe(true)
+		expect(band.maxHealthyPrice >= (await readPrice('liquidation'))).toBe(true)
+		expect(band.maxHealthyPrice < (await readPrice('conservative'))).toBe(true)
 		expect(await liquidationStarted(malloryId)).not.toBe(0n)
 		// The full repair restores eligibility at the conservative price.
 		await take(carol, malloryId, (await position(malloryId)).commitment)
-		expect((await position(malloryId)).maxHealthyPrice >= (await readLedger('conservativePrice'))).toBe(true)
+		expect((await position(malloryId)).maxHealthyPrice >= (await readPrice('conservative'))).toBe(true)
 		expect(await healthy()).toBeGreaterThanOrEqual(200n * E)
 	})
 
@@ -89,8 +89,8 @@ describe('a position between the liquidation and conservative price stays repair
 		// The liquidation price falls below the health price, but the repair price stays above it.
 		for (let report = 0n; report <= later; report++) await price((39n * E) / 10n)
 		const band = await position(malloryId)
-		expect(band.maxHealthyPrice >= (await readLedger('liquidationPrice'))).toBe(true)
-		expect(band.maxHealthyPrice < (await readLedger('conservativePrice'))).toBe(true)
+		expect(band.maxHealthyPrice >= (await readPrice('liquidation'))).toBe(true)
+		expect(band.maxHealthyPrice < (await readPrice('conservative'))).toBe(true)
 		expect(await liquidationStarted(malloryId)).toBe(start)
 		await deposit(mallory, 5n * E)
 		expect(await liquidationStarted(malloryId)).toBe(start)
@@ -127,7 +127,7 @@ describe('a position between the liquidation and conservative price stays repair
 		await price((12n * E) / 10n)
 		await settleFreeCut(mallory, malloryId)
 		await expectEligibleOrTakeable(malloryId)
-		expect((await position(malloryId)).maxHealthyPrice >= (await readLedger('conservativePrice'))).toBe(true)
+		expect((await position(malloryId)).maxHealthyPrice >= (await readPrice('conservative'))).toBe(true)
 		expect(await healthy()).toBeGreaterThanOrEqual(await readLedger('demandRawCollateral'))
 	})
 
@@ -141,7 +141,7 @@ describe('a position between the liquidation and conservative price stays repair
 		await price((12n * E) / 10n)
 		await deposit(carol, 1_000n * E)
 		await take(carol, malloryId, 100n * E)
-		expect((await position(malloryId)).maxHealthyPrice >= (await readLedger('conservativePrice'))).toBe(true)
+		expect((await position(malloryId)).maxHealthyPrice >= (await readPrice('conservative'))).toBe(true)
 		expect((await owner(carol)).positionId).not.toBe(0n)
 		expect(await healthy()).toBeGreaterThanOrEqual(195n * E)
 	})
@@ -159,7 +159,7 @@ describe('a position between the liquidation and conservative price stays repair
 		await take(carol, sourceId, 100n * E)
 		const source = await position(sourceId)
 		const receiver = await position((await owner(carol)).positionId)
-		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(await readLedger('conservativePrice'))
+		expect(source.maxHealthyPrice).toBeGreaterThanOrEqual(await readPrice('conservative'))
 		expect(receiver.rep).toBeGreaterThan(1_000n * E)
 		expect(source.rep + receiver.rep).toBe(principal + 1_000n * E)
 		expect(await healthy()).toBeGreaterThanOrEqual(186n * E)

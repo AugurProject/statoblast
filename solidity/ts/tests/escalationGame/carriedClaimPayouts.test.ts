@@ -64,7 +64,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		await fixture.claimWinningDepositAndReadClaimLog(child.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 0n, 'winner payout and haircut exhaust custody exactly')
 		// Custody is the game's only escrow figure, so an exhausted game has nothing left to reconcile or sweep.
-		await assert.rejects(client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'sweepResidualRepToQuestionLedger' }), /No sweepable REP/)
+		assert.strictEqual((await client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 	})
 
 	test('aggregate-funded fork carry pays winning claims without vault migration and retires losing principal', async () => {
@@ -91,7 +91,7 @@ describe('Escalation Game: carried claim payouts', () => {
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: child.escalationGameAddress,
-				functionName: 'sweepResidualRepToQuestionLedger',
+				functionName: 'settleGame',
 				args: [],
 			}),
 		)
@@ -160,7 +160,6 @@ describe('Escalation Game: carried claim payouts', () => {
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), sourceCarryTotal)
 		assert.strictEqual(await readDepositCount(child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'carried deposits stay in the source game')
-		assert.ok(await readGame(child.escalationGameAddress, 'forkResumed'), 'continuation should resume in one call regardless of reporter count')
 	})
 
 	test('an inherited commitment preserves child-local reporting capacity', async () => {
@@ -172,7 +171,6 @@ describe('Escalation Game: carried claim payouts', () => {
 
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { source: source.escalationGameAddress })
-		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond)
 

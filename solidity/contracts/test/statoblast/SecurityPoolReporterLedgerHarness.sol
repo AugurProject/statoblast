@@ -56,6 +56,10 @@ contract SecurityPoolReporterLedgerHarness {
 		ledger.transferFromGame(address(this), recipient, amountAttoRep);
 	}
 
+	function burn(uint256 amountAttoRep) external {
+		ledger.burnFromGame(address(this), amountAttoRep);
+	}
+
 	function schedule(uint48 finalAfter) external {
 		ledger.scheduleFinality(address(this), finalAfter);
 	}
@@ -67,6 +71,14 @@ contract SecurityPoolReporterAuthorityHarness {
 
 	function getQuestionLedger(uint256, uint256 universeId) external view returns (address) {
 		require(universeId == originUniverseId, 'Expected origin lookup');
+		return address(this);
+	}
+
+	/// @dev This harness is also its pool's factory. Every game harness is its own canonical question ledger.
+	function factory() external view returns (address) {
+		return address(this);
+	}
+	function securityPoolOf(address) external view returns (address) {
 		return address(this);
 	}
 

@@ -44,14 +44,10 @@ interface ISecurityPoolForkCoordinator {
 	}
 	function getForkSchedule(uint256 universeId) external view returns (ForkSchedule memory);
 	function getBranchStatus(uint256 universeId) external view returns (BranchStatus memory);
-	function clocks(uint256 universeId) external view returns (uint48 inheritedTime, uint48 activatedAt, bool ready);
-	function getForkChoiceDeadline(uint256 universeId) external view returns (uint256);
-	function getForkRecapitalizationDeadline(uint256 universeId) external view returns (uint256);
 	function isReady(uint256 universeId) external view returns (bool);
 	function isPriceReportingOpen(uint256 universeId) external view returns (bool);
 	function securityPoolTime(uint256 universeId) external view returns (uint48);
 	function forkSecurityPoolTime(uint256 universeId) external view returns (uint48);
-	function securityPoolTimeForNative(uint256 universeId, uint48 timestamp) external view returns (uint48);
 	function nativeTimeForSecurityPoolTime(uint256 universeId, uint48 timestamp) external view returns (uint48);
 	function inheritedFixedOutcome(uint256 universeId, uint256 questionId) external view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter);
 	function fixedQuestionFinalAfter(uint256 universeId, uint256 questionId) external view returns (uint48);

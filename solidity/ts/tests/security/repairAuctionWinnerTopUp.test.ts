@@ -7,7 +7,7 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { approveToken } from '../../testSupport/simulator/utils/utilities'
+import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { BRANCH_GAS, createE2E, NO, YES } from '../forkLifecycleHarness'
 import { backedAsk, repairAuctionControls } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
@@ -56,7 +56,7 @@ describe('a repair auction winner with little REP', () => {
 		const bid = await controls.bid(buyer, lots, repPerLot)
 		const paid = cashBefore - (await e2e.cash(buyer.account.address))
 		const highestAskLeft = await read('maximumAdmissibleBidAttoRepPerLot')
-		await expect(controls.report(unit, 400n * unit)).rejects.toThrow('Security pool reporting window closed')
+		expect(await owner.readContract({ ...(await e2e.coordinator()), functionName: 'isPriceReportingOpen', args: [getChildUniverseId(genesis, YES)] })).toBe(false)
 		await controls.finalize()
 		const ledger = { abi: ledgerArtifact.abi, address: controls.capital }
 		const positionOf = async (client: WriteClient) => {
@@ -159,12 +159,16 @@ describe('a repair auction winner with little REP', () => {
 		const { buyer } = context
 		await context.claim()
 		await context.report(unit, 400n * unit)
-		const started = (await context.positionOf(buyer)).liquidationStarted
-		expect(started).not.toBe(0n)
+		const opened = (await context.positionOf(buyer)).liquidationStarted
+		expect(opened).not.toBe(0n)
 		// REP then falls. The deposit would cover the first price but not the second.
 		await fixture.base.mockWindow.advanceTime(1_800n)
+		const reportedAt = await fixture.base.mockWindow.getTime()
 		await context.report(2n * unit, 800n * unit)
-		expect((await context.positionOf(buyer)).liquidationStarted).toBe(started)
+		// The higher price adds shortage at age zero, so the clock moves later but keeps the age of the earlier shortage.
+		const started = (await context.positionOf(buyer)).liquidationStarted
+		expect(started).toBeGreaterThan(opened)
+		expect(started).toBeLessThan(reportedAt)
 		await context.deposit(buyer, 600n * unit)
 		expect((await context.positionOf(buyer)).liquidationStarted).toBe(started)
 	})

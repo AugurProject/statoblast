@@ -85,7 +85,7 @@ const freeze = (universe: string, book: ModelBook, timestamp: number): string | 
 	if (timestamp === 0 || timestamp <= book.minimumFinalAfter) return undefined
 	let matured = 0n
 	for (const state of book.questions.values()) if (state.finalIn === undefined && state.finalAfter !== 0 && state.finalAfter <= timestamp - 1) matured += state.balance
-	if (matured === 0n) return undefined
+	// A question without REP is final too once its deadline passed, whether or not other REP matured with it.
 	if (matured > book.live) throw new Error(`MODEL: matured ${matured} exceeds live ${book.live}`)
 	book.live -= matured
 	book.final += matured
@@ -114,11 +114,12 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 	switch (op.k) {
 		case 'reg': {
 			if (book === undefined) return reject('Reporter universe is not registered')
-			if (book.registered.has(op.q)) return reject('Reporter game already bound')
 			if (!book.isSealed) {
 				const problem = freeze(op.u, book, securityPoolTime)
 				if (problem !== undefined) return reject(problem)
 			}
+			// Registering the same game again only checkpoints.
+			if (book.registered.has(op.q)) return { ok: true, touched: [op.u] }
 			const state = questionOf(book, op.q)
 			const seen = view(op.u, state)
 			if (seen.finalClaim && seen.balance === 0n) return reject('Use source reporter claim')
@@ -466,7 +467,8 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 				const game = 'q' in op ? games.get(`${op.u}:${op.q}`) : undefined
 				switch (op.k) {
 					case 'reg': {
-						const deployed = await aux(undefined, encodeDeployData({ abi: harness.abi, bytecode: `0x${harness.evm.bytecode.object}`, args: [getZoltarAddress(), ledger, id, questionId(op.q)] }))
+						// A canonical question ledger has one game, so a repeated registration always names the same one.
+						const deployed = game ?? (await aux(undefined, encodeDeployData({ abi: harness.abi, bytecode: `0x${harness.evm.bytecode.object}`, args: [getZoltarAddress(), ledger, id, questionId(op.q)] })))
 						if (deployed === undefined) throw new Error('game deployment failed')
 						const repToken = await token(op.u)
 						if (BigInt(repToken) !== 0n) await aux(repToken, encodeFunctionData({ abi: erc20, functionName: 'approve', args: [deployed, (1n << 255n) - 1n] }))
@@ -525,7 +527,7 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 			const id = await universeId(path)
 			const [chain, custody, ...questions] = await Promise.all([client.readContract({ ...target, functionName: 'books', args: [id] }), balanceOf(path, ledger), ...QUESTION_SLOTS.map(slot => client.readContract({ ...target, functionName: 'question', args: [id, questionId(slot)] }))])
 			const where = `universe '${path}'`
-			const [live, final, , , , timestamp, exists, isSealed, minimumFinalAfter] = chain
+			const [live, final, , , timestamp, exists, isSealed, minimumFinalAfter] = chain
 			if (!exists) return `${where}: book missing`
 			if (live !== expected.live) return `${where}: live ${live} != model ${expected.live}`
 			if (final !== expected.final) return `${where}: final ${final} != model ${expected.final}`

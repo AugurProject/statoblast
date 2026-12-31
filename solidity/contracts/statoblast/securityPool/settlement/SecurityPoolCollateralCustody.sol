@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolSettlementPolicy } from './SecurityPoolSettlementPolicy.sol';
-import { HoldingFeeCheckpoint, MaturedClaims } from '../../interfaces/ICapitalAccounting.sol';
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, HoldingFeeCheckpoint, MaturedClaims } from '../../interfaces/ICapitalAccounting.sol';
 import { ClaimUnits } from './SecurityPoolSettlementState.sol';
 import { SecurityPoolFeePolicy } from './SecurityPoolFeePolicy.sol';
 import { IQuestionLedger, QuestionSnapshot } from '../../interfaces/IQuestionLedger.sol';
@@ -19,8 +19,8 @@ import { SecurityPoolBoundClones } from '../../libraries/SecurityPoolBoundClones
 /// At rest, settlement collateral backs active collateral state cash, frozen claims, escrowed
 /// fees, unpaid capital fees and unassigned fork cash across all universes. Count
 /// a sealed parent's unassigned balance once, never again as active collateral state cash.
-/// Purchase fees go directly to capital. A holding fee moves from active cash to
-/// escrow to capital debt without moving tokens. Only withdrawal pays that debt.
+/// A purchase fee becomes capital debt at once. A holding fee moves from active cash to
+/// escrow to capital debt without moving tokens. Only a payout to an owner or a burn pays that debt.
 /// After synchronization, demand equals active cash. During a purchase capital
 /// reserves the deposit first. See SecurityPool for the transaction map and
 /// securityPoolSettlementSnapshot.test.ts for the live, single-universe invariant.
@@ -52,7 +52,6 @@ contract SecurityPoolCollateralCustody {
 	struct QuestionSource {
 		uint256 universeId;
 		uint256 questionId;
-		bool registered;
 	}
 
 	struct CapitalSettlement {
@@ -70,13 +69,11 @@ contract SecurityPoolCollateralCustody {
 		Refresh
 	}
 
-	mapping(address => QuestionSource) public questions;
-
-	/// @dev `owedCapitalFees` is earned fee cash, including resolution fees, collected from the
-	/// universe's collateral state and not yet withdrawn by that universe's underwriter ledger.
+	/// @dev `owedCapitalFees` is purchase, holding and resolution fee cash held here for that universe's
+	/// underwriter ledger and not yet paid out.
 	struct UniverseSettlement {
 		uint64 collateralStateId;
-		uint256 availableForkCash;
+		uint256 availableForkCollateral;
 		uint256 owedCapitalFees;
 	}
 
@@ -133,12 +130,6 @@ contract SecurityPoolCollateralCustody {
 		initialLedger.setFeeAccrualEnabled({ collateralStateId: collateralStateId, enabled: true, securityPoolTimestamp: timestamp });
 	}
 
-	function registerQuestion(address questionLedger, uint256 universeId, uint256 questionId) external onlySecurityPool {
-		require(questionLedger != address(0) && !questions[questionLedger].registered, 'Settlement question registered');
-		_collateralStateId(universeId);
-		questions[questionLedger] = QuestionSource({ universeId: universeId, questionId: questionId, registered: true });
-	}
-
 	// Purchase
 
 	/// @notice Collect collateral and the purchase fee before issuing complete sets.
@@ -150,20 +141,19 @@ contract SecurityPoolCollateralCustody {
 		uint256 universeId = source.universeId;
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		_checkpointCapital(universeId, capital, MaturedClaims.Reserve);
-		fee = _collectPurchase(trader, universeId, source.questionId, capital, cash, maximumFee);
+		fee = _collectPurchase(trader, universeId, source.questionId, cash, maximumFee);
 		_reserveCapacity(capital, cash, recipient);
 		minted = _recordPurchase(questionLedger, universeId, capital, cash, minimumShares);
-		if (fee != 0) capital.fundVestedFees(fee);
+		if (fee != 0) capital.fundFees(PURCHASE_FEE_SCHEDULE, fee);
 		// Every collateral state, accounting event and fee allocation is complete before recipient callbacks.
 		questionLedger.mintCompleteSetShares(recipient, minted);
 	}
 
-	function _collectPurchase(address trader, uint256 universeId, uint256 questionId, SecurityPoolUnderwriterLedger capital, uint256 cash, uint256 maximumFee) private returns (uint256 fee) {
+	function _collectPurchase(address trader, uint256 universeId, uint256 questionId, uint256 cash, uint256 maximumFee) private returns (uint256 fee) {
 		fee = purchaseQuote(universeId, questionId, cash);
 		require(fee <= maximumFee, 'Purchase fee exceeds budget');
-		IERC20 collateral = collateralToken();
-		Collateral.pull(collateral, trader, address(this), cash);
-		Collateral.pull(collateral, trader, address(capital), fee);
+		Collateral.pull(collateralToken(), trader, address(this), cash + fee);
+		universes[universeId].owedCapitalFees += fee;
 	}
 
 	/// @notice The purchase fee is `purchaseFeePeriod` of holding fee on the cash a purchase adds, or on
@@ -307,7 +297,7 @@ contract SecurityPoolCollateralCustody {
 		capital.applySettlement(holdingFees, snapshot.capital.activeCash);
 		if (resolutionFee == 0) return;
 		emit ResolutionFeeCharged(universeId, questionLedger.questionId(), resolutionFee);
-		capital.fundDeferredResolutionFees(resolutionFee);
+		capital.fundFees(RESOLUTION_FEE_SCHEDULE, resolutionFee);
 	}
 
 	/// @notice Reporting stops holding fees and can charge the resolution fee once.
@@ -394,7 +384,7 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev Only active cash counts as demand. Escrow becomes a separate debt to capital.
 	/// Record the debt under custodyLock. Cash stays here until capital
-	/// withdraws it. Only after unlocking may capital apply the result.
+	/// pays it out. Only after unlocking may capital apply the result.
 	function _reserveCapitalFees(uint256 universeId, uint64 collateralStateId) internal returns (uint256 fees, uint256 demand, uint48 poolTime) {
 		CollateralStatus memory status = _collateralStatus(collateralStateId);
 		demand = status.activeCash;
@@ -406,43 +396,38 @@ contract SecurityPoolCollateralCustody {
 		}
 	}
 
-	/// @notice Pay the calling underwriter ledger the fees collected for its universe; a capital
-	/// ledger calls this only when a payout needs cash. Nothing owed is a no-op.
-	/// @dev Fees owed to a universe that later forks stay owed to that universe's frozen ledger.
-	function withdrawCapitalFees(uint256 universeId) external {
-		uint256 amount = universes[universeId].owedCapitalFees;
-		if (amount == 0) return;
+	/// @notice Pay `recipient` from the fees owed to the calling universe underwriter ledger.
+	/// @dev Reverts above what is owed, so a payout never reaches collateral that backs shares or another universe's
+	/// fees. Fees owed to a universe that later forks stay owed to that universe's frozen ledger.
+	function payCapitalFees(uint256 universeId, address recipient, uint256 amount) external custodyLock {
 		require(msg.sender == address(securityPool().underwriterLedger(universeId)), 'Only universe underwriter ledger');
-		_payCapitalFees(universeId, amount);
-	}
-
-	function _payCapitalFees(uint256 universeId, uint256 amount) private custodyLock {
-		universes[universeId].owedCapitalFees = 0;
-		Collateral.send(collateralToken(), msg.sender, amount);
+		universes[universeId].owedCapitalFees -= amount;
+		Collateral.send(collateralToken(), recipient, amount);
 	}
 
 	// Fork funding
 
 	/// @dev Capital.freeze checkpoints every fee through the fork time before sealing, so none remain.
-	function sealUniverse(uint256 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash, uint256 units) {
+	function sealUniverse(uint256 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash) {
 		uint64 collateralStateId = _collateralStateId(universeId);
 		claimLedger.sealForFork(collateralStateId, timestamp);
 		// Collecting fees changes only the fee escrow, never the collateral state's cash.
 		uint256 uncollectedFees;
 		(uncollectedFees, rawCash, ) = _reserveCapitalFees(universeId, collateralStateId);
 		require(uncollectedFees == 0, 'Uncollected settlement fees');
-		units = claimLedger.scaledUnits(collateralStateId);
-		universes[universeId].availableForkCash = rawCash;
+		universes[universeId].availableForkCollateral = rawCash;
 	}
 
 	/// @dev The parent supplies existing collateral. The auction adds new
 	/// collateral. Only the former reduces the sealed source's available cash.
+	/// `auction` has approved that amount, and is zero for a branch without a sale.
 	/// Available cash that no child receives stays locked here permanently.
 	struct ChildSettlement {
 		uint256 sourceUniverseId;
 		uint256 childUniverseId;
 		uint256 collateralFromParent;
 		uint256 collateralFromAuction;
+		address auction;
 		uint48 nativeFeeStart;
 		uint256 fixedQuestionId;
 		uint48 finalAfter;
@@ -454,9 +439,9 @@ contract SecurityPoolCollateralCustody {
 		UniverseSettlement storage destination = universes[child.childUniverseId];
 		require(destination.collateralStateId == 0, 'Settlement universe registered');
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
-		require(child.collateralFromParent <= source.availableForkCash, 'Fork settlement cash insufficient');
-		source.availableForkCash -= child.collateralFromParent;
-		Collateral.pull(collateralToken(), msg.sender, address(this), child.collateralFromAuction);
+		require(child.collateralFromParent <= source.availableForkCollateral, 'Fork settlement cash insufficient');
+		source.availableForkCollateral -= child.collateralFromParent;
+		Collateral.pull(collateralToken(), child.auction, address(this), child.collateralFromAuction);
 		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction, child.nativeFeeStart);
 		destination.collateralStateId = collateralStateId;
 
@@ -475,20 +460,23 @@ contract SecurityPoolCollateralCustody {
 
 	// Question identity and universe lookup
 
-	/// @dev Authenticates the caller as a question ledger the security pool registered: settlement's
-	/// registry holds exactly those ledgers, each with the universe it was registered in.
-	function _registeredLedger() private view returns (uint256 universeId) {
-		QuestionSource memory source = questions[msg.sender];
-		require(source.registered, 'Unknown question callback');
-		return source.universeId;
+	/// @dev The factory's record is the only list of a pool's question ledgers. A canonical ledger's universe and
+	/// question are fixed in its code, so they are read from the ledger itself.
+	function _isRegistered(address questionLedger) private view returns (bool) {
+		ISecurityPool pool = securityPool();
+		return pool.factory().securityPoolOf(IQuestionLedger(questionLedger)) == address(pool);
 	}
 
-	/// @dev A registered question's universe has a collateral state: registration requires one and a
-	/// nonzero collateral state ID is never replaced.
+	/// @dev Authenticates the caller as one of this security pool's question ledgers.
+	function _registeredLedger() private view returns (uint256 universeId) {
+		require(_isRegistered(msg.sender), 'Unknown question callback');
+		return IQuestionLedger(msg.sender).universeId();
+	}
+
 	function _question(address questionLedger) internal view returns (QuestionSource memory source, uint64 collateralStateId) {
-		source = questions[questionLedger];
-		require(source.registered, 'Unknown settlement question');
-		collateralStateId = universes[source.universeId].collateralStateId;
+		require(_isRegistered(questionLedger), 'Unknown settlement question');
+		source = QuestionSource({ universeId: IQuestionLedger(questionLedger).universeId(), questionId: IQuestionLedger(questionLedger).questionId() });
+		collateralStateId = _collateralStateId(source.universeId);
 	}
 
 	function _collateralStateId(uint256 universeId) internal view returns (uint64 collateralStateId) {

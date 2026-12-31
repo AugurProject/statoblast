@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { securityPoolTakeoverSource, securityPoolRestorativeFill, buildSecurityPoolCapitalTakeOverBatchRequest, buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 describe('Bounded takeover bundles', () => {
 	const f = useCapitalTestFixture((3n * E) / 5n)
@@ -14,7 +15,7 @@ describe('Bounded takeover bundles', () => {
 		await writeContractAndWait(f.client(), () => f.client().writeContract({ ...f.harness, functionName: 'seedDemand', args: [200n * E] }))
 		await f.price(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(7200n)
-		const epoch = await f.client().readContract({ ...f.capital, functionName: 'acceptedPriceEpoch' })
+		const epoch = await readLedgerPrice(f.client(), f.capital.address, 'epoch')
 		const bounds = { maximumOwnerPrincipal: 650n * E, maximumOwnerCommitment: 200n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
 		const legs = ids.map(positionId => ({ positionId, commitment: 100n * E, minimumTakeoverReward: 1n, maximumOwnAttoRep: 400n * E, bounds }))
 		return { owner: f.client(2).account.address, underwriterLedger: f.capital.address, legs }
@@ -48,7 +49,7 @@ describe('Bounded takeover bundles', () => {
 		const smaller = securityPoolRestorativeFill(source, minimum)
 		if (!smaller) throw new Error('Expected a smaller repair')
 		const sender = f.client(1)
-		const epoch = await sender.readContract({ ...f.capital, functionName: 'acceptedPriceEpoch' })
+		const epoch = await readLedgerPrice(sender, f.capital.address, 'epoch')
 		const bounds = { maximumOwnerPrincipal: 60n * minimum, maximumOwnerCommitment: 25n * minimum, expectedTargetHealthFactorBps: 10000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: 0n }
 		const account = { owner: sender.account.address, underwriterLedger: f.capital.address }
 		// The first repair changes the rounded allowance for the second source.

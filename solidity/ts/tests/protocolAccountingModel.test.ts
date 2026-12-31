@@ -115,7 +115,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			const model = accountingModel(root, fee)
 			const reconcile = async () => {
 				const expected = model.custody()
-				expect(await chain.cash(settlement)).toBe(expected.settlement)
+				expect(await chain.cash(settlement)).toBe(expected.settlement + expected.fees)
 				expect(await chain.cash(coordinator.address)).toBe(0n)
 				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
 			}
@@ -158,7 +158,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				const threshold = (supply + divisor - 1n) / divisor
 				await chain.forkOn(initiator, id, await chain.unrelatedQuestion(`Accounting fork ${id}`))
 				await chain.freeze(id)
-				expect(await chain.supply(id)).toBe(supply - threshold)
+				// The freeze moves the pool's pledged REP into its Zoltar migration balance.
+				expect(await chain.supply(id)).toBe(supply - threshold - model.capital(id).rep)
 				expect(await owner.readContract({ ...chain.zoltar(), functionName: 'getMigrationRepBalanceAttoRep', args: [initiator.account.address, id] })).toBe(threshold - threshold / burn)
 				return supply - threshold / burn
 			}
@@ -179,7 +180,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			await redeem(root, first, extra)
 			const burnAddress = addressString(BURN_ADDRESS)
 			const beforeBurn = await chain.cash(burnAddress)
-			expect(await chain.cash(fixture.underwriterLedger)).toBe(model.custody().fees)
+			expect(await chain.cash(fixture.underwriterLedger)).toBe(0n)
 			const childSupply = await freeze(root)
 			await chain.choose(owner, root, YES)
 			// The other provider's branch is never started, so its half stays reserved in settlement.
@@ -193,7 +194,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 					[unstarted, [idle.account.address]],
 				]),
 			)
-			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
+			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: (await owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [root] })).activationDeadline })
 			// All REP that chose No is for sale in the Yes branch.
 			expect(model.unsold(child)).toBe(1000n * unit)
 			expect(await chain.rep(child, coordinator.address)).toBe(model.unsold(child))
@@ -221,7 +222,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
 			expect(await chain.supply(child)).toBe(childSupply)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)
-			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
+			const [repPerLot, filledLots] = await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })
+			expect([filledLots * lot, filledLots * repPerLot]).toEqual([result.gross, result.sold])
 			for (const bid of bids) {
 				const filled = result.fills.get(bid.owner) ?? 0n
 				if (filled < bid.lots) await writeContractAndWait(bid.sender, () => bid.sender.writeContract({ abi: auction.abi, address: controls.auction, functionName: 'refundBid', args: [bid.id, bid.owner] }))
@@ -281,7 +283,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				await writeContractAndWait(provider, () => provider.writeContract({ abi: capital.abi, address: fixture.underwriterLedger, functionName: 'claimEarnings', args: [address] }))
 				distributed += (await chain.cash(address)) - before
 			}
-			expect(await chain.cash(fixture.underwriterLedger)).toBe(0n)
+			// Every fee has left settlement, and only the cash that backs claims remains.
+			expect(await chain.cash(settlement)).toBe(model.custody().settlement)
 			expect(distributed + (await chain.cash(burnAddress)) - beforeBurn).toBe(model.custody().fees + result.surplus)
 		})
 	test('reporter escrow and winning shares settle independently in the same child', async () => {
@@ -323,7 +326,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 		for (const outcome of OUTCOMES) await chain.migrateShares(trader, root, outcome, [YES])
 		await mockWindow.advanceTime(3n * DAY + 1n)
 		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: model.redeem(child, q, 10n * unit), rep: 0n })
-		expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
+		const held = model.custody()
+		expect(await chain.cash(await chain.settlement())).toBe(held.settlement + held.fees)
 		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: 0n, rep: 0n })
 	})
 })

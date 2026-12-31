@@ -89,30 +89,24 @@ function createReportingClient({
 	})
 }
 
-function createContinuationClient({ fixedOutcome, resumedAt }: { fixedOutcome: number; resumedAt: bigint }) {
+function createContinuationClient(fixedOutcome: number) {
 	return createReportingClient({
 		reads: {
 			...activeGameReads,
 			canTriggerOwnFork: fixedOutcome === 3,
-			finalAfter: resumedAt === 0n ? 2n ** 256n - 1n : 150n,
+			finalAfter: 150n,
 			fixedQuestionOutcome: fixedOutcome,
 			forkContinuation: true,
-			forkResumed: resumedAt !== 0n,
 		},
 	})
 }
 
 describe('reporting protocol client', () => {
-	test('blocks an unresumed continuation and a fixed inherited game', async () => {
-		const waiting = await loadReportingDetails(createContinuationClient({ fixedOutcome: 3, resumedAt: 0n }), questionLedgerAddress, undefined)
-		expect(waiting.reportingBlockedReason).toBe('Resume the continuation game before reporting.')
-		// No deadline means no curve start yet, not a start at the uint256 sentinel.
-		if (waiting.status === 'not-started') throw new Error('Expected an active reporting game')
-		expect(waiting.activationTime).toBeUndefined()
-		const fixed = await loadReportingDetails(createContinuationClient({ fixedOutcome: 1, resumedAt: 10n }), questionLedgerAddress, undefined)
+	test('blocks a fixed inherited game and opens an unresolved continuation', async () => {
+		const fixed = await loadReportingDetails(createContinuationClient(1), questionLedgerAddress, undefined)
 		expect(fixed.reportingBlockedReason).toBe('This branch inherits a fixed question outcome; new reports are closed.')
 		expect(fixed.canTriggerOwnFork).toBe(false)
-		const resumed = await loadReportingDetails(createContinuationClient({ fixedOutcome: 3, resumedAt: 10n }), questionLedgerAddress, undefined)
+		const resumed = await loadReportingDetails(createContinuationClient(3), questionLedgerAddress, undefined)
 		expect(resumed.reportingBlockedReason).toBeUndefined()
 	})
 
@@ -472,7 +466,6 @@ describe('reporting protocol client', () => {
 				if (request.functionName === 'universeId') return 9n
 				if (request.functionName === 'escalationGame') return escalationGameAddress
 				if (request.functionName === 'fixedQuestionOutcome') return 3
-				if (request.functionName === 'forkResumed') return true
 				if (request.functionName === 'getEscalationGameEndDate') return 1000n
 				if (request.functionName === 'finalAfter') return 1000n
 				if (request.functionName === 'forkContinuation') return true

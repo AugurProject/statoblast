@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact, test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact } from '../types/contractArtifact'
+import {
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
+	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact,
+	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
+	test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact,
+} from '../types/contractArtifact'
 import { boundCloneInitCode } from '../testSupport/boundClones'
 import { sendRaw } from '../testSupport/rawTransactions'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
@@ -34,11 +39,22 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 	let client: WriteClient
 	let ethereum: AnvilWindowEthereum
 	let baseline = ''
+	let poolStub: Address
 
 	beforeAll(async () => {
 		ethereum = getAnvilWindowEthereum()
 		client = createWriteClient(ethereum, TEST_ADDRESSES[0])
 	})
+
+	/** The stub plays the security pool and its factory; every custody call is sent from its address. */
+	const deployPoolStub = async () => {
+		const stub = await sendRaw(ethereum, { from: client.account.address, to: undefined, data: `0x${poolStubArtifact.evm.bytecode.object}` })
+		if (stub === undefined) throw new Error('pool stub deployment failed')
+		await ethereum.impersonateAccount(stub)
+		await ethereum.setBalance(stub, 10n ** 24n)
+		poolStub = stub
+		client = createWriteClient(ethereum, BigInt(stub))
+	}
 
 	const runSeed = async (seed: number): Promise<string | undefined> => {
 		let accepted = 0
@@ -69,8 +85,19 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'mint', args: [owner, 1n << 200n] }))
 		await transact(collateral, encodeFunctionData({ abi: tokenArtifact.abi, functionName: 'approve', args: [custody, (1n << 256n) - 1n] }))
 		const universes: Universe[] = [{ id: 0n, collateralStateId: 1n, isSealed: false, depth: 0, children: 0 }]
-		const pool = (universe: bigint, question: number): Address => `0x${(0x1000n + universe * 16n + BigInt(question)).toString(16).padStart(40, '0')}`
-		for (const question of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(0n, question), 0n, BigInt(question)] }))
+		const pools = new Map<string, Address>()
+		const pool = (universe: bigint, question: number) => {
+			const questionLedger = pools.get(`${universe}:${question}`)
+			if (questionLedger === undefined) throw new Error('question ledger missing')
+			return questionLedger
+		}
+		const createQuestionLedgers = async (universe: bigint) => {
+			for (const question of QUESTIONS) {
+				await transact(poolStub, encodeFunctionData({ abi: poolStubArtifact.abi, functionName: 'createQuestionLedger', args: [universe, BigInt(question)] }))
+				pools.set(`${universe}:${question}`, await client.readContract({ abi: poolStubArtifact.abi, address: poolStub, functionName: 'questionLedgerOf', args: [universe, BigInt(question)] }))
+			}
+		}
+		await createQuestionLedgers(0n)
 
 		const balance = (token: Address, holder: Address) => client.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [holder] })
 		const readCollateralState = async (collateralStateId: bigint) => {
@@ -147,7 +174,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				if (choice < 7 && universes.length < 15 && universe.children < 3) {
 					const childId = BigInt(universes.length)
 					const contribution = random.pick([0n, available, available / 2n, random.big(available)])
-					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCash', args: [universe.collateralStateId] })
+					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCollateral', args: [universe.collateralStateId] })
 					const room = required > contribution ? required - contribution : 0n
 					const auction = random.pick([room, room, room, room, 0n, random.big(room), room + 1n])
 					// Former recovery REP draws, still consumed so each seed keeps its operation stream.
@@ -157,12 +184,16 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 					const finalAfter = random.int(2) === 0 ? collateralState.ts + RESPONSE : 0
 					problem = await attempt(
 						`createChildUniverse u${universe.id} -> u${childId} contribution ${contribution} auction ${auction} clock ${nativeClock} fixes q${question} at ${finalAfter}`,
-						encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'createChildUniverse', args: [{ sourceUniverseId: universe.id, childUniverseId: childId, collateralFromParent: contribution, collateralFromAuction: auction, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }] }),
+						encodeFunctionData({
+							abi: custodyArtifact.abi,
+							functionName: 'createChildUniverse',
+							args: [{ sourceUniverseId: universe.id, childUniverseId: childId, collateralFromParent: contribution, collateralFromAuction: auction, auction: owner, nativeFeeStart: nativeClock, fixedQuestionId: BigInt(question), finalAfter }],
+						}),
 						async () => {
 							const collateralStateId = await client.readContract({ ...custodyTarget, functionName: 'collateralStateIds', args: [childId] })
 							universes.push({ id: childId, collateralStateId, isSealed: false, depth: universe.depth + 1, children: 0 })
 							universe.children++
-							for (const id of QUESTIONS) await call(encodeFunctionData({ abi: custodyArtifact.abi, functionName: 'registerQuestion', args: [pool(childId, id), childId, BigInt(id)] }))
+							await createQuestionLedgers(childId)
 							return checkCustody()
 						},
 					)
@@ -236,6 +267,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 	test('custody balances equal ledger liabilities after every accepted call', async () => {
 		await setupTestAccounts(ethereum)
 		await ethereum.advanceTime(50_000_000n)
+		await deployPoolStub()
 		baseline = await ethereum.anvilSnapshot()
 		const failures = await fuzzFailures(
 			'auditSettlementCustodyFuzz',

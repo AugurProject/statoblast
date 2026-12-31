@@ -50,15 +50,15 @@ describe('Shared security pool child fee clock', () => {
 		const engine = await owner.readContract({ ...securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const sourceStateId = await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [base.genesisUniverse] })
-		const [frozenCash] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'redemptionValueAtCheckpoint', args: [sourceStateId, base.questionId, 10n * unit] })
+		const [, frozenCash] = await owner.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'questionClaim', args: [sourceStateId, base.questionId] })
 		expect(frozenCash).toBeGreaterThan(0n)
 		expect(await owner.readContract({ ...(await settlementOf(owner, securityPool.address)), functionName: 'previewRedemptionNow', args: [parent, 10n * unit] })).toBe(0n)
 		await base.mockWindow.setTime(forkTime + 63n * DAY + delay)
 		const child = await e2e.startAndActivateBranch(base.genesisUniverse, 1)
 		const activatedAt = (await owner.getBlock()).timestamp
-		const clock = await owner.readContract({ ...fork, functionName: 'clocks', args: [child] })
-		expect(clock[0]).toBe(forkTime)
-		expect(clock[1]).toBe(activatedAt)
+		const clock = await owner.readContract({ ...fork, functionName: 'getBranchStatus', args: [child] })
+		expect(clock.inheritedTime).toBe(forkTime)
+		expect(clock.activatedAt).toBe(activatedAt)
 		// Activation counts as the child's first second of security pool time, so the clock maps
 		// the inherited security pool time to one second before activation.
 		expect(await owner.readContract({ ...fork, functionName: 'securityPoolTime', args: [child] })).toBe(forkTime + 1n)
@@ -80,7 +80,7 @@ describe('Shared security pool child fee clock', () => {
 		await refresh()
 		if (own) expect(await cash()).toBe(frozenCash)
 		else expect(await cash()).toBeLessThan(beforePrice)
-		const oracle = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+		const oracle = await owner.readContract({ ...securityPool, functionName: 'priceFeed', args: [child] })
 		await manipulatePriceOracle(owner, base.mockWindow, oracle, unit, 100n * unit)
 		await refresh()
 		const liveCash = await cash()

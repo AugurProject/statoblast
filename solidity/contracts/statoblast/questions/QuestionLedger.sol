@@ -7,9 +7,7 @@ import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { Zoltar } from '../../Zoltar.sol';
 import { Constants } from '../../Constants.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
-import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
 import { IQuestionLedger, AccountingReason, QuestionSnapshot, SystemState, QuestionOutcome, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
-import { OpenOracle } from '../openOracle/OpenOracle.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { EscalationGameFactory } from '../factories/EscalationGameFactory.sol';
 import { CarriedDeposit } from '../escalation/EscalationGameTypes.sol';
@@ -34,7 +32,6 @@ contract QuestionLedger {
 	uint256 public constant initialReportingResponseWindow = Constants.FORK_RESPONSE_DELAY;
 
 	Zoltar public immutable zoltar;
-	OpenOracle public immutable openOracle;
 	EscalationGameFactory public immutable escalationGameFactory;
 	ZoltarQuestionData public immutable questionData;
 	address public immutable questionForker;
@@ -77,13 +74,12 @@ contract QuestionLedger {
 	}
 
 	/// @dev Deployed by the security pool factory constructor, which every ledger clone trusts for initialization.
-	constructor(Zoltar _zoltar, address _questionForker, ZoltarQuestionData _questionData, EscalationGameFactory _escalationGameFactory, OpenOracle _openOracle) {
+	constructor(Zoltar _zoltar, address _questionForker, ZoltarQuestionData _questionData, EscalationGameFactory _escalationGameFactory) {
 		securityPoolFactory = ISecurityPoolFactory(msg.sender);
 		zoltar = _zoltar;
 		questionForker = _questionForker;
 		questionData = _questionData;
 		escalationGameFactory = _escalationGameFactory;
-		openOracle = _openOracle;
 		initialized = true;
 	}
 
@@ -120,10 +116,6 @@ contract QuestionLedger {
 		return IShareToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SHARE_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
-	function priceFeed() public view returns (SharedPoolPriceFeed) {
-		return SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PRICE_FEED, QuestionLedgerBindings.WORDS)));
-	}
-
 	function repToken() public view returns (ReputationToken) {
 		return ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
 	}
@@ -134,10 +126,6 @@ contract QuestionLedger {
 
 	function questionId() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(QuestionLedgerBindings.QUESTION_ID, QuestionLedgerBindings.WORDS);
-	}
-
-	function statoblastSecurityMultiplierBps() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(QuestionLedgerBindings.STATOBLAST_SECURITY_MULTIPLIER_BPS, QuestionLedgerBindings.WORDS);
 	}
 
 	function _requireUnforkedOperational(uint256 forkTime) private view {
@@ -163,15 +151,7 @@ contract QuestionLedger {
 		return IQuestionForker(questionForker).getQuestionOutcome(IQuestionLedger(address(this))) != BinaryOutcomes.BinaryOutcome.None;
 	}
 
-	/// @notice Escalation game only: burns REP the game already transferred here for settlement.
-	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external {
-		require(msg.sender == address(escalationGame), 'Only escalation game');
-		ReputationToken rep = repToken();
-		if (address(rep) == address(zoltar.genesisReputationToken())) IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
-		zoltar.burnRep(universeId(), amountAttoRep);
-	}
-
-	/// @notice Security pool only: the first settlement synchronization after it registers this ledger.
+	/// @notice Security pool only: the first settlement synchronization after the factory registers this ledger.
 	/// @dev Always emits one reconciliation checkpoint after `PoolInitialization`. A fork child's universe can
 	/// already hold this question's settlement, which only this checkpoint reports.
 	/// A fork child whose universe has already forked then enters fork mode, after the factory's
@@ -316,8 +296,8 @@ contract QuestionLedger {
 
 	// Wallet-funded reporting and fork continuation
 
-	/// @notice Deposits REP from the caller's wallet directly into the escalation game on `outcome`, deploying the game if needed.
-	/// @dev Wallet-funded deposits enter dispute escrow directly and never acquire pool backing or capacity.
+	/// @notice Deposits REP from the caller's wallet on `outcome` of the escalation game, deploying the game if needed.
+	/// @dev Wallet-funded deposits go directly to the pool's reporter ledger, which holds all dispute escrow, and never acquire pool backing or capacity.
 	function depositWalletRepToEscalationGame(BinaryOutcomes.BinaryOutcome outcome, uint256 maximumDepositAttoRep) external {
 		if (hasInheritedForkOutcome) revert('Forked');
 		uint256 universe = universeId();
@@ -330,7 +310,7 @@ contract QuestionLedger {
 			emit EscalationGameSet(game);
 		}
 		(uint256 depositedAttoRep, uint256 resultingCumulativeAttoRep) = game.previewDepositOnOutcome(outcome, maximumDepositAttoRep);
-		IERC20(address(repToken())).safeTransferFrom(msg.sender, address(game), depositedAttoRep);
+		IERC20(address(repToken())).safeTransferFrom(msg.sender, address(securityPool().reporters()), depositedAttoRep);
 		game.recordDepositFromQuestionLedger(msg.sender, outcome, depositedAttoRep, resultingCumulativeAttoRep);
 		// Recording the deposit settled this question's fees and deadline.
 		_emitAccountingCheckpoint(AccountingReason.Accrual, securityPool().collateralCustody().snapshotQuestion(address(this)));
@@ -367,9 +347,9 @@ contract QuestionLedger {
 		emit EscalationGameSet(escalationGame);
 	}
 
-	/// @notice Forker-only: makes a prepared child operational and resumes its fork-continuation escalation game.
+	/// @notice Forker-only: makes a prepared child operational and schedules its continuation game's inherited deadline.
 	/// @dev Only a never-activated child may open; origin ledgers and children that later forked must not reopen.
-	/// Any installed game is its paused continuation. Resuming it does no unbounded work.
+	/// Any installed game is the continuation the forker created in this transaction. Resuming it does no unbounded work.
 	function activate() external onlyForker {
 		require(address(parent()) != address(0) && !activated, 'Ledger already activated');
 		activated = true;

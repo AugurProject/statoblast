@@ -12,7 +12,6 @@ const abi = parseAbi([
 	'function lens() view returns (address)',
 	'function collateralToken() view returns (address)',
 	'function minimumCommitmentRawCollateral() view returns (uint256)',
-	'function branches(uint256 universeId) view returns (uint256 parent,uint256 outcome,uint256 chosenPledgedAttoRep,uint256 chosenCommitment,uint256 collateralFromParent,bool prepared,bool started,address repairAuction,uint64 fixedRoot)',
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function factory() view returns (address)',
@@ -38,7 +37,8 @@ const abi = parseAbi([
 	'function maximumAdmissibleBidAttoRepPerLot() view returns (uint256)',
 	'function depositedRawCollateral() view returns (uint256)',
 	'function securityMultiplierBps() view returns (uint256)',
-	'function conservativePrice() view returns (uint256)',
+	'function commitmentIndex() view returns (address)',
+	'function repairPrice() view returns (uint256)',
 	'function earlyRefundRawCollateral(uint256 bidId) view returns (uint256)',
 	'function bidderBidCount(address bidder) view returns (uint256)',
 	'function bidderBidId(address bidder,uint256 index) view returns (uint256)',
@@ -47,7 +47,7 @@ const abi = parseAbi([
 	'function repairAuctionPositions(address ledger,uint256[] bidIds) view returns ((address bidder,uint256 principal,uint256 commitment,uint48 liquidationStarted,bool claimed,uint256 earnedRawCollateral)[] results)',
 	'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 	'function importing() view returns (bool)',
-	'function clearing() view returns (uint256 attoRepPerLot,uint256 filledLots,uint256 raisedRawCollateral,uint256 soldAttoRep,bool raiseLimitReached)',
+	'function clearing() view returns (uint256 attoRepPerLot,uint256 filledLots)',
 ])
 type AuctionReadClient = SecurityPoolReadClient & { getBalance(parameters: { address: Address; blockNumber: bigint }): Promise<bigint> }
 export type SecurityPoolAuctionBid = {
@@ -128,7 +128,8 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 	}
 
 	async function readPrimary(lens: Address) {
-		const [collateral, valid, price] = await Promise.all([read(lens, 'ownerCollateral', [underwriterLedger, bidder]), read(underwriterLedger, 'isPriceValid'), read(underwriterLedger, 'conservativePrice')])
+		const readPrice = async () => await read(decodeAddress(await read(underwriterLedger, 'commitmentIndex'), 'Pool capacity contract'), 'repairPrice')
+		const [collateral, valid, price] = await Promise.all([read(lens, 'ownerCollateral', [underwriterLedger, bidder]), read(underwriterLedger, 'isPriceValid'), readPrice()])
 		const values = decodeFields(collateral, ['principal', 'commitment', 'withdrawable'], 'Invalid bidder collateral.')
 		return { commitment: decodeUint(values[1], 'Bidder commitment'), principal: decodeUint(values[0], 'Bidder REP'), valid: decodeBool(valid, 'Invalid price status.'), price: decodeUint(price, 'Health price') }
 	}
@@ -227,15 +228,12 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				return { ...bid, claimed: current.claimed, ...claim, claimable: claim.claimBlocked === undefined, position }
 			}),
 		)
-		let clearing: { attoRepPerLot: bigint; filledLots: bigint; raisedRawCollateral: bigint; soldAttoRep: bigint; raiseLimitReached: boolean } | undefined
+		let clearing: { attoRepPerLot: bigint; filledLots: bigint } | undefined
 		if (finalized) {
-			const result = decodeFields(await read(auctionAddress, 'clearing'), ['attoRepPerLot', 'filledLots', 'raisedRawCollateral', 'soldAttoRep', 'raiseLimitReached'], 'Invalid auction response.')
+			const result = decodeFields(await read(auctionAddress, 'clearing'), ['attoRepPerLot', 'filledLots'], 'Invalid auction response.')
 			clearing = {
 				attoRepPerLot: decodeUint(result[0], 'Clearing REP per lot'),
 				filledLots: decodeUint(result[1], 'Filled lots'),
-				raisedRawCollateral: decodeUint(result[2], 'Raised collateral'),
-				soldAttoRep: decodeUint(result[3], 'Sold REP'),
-				raiseLimitReached: decodeBool(result[4], 'Invalid auction state.'),
 			}
 		}
 		return { ...terms, mergeReason, clearing, totalBidCount, bidStart: start, bids }
