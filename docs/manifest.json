@@ -110,7 +110,7 @@
 		{
 			"path": "reference/contracts/escalationgame.html",
 			"title": "EscalationGame",
-			"summary": "Read surface and the start, deposit, withdrawal, proof-based claim, fork-carry, and fallback-routed entrypoints, with accounting examples.",
+			"summary": "Read surface and the start, deposit, claim, and settlement entrypoints, with accounting examples.",
 			"section": "reference",
 			"topic": "Contracts",
 			"keywords": ["escalation", "dispute", "deposit", "non-decision"]
