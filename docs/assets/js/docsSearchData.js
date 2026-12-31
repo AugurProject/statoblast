@@ -172,7 +172,7 @@ window.statoblastDocsSearch = [
     "fragment": "read-surface",
     "heading": "Read surface",
     "path": "reference/contracts/reputationtoken.html",
-    "text": "Use getTotalTheoreticalSupply , zoltar , universeId , and repNumber to identify the token and its supply ceiling; and the standard ERC-20 reads name , symbol , decimals , totalSupply , balanceOf , and allowance for balances and allowances."
+    "text": "Use getTotalTheoreticalSupply , zoltar , universeId , and repNumber to identify the token and its supply ceiling, and the standard ERC-20 reads name , symbol , decimals , totalSupply , balanceOf , and allowance for balances and allowances."
   },
   {
     "fragment": "interactions",

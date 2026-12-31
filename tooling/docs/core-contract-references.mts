@@ -196,7 +196,7 @@ export const coreContractReferences: ContractReference[] = [
 		name: 'ReputationToken',
 		purpose: 'Implements universe-specific ERC-20 REP while enforcing the supply ceiling maintained by Zoltar.',
 		readAbiFingerprint: 'fbae829271f2da29f9cb4b7b9738a3efc8c9cb2077e4d6de78a02ef69a754335',
-		readSurface: 'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling; and the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances and allowances.',
+		readSurface: 'Use `getTotalTheoreticalSupply`, `zoltar`, `universeId`, and `repNumber` to identify the token and its supply ceiling, and the standard ERC-20 reads `name`, `symbol`, `decimals`, `totalSupply`, `balanceOf`, and `allowance` for balances and allowances.',
 		readDeclarations: [
 			{
 				name: 'getTotalTheoreticalSupply',
