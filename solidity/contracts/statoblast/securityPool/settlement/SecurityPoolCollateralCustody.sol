@@ -437,12 +437,14 @@ contract SecurityPoolCollateralCustody {
 
 	/// @dev The parent supplies existing collateral. The auction adds new
 	/// collateral. Only the former reduces the sealed source's available cash.
+	/// `auction` has approved that amount, and is zero for a branch without a sale.
 	/// Available cash that no child receives stays locked here permanently.
 	struct ChildSettlement {
 		uint256 sourceUniverseId;
 		uint256 childUniverseId;
 		uint256 collateralFromParent;
 		uint256 collateralFromAuction;
+		address auction;
 		uint48 nativeFeeStart;
 		uint256 fixedQuestionId;
 		uint48 finalAfter;
@@ -456,7 +458,7 @@ contract SecurityPoolCollateralCustody {
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
 		require(child.collateralFromParent <= source.availableForkCollateral, 'Fork settlement cash insufficient');
 		source.availableForkCollateral -= child.collateralFromParent;
-		Collateral.pull(collateralToken(), msg.sender, address(this), child.collateralFromAuction);
+		Collateral.pull(collateralToken(), child.auction, address(this), child.collateralFromAuction);
 		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction, child.nativeFeeStart);
 		destination.collateralStateId = collateralStateId;
 

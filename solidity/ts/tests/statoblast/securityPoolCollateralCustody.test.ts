@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeDeployData, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as artifact,
@@ -141,13 +141,13 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [finalPool, 99, 0, 0n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 100] }))
 		expect((await client.readContract({ ...target(), functionName: 'universes', args: [0n] })).availableForkCollateral).toBe(500n)
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 200n, collateralFromAuction: 0n, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 200n, collateralFromAuction: 0n, auction: zeroAddress, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))
 		await register(childPool, 1n, 1n)
 		await register(addressString(TEST_ADDRESSES[6]), 1n, 2n)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).rawCash).toBe(200n)
-		await expect(writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 2n, collateralFromParent: 301n, collateralFromAuction: 0n, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))).rejects.toThrow(
-			'Fork settlement cash insufficient',
-		)
+		await expect(
+			writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 2n, collateralFromParent: 301n, collateralFromAuction: 0n, auction: zeroAddress, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] })),
+		).rejects.toThrow('Fork settlement cash insufficient')
 		await redeem(childPool, 200n, 100)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).rawCash).toBe(120n)
 		expect(await collateralBalance(address)).toBe(520n)
@@ -166,7 +166,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 100] }))
 		const deadline = 100 + 3 * 24 * 60 * 60
 		// The child creation also fixes the fork question's inherited deadline.
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 100n, collateralFromAuction: 0n, nativeFeeStart: 100, fixedQuestionId: 1n, finalAfter: deadline }] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 100n, collateralFromAuction: 0n, auction: zeroAddress, nativeFeeStart: 100, fixedQuestionId: 1n, finalAfter: deadline }] }))
 		await checkpoint(1n, deadline)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).slice(0, 2)).toEqual([100n, 100n])
 		await checkpoint(1n, deadline + 1)
@@ -199,7 +199,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		// Capital checkpoints, collecting every fee, before the fork seals the collateral state.
 		await serviceCheckpoint(0n, 1)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 1] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 0n, collateralFromAuction: 0n, nativeFeeStart: 1, fixedQuestionId: 0n, finalAfter: 0 }] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 0n, collateralFromAuction: 0n, auction: zeroAddress, nativeFeeStart: 1, fixedQuestionId: 0n, finalAfter: 0 }] }))
 		await register(childPool, 1n, 1n)
 		expect((await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'totals', args: [2n] })).rawCash).toBe(0n)
 		expect(await client.readContract({ ...target(), functionName: 'snapshotQuestion', args: [childPool] })).toMatchObject({ outcomeSupplyAttoShares: shares, questionCash: 0n })

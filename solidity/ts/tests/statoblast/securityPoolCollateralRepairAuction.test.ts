@@ -28,7 +28,7 @@ import { settlementOf } from '../../testSupport/securityPoolModules'
 describe('Statoblast: collateral repair auction winners own their lots', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const prepare = () => prepareSecurityPoolCollateralRepairAuction(fixture)
-	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewSettlement' })
+	const preview = (context: Awaited<ReturnType<typeof prepare>>) => context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
 	/** REP that the auction left and that `holder` receives for choosing the branch. */
 	const leftoverOf = (context: Awaited<ReturnType<typeof prepare>>, holder: WriteClient) => leftoverRepOf(context.owner, context.capital, holder.account.address)
 
@@ -71,10 +71,10 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(await balance()).toBe(before + 2n * unit)
 	})
 
-	test('an auction without bids projects no sold REP and the entire shortfall, also after activation', async () => {
+	test('an auction without bids projects no sale, also after activation', async () => {
 		const context = await prepare()
 		const sale = await preview(context)
-		expect(sale).toMatchObject({ gross: { filledLots: 0n, raisedRawCollateral: 0n, soldAttoRep: 0n }, unsoldAttoRep: 1_000n * unit, netRawCollateral: 0n, surplusRawCollateral: 0n, remainingShortfallRawCollateral: 5n * unit })
+		expect(sale).toEqual({ attoRepPerLot: 0n, filledLots: 0n })
 		await context.finalize()
 		expect(await preview(context)).toEqual(sale)
 	})
@@ -83,13 +83,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const context = await prepare()
 		await context.bid(context.other, 2n)
 		const sale = await preview(context)
-		expect(sale).toEqual({
-			gross: { attoRepPerLot: 6n * unit, filledLots: 2n, raisedRawCollateral: 2n * unit, soldAttoRep: 12n * unit, raiseLimitReached: false },
-			unsoldAttoRep: 988n * unit,
-			netRawCollateral: 2n * unit,
-			surplusRawCollateral: 0n,
-			remainingShortfallRawCollateral: 3n * unit,
-		})
+		expect(sale).toEqual({ attoRepPerLot: 6n * unit, filledLots: 2n })
 		await context.mock.setTime(context.deadline)
 		expect(await preview(context)).toEqual(sale)
 		await context.finalize(context.deadline + DAY)

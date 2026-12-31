@@ -83,7 +83,7 @@ test('an open bid shows the lower-ask reason only when the verified limit proves
 test('a finalized auction with no fills explains the remaining shortfall and makes bid collateral refundable', async () => {
 	const fixture = await auctionFixture()
 	fixture.values['finalized'] = true
-	fixture.values['clearing'] = [0n, 0n, 0n, 0n, false]
+	fixture.values['clearing'] = [0n, 0n]
 	fixture.values['previewBid'] = [owner, 0n, 0n, 0n, 2n * unit]
 	const view = lifecycle.trackRendered(await renderIntoDocument(<SecurityPoolRepairAuction fork={fixture.fork} bidder={owner} actions={actions} />))
 	await waitFor(() => expect(view.container.textContent).toContain('Bid collateral is refundable. The branch activates with its collateral shortfall.'))

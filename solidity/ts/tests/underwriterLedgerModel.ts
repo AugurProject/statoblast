@@ -422,15 +422,14 @@ export const tryExecuteReduction = (m: Model, id: bigint) => {
 	return true
 }
 // Live nominal spare is shared in proportion to the current shortfalls.
-// Auction lots divide independently so a claim cannot spend another lot's share.
+// The quote treats the unclaimed auction position as one whole; no takeover or cut can use it before a claim.
 export const allowance = (m: Model, p: ModelPosition) => {
 	if (!isShort(m, p)) return 0n
 	const total = totalCommitment(m)
 	const healthy = eligible(m, m.cons)
-	const lots = lotsOf(m, p)
-	const perLot = max(0n, p.k - support(m, p)) / lots
-	if (healthy >= m.demand) return lots * perLot
-	return lots * ((perLot * max(0n, total - m.demand)) / (total - healthy))
+	const deficit = max(0n, p.k - (units(p) * WAD) / m.cons)
+	if (healthy >= m.demand) return deficit
+	return (deficit * max(0n, total - m.demand)) / (total - healthy)
 }
 
 /** The free cut inside a complete takeover. It leaves the source its minimum and may be smaller than one. */
