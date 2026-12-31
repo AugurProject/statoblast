@@ -16,7 +16,7 @@
 				<ul>
 					<li><strong>Full repair:</strong> bidders contribute 30 USDC, so the child reaches its 100 USDC target.</li>
 					<li><strong>Partial repair:</strong> bidders contribute 12 USDC, so the child operates with 82 USDC and remains impaired.</li>
-					<li><strong>No demand:</strong> nobody bids, so the child remains at 70 USDC. That is what to expect after a <a href="#deep-fall">deep fall of the REP price</a>.</li>
+					<li><strong>No demand:</strong> nobody bids, so the child remains at 70 USDC. That is what to expect after a <a href="#deep-fall">deep fall of the REP price</a>, or when <a href="#branch-doubt">bidders doubt enough that the branch is the true one</a>.</li>
 				</ul>
 				<p><strong>The auction repairs collateral and never selects truth.</strong> It sells REP belonging to an already-defined child universe. The child resumes with only the collateral that migration and accepted bids actually provide.</p>
 			</header>
@@ -156,6 +156,38 @@
 					</table>
 				</div>
 				<p>The fall counts from the price at which owners last had exactly the required REP, so a fall before the fork counts too.</p>
+				<h3 id="branch-doubt">Doubt about the true branch also keeps bidders away</h3>
+				<p><strong>Bidders can stay away although the REP price never fell.</strong> A bidder pays collateral for REP that is worth something only if this branch turns out to be the true one. A bidder who gives the branch a chance of 60% therefore values its REP at 60%, as after a fall of 40%. In the example pool with a 1.3× multiplier, a lot can receive REP worth at most 1.71 USDC per USDC paid. At a chance of 60% that is worth 1.03 USDC, so a bidder who wants to keep 10% stays away.</p>
+				<p>The table shows the chance below which such bidders stop bidding. Everyone chose a branch, as in the column “Everyone else chose Yes” above.</p>
+				<div class="table-scroll" role="region" aria-labelledby="branch-doubt" tabindex="0">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Security multiplier</th>
+								<th scope="col">No fall of the REP price</th>
+								<th scope="col">20% fall</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>1.3×</td>
+								<td>65%</td>
+								<td>81%</td>
+							</tr>
+							<tr>
+								<td>2×</td>
+								<td>42%</td>
+								<td>53%</td>
+							</tr>
+							<tr>
+								<td>3×</td>
+								<td>28%</td>
+								<td>35%</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p>Doubt matters most when the fork is about one of the pool’s own questions, because winning shares of that question pay only in the true branch. It often splits the owners too, so the shortfall is large when bidders are missing. If each branch got half of the pledged REP and nobody bids, holders of the true outcome receive half of their money. If the doubt ends <a href="#auction-schedule">before bidding closes</a>, bidders can still come back.</p>
 				<h3 id="refunds-and-claims">Refunds and claims</h3>
 				<p>A bid must be competitive when submitted. If later bids permanently rule it out, the bidder can recover its entire collateral before closing. Bids that could still win remain binding. See the <a href="../reference/contracts/questionforker.html#clearing-and-refunds">auction reference</a> for refunds.</p>
 				<p>Winning backing and commitments count at closing. Until claimed, the lots share one auction position. Unclaimed lots cannot receive a <a href="./liquidations.html#rule">free cut</a>. After a claim, the bidder can cut its own position. Only the bidder can claim fully backed lots, and until the branch accepts its first price report all lots count as such. If its vault is fully backed too, the lots join the vault and, before a fork, pledge its free REP in that pool. Anyone can claim a losing bid. Anyone can also claim lots that are not fully backed, because a keeper must claim lots in liquidation to take them over. That claim leaves the bidder’s free REP free.</p>
