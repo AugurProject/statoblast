@@ -6,6 +6,6 @@ import type { ReadClient } from './simulator/utils/clients'
 export async function lockedForkCash(client: ReadClient, address: Address, source: bigint, branches: readonly bigint[]) {
 	const coordinator = { abi: coordinatorArtifact.abi, address }
 	let { collateral } = await client.readContract({ ...coordinator, functionName: 'forks', args: [source] })
-	for (const branch of branches) collateral -= (await client.readContract({ ...coordinator, functionName: 'branches', args: [branch] })).collateralFromParent
+	for (const branch of branches) collateral -= (await client.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [branch] })).collateralFromParent
 	return collateral
 }

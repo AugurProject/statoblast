@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import type { AbiValue, Address } from '@zoltar/bot-shared/ethereum'
 import { discoverEcosystemSnapshot } from '../../src/monitoring/discovery.ts'
 import type { ChaosReadClient } from '../../src/monitoring/discovery-client.ts'
-import { discoverEscalationDepositQuotes, relevantTokenSpenders } from '../../src/monitoring/discovery-escalation.ts'
+import { discoverEscalationDepositQuotes, escalationSettlementBurnAttoRep, relevantTokenSpenders } from '../../src/monitoring/discovery-escalation.ts'
 import { canonicalLifecyclePresence } from '../../src/operations/catalog.ts'
 import { urgentOperationPlans } from '../support/operation-plans.ts'
 import { address, snapshotFixture } from '../operations/fixture.ts'
@@ -142,6 +142,28 @@ describe('auction and escalation quotes', () => {
 		const quotes = await discoverEscalationDepositQuotes(client, address(1), address(14), address(15), 1_000n, [0n, 0n, 0n], 1_000n, 55n)
 		expect(quotes.every(quote => quote.acceptedAmountAttoRep === '0' && !quote.mutationExpectedSuccess)).toBeTrue()
 		expect(simulations).toBe(0)
+	})
+
+	test('reads the REP that settling the game would burn', async () => {
+		const burns = (settleGame: () => bigint) => {
+			const client = new Proxy({} as ChaosReadClient, {
+				get(_target, property) {
+					if (property !== 'simulateContract') throw new Error(`Unexpected client method ${String(property)}`)
+					return async (parameters: { functionName: string }) => {
+						expect(parameters.functionName).toBe('settleGame')
+						return { result: settleGame() }
+					}
+				},
+			})
+			return escalationSettlementBurnAttoRep(client, address(1), address(15), 55n)
+		}
+		expect(await burns(() => 1n)).toBe(1n)
+		expect(await burns(() => 0n)).toBe(0n)
+		expect(
+			await burns(() => {
+				throw new Error('execution reverted: Question not final')
+			}),
+		).toBe(0n)
 	})
 })
 

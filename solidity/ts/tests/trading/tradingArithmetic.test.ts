@@ -58,9 +58,9 @@ test('same-direction splitting and immediate reversals cannot improve a trader b
 	expect(count).toBeGreaterThan(0)
 	expect(roundTrips).toBeGreaterThan(0)
 })
-test('price mirrors and scales exactly with 257-bit sums and initial prices round away from half', async () => {
-	for (const x of [0n, 1n, 63n, 10n ** 14n, (1n << 255n) - 1n, 1n << 255n, (1n << 256n) - 1n])
-		for (const y of [0n, 3n, 177n, 2n ** 255n, 2n ** 256n - 1n]) {
+test('price mirrors and scales exactly, rejects overflowing sums, and initial prices round away from half', async () => {
+	for (const x of [0n, 1n, 63n, 10n ** 14n, (1n << 138n) - 1n, 1n << 138n, (1n << 255n) - 1n])
+		for (const y of [0n, 3n, 177n, 1n << 138n, 1n << 255n]) {
 			if (x + y === 0n) continue
 			const a = await price([x, y]),
 				b = await price([y, x])
@@ -68,6 +68,7 @@ test('price mirrors and scales exactly with 257-bit sums and initial prices roun
 			expect(a + b).toBe(B - ((B * y) % (x + y) === 0n ? 0n : 1n))
 			if (7n * (x > y ? x : y) < 1n << 256n) expect(await price([x * 7n, y * 7n])).toBe(a)
 		}
+	await expect(price([1n, (1n << 256n) - 1n])).rejects.toThrow(/underflow or overflow|0x11|4e487b71[0-9a-f]*11/i)
 	for (const c of [11n, 4999n, 10001n, (1n << 180n) + 5n])
 		for (const p of [1n, 15n, 3000n, 4999n, 5000n, 5001n, 9999n]) {
 			if ((c * (p < B / 2n ? p : B - p)) / (p < B / 2n ? B - p : p) === 0n) continue
@@ -84,7 +85,8 @@ test('exact-output minimum gross input makes fixed-reserve forward quote cross t
 			for (const fee of [0n, 1n, 30n, 9999n]) {
 				for (const q of [1n, y / 2n, y - 1n]) {
 					const needed = ceil(x * q * 10000n, (y - q) * (10000n - fee))
-					if (needed > (1n << 256n) - 1n) continue
+					// Larger inputs overflow the forward quote, which no real pool can reach.
+					if (x * 10000n + needed * (10000n - fee) > (1n << 256n) - 1n) continue
 					const cost = await client.readContract({ abi: artifact.abi, address, functionName: 'quoteExactOutput', args: [x, y, q, fee] })
 					const out = await client.readContract({ abi: artifact.abi, address, functionName: 'quoteExactInput', args: [x, y, cost, fee] })
 					expect(out >= q).toBe(true)

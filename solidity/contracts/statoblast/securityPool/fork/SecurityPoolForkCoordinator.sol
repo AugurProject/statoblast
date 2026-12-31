@@ -62,7 +62,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 pledgedAttoRep;
 		uint256 commitment;
 		uint256 collateral;
-		uint256 claimUnits;
 		uint256 chosenPledgedAttoRep;
 		bool frozen;
 		bool migrationPrepared;
@@ -82,17 +81,12 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return branchData[universeId].repairAuction;
 	}
 
-	struct Choice {
-		uint256 outcome;
-		bool recorded;
-	}
-
 	mapping(uint256 => Fork) public forks;
 	mapping(uint256 => Branch) private branchData;
-	mapping(uint256 => mapping(address => Choice)) public choices;
+	mapping(uint256 => mapping(address => uint256)) private chosenOutcomes;
 	SecurityPoolQuestionMap.Store private fixedTree;
 
-	event ForkFrozen(uint256 indexed universeId, uint256 pledgedAttoRep, uint256 collateral, uint256 claimUnits);
+	event ForkFrozen(uint256 indexed universeId, uint256 pledgedAttoRep, uint256 collateral);
 	event BranchChosen(uint256 indexed universeId, address indexed owner, uint256 indexed outcome, uint256 pledgedAttoRep, uint256 commitment);
 	event BranchStarted(uint256 indexed universeId, uint256 collateralFromParent);
 	event BranchActivated(uint256 indexed universeId, uint256 fundedCollateral);
@@ -122,21 +116,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		universeClocks[originUniverseId()].stage = BranchStage.Active;
 	}
 
-	/// @dev The clock stores the only lifecycle stage. Derive the component views
-	/// used by reporting and auction readers from that same value.
-	function clocks(uint256 universeId) external view returns (uint48 inheritedTime, uint48 activatedAt, bool ready) {
-		UniverseClock memory clock = universeClocks[universeId];
-		return (clock.inheritedTime, clock.activatedAt, clock.stage == BranchStage.Active);
-	}
-
-	/// @dev `collateralFromParent` is a projection from the choices so far until the choice window closes, then final.
-	function branches(uint256 universeId) external view returns (uint256 parent, uint256 outcome, uint256 chosenPledgedAttoRep, uint256 chosenCommitment, uint256 collateralFromParent, bool prepared, bool started, SecurityPoolRepairAuction repairAuction, uint64 fixedRoot) {
-		Branch storage branch = branchData[universeId];
-		BranchStage stage = universeClocks[universeId].stage;
-		bool incoming = universeId != originUniverseId();
-		return (branch.parent, branch.outcome, branch.chosenPledgedAttoRep, branch.chosenCommitment, _collateralFromParent(branch), incoming && stage >= BranchStage.Prepared, incoming && stage >= BranchStage.Started, branch.repairAuction, branch.fixedRoot);
-	}
-
 	function isReady(uint256 universeId) external view returns (bool) {
 		return universeClocks[universeId].stage == BranchStage.Active;
 	}
@@ -163,6 +142,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 	}
 
 	/// @notice Incoming branch progress and custody, including branches started after the auction window.
+	/// @dev `collateralFromParent` is a projection from the choices so far until the choice window closes, then final.
 	function getBranchStatus(uint256 universeId) external view returns (BranchStatus memory status) {
 		Branch storage branch = branchData[universeId];
 		UniverseClock memory clock = universeClocks[universeId];
@@ -176,14 +156,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		status.inheritedTime = clock.inheritedTime;
 		status.activatedAt = clock.activatedAt;
 		status.reportingOpen = isPriceReportingOpen(universeId);
-	}
-
-	function getForkChoiceDeadline(uint256 universeId) external view returns (uint256) {
-		return getForkSchedule(universeId).choiceDeadline;
-	}
-
-	function getForkRecapitalizationDeadline(uint256 universeId) external view returns (uint256) {
-		return getForkSchedule(universeId).activationDeadline;
 	}
 
 	function _scheduledFork(uint256 universeId) private view returns (ForkSchedule memory schedule) {
@@ -290,12 +262,19 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
-		(fork.collateral, fork.claimUnits) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
+		fork.collateral = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
 		capital.reduceDemandTo(fork.collateral);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
 		// Capital.freeze checkpoints every pre-fork earned fee before weights freeze.
-		emit ForkFrozen(universeId, fork.pledgedAttoRep, fork.collateral, fork.claimUnits);
+		emit ForkFrozen(universeId, fork.pledgedAttoRep, fork.collateral);
+	}
+
+	/// @notice The child outcome an owner chose. The parent's underwriter ledger records that the choice was made.
+	/// @dev A universe without a prepared branch has no ledger, so no choice.
+	function choices(uint256 source, address owner) external view returns (uint256 outcome, bool recorded) {
+		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(source);
+		return (chosenOutcomes[source][owner], address(capital) != address(0) && capital.forkChoiceExported(owner));
 	}
 
 	/// @notice Export only the reviewed active position. Idle principal remains in the source.
@@ -303,7 +282,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		SecurityPoolUtils.checkDeadline(deadline);
 		_freeze(source);
 		require(_scheduledFork(source).phase == ForkPhase.Choosing, 'Fork choice window closed');
-		require(!choices[source][msg.sender].recorded, 'Fork choice already recorded');
 		uint256 child = _prepareBranch(source, outcome);
 		SecurityPoolUnderwriterLedger parentCapital = securityPool().underwriterLedger(source);
 		(SecurityPoolUnderwriterLedger.ChoicePosition memory position, uint256 target) = parentCapital.exportChoice(msg.sender);
@@ -315,7 +293,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		branch.chosenPledgedAttoRep += rep;
 		branch.chosenCommitment += commitment;
 		forks[source].chosenPledgedAttoRep += rep;
-		choices[source][msg.sender] = Choice(outcome, true);
+		chosenOutcomes[source][msg.sender] = outcome;
 		securityPool().underwriterLedger(child).importChoice(msg.sender, position, target);
 		emit BranchChosen(source, msg.sender, outcome, rep, commitment);
 	}

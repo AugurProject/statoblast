@@ -248,7 +248,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 				const capital = capitalAt(context.capital)
 				const settlement = await settlementOf(owner, fixture.securityPool)
 				const ledger = await e2e.claimLedger()
-				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
+				const payout = async (universe = context.child) => (await owner.readContract({ ...ledger, functionName: 'questionClaim', args: [await e2e.collateralStateId(universe), fixture.base.questionId] })).cash
 				const payoutBefore = await payout()
 				if (funded) expect(payoutBefore).toBe(await payout(context.source))
 				else expect(payoutBefore).toBeLessThan(await payout(context.source))
@@ -324,7 +324,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			await context.report(price)
 
 			const ledger = await e2e.claimLedger()
-			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [await e2e.collateralStateId(universe), fixture.base.questionId, 10n * unit] })).rawCash
+			const payout = async (universe: bigint) => (await owner.readContract({ ...ledger, functionName: 'questionClaim', args: [await e2e.collateralStateId(universe), fixture.base.questionId] })).cash
 			const [childPayout, sourcePayout] = [await payout(context.child), await payout(context.source)]
 			if (funded) expect(childPayout).toBe(sourcePayout)
 			else expect(childPayout).toBeLessThan(sourcePayout)
@@ -366,7 +366,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			cash: (await e2e.collateralStateTotals(context.child)).rawCash,
 			funded: await owner.readContract({ ...ledger, functionName: 'isCashFunded', args: [stateId] }),
 			mintCapacity: await owner.readContract({ ...settlement, functionName: 'availableMintCapacity', args: [context.child] }),
-			payout: await owner.readContract({ ...ledger, functionName: 'redemptionValueAtCheckpoint', args: [stateId, fixture.secondQuestionId, 10n * unit] }),
+			payout: await owner.readContract({ ...ledger, functionName: 'questionClaim', args: [stateId, fixture.secondQuestionId] }),
 		})
 		const before = await state()
 		expect(before.funded).toBe(false)

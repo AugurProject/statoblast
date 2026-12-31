@@ -181,7 +181,7 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 		// Every deposit has claimed, so its payouts and the 32k haircut have emptied custody.
 		expect(settled.paid + localPaid + 32n * K).toBe(backing)
 		expect(await e2e.gameBalance(child.game)).toBe(0n)
-		await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+		expect((await owner.simulateContract({ ...g, functionName: 'settleGame' })).result).toBe(0n)
 		expect(await e2e.rep(A, ledger)).toBe(0n)
 		await probe(child.game, 'emptied continuation')
 	})

@@ -73,7 +73,7 @@ describe('a holding fee does not restart in a fork child for a question under re
 			await e2e.migrateWalletRep(migrator, base.genesisUniverse, threshold, [1])
 			await base.mockWindow.setTime(forkTime + 71n * DAY)
 			await e2e.forkOn(migrator, child, await e2e.unrelatedQuestion('Unrelated fork before continuation'))
-			await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.forker(), functionName: 'prepare', args: [parent, child] }))
+			await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [parent, child, false] }))
 			const prepared = await owner.readContract({ ...securityPool, functionName: 'getQuestionLedger', args: [base.questionId, child] })
 			expect(await owner.readContract({ abi: poolArtifact.abi, address: prepared, functionName: 'escalationGame' })).toBe(zeroAddress)
 			expect(await sourceGameOf(owner, securityPool.address, child, base.questionId)).toBe(parentGame)

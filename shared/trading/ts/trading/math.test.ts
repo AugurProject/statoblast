@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { quoteExactInput, quoteExactOutput } from './math.js'
+import { conditionalYesBps, quoteExactInput, quoteExactOutput } from './math.js'
 
 describe('two-way constant-product math', () => {
 	test('exact-output quotes charge the fee on top of the net input', () => {
@@ -25,11 +25,17 @@ describe('two-way constant-product math', () => {
 	})
 })
 
-test('exact-output quotes reject rounded results outside uint256 (#1724)', () => {
+test('quotes reject amounts that overflow uint256 on chain (#1724)', () => {
 	const maximum = (1n << 256n) - 1n
-	expect(quoteExactOutput(maximum, 2n, 1n, 0n).amountIn).toBe(maximum)
-	expect(() => quoteExactOutput(maximum, 3n, 2n, 0n)).toThrow('uint256')
-	expect(() => quoteExactOutput(maximum, 2n, 1n, 1n)).toThrow('uint256')
+	const largestReserve = maximum / 10_000n
+	expect(quoteExactOutput(largestReserve, 2n, 1n, 0n).amountIn).toBe(largestReserve)
+	expect(() => quoteExactOutput(largestReserve + 1n, 2n, 1n, 0n)).toThrow('uint256')
+	expect(() => quoteExactOutput(1n, largestReserve + 2n, 1n, 0n)).toThrow('uint256')
+	expect(() => quoteExactOutput(largestReserve, 20_000n, 19_999n, 0n)).toThrow('uint256')
+	expect(quoteExactInput(1n, 3n, largestReserve - 1n, 0n).amountOut).toBe(2n)
+	expect(() => quoteExactInput(1n, 3n, largestReserve, 0n)).toThrow('uint256')
+	expect(conditionalYesBps(1n, maximum - 1n)).toBe(9_999n)
+	expect(() => conditionalYesBps(1n, maximum)).toThrow('uint256')
 })
 
 // #1838: preserve the fractional fee-adjusted input until the final output division.

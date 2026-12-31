@@ -64,7 +64,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		await fixture.claimWinningDepositAndReadClaimLog(child.testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		assert.strictEqual(await readBacking(child.escalationGameAddress), 0n, 'winner payout and haircut exhaust custody exactly')
 		// Custody is the game's only escrow figure, so an exhausted game has nothing left to reconcile or sweep.
-		await assert.rejects(client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'sweepResidualRepToQuestionLedger' }), /No sweepable REP/)
+		assert.strictEqual((await client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: child.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 	})
 
 	test('aggregate-funded fork carry pays winning claims without vault migration and retires losing principal', async () => {
@@ -91,7 +91,7 @@ describe('Escalation Game: carried claim payouts', () => {
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: child.escalationGameAddress,
-				functionName: 'sweepResidualRepToQuestionLedger',
+				functionName: 'settleGame',
 				args: [],
 			}),
 		)

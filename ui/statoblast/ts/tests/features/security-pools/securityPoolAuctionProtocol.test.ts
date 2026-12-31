@@ -13,7 +13,6 @@ function fixture() {
 	const values: Record<string, unknown> = {
 		lens: capital,
 		repairAuctions: auction,
-		branches: [0n, 1n, 0n, 0n, 0n, true, true, auction, 0n],
 		unclaimedRepairAuctionBids: 1n,
 		capital,
 		universeId: 42n,

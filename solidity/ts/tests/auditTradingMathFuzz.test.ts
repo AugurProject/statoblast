@@ -40,6 +40,8 @@ const { below, pick, restart } = createFractionStream(SEED)
 const replay = (round: number) => fuzzReplay(FILE, { AUDIT_FUZZ_SEED: SEED, AUDIT_FUZZ_ROUNDS: round, AUDIT_FUZZ_CASES_PER_ROUND: casesPerRound })
 const MAX = (1n << 256n) - 1n
 const BPS = 10_000n
+// Settlement cash stays below 2^128, and a complete set stays worth a thousandth of a raw unit per share unit.
+const LARGEST_SHARES = 1n << 138n
 const randomBits = (bits: number) => {
 	let value = 0n
 	for (let index = 0; index < bits; index += 16) value = (value << 16n) | BigInt(below(65536))
@@ -57,12 +59,14 @@ const ceilDivide = (numerator: bigint, denominator: bigint) => (numerator + deno
 const modelExactInput = (reserveIn: bigint, reserveOut: bigint, amountIn: bigint, feeBps: bigint) => {
 	if (reserveIn === 0n || reserveOut === 0n || amountIn === 0n || feeBps >= BPS) return undefined
 	const net = amountIn * (BPS - feeBps)
+	if (reserveIn * BPS + net > MAX) return undefined
 	const amountOut = (reserveOut * net) / (reserveIn * BPS + net)
 	if (amountOut === 0n || amountOut >= reserveOut) return undefined
 	return { first: amountOut, second: undefined, net }
 }
 const modelExactOutput = (reserveIn: bigint, reserveOut: bigint, amountOut: bigint, feeBps: bigint) => {
 	if (reserveIn === 0n || reserveOut === 0n || amountOut === 0n || amountOut >= reserveOut || feeBps >= BPS) return undefined
+	if (reserveIn * BPS > MAX || (reserveOut - amountOut) * (BPS - feeBps) > MAX) return undefined
 	const amountIn = ceilDivide(reserveIn * amountOut * BPS, (reserveOut - amountOut) * (BPS - feeBps))
 	const net = amountIn * (BPS - feeBps)
 	if (amountIn > MAX) return undefined
@@ -182,17 +186,19 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 
 	test('math: random and edge-case parity with exact models, k monotonicity and exact-output safety', async () => {
 		restart()
-		let wideDenominator = 0
 		const fail = (kind: Kind, values: readonly bigint[], actual: unknown, expected: unknown): never => {
 			throw new Error(`${kind}(${values.join(', ')}) = ${JSON.stringify(actual, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}, model ${JSON.stringify(expected, (_, value) => (typeof value === 'bigint' ? value.toString() : value))}`)
 		}
 		await fuzzScenarios(replay, BUDGET.start(), async () => {
 			const cases: { kind: Kind; values: bigint[] }[] = [
+				// The largest share amounts a real pool can hold, and amounts that must revert on overflow.
+				{ kind: 'exactInput', values: [LARGEST_SHARES, LARGEST_SHARES, LARGEST_SHARES, 30n] },
+				{ kind: 'exactOutput', values: [LARGEST_SHARES, LARGEST_SHARES, LARGEST_SHARES / 2n, 30n] },
 				{ kind: 'exactInput', values: [MAX, 3n, MAX, 30n] },
 				{ kind: 'exactOutput', values: [1n, MAX, 1n, 0n] },
 			]
 			for (let index = 0; index < casesPerRound; index++) {
-				// Realistic reserves, wide reserves, and sums that overflow 256 bits.
+				// Realistic reserves, wide reserves, and amounts that overflow 256 bits.
 				const reserveIn = anyWord()
 				const reserveOut = anyWord()
 				const amountIn = below(4) === 0 ? MAX - randomBits(1 + below(250)) : anyWord()
@@ -224,7 +230,6 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 					const expected = modelExactInput(a, b, c, d)
 					if (expected?.first !== actual?.first || expected?.second !== actual?.second) fail(item.kind, item.values, actual, expected)
 					if (expected !== undefined) {
-						if (a * BPS + expected.net > MAX) wideDenominator++
 						// k never decreases, with or without the fee kept in the reserve.
 						if ((a * BPS + expected.net) * (b - expected.first) < a * b * BPS) throw new Error(`k decreases after exactInput(${item.values.join(', ')})`)
 						// One more unit of output would break the invariant: the output is the largest safe one.
@@ -235,7 +240,8 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 					if (expected?.first !== actual?.first || expected?.second !== actual?.second) fail(item.kind, item.values, actual, expected)
 					if (expected !== undefined) {
 						if ((a * BPS + expected.net) * (b - c) < a * b * BPS) throw new Error(`k decreases after exactOutput(${item.values.join(', ')})`)
-						followUps.push({ kind: 'exactInput', values: [a, b, expected.first, d], requested: c, charged: expected.first })
+						// An input too large for the forward quote reverts there.
+						if (a * BPS + expected.net <= MAX) followUps.push({ kind: 'exactInput', values: [a, b, expected.first, d], requested: c, charged: expected.first })
 					}
 				} else {
 					const expected = modelProportionalDeposit(a, b, c, d)
@@ -252,8 +258,6 @@ describe('audit fuzz: constant-product trading math and pair', () => {
 				if (outcome === undefined || outcome.first < item.requested) throw new Error(`exact output undercharges: paying ${item.charged} into (${item.values.slice(0, 2).join(', ')}) fee ${item.values[3]} delivers ${outcome?.first} < ${item.requested}`)
 			})
 		})
-		// Explicit witnesses keep the wide fallback covered even with a small smoke budget.
-		expect(wideDenominator).toBeGreaterThan(0)
 	})
 
 	test('pair: random liquidity, swaps, donations and round trips never leak value', async () => {

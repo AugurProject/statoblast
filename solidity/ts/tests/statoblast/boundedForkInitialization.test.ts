@@ -214,9 +214,10 @@ describe('Statoblast: bounded fork initialization', () => {
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).not.toBe(zeroAddress)
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'sourceGame' })).toBe(parentGame)
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getCarryTotalsAttoRep' })).toEqual(parentCarryTotals)
-		const [, activatedAt, ready] = await owner().readContract({ ...(await forkCoordinatorOf(owner(), fixture.securityPool)), functionName: 'clocks', args: [childUniverse] })
+		const { activatedAt, stage } = await owner().readContract({ ...(await forkCoordinatorOf(owner(), fixture.securityPool)), functionName: 'getBranchStatus', args: [childUniverse] })
 		// The inherited game resumes once its branch is operational.
-		expect(ready && activatedAt > 0).toBe(true)
+		expect(stage).toBe(3n)
+		expect(activatedAt > 0).toBe(true)
 		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'forkResumed' })).toBe(true)
 		for (const [index, outcome] of outcomes.entries()) {
 			const state = await getEscalationGameOutcomeState(owner(), childGame, outcome)
@@ -249,7 +250,7 @@ describe('Statoblast: bounded fork initialization', () => {
 		await base.mockWindow.setTime(forkTime + 56n * DAY + 1n)
 		const startHash = await writeContractAndWait(other(), () => other().writeContract({ ...coordinator, functionName: 'startBranch', args: [source, BigInt(QuestionOutcome.No)], gas: 4_000_000n }))
 		expect(await nativeToken(no)).toBe(getRepTokenAddress(no))
-		expect((await owner().readContract({ ...coordinator, functionName: 'branches', args: [no] })).slice(5, 7)).toEqual([true, true])
+		expect((await owner().readContract({ ...coordinator, functionName: 'getBranchStatus', args: [no] })).stage).toBe(2n)
 		expect(await owner().readContract({ ...coordinator, functionName: 'isReady', args: [no] })).toBe(false)
 		if (process.env['REPORT_BOUNDED_FORK_GAS'] === '1') console.log('Fresh branch entrypoint gas', { choose: (await owner().getTransactionReceipt({ hash: choiceHash })).gasUsed, startBranch: (await owner().getTransactionReceipt({ hash: startHash })).gasUsed })
 	})

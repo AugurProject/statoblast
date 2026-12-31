@@ -1119,11 +1119,11 @@ describe('factory, pair, and router integration', () => {
 		expect(await client.getBalance({ address: router })).toBe(0n)
 	})
 
-	test('enterPosition reports the conditional price when the pair reserves sum past 2^256', async () => {
-		const half = 2n ** 255n
-		for (const outcome of [1n, 2n]) await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'mint', args: [account, getShareId(universe, outcome), half] }))
+	test('enterPosition reports the conditional price at the largest share amounts a pool can hold', async () => {
+		const reserve = 2n ** 138n
+		for (const outcome of [1n, 2n]) await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'mint', args: [account, getShareId(universe, outcome), reserve] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: mocks.TradingMockShareToken.abi, address: token, functionName: 'setApprovalForAll', args: [pair, true] }))
-		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: pair, functionName: 'initialize', args: [half, half, 0n, account, NO_DEADLINE] }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: pairArtifact.abi, address: pair, functionName: 'initialize', args: [reserve, reserve, 0n, account, NO_DEADLINE] }))
 		const request = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, 1n, 1, 1n, account, NO_DEADLINE, 1n] as const, value: 1n }
 		const result = (await client.simulateContract(request)).result
 		expect(result.conditionalYesBpsBefore).toBe(5_000n)

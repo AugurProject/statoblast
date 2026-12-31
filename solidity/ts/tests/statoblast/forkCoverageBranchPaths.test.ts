@@ -47,7 +47,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		// Nobody chooses a branch, so all collateral stays locked and all absent REP becomes
 		// the Yes child's repair-auction inventory.
 		const yes = await e2e.startBranch(U0, YES)
-		const yesBranch = await owner.readContract({ ...coordinator, functionName: 'branches', args: [yes] })
+		const yesBranch = await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [yes] })
 		const repairAuction = { abi: repairAuctionArtifact.abi, address: yesBranch.repairAuction }
 		expect(repairAuction.address).not.toBe(zeroAddress)
 		const targetLots = await owner.readContract({ ...repairAuction, functionName: 'targetLots' })
@@ -59,12 +59,12 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		// The No branch was never prepared by the coordinator. After the activation window,
 		// creating the child universe and materializing the question there prepares, starts and activates it.
 		const no = getChildUniverseId(U0, NO)
-		expect((await owner.readContract({ ...coordinator, functionName: 'branches', args: [no] })).prepared).toBe(false)
+		expect((await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [no] })).stage).toBe(0n)
 		expect(await owner.readContract({ ...e2e.zoltar(), functionName: 'getRepToken', args: [no] })).toBe(zeroAddress)
 		await base.mockWindow.setTime(fork0 + 9n * WEEK)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.zoltar(), functionName: 'ensureChild', args: [U0, BigInt(NO)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, no, false], gas: BRANCH_GAS }))
-		expect((await owner.readContract({ ...coordinator, functionName: 'branches', args: [no] })).slice(5, 7)).toEqual([true, true])
+		expect((await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [no] })).stage).toBe(3n)
 		expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [no] })).toBe(true)
 		const child = await e2e.poolOf(base.questionId, no)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'systemState' })).toBe(OPERATIONAL)
@@ -100,14 +100,11 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		const [claim, frozenStateId] = await e2e.collateralStateQuestion(A, q)
 		expect(claim.outcomeSupplyAttoShares).toBeGreaterThan(0n)
 		expect(frozenStateId).not.toBe(0n)
-		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'prepare', args: [source, A], gas: BRANCH_GAS }))
+		// Its claim is already final there, so the ledger activates even though the caller does not require it.
+		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, A, false], gas: BRANCH_GAS }))
 		const child = await e2e.poolOf(q, A)
-		const resolved = () => owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'isEscalationResolved' })
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'hasInheritedForkOutcome' })).toBe(true)
-		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child] })).toBe(NONE)
-		expect(await resolved()).toBe(false)
-		await writeContractAndWait(r6, () => r6.writeContract({ ...e2e.forker(), functionName: 'materialize', args: [source, A, true], gas: BRANCH_GAS }))
-		expect(await resolved()).toBe(true)
+		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'isEscalationResolved' })).toBe(true)
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'systemState' })).toBe(OPERATIONAL)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [child] })).toBe(BigInt(YES))
 		expect(await owner.readContract({ abi: poolArtifact.abi, address: child, functionName: 'escalationGame' })).toBe(zeroAddress)

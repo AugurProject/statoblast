@@ -62,15 +62,15 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 		await respondWithScript('underwriterLedger(uint256)', 'collateralCustody()', 'reporters()')
 		await respond('getForkTime(uint256)', uint(1n))
 		await respond('freeze()', uint(7n, 5n))
-		await respond('sealUniverse(uint256,uint48)', uint(3n, 2n))
+		await respond('sealUniverse(uint256,uint48)', uint(3n))
 		await execute(coordinator, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'activateOrigin' }))
 		const freeze = { abi: forkArtifact.abi, functionName: 'freeze', args: [universe] } as const
 		await reenterDuring('freeze()', [{ target: coordinator, value: 0n, data: encodeFunctionData(freeze) }])
 
 		await writeContractAndWait(client, () => client.writeContract({ ...freeze, address: coordinator }))
 		expect(await reentryError()).toBe('Fork operation active')
-		const [pledged, commitment, fundedCollateral, claimUnits, , frozen] = await client.readContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'forks', args: [universe] })
-		expect([pledged, commitment, fundedCollateral, claimUnits, frozen]).toEqual([7n, 5n, 3n, 2n, true])
+		const [pledged, commitment, fundedCollateral, , frozen] = await client.readContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'forks', args: [universe] })
+		expect([pledged, commitment, fundedCollateral, frozen]).toEqual([7n, 5n, 3n, true])
 	})
 
 	describe('price feed', () => {
@@ -105,7 +105,7 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 		const oracleReturnsReport = (reportId: bigint): ScriptedCall => ({ target: script, value: 0n, data: encodeFunctionData({ abi: scriptArtifact.abi, functionName: 'setResponse', args: [oracleFunction('report'), uint(reportId)] }) })
 		const send = ({ target, value, data }: ScriptedCall) => writeContractAndWait(client, () => client.writeContract({ abi: scriptArtifact.abi, address: script, functionName: 'execute', args: [target, data], value }))
 
-		test('refuses to complete another report while the capital ledger accepts a price', async () => {
+		test('refuses to complete the same report again while the capital ledger accepts its price', async () => {
 			const feed = await deployFeed(100_000n, 0n)
 			const amount = 1_000n
 			const bounty = 10n ** 18n
@@ -123,15 +123,11 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 			)
 			await send(oracleReturnsReport(1n))
 			await send(request)
-			await reenterDuring('acceptPrice(uint256,uint48,address,uint256)', [oracleReturnsReport(2n), request, { target: feed, value: 0n, data: recover(2n) }])
+			await reenterDuring('acceptPrice(uint256,uint48,address,uint256)', [{ target: feed, value: 0n, data: recover(1n) }])
 
 			await writeContractAndWait(client, () => client.sendTransaction({ to: feed, data: recover(1n) }))
-			expect(await reentryError()).toBe('Report processing active')
-			const outcome = (reportId: bigint) => client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [reportId] })
-			expect([await outcome(1n), await outcome(2n)]).toEqual([1n, 0n])
-			// Once the first report is complete, the second one can be recovered.
-			await writeContractAndWait(client, () => client.sendTransaction({ to: feed, data: recover(2n) }))
-			expect(await outcome(2n)).toBe(1n)
+			expect(await reentryError()).toBe('No report to recover')
+			expect(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [1n] })).toBe(1n)
 		})
 
 		test('rounds the exposure escalation halt up to cover the last raw unit of exposure', async () => {

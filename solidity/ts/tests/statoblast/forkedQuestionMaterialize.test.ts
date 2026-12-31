@@ -8,12 +8,12 @@ import { BRANCH_GAS, createE2E, YES } from '../forkLifecycleHarness'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 // Shares that migrate onward through a forked universe need the question's ledger there, not an operational one:
-// `prepare` deploys it forked, never activating it or deploying an escalation continuation.
-describe('QuestionForker.prepare', () => {
+// `materialize` without `requireActivation` deploys it forked, never activating it or deploying an escalation continuation.
+describe('QuestionForker.materialize in a forked universe', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('deploys a forked universe question ledger without activating it, and refuses a live universe', async () => {
+	test('deploys a live question’s ledger without activating it, unless the caller requires activation', async () => {
 		const { base } = fixture
 		const owner = fixture.owner()
 		await fixture.prepare()
@@ -30,22 +30,20 @@ describe('QuestionForker.prepare', () => {
 		const factory = { abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory }
 		const registered = () => owner.readContract({ ...factory, functionName: 'getQuestionLedger', args: [fixture.securityPool, base.questionId, A] })
 
-		// A is live: a question there activates through `materialize`, never stays merely prepared.
-		await expect(owner.simulateContract({ ...forker, functionName: 'prepare', args: [source, A] })).rejects.toThrow('Only a forked universe prepares without activation')
-
 		const migrator = e2e.account(5)
 		await e2e.migrateWalletRep(migrator, U0, forkThreshold, [YES])
 		await e2e.forkOn(migrator, A, await e2e.unrelatedQuestion('forked question prepare: child fork'))
 		expect(await registered()).toBe(zeroAddress)
+		await expect(owner.simulateContract({ ...forker, functionName: 'materialize', args: [source, A, true] })).rejects.toThrow('Only finalized questions can activate in a forked universe')
 
-		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'prepare', args: [source, A], gas: BRANCH_GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [source, A, false], gas: BRANCH_GAS }))
 		const child = await registered()
 		expect(child).not.toBe(zeroAddress)
 		const ledger = { abi: poolArtifact.abi, address: child }
 		// Forked and inactive: no continuation game, not operational, and a repeat is a no-op.
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(1n)
 		expect(await owner.readContract({ ...ledger, functionName: 'escalationGame' })).toBe(zeroAddress)
-		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'prepare', args: [source, A], gas: BRANCH_GAS }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...forker, functionName: 'materialize', args: [source, A, false], gas: BRANCH_GAS }))
 		expect(await registered()).toBe(child)
 		expect(await owner.readContract({ ...ledger, functionName: 'systemState' })).toBe(1n)
 	})

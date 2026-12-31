@@ -79,7 +79,6 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 
 	entry('QuestionForker', 'initiateQuestionLedgerFork', 'selectable', 'statoblast.fork.initiate'),
 	entry('QuestionForker', 'materialize', 'lifecycle-obligation', 'statoblast.fork.create-child'),
-	entry('QuestionForker', 'prepare', 'excluded-dangerous', undefined, 'Prepares a forked universe ledger only so that shares can migrate onward through it, which the chaos bot does not exercise; materialize already deploys and activates every live child.'),
 	entry('QuestionForker', 'forkZoltarWithOwnEscalationGame', 'selectable', 'statoblast.fork.own-question'),
 
 	entry('EscalationGameFactory', 'deployEscalationGame', 'excluded-dangerous', undefined, 'A direct caller would deploy an orphan game whose security-pool identity is not registered by SecurityPoolFactory.'),
@@ -88,8 +87,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('EscalationGame', 'startFromFork', 'role-restricted', undefined, 'Only a canonical child pool starts an inherited game.'),
 	entry('EscalationGame', 'resumeFromFork', 'role-restricted', undefined, 'The pool owns game resumption.'),
 	entry('EscalationGame', 'recordDepositFromQuestionLedger', 'role-restricted', undefined, 'Deposits must be routed through QuestionLedger.'),
-	entry('EscalationGame', 'sweepResidualRepToQuestionLedger', 'selectable', 'statoblast.escalation.sweep-residual'),
-	entry('EscalationGame', 'settleGame', 'excluded-dangerous', undefined, 'Standalone idempotent checkpointing has no positive-transfer postcondition for the random planner; ordinary claims, redemption and positive residual sweeps already execute this checkpoint.'),
+	entry('EscalationGame', 'settleGame', 'selectable', 'statoblast.escalation.sweep-residual'),
 	entry('EscalationGame', 'claimLocalDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may settle local deposits.'),
 	entry('EscalationGame', 'claimCarriedDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may claim carried deposits.'),
 

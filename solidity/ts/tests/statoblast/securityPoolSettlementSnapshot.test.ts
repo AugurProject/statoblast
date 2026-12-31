@@ -204,7 +204,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
 			expect(weights.outcomeSupplyAttoShares).toBe(shares)
 			expect(sibling.outcomeSupplyAttoShares).toBe(remainingSiblingShares)
-			expect(weights.units + sibling.units).toBe(await client.readContract({ ...claimLedger, functionName: 'scaledUnits', args: [collateralStateId] }))
+			expect(weights.units + sibling.units).toBe((await client.readContract({ ...claimLedger, functionName: 'collateralStates', args: [collateralStateId] })).units)
 			return { cash, owed }
 		}
 

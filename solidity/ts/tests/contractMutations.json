@@ -18,10 +18,10 @@
 	{
 		"name": "price report re-entry",
 		"file": "solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol",
-		"from": "require(!processingReport, 'Report processing active');",
-		"to": "require(true || !processingReport, 'Report processing active');",
+		"from": "require(candidate.sponsor != address(0) && candidate.outcome == REPORT_PENDING, 'No report to recover');",
+		"to": "require(candidate.sponsor != address(0), 'No report to recover');",
 		"test": "solidity/ts/tests/statoblast/scriptedCounterpartyGuards.test.ts",
-		"testName": "refuses to complete another report while the capital ledger accepts a price"
+		"testName": "refuses to complete the same report again while the capital ledger accepts its price"
 	},
 	{
 		"name": "exposure escalation halt rounding",

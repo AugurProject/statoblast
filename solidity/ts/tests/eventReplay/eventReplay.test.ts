@@ -598,7 +598,6 @@ describe('event-only replay', () => {
 					originalDepositAmountAttoRep: 10n,
 					amountToWithdrawAttoRep: 9n,
 					burnAmountAttoRep: 1n,
-					transferredRep: true,
 				},
 			}),
 			createReplayLog({ emitter: game, eventName: 'VaultEscrowUpdated', logIndex: 5, args: { vault, disputeStakedRepByVaultAttoRep: 0n } }),

@@ -129,7 +129,7 @@ describe('Statoblast: first price of a child security pool', () => {
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
-		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).collateralFromParent
+		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getBranchStatus', args: [context.child] })).collateralFromParent
 		await context.activate(context.deadline + 100n)
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect(collateralStateId).not.toBe(0n)
@@ -162,11 +162,11 @@ describe('Statoblast: first price of a child security pool', () => {
 		await splitMigrationRep(context.owner, context.source, threshold, [1])
 		// Zoltar lets the child fork while its branch is still in preparation.
 		await forkUniverse(context.owner, context.child, fixture.base.questionId)
-		const activation = await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkRecapitalizationDeadline', args: [context.source] })
+		const activation = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkSchedule', args: [context.source] })).activationDeadline
 		expect(activation).toBeGreaterThan(0n)
 		if ((await fixture.base.mockWindow.getTime()) < activation) await fixture.base.mockWindow.setTime(activation)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
-		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'clocks', args: [context.child] })).ready).toBe(true)
+		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'getBranchStatus', args: [context.child] })).stage).toBe(3n)
 		expect(await feesEnabled(context.child)).toBe(false)
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
 		// The fork question is final in the child, but its claims stay active for the child's own fork seal.

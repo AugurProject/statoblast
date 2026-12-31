@@ -41,7 +41,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 	const leftoverOf = (reader: WriteClient, capital: Address, holder: WriteClient) => leftoverRepOf(reader, capital, holder.account.address)
 	const claim = (context: Auction, bidIds: bigint[]) => writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [bidIds], gas: BRANCH_GAS }))
 	const branch = async (context: Auction, universe: bigint) => {
-		const [, , chosenPledgedAttoRep, chosenCommitment, collateralFromParent, , , repairAuction] = await context.owner.readContract({ ...coordinator(context), functionName: 'branches', args: [universe] })
+		const { chosenPledgedAttoRep, chosenCommitment, collateralFromParent, repairAuction } = await context.owner.readContract({ ...coordinator(context), functionName: 'getBranchStatus', args: [universe] })
 		// A branch is ready once its universe clock is.
 		const ready = await context.owner.readContract({ ...coordinator(context), functionName: 'isReady', args: [universe] })
 		return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent, ready, repairAuction }
@@ -52,7 +52,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		expect(await context.owner.readContract({ ...target, functionName: 'isReady', args: [context.child] })).toBe(true)
 		const activation = await e2e.activationTime(context.child)
 		expect((await getUniverseData(context.owner, context.child)).forkTime).toBeLessThan(activation)
-		expect(await context.owner.readContract({ ...target, functionName: 'getForkChoiceDeadline', args: [context.child] })).toBe(activation + 8n * WEEK)
+		expect((await context.owner.readContract({ ...target, functionName: 'getForkSchedule', args: [context.child] })).choiceDeadline).toBe(activation + 8n * WEEK)
 		return activation
 	}
 	/** `choosers` follow the Yes grandchild, which then activates with their backing and all other REP the child had frozen. */
@@ -177,7 +177,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		await e2e.choose(owner, child, YES)
 		const grandchild = await e2e.startBranch(child, YES)
 		expect(await lockedForkCash(owner, target.address, child, [grandchild])).toBe(0n)
-		const deadline = await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [child] })
+		const deadline = (await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [child] })).activationDeadline
 		const second = await repairAuctionControls(fixture, { forks: context.forks, parent: child, outcome: YES, deadline })
 		const read = (functionName: 'inventoryAttoRep' | 'shortfallRawCollateral' | 'targetLots') => owner.readContract({ abi: auctionArtifact.abi, address: second.auction, functionName })
 		expect(await read('shortfallRawCollateral')).toBe(claims - childCash)
@@ -205,7 +205,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const firstLot = await owner.readContract({ ...firstAuction, functionName: 'lotRawCollateral' })
 		const first = await context.bid(other, firstLots)
 		// Until the child activates, its own fork has no schedule and cannot be frozen, so no grandchild branch can start.
-		expect(await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [child] })).toBe(0n)
+		expect((await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [child] })).activationDeadline).toBe(0n)
 		await expect(owner.simulateContract({ ...target, functionName: 'startBranch', args: [child, BigInt(YES)], gas: BRANCH_GAS })).rejects.toThrow('Prepare source branch first')
 		await context.finalize()
 		const won = await fill(context, first.id)
@@ -222,7 +222,7 @@ describe('Statoblast: collateral repair auctions across a child forked before it
 		const [frozenBacking] = await owner.readContract({ ...target, functionName: 'forks', args: [child] })
 		// ---- second auction: the grandchild's, deployed when the child's choice window closes ----
 		expect(await e2e.startBranch(child, YES)).toBe(grandchild)
-		const secondDeadline = await owner.readContract({ ...target, functionName: 'getForkRecapitalizationDeadline', args: [child] })
+		const secondDeadline = (await owner.readContract({ ...target, functionName: 'getForkSchedule', args: [child] })).activationDeadline
 		expect(secondDeadline).toBe(activation + 9n * WEEK)
 		const second = await repairAuctionControls(fixture, { forks: context.forks, parent: child, outcome: YES, deadline: secondDeadline })
 		expect(second.auction).not.toBe(context.auction)

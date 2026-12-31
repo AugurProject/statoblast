@@ -14,7 +14,7 @@ import { discoverPoolPriceFeed } from './discovery-price-feed.ts'
 import type { PoolSnapshot, QuestionSnapshot, UniverseSnapshot } from '../operations/types.ts'
 import { contractSimulationReverted, drainConcurrent } from './discovery-client.ts'
 
-import { discoverEscalationDepositQuotes, emptyEscalationDepositQuote } from './discovery-escalation.ts'
+import { discoverEscalationDepositQuotes, emptyEscalationDepositQuote, escalationSettlementBurnAttoRep } from './discovery-escalation.ts'
 import { assertCanonicalPoolGraph, authenticatePoolProtocolBindings, cachePoolDeployment } from './discovery-graph.ts'
 import { assertRegistryCountNotRegressed, collectCountedPages, cursorWithCanonicalCount, sameRegistryCursor, updateRegistryCommitment } from './discovery-registry.ts'
 
@@ -219,16 +219,7 @@ export async function discoverPools({
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getFinalQuestionResolution' }),
 					])
 		const escalationRepBalanceAttoRep = escalationAddress === zeroAddress ? 0n : await client.readContract({ abi: abis.genesisReputationTokenAbi, address: getAddress(repToken), args: [escalationAddress], blockNumber, functionName: 'balanceOf' })
-		let escalationResidualSweepExpectedSuccess = false
-		if (wallet !== undefined && escalationAddress !== zeroAddress) {
-			try {
-				await client.simulateContract({ abi: abis.escalationGameAbi, account: wallet, address: escalationAddress, blockNumber, functionName: 'sweepResidualRepToQuestionLedger' })
-				escalationResidualSweepExpectedSuccess = true
-			} catch (error) {
-				if (!contractSimulationReverted(error)) throw error
-				// Principal, escrow, finality, and zero-balance guards fail closed.
-			}
-		}
+		const escalationResidualBurnAttoRep = wallet === undefined || escalationAddress === zeroAddress ? 0n : await escalationSettlementBurnAttoRep(client, wallet, escalationAddress, blockNumber)
 		const safeEscalationDepositMaximumsAttoRep: [CanonicalUintString, CanonicalUintString, CanonicalUintString] = [canonicalUintString(0n), canonicalUintString(0n), canonicalUintString(0n)]
 		const firstReportMinimum = minimumFirstReportAttoRep(initialEscalationDeposit, BigInt(universe.nonDecisionThresholdAttoRep)) ?? 0n
 		const escalationMaximum = escalationAddress === zeroAddress ? firstReportMinimum : escalationStartBondAttoRep
@@ -306,7 +297,7 @@ export async function discoverPools({
 			settlementRawCollateral: settlement.question.questionCash.toString(),
 			shareTokenSupplyAttoShares: settlement.question.outcomeSupplyAttoShares.toString(),
 			escalationRepBalanceAttoRep: escalationRepBalanceAttoRep.toString(),
-			escalationResidualSweepExpectedSuccess,
+			escalationResidualBurnAttoRep: escalationResidualBurnAttoRep.toString(),
 			shareToken: getAddress(shareToken),
 			systemState: bigintToSafeNumber(systemState),
 			universeId: universeId.toString(),

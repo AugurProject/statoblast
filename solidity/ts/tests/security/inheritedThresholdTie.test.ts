@@ -82,7 +82,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 				const first = leaves[outcome]?.[0]
 				if (first !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, outcome, first)).rejects.toThrow('Question not final')
 			}
-			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+			await expect(owner.simulateContract({ ...g, functionName: 'settleGame' })).rejects.toThrow('Question not final')
 		}
 		// Zoltar imposes no parent cooldown: the tie child can trigger its own fork as soon as it is active.
 		const ownFork = { abi: forkerArtifact.abi, address: e2e.forker().address, functionName: 'forkZoltarWithOwnEscalationGame' } as const
@@ -118,7 +118,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			[childA.pool, 'Pool inactive'],
 		] as const)
 			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow(reason)
-		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'settleGame' })).rejects.toThrow('Question not final')
 
 		await e2e.choose(owner, A, YES)
 		const grandchildren = []
