@@ -1,4 +1,4 @@
-import { getSettlementRawCollateral } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getSettlementRawCollateral, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
@@ -251,8 +251,8 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: source, functionName: 'getDepositCount', args: [1] })).toBe(2n)
 		for (const index of reverse ? [1n, 0n] : [0n, 1n]) {
 			const claim = { originGame: source, depositIndex: index }
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] }))
-			await expect(owner.writeContract({ abi: poolArtifact.abi, address: childPool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] })).rejects.toThrow('Deposit settled')
+			await writeContractAndWait(owner, () => submitDepositClaims(owner, childPool, 1, [claim]))
+			await expect(submitDepositClaims(owner, childPool, 1, [claim])).rejects.toThrow('Deposit settled')
 		}
 		let paid = 0n
 		for (const [index, sender] of [owner, other].entries()) {

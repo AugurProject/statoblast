@@ -8,6 +8,7 @@ import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, OUTCOMES, YES } from
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { getRepTokenAddress, getZoltarNonDecisionThreshold } from '../../testSupport/simulator/utils/contracts/zoltar'
+import { simulateDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 type Variant = 'own-fork' | 'third-party-fork-in-non-decision' | 'third-party-fork-while-contested'
 
@@ -124,7 +125,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 		for (const outcome of OUTCOMES) {
 			const first = parentLeaves[outcome]?.[0]
 			if (first === undefined) continue
-			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [outcome, [0n]] })).rejects.toThrow(variant === 'own-fork' ? 'Pool inactive' : 'Question not final')
+			await expect(simulateDepositClaims(owner, source, outcome, [0n])).rejects.toThrow('Question not final')
 		}
 		await expect(owner.simulateContract({ ...e2e.game(game0), functionName: 'settleGame' })).rejects.toThrow('Question not final')
 

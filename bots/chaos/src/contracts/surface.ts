@@ -58,9 +58,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('QuestionLedger', 'mintCompleteSetShares', 'role-restricted', undefined, 'Only settlement may issue shares after complete-set mint accounting and fee funding.'),
 	entry('QuestionLedger', 'redeemCompleteSet', 'selectable', 'statoblast.complete-set.redeem'),
 	entry('QuestionLedger', 'redeemShares', 'selectable', 'statoblast.shares.redeem-winning'),
-	entry('QuestionLedger', 'withdrawForkedEscalationDeposits', 'lifecycle-obligation', 'statoblast.escalation.withdraw-forked'),
 	entry('QuestionLedger', 'depositWalletRepToEscalationGame', 'selectable', 'statoblast.escalation.deposit'),
-	entry('QuestionLedger', 'withdrawFromEscalationGame', 'lifecycle-obligation', 'statoblast.escalation.withdraw'),
 	entry('QuestionLedger', 'initializeSettlement', 'role-restricted', undefined, 'Only the security pool bound into the ledger clone initializes settlement once it registers the ledger.'),
 	entry('QuestionLedger', 'activateForkMode', 'role-restricted', undefined, 'Only QuestionForker coordinates fork state.'),
 	entry('QuestionLedger', 'initializeForkedEscalationGame', 'role-restricted', undefined, 'Only QuestionForker initializes inherited games.'),
@@ -87,8 +85,8 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('EscalationGame', 'resumeFromFork', 'role-restricted', undefined, 'The pool owns game resumption.'),
 	entry('EscalationGame', 'recordDepositFromQuestionLedger', 'role-restricted', undefined, 'Deposits must be routed through QuestionLedger.'),
 	entry('EscalationGame', 'settleGame', 'selectable', 'statoblast.escalation.sweep-residual'),
-	entry('EscalationGame', 'claimLocalDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may settle local deposits.'),
-	entry('EscalationGame', 'claimCarriedDeposit', 'role-restricted', undefined, 'Only the owning QuestionLedger may claim carried deposits.'),
+	// `statoblast.escalation.withdraw-forked` claims carried deposits through the same function.
+	entry('EscalationGame', 'claimDeposits', 'lifecycle-obligation', 'statoblast.escalation.withdraw'),
 
 	entry('ShareTokenFactory', 'deployShareToken', 'excluded-dangerous', undefined, 'Calling this shared factory directly creates an orphan token outside SecurityPoolFactory lineage registration.'),
 

@@ -616,7 +616,8 @@ describe('chaos operation catalog', () => {
 		expect(invalid?.steps).toHaveLength(1)
 		const step = invalid?.steps[0]
 		if (step === undefined) throw new Error('Missing carried claim step')
-		expect(decodeFunctionData({ abi: questionLedgerAbi, data: step.data })).toMatchObject({ functionName: 'withdrawForkedEscalationDeposits', args: [0n, [{ originGame, depositIndex: 7n }]] })
+		expect(decodeFunctionData({ abi: escalationGameAbi, data: step.data })).toMatchObject({ functionName: 'claimDeposits', args: [[BigInt(candidate.depositId)]] })
+		expect(step.to).toBe(pool.escalationGame)
 		expect(step.preflightCalls).toHaveLength(1)
 		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: candidate.amountAttoRep, field: 'originalDepositAmountAttoRep', indexed: { depositor: snapshot.wallet.address, outcome: '0', depositId: candidate.depositId } }))
 		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: '12', field: 'amountToWithdrawAttoRep' }))

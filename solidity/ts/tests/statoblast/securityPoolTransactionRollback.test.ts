@@ -13,6 +13,7 @@ import {
 } from '../../types/contractArtifact'
 import { collateralBalance } from './burnEvidence'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Security pool question transaction rollback', () => {
 	const fixture = useSecurityPoolFixture()
@@ -42,7 +43,7 @@ describe('Security pool question transaction rollback', () => {
 		expect((await state(receiver)).shares).toEqual([0n, 0n, 0n])
 		expect(await collateralBalance(client, fixture.securityPool, receiver)).toBeGreaterThan(balance)
 	})
-	test('over-capacity purchases and missing-game claims leave all balances unchanged', async () => {
+	test('over-capacity purchases leave all balances unchanged', async () => {
 		await fixture.prepare(1_000n * unit, unit)
 		const before = await state()
 		const client = fixture.owner()
@@ -52,8 +53,6 @@ describe('Security pool question transaction rollback', () => {
 		await expect(client.writeContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'createCompleteSet', args: [fixture.base.genesisUniverse, fixture.base.questionId, 2n * unit, client.account.address, 0n, 3n * unit - 2n * unit], value: 0n })).rejects.toThrow(
 			'Healthy commitment insufficient',
 		)
-		expect(await state()).toEqual(before)
-		await expect(client.writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [1, []] })).rejects.toThrow('Game missing')
 		expect(await state()).toEqual(before)
 	})
 })

@@ -4,7 +4,7 @@ import { getZoltarAddress, getRepTokenAddress, forkUniverse } from '../../testSu
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { readQuestionSnapshot, withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { readQuestionSnapshot, claimDeposits } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -1015,7 +1015,7 @@ describe('event-only replay', () => {
 		const consumedCount = (state: ReturnType<typeof replayZoltarEvents>) => [...(state.escalationDeposits.get(game)?.values() ?? [])].filter(deposit => deposit.consumed).length
 		expect(consumedCount(replayed)).toBe(0)
 		expect(replayed.escalationDeposits.get(game)?.get('0:0')?.consumed).toBe(false)
-		await withdrawFromEscalationGame(client, pool, QuestionOutcome.Yes, [0n])
+		await claimDeposits(client, pool, QuestionOutcome.Yes, [0n])
 		const afterClaim = replayZoltarEvents(await getContractReplayLogs(game, abi, fromBlock, await client.getBlockNumber()))
 		expect(afterClaim.escalationLocalUnresolvedTotals.get(game)).toEqual([0n, 0n, 0n])
 		expect(consumedCount(afterClaim)).toBe(1)

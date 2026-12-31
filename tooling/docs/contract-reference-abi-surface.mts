@@ -43,8 +43,6 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		redeemCompleteSet: ['external(uint256,uint256,uint256)'],
 		redeemShares: ['external(uint256,uint256)'],
 		depositWalletRepToEscalationGame: ['external(BinaryOutcomes.BinaryOutcome,uint256)'],
-		withdrawFromEscalationGame: ['external(BinaryOutcomes.BinaryOutcome,uint256[])'],
-		withdrawForkedEscalationDeposits: ['external(QuestionOutcome,CarriedDeposit[])'],
 		updateSettlementCollateral: ['public()'],
 		activateForkMode: ['external()'],
 		initializeForkedEscalationGame: ['external(uint256,uint256,BinaryOutcomes.BinaryOutcome,address)'],
@@ -60,8 +58,7 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 		startFromFork: ['external(uint256,uint256,BinaryOutcomes.BinaryOutcome,bool,address)'],
 		resumeFromFork: ['external()'],
 		recordDepositFromQuestionLedger: ['external(address,BinaryOutcomes.BinaryOutcome,uint256,uint256)'],
-		claimCarriedDeposit: ['external(address,BinaryOutcomes.BinaryOutcome,uint256)'],
-		claimLocalDeposit: ['external(uint256,BinaryOutcomes.BinaryOutcome)'],
+		claimDeposits: ['external(uint256[])'],
 		settleGame: ['external()'],
 	},
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': {

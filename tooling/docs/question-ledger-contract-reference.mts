@@ -197,31 +197,6 @@ export const questionLedgerContractReference: ContractReference = {
 			signals: '`EscalationGameSet` when the game is created, then REP `Transfer`, `DepositOnOutcome`, `EscalationSurplusBurned` when the ordinary minimum increases, and `NonDecisionReached` when the deposit reaches non-decision. `QuestionAccountingCheckpoint` with reason Accrual comes last.',
 		},
 		{
-			call: '`withdrawFromEscalationGame(outcome, depositIndexes)`',
-			caller: 'Anyone, for one recorded depositor',
-			effect: 'Settles the supplied local deposit indexes. Payout goes to the recorded owner; losing claims receive no REP.',
-			declarations: [
-				{
-					name: 'withdrawFromEscalationGame',
-				},
-			],
-			preconditions: 'Operational question and final outcome; unresolved parent claims follow the child settlement path.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
-		},
-		{
-			call: '`withdrawForkedEscalationDeposits(outcome, deposits)`',
-			caller: 'Anyone, for one recorded depositor',
-			effect:
-				'Claims winning deposits the continuation carries from ancestor games without migrating every reporter. Each entry is a `CarriedDeposit { originGame, depositIndex }` naming the ancestor game that accepted the deposit and its index there on `outcome`; the game checks that `originGame` is in its `sourceGame` chain. Payouts go to the recorded owner.',
-			declarations: [
-				{
-					name: 'withdrawForkedEscalationDeposits',
-				},
-			],
-			preconditions: 'Operational finalized question; every entry names a carried, unconsumed deposit on the final outcome; one depositor per batch.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
-		},
-		{
 			call: '`updateSettlementCollateral()`',
 			caller: 'Anyone',
 			effect: 'Checkpoints central question fees and reserves the claim if it is final.',

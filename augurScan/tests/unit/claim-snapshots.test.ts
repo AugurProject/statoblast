@@ -87,7 +87,7 @@ const fixtureRead =
 		}
 	}
 
-test('lists carried deposits read from the ancestor game with claim coordinates and tagged allocations', async () => {
+test('lists carried deposits read from the ancestor game with their ids and tagged allocations', async () => {
 	const result = await sampleClaimPositions(child, fixtureRead(), state)
 	expect(result.status).toBe('available')
 	expect(result.positions).toHaveLength(3)
@@ -100,7 +100,6 @@ test('lists carried deposits read from the ancestor game with claim coordinates 
 		retained_principal_atto_rep: '50',
 		payout_atto_rep: '70',
 		burn_atto_rep: '14',
-		claim: { originGame: root, depositIndex: '2' },
 	})
 	expect(result.positions.every(position => !('auction_haircut_atto_rep' in position))).toBe(true)
 	expect(result.positions.every(position => !('proof' in position))).toBe(true)
@@ -112,7 +111,6 @@ test('ordinary claim evidence uses telescoping interval payouts', async () => {
 	expect(result.positions.map(position => position['payout_atto_rep'])).toEqual(['70', '70', '70'])
 	expect(result.positions.map(position => position['burn_atto_rep'])).toEqual(['13', '13', '14'])
 	expect(result.positions[2]?.['calculation']).toEqual({ binding_capital_atto_rep: '100', winning_balance_atto_rep: '150' })
-	expect(result.positions.every(position => position['claim'] === undefined)).toBe(true)
 })
 
 test('claim snapshots page ancestor deposit lists past one page', async () => {

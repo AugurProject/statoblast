@@ -153,8 +153,6 @@ export const sampleClaimPositions = async (gameAddress: Address, read: StateRead
 					calculation: { binding_capital_atto_rep: state['bindingCapitalAttoRep'], winning_balance_atto_rep: uint(view['balanceAttoRep']).toString() },
 					payout_atto_rep: result?.payout.toString(),
 					burn_atto_rep: result?.burn.toString(),
-					// Inherited deposits are claimed through the question ledger's withdrawForkedEscalationDeposits.
-					claim: isInherited ? { originGame: origin, depositIndex: depositIndex.toString() } : undefined,
 				})
 			}
 		}

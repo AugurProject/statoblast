@@ -135,7 +135,7 @@ describe('privileged and claim-checkpoint entry points are inert', () => {
 					['start', () => caller.simulateContract({ ...g, functionName: 'start', args: [1n, 2n] }), 'Only owner'],
 					['startFromFork', () => caller.simulateContract({ ...g, functionName: 'startFromFork', args: [1n, 2n, YES, false, game0] }), 'Only owner'],
 					['resumeFromFork', () => caller.simulateContract({ ...g, functionName: 'resumeFromFork' }), 'Only question ledger'],
-					['claimCarriedDeposit', () => caller.simulateContract({ ...g, functionName: 'claimCarriedDeposit', args: [game0, YES, 0n] }), 'Only question ledger'],
+					['claimDeposits before finality', () => caller.simulateContract({ ...g, functionName: 'claimDeposits', args: [[firstLeaf.depositId]] }), 'Question not final'],
 					['recordDepositFromQuestionLedger', () => caller.simulateContract({ ...g, functionName: 'recordDepositFromQuestionLedger', args: [caller.account.address, YES, K, 1_000n * K] }), 'Only question ledger'],
 					// Selectors that exist only on a delegate are unknown to the game, which has no fallback, so they revert.
 					['removed transferReporterRep', () => caller.simulateContract({ ...viaClaim, functionName: 'transferReporterRep', args: [caller.account.address, K] })],

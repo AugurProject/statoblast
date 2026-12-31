@@ -26,8 +26,8 @@ describe('Escalation Game: local accounting', () => {
 		depositOnOutcome,
 		assertEscrowAccounting,
 		assertLocalYesAccountingModel,
-		claimCarriedDepositViaTestQuestionLedger,
-		claimLocalDepositViaTestQuestionLedger,
+		claimCarriedDeposit,
+		claimLocalDeposit,
 		getEscalationReplayLogs,
 		deployForkContinuationEscalationGame,
 	} = fixture
@@ -73,7 +73,7 @@ describe('Escalation Game: local accounting', () => {
 		assert.deepStrictEqual(await carryTotals(), [0n, 3n * reportBond, 0n])
 		// Settlement burns the losers' surplus, so custody holds exactly the winner's reserved payout and haircut.
 		await assertEscrowAccounting(escalationGameAddress, await readGame(escalationGameAddress, 'winningReserveAttoRep'))
-		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
+		await claimLocalDeposit(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		await assertEscrowAccounting(escalationGameAddress, 0n)
 		assert.strictEqual(await readGame(escalationGameAddress, 'getDisputeBackingAttoRep'), 0n, 'winner liabilities must remain completely payable after surplus recovery')
 	})
@@ -84,7 +84,7 @@ describe('Escalation Game: local accounting', () => {
 
 		const child = await deployForkContinuationEscalationGame(0n, { source: parent.escalationGameAddress })
 
-		await assert.rejects(claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Question not final/)
+		await assert.rejects(claimCarriedDeposit(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n), /Question not final/)
 	})
 
 	for (const underfunded of [false, true])
@@ -116,7 +116,7 @@ describe('Escalation Game: local accounting', () => {
 			const activeClaimOrder = deposits.filter(deposit => deposit.escrowed).sort((left, right) => Number.parseInt(((left.depositIndex * 17n) % 31n).toString(), 10) - Number.parseInt(((right.depositIndex * 17n) % 31n).toString(), 10))
 
 			for (const deposit of activeClaimOrder) {
-				await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, deposit.depositIndex, QuestionOutcome.Yes)
+				await claimLocalDeposit(testQuestionLedgerAddress, deposit.depositIndex, QuestionOutcome.Yes)
 				deposit.carryActive = false
 				deposit.escrowed = false
 				await assertLocalYesAccountingModel(escalationGameAddress, vaults, deposits)
@@ -164,7 +164,7 @@ describe('Escalation Game: local accounting', () => {
 
 		const genRepToken = getRepTokenAddress(0n)
 		const walletBalanceBefore = await getERC20Balance(client, genRepToken, client.account.address)
-		const withdrawalHash = await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
+		const withdrawalHash = await claimCarriedDeposit(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		const replayLogs = await getEscalationReplayLogs([withdrawalHash], new Set([child.escalationGameAddress.toLowerCase()]))
 		const claimLog = replayLogs.find(log => log.eventName === 'ClaimDeposit')
 		const walletBalanceAfter = await getERC20Balance(client, genRepToken, client.account.address)
@@ -183,10 +183,10 @@ describe('Escalation Game: local accounting', () => {
 		await advanceForkContinuationPastStart(child.escalationGameAddress, recursiveResolutionTargetCost)
 		const repToken = getRepTokenAddress(0n)
 		const walletBalanceBefore = await getERC20Balance(client, repToken, client.account.address)
-		await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
+		await claimCarriedDeposit(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 0n)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), 2n * reportBond, 'the first claim should leave only the second winning principal unresolved')
 
-		await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 1n)
+		await claimCarriedDeposit(child.testQuestionLedgerAddress, parent.escalationGameAddress, QuestionOutcome.Yes, 1n)
 		const walletBalanceAfter = await getERC20Balance(client, repToken, client.account.address)
 		assert.strictEqual(walletBalanceAfter - walletBalanceBefore, parentCarryTotal, 'both winning claims should eventually release their aggregate principal')
 		assert.strictEqual(await getEscrowedRepByVault(client, child.escalationGameAddress, client.account.address), 0n, 'aggregate-backed claims should never create vault escrow')

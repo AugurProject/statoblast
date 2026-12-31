@@ -17,7 +17,7 @@ import { collateralBalance, burnedCollateralBalance, receiptBurns } from './burn
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { redeemCompleteSet } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { redeemCompleteSet, submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { decodeEventLog, zeroAddress, encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { deployContract } from '../../testSupport/deployContract'
@@ -296,7 +296,7 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		const rep = getRepTokenAddress(fixture.base.genesisUniverse)
 		const before = await getERC20Balance(reporter, rep, reporter.account.address)
 		const ethBefore = await collateralBalance(reporter, fixture.securityPool, reporter.account.address)
-		const hash = await writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] }))
+		const hash = await writeContractAndWait(fixture.owner(), () => submitDepositClaims(fixture.owner(), pool().address, 1, [0n]))
 		expect(await getERC20Balance(reporter, rep, reporter.account.address)).toBeGreaterThan(before)
 		expect(await collateralBalance(reporter, fixture.securityPool, reporter.account.address)).toBe(ethBefore)
 		expect((await fixture.owner().getTransactionReceipt({ hash })).status).toBe('success')

@@ -23,7 +23,7 @@ import { QUESTION_LEDGER_QUESTION_OUTCOME_ABI } from './questionLedgerAbi.js'
 import { loadMarketDetails } from '@zoltar/ui-zoltar-shared/protocol/zoltar.js'
 import { readEscalationOutcomeState, readForkContinuation } from './reportingCarriedClaims.js'
 import { captureReportingDeposits, reportingDepositStore } from './reportingDeposits.js'
-import { readLocatedReportingDeposits } from './reportingDepositSearch.js'
+import { escalationDepositId, readLocatedReportingDeposits, reportingDepositsClaim } from './reportingDepositSearch.js'
 import { getRuntimeNetworkProfile } from '@zoltar/ui-core-shared/wallet/networkProfile.js'
 import { withTimeout } from '@zoltar/ui-core-shared/lib/promise.js'
 import { readWinningClaimReview } from './reportingClaimReview.js'
@@ -521,19 +521,20 @@ export async function approveReportingRep(client: WriteClient, questionLedgerAdd
 export async function withdrawEscalationFromQuestionLedger(client: WriteClient, questionLedgerAddress: Address, outcome: ReportingOutcomeKey, depositIndexes: bigint[], claimAmountAttoRep?: bigint) {
 	const universeId = await readQuestionLedgerUniverseId(client, questionLedgerAddress)
 	const reviewTitle = claimAmountAttoRep === undefined || claimAmountAttoRep === 0n ? transactionCopy.settleEscalationDeposits : reportingCopy.claimDeposits(getEscalationSideLabel(outcome), formatCurrencyBalance(claimAmountAttoRep))
+	const escalationGameAddress = await client.readContract({ address: questionLedgerAddress, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'escalationGame', args: [] })
 	const callParams = {
-		address: questionLedgerAddress,
-		abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-		functionName: 'withdrawFromEscalationGame',
+		...reportingDepositsClaim(
+			escalationGameAddress,
+			depositIndexes.map(depositIndex => escalationDepositId(escalationGameAddress, outcome, depositIndex)),
+		),
 		reviewTitle,
-		args: [getReportingOutcomeValue(outcome), depositIndexes],
-	} as const
+	}
 	if (claimAmountAttoRep !== undefined && claimAmountAttoRep > 0n) {
 		let rows: readonly { label: string; value: string }[] = []
 		client.onTransactionPlan?.([
 			{
 				...callParams,
-				contractAddress: questionLedgerAddress,
+				contractAddress: escalationGameAddress,
 				readReviewRows: () => rows,
 				validateBeforeSubmit: async () => {
 					const { wallet, payout } = await readWinningClaimReview(client, questionLedgerAddress, outcome, depositIndexes)

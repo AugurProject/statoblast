@@ -23,6 +23,7 @@ import { getInfraContractAddresses } from '../testSupport/simulator/utils/contra
 import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress, splitMigrationRep } from '../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import type { useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { simulateDepositClaims, submitDepositClaims } from '../testSupport/simulator/utils/contracts/questionLedger'
 
 // Shared end-to-end harness for fork lifecycle tests. It drives the real
 // security pool fixture through native forks and claims carried deposits from the games that accepted them.
@@ -201,7 +202,7 @@ export function createE2E(fixture: Fixture) {
 		if (beneficiary === undefined) throw new Error('Nothing to claim')
 		const before = await rep(universe, beneficiary)
 		const supplyBefore = await supply(universe)
-		const hash = await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, claimed.map(claimFor)], gas: BRANCH_GAS }))
+		const hash = await writeContractAndWait(sender, () => submitDepositClaims(sender, pool, outcome, claimed.map(claimFor), BRANCH_GAS))
 		const receipt = await sender.getTransactionReceipt({ hash })
 		const claimEvent = gameArtifact.abi.find(item => item.type === 'event' && item.name === 'ClaimDeposit')
 		if (claimEvent === undefined) throw new Error('ClaimDeposit event missing')
@@ -234,11 +235,11 @@ export function createE2E(fixture: Fixture) {
 		}
 		return { paid, burn }
 	}
-	const simulateInheritedClaim = (sender: WriteClient, pool: Address, outcome: number, leaf: CarryLeaf) => sender.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawForkedEscalationDeposits', args: [outcome, [claimFor(leaf)]] })
+	const simulateInheritedClaim = (sender: WriteClient, pool: Address, outcome: number, leaf: CarryLeaf) => simulateDepositClaims(sender, pool, outcome, [claimFor(leaf)])
 	const claimLocal = async (sender: WriteClient, pool: Address, outcome: number, indexes: readonly bigint[], beneficiary: Address) => {
 		const universe = await owner().readContract({ abi: poolArtifact.abi, address: pool, functionName: 'universeId' })
 		const before = await rep(universe, beneficiary)
-		await writeContractAndWait(sender, () => sender.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [outcome, [...indexes]], gas: BRANCH_GAS }))
+		await writeContractAndWait(sender, () => submitDepositClaims(sender, pool, outcome, [...indexes], BRANCH_GAS))
 		return (await rep(universe, beneficiary)) - before
 	}
 	const sweep = (sender: WriteClient, address: Address) => writeContractAndWait(sender, () => sender.writeContract({ ...game(address), functionName: 'settleGame', gas: BRANCH_GAS }))

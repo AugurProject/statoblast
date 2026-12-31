@@ -2,16 +2,19 @@ import { expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { asWriteClient, createMockWriteClient, createMulticallStub, getContractFunctionName } from '@zoltar/ui-core-shared/tests/testUtils/protocolTestSupport.js'
 import type { TransactionPlanStep } from '@zoltar/ui-core-shared/wallet/chainBackend.js'
+import { escalationDepositId } from '@zoltar/ui-statoblast-shared/protocol/reportingDepositSearch.js'
 import { withdrawForkedEscalationDeposits } from '@zoltar/ui-statoblast-shared/protocol/reportingCarriedClaims.js'
 
 const owner = '0x00000000000000000000000000000000000000c1' satisfies Address
 const question = '0x00000000000000000000000000000000000000a1' satisfies Address
+const game = '0x00000000000000000000000000000000000000b1' satisfies Address
 const repToken = '0x00000000000000000000000000000000000000e8' satisfies Address
 const rep = 10n ** 18n
 
 test('inherited claim review rechecks the selected claims and wallet balance in a single simulation', async () => {
 	const originGame = '0x00000000000000000000000000000000000000f1' satisfies Address
-	const claim: { depositor: Address; originGame: Address; depositIndex: bigint } = { depositor: owner, originGame, depositIndex: 2n }
+	const depositId = escalationDepositId(originGame, 'yes', 2n)
+	const claim = { depositor: owner, depositId }
 	let step: TransactionPlanStep | undefined
 	let wallet = 12n * rep
 	let consumed = false
@@ -31,16 +34,16 @@ test('inherited claim review rechecks the selected claims and wallet balance in 
 		step = steps[0]
 	}
 	client.multicall = createMulticallStub(({ contracts }) => {
-		expect(contracts.map(getContractFunctionName)).toEqual(['balanceOf', 'withdrawForkedEscalationDeposits', 'balanceOf'])
+		expect(contracts.map(getContractFunctionName)).toEqual(['balanceOf', 'claimDeposits', 'balanceOf'])
 		expect(contracts[0]).toMatchObject({ address: repToken, args: [owner] })
-		expect(contracts[1]).toMatchObject({ address: question, args: [1, [{ originGame, depositIndex: 2n }]] })
+		expect(contracts[1]).toMatchObject({ address: game, args: [[depositId]] })
 		expect(contracts[2]).toMatchObject({ address: repToken, args: [owner] })
 		if (consumed) throw new Error('Already claimed')
-		return [wallet, undefined, wallet + 6n * rep]
+		return [wallet, [6n * rep], wallet + 6n * rep]
 	})
 
-	await withdrawForkedEscalationDeposits(client, question, 'yes', [claim])
-	await withdrawForkedEscalationDeposits(client, question, 'yes', [claim], 900_000n)
+	await withdrawForkedEscalationDeposits(client, question, game, [claim])
+	await withdrawForkedEscalationDeposits(client, question, game, [claim], 900_000n)
 	expect(gasLimits).toEqual([undefined, 900_000n])
 	if (step?.validateBeforeSubmit === undefined) throw new Error('Missing inherited claim review check')
 	expect(step.reviewTitle).toBe('Claim inherited reporting deposit')

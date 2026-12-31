@@ -12,13 +12,14 @@ import {
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: ordinary settlement with security pool reporter custody', () => {
 	const fixture = useSecurityPoolFixture()
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
 	const token = () => getRepTokenAddress(fixture.base.genesisUniverse)
 	const report = (outcome: QuestionOutcome, amount: bigint) => writeContractAndWait(fixture.other(), () => fixture.other().writeContract({ ...pool(), functionName: 'depositWalletRepToEscalationGame', args: [outcome, amount] }))
-	const withdraw = (outcome: QuestionOutcome, index: bigint) => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...pool(), functionName: 'withdrawFromEscalationGame', args: [outcome, [index]] }))
+	const withdraw = (outcome: QuestionOutcome, index: bigint) => writeContractAndWait(fixture.owner(), () => submitDepositClaims(fixture.owner(), pool().address, outcome, [index]))
 	const prepare = async (splitWinner = false, bindingAttoRep = 200n * unit) => {
 		await fixture.prepare()
 		await fixture.mint()
@@ -57,7 +58,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		expect(await fixture.owner().readContract({ ...game, functionName: 'winningReserveAttoRep' })).toBe(500n * unit)
 	})
 
-	test('retires losing rights globally and repeated zero-value claims cannot drain winners', async () => {
+	test('retires losing rights globally and rejects losing claims without touching the winner reserve', async () => {
 		const { game, balance, settle } = await prepare()
 		await settle()
 		for (const outcome of [QuestionOutcome.Invalid, QuestionOutcome.No]) {
@@ -67,8 +68,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 			const state = await fixture.owner().readContract({ ...game, functionName: 'getOutcomeState', args: [outcome] })
 			expect(state.localUnresolvedTotalAttoRep).toBe(0n)
 			expect((await fixture.owner().readContract({ ...game, functionName: 'getCarryTotalsAttoRep' })).at(outcome)).toBe(0n)
-			await withdraw(outcome, 0n)
-			await withdraw(outcome, 0n)
+			await expect(withdraw(outcome, 0n)).rejects.toThrow('Not winning outcome')
 		}
 		expect(await balance()).toBe(500n * unit)
 	})

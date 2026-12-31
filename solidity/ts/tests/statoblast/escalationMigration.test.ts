@@ -17,6 +17,7 @@ import { getInfraContractAddresses } from '../../testSupport/simulator/utils/con
 import { addRepToMigrationBalance, splitMigrationRep, forkUniverse, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Statoblast: security pool reporting carry and atomic claims', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
@@ -105,17 +106,17 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		expect(await gameFor(sourcePool())).not.toBe(zeroAddress)
 	})
 
-	test('active claims and mixed-depositor local batches revert without consuming any deposit', async () => {
+	test('an active claim reverts, and one final batch pays every depositor of the ordinary game', async () => {
 		const owner = fixture.owner()
 		const game = await prepareReports(true)
 		const beforeActive = await state(sourcePool())
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n]] })).rejects.toThrow('Question not final')
+		await expect(submitDepositClaims(owner, sourcePool(), 1, [0n])).rejects.toThrow('Question not final')
 		expect(await state(sourcePool())).toEqual(beforeActive)
 		await finalize(game)
 		const before = await state(sourcePool())
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [0n, 1n]] })).rejects.toThrow('One depositor')
+		await expect(submitDepositClaims(owner, sourcePool(), 1, [0n, 0n])).rejects.toThrow('Deposit settled')
 		expect(await state(sourcePool())).toEqual(before)
-		for (const index of [0n, 1n]) await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: sourcePool(), functionName: 'withdrawFromEscalationGame', args: [1, [index]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, sourcePool(), 1, [0n, 1n]))
 		const after = await state(sourcePool())
 		expect(after.wallets[0]).toBe((before.wallets[0] ?? 0n) + 52n * unit)
 		expect(after.wallets[1]).toBe((before.wallets[1] ?? 0n) + 60n * unit)
@@ -131,15 +132,14 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		const first = yesClaim(source, 0n)
 		const second = yesClaim(source, 1n)
 		// Source holds two Yes deposits, so index 2 names nothing.
-		const bad = differentOwners ? second : yesClaim(source, 2n)
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [first, bad]] })).rejects.toThrow(differentOwners ? 'One depositor' : 'Bad deposit index')
+		await expect(submitDepositClaims(owner, child.pool, 1, [first, second, yesClaim(source, 2n)])).rejects.toThrow('Bad deposit index')
 		expect(await state(child.pool, child.universe)).toEqual(before)
-		for (const claim of [first, second]) await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [claim]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, child.pool, 1, [first, second]))
 		const after = await state(child.pool, child.universe)
 		expect(after.wallets[0]).toBe((before.wallets[0] ?? 0n) + (differentOwners ? 52n : 112n) * unit)
 		expect(after.wallets[1]).toBe((before.wallets[1] ?? 0n) + (differentOwners ? 60n : 0n) * unit)
 		expect(after.escrow).toBe(0n)
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: child.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [first]] })).rejects.toThrow('Deposit settled')
+		for (const claim of [first, second]) await expect(submitDepositClaims(owner, child.pool, 1, [claim])).rejects.toThrow('Deposit settled')
 	})
 
 	test('an unresolved continuation accepts a funded opposing challenge during its response window', async () => {
@@ -166,12 +166,12 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: child.game, functionName: 'getDepositCount', args: [1] })).toBe(1n)
 		await finalize(grandchild.game)
 		const before = await state(grandchild.pool, grandchild.universe)
-		for (const index of [0n, 1n]) await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: grandchild.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [yesClaim(source, index)]] }))
+		for (const index of [0n, 1n]) await writeContractAndWait(owner, () => submitDepositClaims(owner, grandchild.pool, 1, [yesClaim(source, index)]))
 		const local = yesClaim(child.game, 0n)
-		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: grandchild.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [local]] }))
+		await writeContractAndWait(owner, () => submitDepositClaims(owner, grandchild.pool, 1, [local]))
 		const after = await state(grandchild.pool, grandchild.universe)
 		expect(after.wallets[0]).toBe((before.wallets[0] ?? 0n) + 142n * unit)
 		expect(after.escrow).toBe(0n)
-		await expect(owner.writeContract({ abi: poolArtifact.abi, address: grandchild.pool, functionName: 'withdrawForkedEscalationDeposits', args: [1, [local]] })).rejects.toThrow('Deposit settled')
+		await expect(submitDepositClaims(owner, grandchild.pool, 1, [local])).rejects.toThrow('Deposit settled')
 	})
 })

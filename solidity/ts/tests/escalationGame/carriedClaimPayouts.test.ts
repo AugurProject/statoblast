@@ -27,7 +27,7 @@ describe('Escalation Game: carried claim payouts', () => {
 		fundEscalationGame,
 		advanceForkContinuationPastStart,
 		depositOnOutcome,
-		claimCarriedDepositViaTestQuestionLedger,
+		claimCarriedDeposit,
 		deployForkContinuationEscalationGame,
 	} = fixture
 	let mockWindow: AnvilWindowEthereum
@@ -42,7 +42,7 @@ describe('Escalation Game: carried claim payouts', () => {
 	const readBacking = async (escalationGameAddress: Address) => await readGame(escalationGameAddress, 'getDisputeBackingAttoRep')
 
 	const readDepositCount = async (game: Address, outcome: QuestionOutcome) => await readGame(game, 'getDepositCount', [outcome])
-	const claimCarried = async (child: { testQuestionLedgerAddress: Address }, origin: Address, outcome: QuestionOutcome, index: bigint) => await claimCarriedDepositViaTestQuestionLedger(child.testQuestionLedgerAddress, origin, outcome, index)
+	const claimCarried = async (child: { testQuestionLedgerAddress: Address }, origin: Address, outcome: QuestionOutcome, index: bigint) => await claimCarriedDeposit(child.testQuestionLedgerAddress, origin, outcome, index)
 
 	// Test-only: empties the game's reporter custody by moving its REP out as the game itself.
 	const drainReporterCustody = async (testQuestionLedgerAddress: Address, escalationGameAddress: Address) => {

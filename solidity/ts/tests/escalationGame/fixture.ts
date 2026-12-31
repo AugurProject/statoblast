@@ -8,6 +8,7 @@ import { TEST_ADDRESSES, MAX_UINT256 } from '../../testSupport/simulator/utils/c
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { deployStandaloneEscalationGame, depositIdOf, getDisputeBacking, getEscrowedRepByVault, getStartTime, readCarryTotal, readIsDepositConsumed, readTimeSinceStartFromAttritionCost, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { statoblast_escalation_EscalationGame_EscalationGame, ReputationToken_ReputationToken, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
@@ -203,31 +204,11 @@ export function useEscalationGameFixture() {
 		}
 	}
 
-	// Claims `originGame`'s deposit `depositIndex` on `outcome`, carried into the ledger's continuation game.
-	const claimCarriedDepositViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) =>
-		await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimCarriedDeposit',
-					args: [originGame, outcome, depositIndex],
-				}),
-		)
+	/** Claims `originGame`'s deposit `depositIndex` on `outcome`, carried into the ledger's continuation game. */
+	const claimCarriedDeposit = async (questionLedger: Address, originGame: Address, outcome: QuestionOutcome, depositIndex: bigint) => await writeContractAndWait(client, () => submitDepositClaims(client, questionLedger, outcome, [{ originGame, depositIndex }]))
 
-	// Settles one local deposit through the question ledger's `claimLocalDeposit(depositIndex, outcome)` path.
-	const claimLocalDepositViaTestQuestionLedger = async (testQuestionLedgerAddress: Address, depositIndex: bigint, outcome: QuestionOutcome) =>
-		await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimLocalDeposit',
-					args: [depositIndex, outcome],
-				}),
-		)
+	/** Claims deposit `depositIndex` that the ledger's own game accepted on `outcome`. */
+	const claimLocalDeposit = async (questionLedger: Address, depositIndex: bigint, outcome: QuestionOutcome) => await writeContractAndWait(client, () => submitDepositClaims(client, questionLedger, outcome, [depositIndex]))
 
 	/** The names of the events `game` emitted in transaction `hash`, in order. */
 	const readGameEventNames = async (hash: Hash, game: Address) => {
@@ -245,16 +226,7 @@ export function useEscalationGameFixture() {
 	}
 
 	const claimWinningDepositAndReadClaimLog = async (testQuestionLedgerAddress: Address, depositIndex: bigint, outcome: QuestionOutcome) => {
-		const claimHash = await writeContractAndWait(
-			client,
-			async () =>
-				await client.writeContract({
-					abi: escalationGameProofTestPoolArtifact.abi,
-					address: testQuestionLedgerAddress,
-					functionName: 'claimLocalDeposit',
-					args: [depositIndex, outcome],
-				}),
-		)
+		const claimHash = await claimLocalDeposit(testQuestionLedgerAddress, depositIndex, outcome)
 		const receipt = await client.waitForTransactionReceipt({ hash: claimHash })
 		const claimLog = receipt.logs
 			.map(log => {
@@ -313,8 +285,8 @@ export function useEscalationGameFixture() {
 		readGameEventNames,
 		assertEscrowAccounting,
 		assertLocalYesAccountingModel,
-		claimCarriedDepositViaTestQuestionLedger,
-		claimLocalDepositViaTestQuestionLedger,
+		claimCarriedDeposit,
+		claimLocalDeposit,
 		// Name still used by ../escalationMathParity.test.ts.
 		claimWinningDepositAndReadClaimLog,
 		...carryHelpers,

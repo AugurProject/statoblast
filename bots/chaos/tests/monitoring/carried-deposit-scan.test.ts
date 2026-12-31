@@ -1,6 +1,7 @@
-import { zeroAddress, type Address, type Hash } from '@zoltar/bot-shared/ethereum'
+import { encodeAbiParameters, zeroAddress, type Address, type Hash } from '@zoltar/bot-shared/ethereum'
 import { describe, expect, test } from 'bun:test'
 import { scanCarriedDeposits } from '../../src/monitoring/carried-deposit-scan.ts'
+import { escalationDepositId } from '../../src/operations/carry-types.ts'
 import type { ChaosReadClient } from '../../src/monitoring/discovery-client.ts'
 
 const address = (value: number): Address => `0x${value.toString(16).padStart(40, '0')}`
@@ -52,7 +53,10 @@ function createClient(haircutPaidByFork: boolean, payout = 12n) {
 	const methods = {
 		getBlock: async () => ({ number: 10n, hash: anchorHash }),
 		readContract: async (request: Parameters<typeof read>[0]) => read(request),
-		simulateContract: async (request: { functionName: string }) => ({ result: request.functionName === 'claimCarriedDeposit' ? [wallet, payout, 8n] : undefined }),
+		simulateContract: async (request: unknown) => {
+			expect(request).toMatchObject({ address: game, account: wallet, functionName: 'claimDeposits', args: [[escalationDepositId(sourceGame, 1, 1n)]] })
+			return { result: [payout] }
+		},
 	}
 	return new Proxy({} as ChaosReadClient, {
 		get(_target, property) {
@@ -70,7 +74,7 @@ describe('carried deposit scan', () => {
 	test('derives the cumulative payout and burn the contract pays for a deposit that starts mid-curve', async () => {
 		const { withdrawals } = await scan(createClient(false))
 		expect(withdrawals).toHaveLength(1)
-		expect(withdrawals[0]).toMatchObject({ depositIndex: '1', amountAttoRep: String(8n), amountToWithdrawAttoRep: String(12n), burnAmountAttoRep: String(3n) })
+		expect(withdrawals[0]).toMatchObject({ depositIndex: '1', amountAttoRep: String(8n), amountToWithdrawAttoRep: String(12n), burnAmountAttoRep: String(3n), preflightExpectedResult: encodeAbiParameters([{ type: 'uint256[]' }], [[12n]]) })
 	})
 
 	test('expects no claim burn once the fork prepaid the haircut', async () => {
