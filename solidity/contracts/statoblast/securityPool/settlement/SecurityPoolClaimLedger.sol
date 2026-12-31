@@ -91,14 +91,14 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// Targets start at 1:1 or snapshot funded cash/units. Underfunded forks inherit them.
 	/// Funded mints round units down and cap cash; all other unit changes decrease units.
 	/// Fee remainders stay below UNIT_SCALE, so the helper's scaled intermediate fits.
-	function requiredCash(uint64 collateralStateId) public view returns (uint256) {
+	function requiredCollateral(uint64 collateralStateId) public view returns (uint256) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		FundingTarget storage target = fundingTargets[collateralStateId];
-		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, feeRemainders[collateralStateId]);
+		return SettlementMath.requiredCollateral(collateralState.units, target.numerator, target.denominator, feeRemainders[collateralStateId]);
 	}
 
 	function isCashFunded(uint64 collateralStateId) public view returns (bool) {
-		return _collateralState(collateralStateId).rawCash >= requiredCash(collateralStateId);
+		return _collateralState(collateralStateId).rawCash >= requiredCollateral(collateralStateId);
 	}
 
 	/// @notice Raw collateral that fits the active collateral state's cash and claim-unit bounds.
@@ -109,10 +109,10 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		return SettlementMath.mintCapacity(_backing(collateralStateId, collateralState));
 	}
 
-	function requiredForkCash(uint64 collateralStateId) public view returns (uint256) {
+	function requiredForkCollateral(uint64 collateralStateId) public view returns (uint256) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		FundingTarget memory target = _childTarget(collateralStateId, collateralState);
-		return SettlementMath.requiredCash(collateralState.units, target.numerator, target.denominator, 0);
+		return SettlementMath.requiredCollateral(collateralState.units, target.numerator, target.denominator, 0);
 	}
 
 	function _childTarget(uint64 collateralStateId, UniverseCollateralState storage collateralState) internal view returns (FundingTarget memory) {
@@ -167,7 +167,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	function _feeBudget(uint64 collateralStateId, UniverseCollateralState storage collateralState, WeightedQuestion memory state) internal view returns (uint256) {
 		// The fee clock pauses in runoff. Size the dormant stream for the cash at which
 		// it will resume, even if a later child inherits it without another refresh.
-		uint256 cash = Math.max(collateralState.rawCash, requiredCash(collateralStateId));
+		uint256 cash = Math.max(collateralState.rawCash, requiredCollateral(collateralStateId));
 		return SettlementMath.feeBudget(state.units, state.outcomeSupplyAttoShares, minimumOutcomeExchangeRate(), SettlementMath.netCash(cash, feeRemainders[collateralStateId]), collateralState.units);
 	}
 
@@ -241,14 +241,14 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	/// Inherit claim weights and snapshot roots from the sealed source collateral state.
 	/// The child starts with fee accrual disabled and its fee clock at `nativeFeeStart`. This skips the inactive
 	/// fork window without extending any question's calendar deadline, and does not advance the pool time clock.
-	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCash, uint48 nativeFeeStart) external onlySettlement returns (uint64 collateralStateId) {
+	function createChildCollateralState(uint64 sourceStateId, uint256 fundedCollateral, uint48 nativeFeeStart) external onlySettlement returns (uint64 collateralStateId) {
 		UniverseCollateralState storage source = _collateralState(sourceStateId);
 		require(source.isSealed, 'Settlement source not sealed');
-		require(fundedCash <= requiredForkCash(sourceStateId), 'Child cash exceeds liabilities');
+		require(fundedCollateral <= requiredForkCollateral(sourceStateId), 'Child cash exceeds liabilities');
 		collateralStateId = ++lastCollateralStateId;
 		UniverseCollateralState storage child = collateralStates[collateralStateId];
 		fundingTargets[collateralStateId] = _childTarget(sourceStateId, source);
-		child.rawCash = fundedCash;
+		child.rawCash = fundedCollateral;
 		child.units = source.units;
 		child.questionRoot = source.questionRoot;
 		child.finalityRoot = source.finalityRoot;
@@ -264,7 +264,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		// A source forked at or before its own activation seals one second after its native fork.
 		// A child forked in that same second must not move the inherited fee clock backwards.
 		if (nativeFeeStart > FeeTime.unwrap(_feeTimestamp(child))) child.feeTimeOffset = nativeFeeStart - child.securityPoolTimestamp;
-		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
+		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCollateral, SettlementMath.wholeUnits(source.units));
 	}
 
 	/// @notice Whether sealing at the fork clock keeps this question a live source liability, whose shares migrate to children.

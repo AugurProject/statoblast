@@ -69,8 +69,8 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 
 		await writeContractAndWait(client, () => client.writeContract({ ...freeze, address: coordinator }))
 		expect(await reentryError()).toBe('Fork operation active')
-		const [pledged, commitment, fundedCash, , frozen] = await client.readContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'forks', args: [universe] })
-		expect([pledged, commitment, fundedCash, frozen]).toEqual([7n, 5n, 3n, true])
+		const [pledged, commitment, fundedCollateral, , frozen] = await client.readContract({ abi: forkArtifact.abi, address: coordinator, functionName: 'forks', args: [universe] })
+		expect([pledged, commitment, fundedCollateral, frozen]).toEqual([7n, 5n, 3n, true])
 	})
 
 	describe('price feed', () => {

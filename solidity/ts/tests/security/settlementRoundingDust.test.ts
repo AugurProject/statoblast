@@ -138,7 +138,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 	test('a second purchase rounds fractional principal up in both the quote and the ledger', async () => {
 		await seed(1_000_000n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, hour] }))
-		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [collateralStateId] })
+		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [collateralStateId] })
 		await createChildCollateralStateWithSourceFees(client, address, collateralStateId, childCash)
 		const child = 2n
 		const read = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
@@ -169,7 +169,7 @@ describe('Statoblast: settlement rounding dust (#1827)', () => {
 		await seed(1_000_000n)
 		// The child snapshots the source's raw cash over its units, so carried fee dust moves its index off one.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, hour] }))
-		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCash', args: [collateralStateId] })
+		const childCash = await client.readContract({ ...target(), functionName: 'requiredForkCollateral', args: [collateralStateId] })
 		await createChildCollateralStateWithSourceFees(client, address, collateralStateId, childCash)
 		const child = 2n
 		const childQuestion = async () => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [child, 2n] }))[0]
