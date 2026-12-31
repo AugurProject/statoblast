@@ -93,7 +93,6 @@ export type SecurityPoolTakeover = {
 	maximumOwnerCommitment: bigint
 	expectedTotalCommitment: bigint
 	expectedDemand: bigint
-	liquidationEpoch: bigint
 	netRewardAttoEth: bigint
 }
 
@@ -272,7 +271,6 @@ function evaluateTakeover(
 			maximumOwnAttoRep: snapshot.ownerAccount.freeAttoRep + ownFunding,
 			maximumOwnerPrincipal,
 			maximumOwnerCommitment,
-			liquidationEpoch: position.liquidationEpoch,
 			expectedTotalCommitment: snapshot.totalCommitmentRawCollateral,
 			expectedDemand: snapshot.demandRawCollateral,
 			netRewardAttoEth,

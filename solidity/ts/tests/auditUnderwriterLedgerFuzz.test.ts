@@ -69,7 +69,6 @@ import {
 	paidOn,
 	startOf,
 	started,
-	validStarts,
 	targetOf,
 	totalCommitment,
 	totalRep,
@@ -172,8 +171,6 @@ const generateTakeover = (m: Model, random: Random, owners: number): Operation =
 		maximumOwnerCommitment: probe === undefined ? MAX_UINT : probe.receiverCommitment,
 		expectedTargetHealthFactorBps: targetOf(ownerOf(m, o)),
 		expectedAcceptedPriceEpoch: m.epoch,
-		// Usually a valid start, sometimes any report, including zero and one that does not exist.
-		liquidationEpoch: BigInt(random.chance(0.85) ? random.pick([...validStarts(m, source), 0]) : random.int(m.observations.length + 2)),
 	}
 	const wrong = random.int(12)
 	if (wrong === 0 && bounds.maximumOwnerPrincipal !== 0n) bounds.maximumOwnerPrincipal -= 1n
@@ -326,7 +323,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 				k,
 				minimumTakeoverReward: 0n,
 				maxOwn: MAX_UINT,
-				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: targetOf(ownerOf(m, receiver)), expectedAcceptedPriceEpoch: m.epoch, liquidationEpoch: BigInt(startOf(m, positionOf(m, m.auctionPositionId))) },
+				bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: targetOf(ownerOf(m, receiver)), expectedAcceptedPriceEpoch: m.epoch },
 			}
 		}
 	}
@@ -404,7 +401,6 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 				maximumOwnerCommitment: random.chance(0.9) ? MAX_UINT : free,
 				expectedTargetHealthFactorBps: targetOf(ownerOf(m, o)),
 				expectedAcceptedPriceEpoch: random.chance(0.9) ? m.epoch : m.epoch + 1n,
-				liquidationEpoch: BigInt(startOf(m, positionOf(m, m.bids[bid.toString()]?.positionId || m.auctionPositionId))),
 			},
 		}
 	}
@@ -1359,7 +1355,7 @@ describe('audit fuzz: underwriter ledger against a naive reference model', () =>
 			{ c: 'price', price: 2n * WAD, until },
 			{ c: 'deposit', o: 1, amount: 100n * MINC },
 			{ c: 'time', dt: 3601n },
-			{ c: 'takeoverBid', o: 1, bid: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 1n, liquidationEpoch: 1n } },
+			{ c: 'takeoverBid', o: 1, bid: 1n, k: 4n * MINC, minimumTakeoverReward: 1n, maxOwn: MAX_UINT, bounds: { maximumOwnerPrincipal: MAX_UINT, maximumOwnerCommitment: MAX_UINT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: 1n } },
 		]
 		expect((await run(1, trace.length, trace, 'paidBid')).failure?.issues).toBeUndefined()
 	})

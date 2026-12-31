@@ -93,7 +93,6 @@ export async function executeSecurityPoolTakeover(
 			maximumOwnerCommitment: plan.maximumOwnerCommitment,
 			expectedTargetHealthFactorBps: settings.securityPoolPolicy.targetHealthFactorBps,
 			expectedAcceptedPriceEpoch,
-			liquidationEpoch: plan.liquidationEpoch,
 		}
 		const terms = { ...base, commitment: plan.requestedCommitment ?? plan.commitment, minimumTakeoverReward: securityPoolTakeoverRewardFloor(plan.minimumTakeoverReward), maximumOwnAttoRep: plan.maximumOwnAttoRep, bounds }
 		request = typeof positionId === 'bigint' ? buildSecurityPoolCapitalTakeOverWithBoundsRequest({ ...terms, positionId: plan.positionId }) : buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest({ ...terms, bidId: positionId.bidId })
@@ -127,7 +126,6 @@ export async function executeSecurityPoolTakeover(
 
 /** Revalidate funding and exposure after each prerequisite. */
 export function assertSecurityPoolPlanStillAllowed(original: SecurityPoolTakeover, current: SecurityPoolTakeover, action: 'approval' | 'principal' | 'takeover') {
-	if (original.liquidationEpoch !== current.liquidationEpoch) throw new SecurityPoolOpportunityExpired('Security pool liquidation start changed before submission')
 	if (original.expectedTotalCommitment !== current.expectedTotalCommitment || original.expectedDemand !== current.expectedDemand) throw new SecurityPoolOpportunityExpired('Security pool spare commitment changed before submission')
 	const commitmentCovered = original.requestedCommitment !== undefined && current.commitment >= original.commitment && current.commitment <= original.requestedCommitment
 	if ((!commitmentCovered && original.commitment !== current.commitment) || original.maximumOwnerPrincipal > current.maximumOwnerPrincipal || original.maximumOwnerCommitment > current.maximumOwnerCommitment) throw new SecurityPoolOpportunityExpired('Security pool exposure changed before submission')

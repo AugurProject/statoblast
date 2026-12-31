@@ -169,7 +169,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	const decoded = decodeFunctionData({ abi: capitalArtifact.abi, data: request.data })
 	expect(decoded.functionName).toBe('takeOverWithBounds')
 	if (decoded.functionName !== 'takeOverWithBounds') throw new Error('Wrong takeover entry point')
-	expect(decoded.args).toEqual([2n, 10n * unit, (1485n * unit) / 1000n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n, liquidationEpoch: 1n }])
+	expect(decoded.args).toEqual([2n, 10n * unit, (1485n * unit) / 1000n, 20n * unit, { maximumOwnerPrincipal: 200n * unit, maximumOwnerCommitment: 100n * unit, expectedTargetHealthFactorBps: snapshot.ownerAccount.targetHealthFactorBps, expectedAcceptedPriceEpoch: 4n }])
 	await request.validateBeforeSubmit?.()
 	const rows = request.readReviewRows?.()
 	expect(rows).toContainEqual({ label: 'Takeover reward', value: '0 REP → at least 1.485 REP if taken over' })

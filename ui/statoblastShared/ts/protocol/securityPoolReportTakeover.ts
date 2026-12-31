@@ -39,10 +39,9 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 		blockNumber,
 	)
 	const liquidationStarted = BigInt(started)
-	const [receiverAccount, currentHealthy, terms] = await Promise.all([
+	const [receiverAccount, currentHealthy] = await Promise.all([
 		account.positionId === 0n ? undefined : client.readContract({ ...index, functionName: 'accountOf', args: [account.positionId], blockNumber }),
 		liquidationStarted === 0n ? undefined : client.readContract({ ...index, functionName: 'healthyCommitment', args: [currentConservativePrice], blockNumber }),
-		liquidationStarted === 0n ? undefined : client.readContract({ ...index, functionName: 'liquidationTerms', args: [positionId], blockNumber }),
 	])
 	const receiver = receiverAccount?.commitment === 0n ? undefined : receiverAccount
 	const block = await client.getBlock({ blockNumber })
@@ -56,8 +55,6 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 		alreadyOpen: currentHealthy !== undefined && currentHealthy < demandRawCollateral,
 		aggregateAuction: positionId === auctionPositionId,
 		sourceOwner: position.owner,
-		/** The report that already left the position short, or zero for the report being opened. */
-		liquidationEpoch: terms?.[7] ?? 0n,
 		position: securityPoolReportedPosition(pool, { ...position, liquidationStarted }, reported),
 		pool: { ...pool, conservativePrice: prices.conservativePrice, demandRawCollateral, economics: { minimumCommitmentRawCollateral } },
 		funder: {

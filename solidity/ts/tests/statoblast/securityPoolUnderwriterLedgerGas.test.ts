@@ -1,5 +1,4 @@
 import { decodeEventLog, type Hash } from '@zoltar/core-shared/evm/ethereum'
-import { liquidationEpochOf } from '../../testSupport/simulator/utils/contracts/takeover'
 import { describe, expect, test } from 'bun:test'
 import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
@@ -230,7 +229,6 @@ describe('Statoblast: production bounded takeover gas', () => {
 							maximumOwnerCommitment: source.commitment,
 							expectedTargetHealthFactorBps: owner.targetHealthFactorBps,
 							expectedAcceptedPriceEpoch: epoch,
-							liquidationEpoch: await liquidationEpochOf(buyer, fixture.capital.address, id),
 						},
 					],
 				} as const
