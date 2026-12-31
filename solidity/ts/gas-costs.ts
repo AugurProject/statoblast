@@ -90,7 +90,7 @@ try {
 	await wrapWeth(trader, 101n * unit + quote)
 	await approveToken(trader, collateral, services)
 	await measure('2. Shared underwriting and trading', 'Purchase complete sets', trader, () => trader.writeContract({ ...securityPool, functionName: 'createCompleteSet', args: [0n, questionId, 100n * unit, trader.account.address, 0n, 100n * unit + (quote * 10_100n + 9_999n) / 10_000n - 100n * unit], value: 0n }))
-	const shares = await trader.readContract({ ...pool, functionName: 'shareTokenSupplyAttoShares' })
+	const { outcomeSupplyAttoShares: shares } = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'snapshotQuestion', args: [poolAddress] })
 	await measure('2. Shared underwriting and trading', 'Return half of complete sets', trader, () => trader.writeContract({ ...pool, functionName: 'redeemCompleteSet', args: [shares / 2n, 0n, MAX_UINT256] }))
 	await measure('2. Shared underwriting and trading', 'Checkpoint question accounting', trader, () => trader.writeContract({ ...pool, functionName: 'updateSettlementCollateral' }))
 	// An unrelated native fork leaves this question open. All underwriting moves

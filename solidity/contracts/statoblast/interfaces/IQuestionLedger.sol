@@ -51,8 +51,6 @@ interface IQuestionLedger {
 	function priceFeed() external view returns (SharedPoolPriceFeed);
 	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external;
 
-	function updateSettlementCollateral() external;
-
 	function requireCompleteSetMintOpen() external view;
 	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external;
 	function mintCompleteSetShares(address recipient, uint256 minted) external;

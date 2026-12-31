@@ -328,6 +328,8 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 					return [address(1), false, false, 1n, 100n]
 				case 'purchaseQuote':
 					return 0n
+				case 'snapshotQuestion':
+					return { outcomeSupplyAttoShares: 0n, questionCash: 0n, poolTime: 0n }
 				case 'attoSharesToRawCollateral':
 					return parameters.args?.[0]
 				case 'rawCollateralToAttoShares':
@@ -360,8 +362,6 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 				case 'resolutionFeePeriod':
 				case 'demandRawCollateral':
 				case 'minimumOutcomeExchangeRate':
-				case 'settlementRawCollateral':
-				case 'lastSettlementSecurityPoolTime':
 				case 'unclaimedRepairAuctionBids':
 				case 'universeId':
 				case 'systemState':
@@ -376,7 +376,7 @@ export function refundBackfillClient(_walletVaultRegistered = false, overrides: 
 				case 'escalationGame':
 				case 'getPair':
 					return address(0)
-				case 'shareTokenSupplyAttoShares':
+				case 'feeTimestamp':
 				case 'totalRepBackingUnits':
 				case 'totalBadDebtAttoEth':
 				case 'minimumVaultRepDepositAttoRep':

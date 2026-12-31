@@ -232,7 +232,6 @@ type EscalationMigrationEntitlementStatus = {
 type ReportingDetailsBase = {
 	reportingBlockedReason?: string
 	canTriggerOwnFork?: boolean
-	settlementRawCollateral: bigint
 	currentTime: bigint
 	forkThresholdAttoRep: bigint
 	marketDetails: MarketDetails

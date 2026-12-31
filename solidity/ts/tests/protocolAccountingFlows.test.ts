@@ -1,3 +1,4 @@
+import { getShareTokenSupplyAttoShares } from '../testSupport/simulator/utils/contracts/questionLedger'
 import { describe, expect, test } from 'bun:test'
 import { encodeDeployData } from '@zoltar/core-shared/evm/ethereum'
 import { readOwnerCollateral } from '../testSupport/capitalLens'
@@ -111,9 +112,11 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 					model.accrue(now - previous)
 					previous = now
 				}
+				// Purchases and owner checkpoints release vested purchase fees. Redemptions leave them for the next one.
+				let released = previous
 				const verifyCash = async () => {
 					const expected = model.custody()
-					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingRawCollateral', args: [0] })).toBe(model.unvested((await owner.getBlock()).timestamp))
+					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingRawCollateral', args: [0] })).toBe(model.unvested(released))
 					expect((await chain.collateralStateTotals(root))[0]).toBe(model.cash(root))
 					expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
 					expect((await owner.readContract({ abi: settlement.abi, address: engine, functionName: 'universes', args: [root] }))[2]).toBe(model.holdingFees())
@@ -147,12 +150,13 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 					expect(lpTotal).toBe(amm.supply())
 					const supply = model.shares(root, q)
 					expect([yesTotal, noTotal, invalidTotal]).toEqual([supply, supply, supply])
-					expect(await owner.readContract({ abi: ledger.abi, address: questionLedger, functionName: 'shareTokenSupplyAttoShares' })).toBe(supply)
+					expect(await getShareTokenSupplyAttoShares(owner, questionLedger)).toBe(supply)
 				}
 				const mint = async (recipient: typeof trader, amount: bigint) => {
 					await fixture.mint(amount, q, { recipient: recipient.account.address })
 					await sync()
-					amm.mint(recipient.account.address, model.mint(q, amount, (await owner.getBlock()).timestamp))
+					released = previous
+					amm.mint(recipient.account.address, model.mint(q, amount, released))
 					await verifyCash()
 				}
 				const redeem = async (amount: bigint) => {
@@ -171,7 +175,8 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				// A second independent fee stream shares the same cash collateral state and fractional carry.
 				await fixture.mint(7n * unit + 11n, otherQuestion)
 				await sync()
-				model.mint(otherQuestion, 7n * unit + 11n, (await owner.getBlock()).timestamp)
+				released = previous
+				model.mint(otherQuestion, 7n * unit + 11n, released)
 				await verifyCash()
 				await writeContractAndWait(trader, () => trader.writeContract({ ...pair, functionName: 'initialize', args: [10n * unit, 10n * unit, 1n, trader.account.address, deadline] }))
 				amm.apply(trader.account.address, { kind: 'add', amount: 10n * unit })
@@ -218,6 +223,7 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 				const checkpoint = async () => {
 					await writeContractAndWait(owner, () => owner.writeContract({ ...host, functionName: 'checkpoint' }))
 					await sync()
+					released = previous
 					await verifyCash()
 				}
 				await mockWindow.setTime(until + 5n)

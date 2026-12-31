@@ -415,7 +415,6 @@ contract EscalationGame is IEscalationGameEvents {
 		// No token transfer or surplus burn runs until the new principal is credited.
 		_accrueOrdinarySurplus(ledger, minimumBefore);
 		ISecurityPool(authority).onQuestionFinalityChanged(reporterFinalAfter);
-		IQuestionLedger(ledger).refreshSecurityPoolFees();
 	}
 
 	function _refreshCurveCrossing() private {
@@ -488,7 +487,6 @@ contract EscalationGame is IEscalationGameEvents {
 			uint256 deadline = _finalAfter(clock, universe);
 			if (deadline >= current) EscalationGameRepCustody.scheduleFinality(ledger, _reporterFinalAfter(deadline));
 		}
-		IQuestionLedger(ledger).refreshSecurityPoolFees();
 		emit ForkContinuationResumed(current);
 	}
 

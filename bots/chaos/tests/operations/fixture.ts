@@ -82,6 +82,8 @@ export function snapshotFixture(): EcosystemSnapshot {
 				lastRepPerEthPrice: '1000000000000000000',
 				securityPoolTime: '2000000000',
 				lastSettlementSecurityPoolTime: '1999999999',
+				lastSettlementFeeTimestamp: '1999999999',
+				collateralCustody: address(93),
 				minimumToken1ReportRawCollateral: 10_000_000_000_000_005n.toString(),
 				oracleRequestFunding: {
 					escalationHaltMultiplierBps: '10000',
@@ -149,7 +151,10 @@ export function drainedWalletSnapshotFixture() {
 	snapshot.wallet.lpTokens = []
 	snapshot.wallet.openOracleEthCredit = '0'
 	snapshot.securityPoolCapital = []
-	for (const pool of snapshot.pools) pool.lastSettlementSecurityPoolTime = pool.securityPoolTime
+	for (const pool of snapshot.pools) {
+		pool.lastSettlementSecurityPoolTime = pool.securityPoolTime
+		pool.lastSettlementFeeTimestamp = pool.securityPoolTime
+	}
 	for (const pair of snapshot.pairs) pair.walletLiquidity = '0'
 	snapshot.warnings = []
 	return snapshot

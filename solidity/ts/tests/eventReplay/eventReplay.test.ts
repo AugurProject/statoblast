@@ -4,7 +4,7 @@ import { getZoltarAddress, getRepTokenAddress, forkUniverse } from '../../testSu
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { readQuestionSnapshot, withdrawFromEscalationGame } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
@@ -891,7 +891,7 @@ describe('event-only replay', () => {
 	})
 
 	for (const action of ['direct refresh', 'reporting deposit', 'repeated refresh in one transaction'] as const) {
-		test(`#1992 ${action} replays changed settlement accounting exactly once`, async () => {
+		test(`#1992 ${action} replays the settled figures`, async () => {
 			await securityPoolFixture.prepare()
 			await securityPoolFixture.mint()
 			await mockWindow.advanceTime(300n)
@@ -908,11 +908,11 @@ describe('event-only replay', () => {
 			const { blockNumber } = await client.getTransactionReceipt({ hash })
 			const logs = await getContractReplayLogs(address, abi, 0n, blockNumber)
 			const state = replayZoltarEvents(logs).pools.get(address)
-			for (const functionName of ['settlementRawCollateral', 'shareTokenSupplyAttoShares', 'lastSettlementSecurityPoolTime'] as const) {
-				expect(state?.[functionName]).toBe(await client.readContract({ address, abi, functionName, blockNumber }))
-			}
+			const snapshot = await readQuestionSnapshot(client, address, blockNumber)
+			expect(state).toMatchObject({ settlementRawCollateral: snapshot.questionCash, shareTokenSupplyAttoShares: snapshot.outcomeSupplyAttoShares, lastSettlementSecurityPoolTime: snapshot.poolTime })
 			const checkpoints = logs.filter(log => log.transactionHash === hash && log.eventName === 'QuestionAccountingCheckpoint')
-			expect(checkpoints.map(log => log.args['reason'])).toEqual([0n])
+			// Every refresh reports its figures, also when nothing changed since the previous one.
+			expect(checkpoints.map(log => log.args['reason'])).toEqual(action === 'repeated refresh in one transaction' ? [0n, 0n] : [0n])
 		})
 	}
 
@@ -947,9 +947,8 @@ describe('event-only replay', () => {
 			const replayed = replayZoltarEvents(logs)
 			const state = replayed.pools.get(pool.questionLedger)
 			if (state === undefined) throw new Error('Question accounting event missing')
-			expect(state.settlementRawCollateral).toBe(await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'settlementRawCollateral' }))
-			expect(state.shareTokenSupplyAttoShares).toBe(await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'shareTokenSupplyAttoShares' }))
-			expect(state.lastSettlementSecurityPoolTime).toBe(await client.readContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: pool.questionLedger, functionName: 'lastSettlementSecurityPoolTime' }))
+			const snapshot = await readQuestionSnapshot(client, pool.questionLedger)
+			expect(state).toMatchObject({ settlementRawCollateral: snapshot.questionCash, shareTokenSupplyAttoShares: snapshot.outcomeSupplyAttoShares, lastSettlementSecurityPoolTime: snapshot.poolTime })
 			for (const outcome of [0n, 1n, 2n]) {
 				const id = getShareId(fixture.genesisUniverse, outcome)
 				expect(replayed.shareTokenBalances.get(pool.shareToken)?.get(id)?.get(holder.account.address)).toBe(await holder.readContract({ abi: statoblast_tokens_ShareToken_ShareToken.abi, address: pool.shareToken, functionName: 'balanceOf', args: [holder.account.address, id] }))
