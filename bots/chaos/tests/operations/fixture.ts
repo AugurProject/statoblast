@@ -60,12 +60,10 @@ export function snapshotFixture(): EcosystemSnapshot {
 				ownQuestionForkSpender: address(50),
 				escalationCanTriggerOwnFork: false,
 				escalationForkContinuation: false,
-				escalationForkResumed: false,
 				escalationFinalQuestionResolution: 3,
 				escalationGame: address(15),
 				escalationGameEndTime: '2000001000',
 				escalationHasReachedNonDecision: false,
-				escalationNonDecisionState: 0,
 				escalationNonDecisionThresholdAttoRep: 1_000n.toString(),
 				escalationOutcomeBalancesAttoRep: ['0', '0', '0'],
 				escalationDepositQuotes: [

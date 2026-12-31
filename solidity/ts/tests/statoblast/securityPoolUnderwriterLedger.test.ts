@@ -814,7 +814,8 @@ describe('Statoblast: individual shared-custody capital', () => {
 			const final = await position(id)
 			expect(final.feesRawCollateral).toBe(86_401n * earnedPerUnit)
 			expect(await readLedger('pendingBurnCash')).toBe(E - earnedPerUnit)
-			expect(await repBalance(f.capital.address)).toBe(originalRep)
+			// The freeze sent the pledged REP to the fork coordinator; only free REP stays.
+			expect(await repBalance(f.capital.address)).toBe(mode === 'empty' ? originalRep : 0n)
 			expect(await repSupply()).toBe(supplyBefore)
 		})
 	}

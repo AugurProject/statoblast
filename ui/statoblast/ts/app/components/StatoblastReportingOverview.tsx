@@ -61,7 +61,8 @@ export function reportingOverview(details: ReportingDetails, checkedAt: number):
 		firstReportMinimum: firstReportMinimum(details),
 		nonDecisionThreshold: details.nonDecisionThresholdAttoRep,
 		opens: details.marketDetails.endTime,
-		ends: details.status === 'active' ? details.escalationEndTime : undefined,
+		// An undecided dispute has no end date; a branch that inherited its outcome does.
+		ends: details.status === 'active' && (!details.hasReachedNonDecision || details.settlementState === 'resolved') ? details.escalationEndTime : undefined,
 		latestEnd: details.status === 'active' ? details.latestEscalationEndTime : undefined,
 		estimatedEndIfLeading: sides.find(side => side.projectedEnd !== undefined)?.projectedEnd,
 		leaderReplySeconds: leaderShortReply?.seconds,

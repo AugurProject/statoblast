@@ -14,6 +14,7 @@ import {
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as artifact,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterLedgerHarness as harness,
 	test_statoblast_SecurityPoolReporterLedgerHarness_SecurityPoolReporterAuthorityHarness as authorityArtifact,
+	ReputationToken_ReputationToken as tokenArtifact,
 	Zoltar_Zoltar as zoltarArtifact,
 } from '../../types/contractArtifact'
 
@@ -121,6 +122,26 @@ describe('Statoblast: central reporter custody', () => {
 		await withdraw(first, 3n * unit)
 		expect(await balance(first)).toBe(7n * unit)
 		expect(await balance(second)).toBe(20n * unit)
+	})
+
+	test('burning a game balance destroys only that REP, for its own game and within its balance', async () => {
+		const first = await createGame(questionId)
+		const second = await createGame(questionId + 1n)
+		await deposit(first, 10n * unit)
+		await deposit(second, 20n * unit)
+		const supply = () => owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [0n] })
+		const supplyBefore = await supply()
+		const burn = async (amount: bigint) => await writeContractAndWait(owner, () => owner.writeContract({ abi: harness.abi, address: first, functionName: 'burn', args: [amount] }))
+		await expect(owner.writeContract({ abi: artifact.abi, address: ledger, functionName: 'burnFromGame', args: [first, unit] })).rejects.toThrow('Only canonical reporter game')
+		await expect(burn(11n * unit)).rejects.toThrow('Reporter escrow is insufficient')
+		await burn(3n * unit)
+		expect(await balance(first)).toBe(7n * unit)
+		expect(await balance(second)).toBe(20n * unit)
+		expect((await book()).liveAttoRep).toBe(27n * unit)
+		expect(await getERC20Balance(owner, getRepTokenAddress(0n), ledger)).toBe(27n * unit)
+		expect(await supply()).toBe(supplyBefore - 3n * unit)
+		// The burn leaves no spending approval behind.
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(0n), functionName: 'allowance', args: [ledger, getZoltarAddress()] })).toBe(0n)
 	})
 
 	test('keeping the same reporter deadline reuses the roots and finalizes the added REP', async () => {

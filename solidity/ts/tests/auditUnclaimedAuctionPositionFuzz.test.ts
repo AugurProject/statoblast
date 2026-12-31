@@ -202,7 +202,9 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				const totals = await caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'totals' })
 				const free = await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'totalFreeAttoRep' })
 				const balance = await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
-				if (balance !== totals[0] + free || balance !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance} != pledged ${totals[0]} + free ${free} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
+				// The freeze sends the pledged REP to the fork coordinator, which the harness plays.
+				const pledged = forked ? await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [harness] }) : totals[0]
+				if (balance !== (forked ? free : pledged + free) || pledged + free !== totalLots * repPerLot + keeperDeposit) throw new Error(`${label}: ledger REP ${balance}, pledged ${pledged}, free ${free} (expected ${totalLots * repPerLot + keeperDeposit}): ${context()}`)
 				const expectedCommitment = totalLots * LOT - owners.reduce((sum, holder) => sum + holder.removed, 0n)
 				if (!owners.some(holder => holder.takenOver) && totals[1] !== expectedCommitment) throw new Error(`${label}: total commitment ${totals[1]} != ${expectedCommitment}: ${context()}`)
 			}
@@ -333,6 +335,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 			if (!forked) {
 				const timestamp = (await caller.getBlock()).timestamp
 				await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
+				forked = true
 			}
 			await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [bids.map(bid => bid.id)] }))
 			await check('fork settlement')

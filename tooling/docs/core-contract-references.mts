@@ -382,7 +382,7 @@ export const coreContractReferences: ContractReference[] = [
 		],
 	},
 	{
-		compiledAbiFingerprint: '6d0305d7ef2bbc660bff0871c4af48ac71d0436c88501971b761252a20a5876d',
+		compiledAbiFingerprint: 'c027fe743b91faa8b0f7bb83c1e27d6eca258cba5d3f5a4d2dc3dfa3ad2d70aa',
 		name: 'SecurityPoolFactory',
 		moduleSections: [
 			{
@@ -512,16 +512,16 @@ export const coreContractReferences: ContractReference[] = [
 				signals: '`SecurityPoolDeployed` with the security pool and the caller, then `SharedPriceFeedRegistered` for the origin universe’s feed, which the pool’s `initialize` creates through `ensurePriceFeed`.',
 			},
 			{
-				call: '`ensurePriceFeed(securityPool, universeId)`',
-				caller: 'The security pool itself for any universe; anyone else for a universe the pool\u2019s fork coordinator knows',
+				call: '`ensurePriceFeed(universeId)`',
+				caller: 'A security pool this factory deployed, for its own feeds',
 				effect:
-					'Creates the security pool\u2019s shared feed for the universe as an EIP-1167 clone of `sharedPriceFeedImplementation` bound to the pool, the universe and its REP token, or returns the existing one. The pool calls this for its origin universe during `initialize` and for each fork child when the branch activates; anyone may create a preparing branch\u2019s feed early. The feed address and bindings depend only on the pool and the universe, so the caller changes nothing.',
+					'Creates the calling security pool\u2019s shared feed for the universe as an EIP-1167 clone of `sharedPriceFeedImplementation` bound to the pool, the universe and its REP token, or returns the existing one. The pool calls this for its origin universe during `initialize` and for each fork child when the branch activates. The feed address and bindings depend only on the pool and the universe.',
 				declarations: [
 					{
 						name: 'ensurePriceFeed',
 					},
 				],
-				preconditions: 'The security pool satisfies `isSecurityPool` (`Security pool is not canonical`). A caller other than the pool needs the pool\u2019s fork coordinator to know the universe (`Unknown security pool universe`). The universe\u2019s REP token exists (`REP token missing`).',
+				preconditions: 'The caller satisfies `isSecurityPool` (`Security pool is not canonical`). The universe\u2019s REP token exists (`REP token missing`).',
 				signals: 'Returns the canonical feed address. A newly deployed feed emits `SharedPriceFeedRegistered`.',
 			},
 			{

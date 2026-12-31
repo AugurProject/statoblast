@@ -92,6 +92,8 @@ test('the reporting banner distinguishes open without reports, an empty game and
 
 test('a cached resolved banner shows the verified payout and takes precedence over fork and deadline states', async () => {
 	const selected = details({ settlementState: 'resolved', questionOutcome: 'yes', parentWithdrawalEnabled: true, hasReachedNonDecision: true })
+	expect(reportingOverview(selected, 0).ends).toBe(300n)
+	expect(reportingOverview(details({ hasReachedNonDecision: true }), 0).ends).toBeUndefined()
 	const view = decodeReportingOverview(reportingOverview(selected, Date.now() - 120_000))
 	if (view === undefined) throw new Error('Expected the Reporting snapshot to round-trip')
 	const result = lifecycle.trackRendered(await renderIntoDocument(<StatoblastReportingOverview view={view} now={301n} autoRefresh={false} checkingDeadline />))
@@ -168,7 +170,6 @@ test('only an open game with one leading outcome warns about a thin lead', async
 		'non-decision': contest(rep(100n), rep(100n), { hasReachedNonDecision: true }),
 		'forked parent': contest(...thin, { settlementState: 'migration-required' }),
 		resolved: contest(...thin, { settlementState: 'resolved', questionOutcome: 'yes' }),
-		'waiting for a fork continuation to resume': contest(...thin, { activationTime: undefined }),
 	}
 	for (const [state, selected] of Object.entries(silent)) expect([state, (await renderReplyWarning(selected)).warnings.length]).toEqual([state, 0])
 	const live = contest(...thin)

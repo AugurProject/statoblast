@@ -364,7 +364,9 @@ async function readQuestionRow(read: ReadWatchlistBatch, fork: ReturnType<typeof
 	const [gameResult, sharesResult, totals] = await Promise.all([gameReads, sharesRead, totalsRead])
 	const [deadline, continuation, nonDecision] = gameResult ?? []
 	if (nonDecision?.status === 'success') row.nonDecision = nonDecision.result
-	if (deadline?.status === 'success') row.escalationEnd = deadline.result
+	// An undecided dispute has no end date; a branch that inherited its outcome does.
+	const resolved = outcome.status === 'success' && getReportingOutcomeKey(outcome.result) !== 'none'
+	if (deadline?.status === 'success' && (row.nonDecision === false || resolved)) row.escalationEnd = deadline.result
 	if (market.status === 'success' && outcome.status === 'success' && universe !== undefined && game.status === 'success') {
 		row.question = {
 			marketDetails: { title: market.result[0], endTime: market.result[3] },

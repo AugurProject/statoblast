@@ -201,7 +201,7 @@ describe('multi-question security pool across two universe forks', () => {
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: game1A, functionName: 'getFinalQuestionResolution' })).toBe(1n)
 		const [claimA, finalInA] = await reporter(A)
 		expect(finalInA).toBe(false)
-		expect(claimA.finalAfter).toBe(await owner.readContract({ ...(await forkCoordinatorOf(owner, p.address)), functionName: 'securityPoolTimeForNative', args: [A, Number(endA)] }))
+		expect(BigInt(await owner.readContract({ ...(await forkCoordinatorOf(owner, p.address)), functionName: 'nativeTimeForSecurityPoolTime', args: [A, claimA.finalAfter] }))).toBe(endA)
 		// A forks at once: the fork freezes the matured claim in A, so the grandchild inherits it final and unbacked.
 		await approveToken(owner, getRepTokenAddress(A), getZoltarAddress())
 		await forkUniverse(owner, A, await unrelatedQuestion('final-game second fork'))

@@ -296,9 +296,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (roll < 70) return generateTime(m, random)
 		if (roll < 80) return { c: 'fundEth', amount: randomAmount(random, 3, 18) }
 		if (roll < 84) return { c: 'creditTimed', amount: randomAmount(random, 0, 17) }
-		if (roll < 88) return { c: 'checkpoint', o }
-		// Like the fork coordinator, the harness releases frozen backing at most once.
-		if (roll < 92) return m.backingReleased ? { c: 'checkpoint', o } : { c: 'releaseBacking' }
+		if (roll < 92) return { c: 'checkpoint', o }
 		if (roll < 94) return { c: 'deposit', o, amount: randomAmount(random, 0, 20) }
 		if (roll < 96) return { c: 'commit', o, value: 0n }
 		if (roll < 97) return generatePrice(m, random)
@@ -623,8 +621,6 @@ const createDriver = (getEthereum: ReturnType<typeof useIsolatedAnvilNode>['getA
 			}
 			case 'export':
 				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'exportChoice', args: [ownerAddress(op.o)] }))]
-			case 'releaseBacking':
-				return [asAdmin(encodeFunctionData({ abi: harnessAbi, functionName: 'releaseForkBacking' }))]
 			default:
 				throw new Error('Unknown operation')
 		}
@@ -985,7 +981,7 @@ const compare = (m: Model, a: Snapshot, owners: number, addressOf: (o: number) =
 	const serviceEth = a.wethBalances[owners + 2]
 	if (ledgerRep === undefined || ledgerEth === undefined || burnedEth === undefined || serviceEth === undefined) throw new Error('Balance read missing')
 	// (a) custody: every held REP and collateral unit has exactly one claimant, including cash held by the fee service until withdrawal.
-	check('CONSERVATION.rep', ledgerRep + (m.backingReleased ? m.frozenBacking : 0n), a.indexTotals[0] + leftoverDust(m) + a.totalFree)
+	check('CONSERVATION.rep', ledgerRep + m.frozenBacking, a.indexTotals[0] + leftoverDust(m) + a.totalFree)
 	check('CONSERVATION.eth', ledgerEth + serviceEth, pendingEth + ownerEth + a.auctionPositionUnallocatedEth + a.outstandingRawCollateral + a.pendingBurn)
 	// (c) every funded unit is credited, still vesting, or burned: no dust is created or lost.
 	check('FEES.totalEth', pendingEth + ownerEth + a.auctionPositionUnallocatedEth + earnedEth + burnedEth + a.outstandingRawCollateral + a.pendingBurn, m.fundedEth)

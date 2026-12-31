@@ -62,6 +62,8 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 		await respondWithScript('underwriterLedger(uint256)', 'collateralCustody()', 'reporters()')
 		await respond('getForkTime(uint256)', uint(1n))
 		await respond('freeze()', uint(7n, 5n))
+		await respondWithScript('getRepToken(uint256)', 'genesisReputationToken()')
+		await respond('approve(address,uint256)', uint(1n))
 		await respond('sealUniverse(uint256,uint48)', uint(3n))
 		await execute(coordinator, encodeFunctionData({ abi: forkArtifact.abi, functionName: 'activateOrigin' }))
 		const freeze = { abi: forkArtifact.abi, functionName: 'freeze', args: [universe] } as const

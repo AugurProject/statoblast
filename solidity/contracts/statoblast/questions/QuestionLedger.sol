@@ -151,14 +151,6 @@ contract QuestionLedger {
 		return IQuestionForker(questionForker).getQuestionOutcome(IQuestionLedger(address(this))) != BinaryOutcomes.BinaryOutcome.None;
 	}
 
-	/// @notice Escalation game only: burns REP the game already transferred here for settlement.
-	function burnEscalationWinnerHaircut(uint256 amountAttoRep) external {
-		require(msg.sender == address(escalationGame), 'Only escalation game');
-		ReputationToken rep = repToken();
-		if (address(rep) == address(zoltar.genesisReputationToken())) IERC20(address(rep)).safeApprove(address(zoltar), amountAttoRep);
-		zoltar.burnRep(universeId(), amountAttoRep);
-	}
-
 	/// @notice Security pool only: the first settlement synchronization after the factory registers this ledger.
 	/// @dev Always emits one reconciliation checkpoint after `PoolInitialization`. A fork child's universe can
 	/// already hold this question's settlement, which only this checkpoint reports.
@@ -304,8 +296,8 @@ contract QuestionLedger {
 
 	// Wallet-funded reporting and fork continuation
 
-	/// @notice Deposits REP from the caller's wallet directly into the escalation game on `outcome`, deploying the game if needed.
-	/// @dev Wallet-funded deposits enter dispute escrow directly and never acquire pool backing or capacity.
+	/// @notice Deposits REP from the caller's wallet on `outcome` of the escalation game, deploying the game if needed.
+	/// @dev Wallet-funded deposits go directly to the pool's reporter ledger, which holds all dispute escrow, and never acquire pool backing or capacity.
 	function depositWalletRepToEscalationGame(BinaryOutcomes.BinaryOutcome outcome, uint256 maximumDepositAttoRep) external {
 		if (hasInheritedForkOutcome) revert('Forked');
 		uint256 universe = universeId();
@@ -318,7 +310,7 @@ contract QuestionLedger {
 			emit EscalationGameSet(game);
 		}
 		(uint256 depositedAttoRep, uint256 resultingCumulativeAttoRep) = game.previewDepositOnOutcome(outcome, maximumDepositAttoRep);
-		IERC20(address(repToken())).safeTransferFrom(msg.sender, address(game), depositedAttoRep);
+		IERC20(address(repToken())).safeTransferFrom(msg.sender, address(securityPool().reporters()), depositedAttoRep);
 		game.recordDepositFromQuestionLedger(msg.sender, outcome, depositedAttoRep, resultingCumulativeAttoRep);
 		// Recording the deposit settled this question's fees and deadline.
 		_emitAccountingCheckpoint(AccountingReason.Accrual, securityPool().collateralCustody().snapshotQuestion(address(this)));
@@ -355,9 +347,9 @@ contract QuestionLedger {
 		emit EscalationGameSet(escalationGame);
 	}
 
-	/// @notice Forker-only: makes a prepared child operational and resumes its fork-continuation escalation game.
+	/// @notice Forker-only: makes a prepared child operational and schedules its continuation game's inherited deadline.
 	/// @dev Only a never-activated child may open; origin ledgers and children that later forked must not reopen.
-	/// Any installed game is its paused continuation. Resuming it does no unbounded work.
+	/// Any installed game is the continuation the forker created in this transaction. Resuming it does no unbounded work.
 	function activate() external onlyForker {
 		require(address(parent()) != address(0) && !activated, 'Ledger already activated');
 		activated = true;

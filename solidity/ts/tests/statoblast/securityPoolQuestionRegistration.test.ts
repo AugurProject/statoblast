@@ -101,8 +101,8 @@ describe('Statoblast: security pool canonical question registration', () => {
 		expect(deployments.map(deployment => getAddress(deployment.questionLedger))).toContain(getAddress(ledger))
 		const source = fixture.base.genesisUniverse
 		const child = getChildUniverseId(source, 1)
-		// Only the pool itself may create a feed for a universe its fork coordinator does not know yet.
-		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] })).rejects.toThrow('Unknown security pool universe')
+		// Only a security pool may create its own feeds.
+		await expect(owner.simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [child] })).rejects.toThrow('Security pool is not canonical')
 		await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 1n)
 		await approveToken(owner, getRepTokenAddress(source), getZoltarAddress())
 		await forkUniverse(owner, source, fixture.base.questionId)

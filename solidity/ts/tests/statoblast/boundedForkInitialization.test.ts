@@ -174,17 +174,19 @@ describe('Statoblast: bounded fork initialization', () => {
 		await expect(ledgerCaller.simulateContract({ ...streams, address: streamsImplementation, functionName: 'initialize' })).rejects.toThrow('Module requires a clone')
 
 		await checkGas(await initiateQuestionLedgerFork(owner(), parent), 'question fork initiation')
-		const prepareFeedHash = await writeContractAndWait(other(), () => other().writeContract({ abi: factoryArtifact.abi, address: factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, childUniverse], gas: 200_000n }))
-		await checkGas(prepareFeedHash, 'price feed deployment', 180_000n)
-		const createdFeed = await owner().readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'sharedPriceFeeds', args: [fixture.securityPool, childUniverse] })
-		const preparation = await owner().waitForTransactionReceipt({ hash: prepareFeedHash })
-		const factoryEvents = preparation.logs.filter(log => getAddress(log.address) === getAddress(factory)).map(log => decodeEventLog({ abi: factoryArtifact.abi, topics: log.topics, data: log.data }))
-		expect(factoryEvents).toEqual([{ eventName: 'SharedPriceFeedRegistered', args: { securityPool: getAddress(fixture.securityPool), universeId: childUniverse, priceFeed: getAddress(createdFeed) } }])
 		await base.mockWindow.setTime(forkTime + 56n * DAY + 1n)
 		await checkGas(await writeContractAndWait(other(), () => other().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'startBranch', args: [base.genesisUniverse, BigInt(QuestionOutcome.No)], gas: transactionGasLimit })), 'shared branch migration')
-
-		const feed = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [childUniverse] })
-		const originFeed = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [base.genesisUniverse] })
+		await expect(other().simulateContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [parent, childUniverse, false] })).rejects.toThrow('Fork activation window still open')
+		await base.mockWindow.setTime(forkTime + 63n * DAY)
+		const readFeed = (universe: bigint) => owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [universe] })
+		expect(await readFeed(childUniverse)).toBe(zeroAddress)
+		const activationHash = await writeContractAndWait(other(), () => other().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'activateBranch', args: [childUniverse] }))
+		await checkGas(activationHash, 'shared branch activation with price feed deployment', 2_000_000n)
+		const feed = await readFeed(childUniverse)
+		const activation = await owner().waitForTransactionReceipt({ hash: activationHash })
+		const factoryEvents = activation.logs.filter(log => getAddress(log.address) === getAddress(factory)).map(log => decodeEventLog({ abi: factoryArtifact.abi, topics: log.topics, data: log.data }))
+		expect(factoryEvents).toEqual([{ eventName: 'SharedPriceFeedRegistered', args: { securityPool: getAddress(fixture.securityPool), universeId: childUniverse, priceFeed: getAddress(feed) } }])
+		const originFeed = await readFeed(base.genesisUniverse)
 		// Every pool's feeds, in every universe, clone the one shared implementation.
 		const feedImplementation = getInfraContractAddresses().sharedPoolPriceFeedImplementation
 		expect(await owner().readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'sharedPriceFeedImplementation' })).toBe(feedImplementation)
@@ -202,9 +204,6 @@ describe('Statoblast: bounded fork initialization', () => {
 		await expect(other().simulateContract({ abi: feedArtifact.abi, address: feedImplementation, functionName: 'requestSecurityPoolPrice', args: [1n, 0n, 0n, MAX_UINT256] })).rejects.toThrow('Module requires a clone')
 		expect(await owner().readContract({ abi: feedArtifact.abi, address: feed, functionName: 'universeId' })).toBe(childUniverse)
 		expect(await owner().readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reputationToken' })).toBe(getRepTokenAddress(childUniverse))
-		await expect(other().simulateContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [parent, childUniverse, false] })).rejects.toThrow('Fork activation window still open')
-		await base.mockWindow.setTime(forkTime + 63n * DAY)
-		await checkGas(await writeContractAndWait(other(), () => other().writeContract({ abi: coordinatorArtifact.abi, address: coordinator, functionName: 'activateBranch', args: [childUniverse] })), 'shared branch activation', 2_000_000n)
 		// One call deploys the child ledger and its continuation, installs the carry and activates it.
 		await checkGas(await writeContractAndWait(other(), () => other().writeContract({ abi: forkerArtifact.abi, address: forker, functionName: 'materialize', args: [parent, childUniverse, true], gas: transactionGasLimit })), 'question materialization with carry')
 		const child = await owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [secondQuestionId, childUniverse] })
@@ -218,7 +217,6 @@ describe('Statoblast: bounded fork initialization', () => {
 		// The inherited game resumes once its branch is operational.
 		expect(stage).toBe(3n)
 		expect(activatedAt > 0).toBe(true)
-		expect(await owner().readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'forkResumed' })).toBe(true)
 		for (const [index, outcome] of outcomes.entries()) {
 			const state = await getEscalationGameOutcomeState(owner(), childGame, outcome)
 			const expected = parentStates[index]

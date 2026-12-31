@@ -341,7 +341,6 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await activate()
 		const timestamp = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
-		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releaseForkBacking' }))
 		expect(await caller.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })).toBe(0n)
 		await materialize(1n)
 		// The harness plays the fork coordinator, which keeps the totals the ledger froze.
@@ -357,7 +356,6 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await activate()
 		const timestamp = (await caller.getBlock()).timestamp
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
-		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releaseForkBacking' }))
 		await getAnvilWindowEthereum().advanceTime(8n * 7n * 86_400n + 1n)
 		await materialize(2n)
 		await expect(second.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'withdrawPrincipal', args: [REP, second.account.address] })).rejects.toThrow('Capital universe inactive')

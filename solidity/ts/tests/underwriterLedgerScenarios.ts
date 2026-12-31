@@ -97,7 +97,6 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 			{ c: 'shareLeftover', amount: MINC + 1n },
 			{ c: 'finishImport', demand: 0n },
 			{ c: 'fork', back: 0n, freeze: true },
-			{ c: 'releaseBacking' },
 			{ c: 'export', o: 0 },
 			{ c: 'export', o: 1 },
 			{ c: 'export', o: 2 },

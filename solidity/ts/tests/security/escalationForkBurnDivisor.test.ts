@@ -37,7 +37,7 @@ describe('escalation fork burn divisor solvency', () => {
 				args: [zoltar, 0n],
 			}),
 		)
-		const escalationGame = await deployStandaloneEscalationGame(client, questionLedger, repTokenAddress)
+		const escalationGame = await deployStandaloneEscalationGame(client, questionLedger)
 		await writeContractAndWait(client, () =>
 			client.writeContract({
 				abi: proofTestPoolArtifact.abi,
@@ -126,7 +126,6 @@ describe('escalation fork burn divisor solvency', () => {
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'getDisputeBackingAttoRep' }), sourcePrincipalAtFork)
 		assert.strictEqual(await readBacking(escalationGame), sourcePrincipalAtFork)
 		await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'resumeEscalationGameFromFork', args: [] }))
-		assert.ok(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'forkResumed', args: [] }), 'exactly funded continuation must resume')
 	})
 
 	for (const forkBurnDivisor of [5n, 7n, 100n]) {
@@ -150,7 +149,7 @@ describe('escalation fork burn divisor solvency', () => {
 			const preview = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'previewDepositOnOutcome', args: [QuestionOutcome.Yes, NON_DECISION_THRESHOLD] })
 			await writeContractAndWait(client, () => client.writeContract({ abi: proofTestPoolArtifact.abi, address: questionLedger, functionName: 'depositOnOutcome', args: [client.account.address, QuestionOutcome.Yes, NON_DECISION_THRESHOLD] }))
 			assert.strictEqual(preview[1], NON_DECISION_THRESHOLD)
-			assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'nonDecisionState' }), 0n, 'a strict winning report must not fabricate a local non-decision')
+			assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'hasReachedNonDecision' }), false, 'a strict winning report must not fabricate a local non-decision')
 			assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'canTriggerOwnFork' }), false)
 			const endDate = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: escalationGame, functionName: 'getEscalationGameEndDate' })
 			if ((await mockWindow.getTime()) <= endDate) await mockWindow.setTime(endDate + 1n)

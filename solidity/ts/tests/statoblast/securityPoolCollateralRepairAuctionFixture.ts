@@ -6,12 +6,11 @@ import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
-	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256, DAY } from '../../testSupport/simulator/utils/constants'
-import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
+import { getPriceFeedAddress } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { addRepToMigrationBalance, getRepTokenAddress, splitMigrationRep } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
@@ -42,12 +41,13 @@ export async function prepareSecurityPoolCollateralRepairAuction(fixture: Return
 export async function branchPriceReports(fixture: ReturnType<typeof useSecurityPoolFixture>, parent: bigint, outcome: number) {
 	const owner = fixture.owner()
 	const child = getChildUniverseId(parent, outcome)
-	await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
-	const feed = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })
+	// The feed is created when the branch activates, at an address known in advance.
+	const feed = getPriceFeedAddress(fixture.securityPool, child)
+	const originFeed = getPriceFeedAddress(fixture.securityPool, fixture.base.genesisUniverse)
 	await addRepToMigrationBalance(owner, parent, 200n * unit)
 	await splitMigrationRep(owner, parent, 200n * unit, [outcome])
 	const token = getRepTokenAddress(child)
-	const weth = await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'weth' })
+	const weth = await owner.readContract({ abi: feedArtifact.abi, address: originFeed, functionName: 'weth' })
 	await wrapWeth(owner, 100n * unit)
 	await approveToken(owner, weth, feed)
 	await approveToken(owner, token, feed)

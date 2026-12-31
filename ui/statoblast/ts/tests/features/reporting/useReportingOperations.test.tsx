@@ -308,14 +308,17 @@ describe('useReportingOperations', () => {
 		expect(state().reportingFeedback?.status.detail).toBe('Only 20 REP remains before the selected side reaches the non-decision threshold.')
 	})
 
-	test('reportOutcome refresh blocks a newly closing response window before writing', async () => {
+	test.each([
+		['a newly closing response window', { currentTime: 299n, escalationEndTime: 300n }],
+		['a newly undecided dispute whose game still returns a later end date', { currentTime: 299n, escalationEndTime: 300_000n, hasReachedNonDecision: true }],
+	])('reportOutcome refresh blocks %s before writing', async (_state, overrides) => {
 		const pool = getAddress('0x00000000000000000000000000000000000000d0')
 		const reportOutcomeInQuestionLedger = mock(async () => {
 			throw new Error('Must not write')
 		})
 		const { state, setForm } = await renderOperations(
 			createReportingOperationsDependencies({
-				loadReportingDetails: mock(async () => createReportingDetails(pool, { currentTime: 299n, escalationEndTime: 300n })),
+				loadReportingDetails: mock(async () => createReportingDetails(pool, overrides)),
 				reportOutcomeInQuestionLedger,
 			}),
 		)

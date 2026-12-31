@@ -11,7 +11,7 @@ const abi = parseAbi([
 	'function getChildUniverseId(uint256 universeId,uint256 outcome) pure returns (uint256)',
 	'function getRepToken(uint256 universeId) view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
-	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 collateral,uint256 chosenPledgedAttoRep,bool frozen,bool migrationPrepared)',
+	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 collateral,uint256 chosenPledgedAttoRep,bool frozen)',
 	'function choices(uint256 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint256 source)',
 	'function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
@@ -70,7 +70,7 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const zoltar = address(zoltarValue)
 	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'collateral', 'chosenPledgedAttoRep', 'frozen', 'migrationPrepared'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'collateral', 'chosenPledgedAttoRep', 'frozen'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
@@ -78,7 +78,6 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		collateral: decodeUint(f[2], 'Fork collateral'),
 		chosenPledgedAttoRep: decodeUint(f[3], 'Chosen fork REP'),
 		frozen: decodeBool(f[4], 'Invalid security pool fork state.'),
-		migrationPrepared: decodeBool(f[5], 'Invalid security pool fork state.'),
 	}
 	if (fork.chosenPledgedAttoRep > fork.pledgedAttoRep) throw new Error('Invalid fork accounting.')
 	const choice = { outcomeIndex: decodeUint(c[0], 'Chosen outcome'), recorded: decodeBool(c[1], 'Invalid security pool fork state.') }

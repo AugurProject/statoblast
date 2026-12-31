@@ -108,7 +108,6 @@ export type Model = {
 	everImported: boolean
 	forkTime: bigint
 	frozenBacking: bigint
-	backingReleased: boolean
 	owners: ModelOwner[]
 	positions: ModelPosition[]
 	streams: { start: bigint; end: bigint; eth: bigint }[]
@@ -152,7 +151,6 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	everImported: false,
 	forkTime: 0n,
 	frozenBacking: 0n,
-	backingReleased: false,
 	owners: Array.from({ length: OWNER_COUNT }, () => ({ free: 0n, target: 0n, positionId: 0n, forkChoiceExported: false, unclaimed: 0n, settledEth: 0n, dust: 0n, claimedEth: 0n, walletRep: wallet })),
 	positions: [],
 	streams: [],
@@ -524,7 +522,6 @@ export type Operation =
 	| { c: 'finishImport'; demand: bigint }
 	| { c: 'fork'; back: bigint; freeze: boolean }
 	| { c: 'export'; o: number }
-	| { c: 'releaseBacking' }
 
 export type TakeoverResult = { cut: bigint; merged: boolean; takeoverReward: bigint; debit: bigint; sourceOwner: number; receiverPrincipal: bigint; receiverCommitment: bigint }
 const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverReward: bigint, maxOwn: bigint, bounds: Bounds | undefined, sponsored = false): TakeoverResult => {
@@ -968,6 +965,7 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			if (m.forkTime === 0n) m.forkTime = m.now - op.back
 			if (!op.freeze || m.frozen) return undefined
 			checkpoint(m)
+			// The freeze sends the pledged REP to the fork authority.
 			m.frozenBacking = totalRep(m)
 			m.frozen = true
 			return undefined
@@ -979,12 +977,6 @@ export const applyModel = (m: Model, op: Operation): TakeoverResult | undefined 
 			owner.forkChoiceExported = true
 			return undefined
 		}
-		case 'releaseBacking':
-			requireModel(m.frozen, 'Fork backing release unavailable')
-			// The ledger releases on every call; the fork coordinator's `migrationPrepared` calls it once.
-			if (m.backingReleased) throw new Error('MODEL: frozen backing released twice')
-			m.backingReleased = true
-			return undefined
 		default:
 			throw new Error('Unknown operation')
 	}

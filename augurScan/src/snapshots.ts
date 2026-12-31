@@ -160,12 +160,14 @@ const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promi
 	return result
 }
 
+const NO_OUTCOME = '3'
+
 const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const values = await Promise.all([
 		read(target.address, escalationAbi, 'startTime'),
 		read(target.address, escalationAbi, 'startBondAttoRep'),
 		read(target.address, escalationAbi, 'nonDecisionThresholdAttoRep'),
-		read(target.address, escalationAbi, 'nonDecisionTime'),
+		read(target.address, escalationAbi, 'hasReachedNonDecision'),
 		read(target.address, escalationAbi, 'getDisputeBackingAttoRep'),
 		read(target.address, escalationAbi, 'getEscalationGameEndDate'),
 		read(target.address, escalationAbi, 'getQuestionResolution'),
@@ -174,15 +176,20 @@ const escalationSnapshot = async (target: StateSnapshotTarget, read: StateRead):
 		read(target.address, escalationAbi, 'getOutcomeBalancesAttoRep'),
 	])
 	const balances = tuple(values[9], 3, 'getOutcomeBalancesAttoRep')
+	const reachedNonDecision = flag(values[3], 'hasReachedNonDecision')
+	const finalResolution = exact(values[7], 'getFinalQuestionResolution')
+	// A branch that inherited its outcome can resolve although two outcomes reached the threshold.
+	const undecided = reachedNonDecision && finalResolution === NO_OUTCOME
 	return {
 		startTime: exact(values[0], 'startTime'),
 		startBondAttoRep: exact(values[1], 'startBondAttoRep'),
 		nonDecisionThresholdAttoRep: exact(values[2], 'nonDecisionThresholdAttoRep'),
-		nonDecisionTime: exact(values[3], 'nonDecisionTime'),
+		hasReachedNonDecision: reachedNonDecision,
 		disputeBackingAttoRep: exact(values[4], 'getDisputeBackingAttoRep'),
-		endTimestamp: exact(values[5], 'getEscalationGameEndDate'),
+		// An undecided game has no end date; its `NonDecisionReached` event holds the time it became undecided.
+		...(undecided ? {} : { endTimestamp: exact(values[5], 'getEscalationGameEndDate') }),
 		questionResolution: exact(values[6], 'getQuestionResolution'),
-		finalQuestionResolution: exact(values[7], 'getFinalQuestionResolution'),
+		finalQuestionResolution: finalResolution,
 		bindingCapitalAttoRep: exact(values[8], 'getBindingCapitalAttoRep'),
 		outcomeBalancesAttoRep: balances.map((value, index) => exact(value, `getOutcomeBalancesAttoRep[${index}]`)),
 	}

@@ -56,6 +56,10 @@ contract SecurityPoolReporterLedgerHarness {
 		ledger.transferFromGame(address(this), recipient, amountAttoRep);
 	}
 
+	function burn(uint256 amountAttoRep) external {
+		ledger.burnFromGame(address(this), amountAttoRep);
+	}
+
 	function schedule(uint48 finalAfter) external {
 		ledger.scheduleFinality(address(this), finalAfter);
 	}

@@ -172,7 +172,6 @@ export const inheritedDepositUnavailable = (index: bigint, game: string) => `Dep
 export const repUnit = 'REP'
 
 export const inheritedOutcomeReportingClosed = 'This branch inherits a fixed question outcome; new reports are closed.'
-export const continuationNotResumed = 'Resume the continuation game before reporting.'
 export const inheritedOutcomeCannotFork = 'This game has a fixed inherited outcome and cannot trigger a universe fork.'
 
 export const walletRepReviewLabel = 'Wallet REP'

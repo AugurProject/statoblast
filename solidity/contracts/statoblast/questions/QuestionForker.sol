@@ -113,7 +113,7 @@ contract QuestionForker {
 	function _activate(ISecurityPool securityPool, IQuestionLedger child, address sourceGame) private {
 		if (sourceGame != address(0)) {
 			_continueReporterGame(securityPool, child, EscalationGame(sourceGame));
-			// The continuation game registers as the reporter source before it resumes.
+			// The continuation game registers as the reporter source before activation schedules its deadline.
 			securityPool.registerReporterGame(address(child.escalationGame()));
 		}
 		child.activate();

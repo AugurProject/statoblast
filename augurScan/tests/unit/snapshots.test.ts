@@ -19,6 +19,7 @@ for (const [entityType, contractKind] of [
 		const outputValues: Readonly<Record<string, readonly unknown[]>> = {
 			getOutcomeBalancesAttoRep: [[1n, 2n, 3n]],
 			clearing: [4n, 200n],
+			hasReachedNonDecision: [false],
 			isEscalationResolved: [false],
 			isPriceValid: [false],
 			priceFeed: [coordinator],
@@ -48,6 +49,21 @@ for (const [entityType, contractKind] of [
 		expect(snapshot.readStatus).toBe('success')
 	})
 }
+
+test.each([
+	{ reached: false, final: 3n, end: '100' },
+	{ reached: true, final: 3n, end: undefined },
+	{ reached: true, final: 1n, end: '100' },
+])('an escalation snapshot has an end time unless the game is undecided (%o)', async ({ reached, final, end }) => {
+	const read: StateRead = async (_address, _abi, functionName) => {
+		if (functionName === 'hasReachedNonDecision') return reached
+		if (functionName === 'getFinalQuestionResolution') return final
+		return functionName === 'getOutcomeBalancesAttoRep' ? [1n, 2n, 3n] : 100n
+	}
+	const snapshot = await sampleEntityStateWithRead({ entityType: 'escalation', entityIdentity: vault, address: vault }, read)
+	expect(snapshot.readResult).toMatchObject({ hasReachedNonDecision: reached })
+	expect(snapshot.readResult?.['endTimestamp']).toBe(end)
+})
 
 test('normalizes chain snapshot targets and rejects unsupported entity types', () => {
 	expect(
@@ -161,6 +177,7 @@ test('unavailable claim reconstruction preserves the tagged basic escalation sta
 	const read: StateRead = async (_address, _abi, name) => {
 		if (name === 'questionLedger') throw new Error('Claim ancestry unavailable')
 		if (name === 'getOutcomeBalancesAttoRep') return [1n, 2n, 3n]
+		if (name === 'hasReachedNonDecision') return false
 		return 1n
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'escalation', entityIdentity: pool, address: pool }, read)

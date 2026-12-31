@@ -55,7 +55,6 @@ export function StatoblastQuestionHead({
 	const title = getQuestionTitle(question.marketDetails)
 	const resolved = question.questionOutcome !== 'none' || reporting?.settlementState === 'resolved'
 	const started = question.ordinaryEscalationGameStarted || reporting?.status === 'active'
-	const paused = !resolved && reporting?.status === 'active' && reporting.forkContinuation && reporting.forkResumed === false
 	const nonDecision = question.hasReachedNonDecision ?? (reporting?.status === 'active' ? reporting.hasReachedNonDecision : undefined)
 	const checkingStage = !resolved && question.universeHasForked && (question.forkQuestionId === undefined || (question.forkQuestionId === page.questionId && nonDecision === undefined))
 	const forkStep = !resolved && !checkingStage && nonDecision === true
@@ -66,7 +65,6 @@ export function StatoblastQuestionHead({
 	if (started) step = 2
 	if (resolved) step = 3
 	let phase = pageCopy.stageLabels[step] ?? pageCopy.trading
-	if (paused) phase = pageCopy.pausedUntilBranchActivation
 	if (forkStep) phase = pageCopy.undecidedForkStage
 	if (checkingDeadline && !resolved) phase = pageCopy.deadlineChecking
 	if (checkingStage) phase = pageCopy.checkingQuestionStage
@@ -82,13 +80,14 @@ export function StatoblastQuestionHead({
 				<CurrencyValue value={threshold} suffix={pageCopy.rep} />
 			</>
 		)
+	// An undecided dispute has no end date; a branch that inherited its outcome does.
 	const responseEnd = reporting?.status === 'active' ? reporting.escalationEndTime : undefined
 	const responseDeadline = responseEnd === undefined || responseEnd === 0n ? pageCopy.responseWindowBeforeReport : <TimestampValue timestamp={responseEnd} relative={false} />
 	const forkDetail = question.universeHasForked ? undefined : pageCopy.waitingForFork
 	const steps = [
 		{ label: forkStep ? pageCopy.tradingEnded : pageCopy.trading, detail: step === 0 && !forkStep && !question.universeHasForked ? pageCopy.tradingActive : undefined },
 		{ label: forkStep ? pageCopy.reportingOpened : pageCopy.reportingOpens, detail: <TimestampValue timestamp={question.marketDetails.endTime} relative={now === undefined ? false : 'after'} {...(now === undefined ? {} : { currentTimestamp: now })} /> },
-		{ label: forkStep ? pageCopy.endedUndecided : pageCopy.responseWindow, detail: paused ? pageCopy.startsAtActivation : responseDeadline },
+		{ label: forkStep ? pageCopy.endedUndecided : pageCopy.responseWindow, detail: nonDecision === true && !resolved ? undefined : responseDeadline },
 		{ label: forkStep ? pageCopy.fork : pageCopy.resolved, detail: forkStep ? forkDetail : pageCopy.resolutionAction },
 	]
 	return (

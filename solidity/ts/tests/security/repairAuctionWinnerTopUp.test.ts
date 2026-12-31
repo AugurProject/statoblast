@@ -7,7 +7,7 @@ import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/tak
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { approveToken } from '../../testSupport/simulator/utils/utilities'
+import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { BRANCH_GAS, createE2E, NO, YES } from '../forkLifecycleHarness'
 import { backedAsk, repairAuctionControls } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
@@ -56,7 +56,7 @@ describe('a repair auction winner with little REP', () => {
 		const bid = await controls.bid(buyer, lots, repPerLot)
 		const paid = cashBefore - (await e2e.cash(buyer.account.address))
 		const highestAskLeft = await read('maximumAdmissibleBidAttoRepPerLot')
-		await expect(controls.report(unit, 400n * unit)).rejects.toThrow('Security pool reporting window closed')
+		expect(await owner.readContract({ ...(await e2e.coordinator()), functionName: 'isPriceReportingOpen', args: [getChildUniverseId(genesis, YES)] })).toBe(false)
 		await controls.finalize()
 		const ledger = { abi: ledgerArtifact.abi, address: controls.capital }
 		const positionOf = async (client: WriteClient) => {

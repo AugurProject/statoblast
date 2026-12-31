@@ -158,7 +158,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				const threshold = (supply + divisor - 1n) / divisor
 				await chain.forkOn(initiator, id, await chain.unrelatedQuestion(`Accounting fork ${id}`))
 				await chain.freeze(id)
-				expect(await chain.supply(id)).toBe(supply - threshold)
+				// The freeze moves the pool's pledged REP into its Zoltar migration balance.
+				expect(await chain.supply(id)).toBe(supply - threshold - model.capital(id).rep)
 				expect(await owner.readContract({ ...chain.zoltar(), functionName: 'getMigrationRepBalanceAttoRep', args: [initiator.account.address, id] })).toBe(threshold - threshold / burn)
 				return supply - threshold / burn
 			}

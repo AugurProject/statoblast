@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { IERC20 } from '../../IERC20.sol';
-import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { IQuestionLedger } from '../interfaces/IQuestionLedger.sol';
 import { ISecurityPoolReporterLedger } from '../interfaces/ISecurityPoolReporterLedger.sol';
 import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
@@ -10,8 +8,6 @@ import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 /// @dev One adapter for native game logic and security pool reporter custody. Every question
 /// ledger clone is bound to its security pool at creation, so every game uses it.
 library EscalationGameRepCustody {
-	using SafeERC20Ops for IERC20;
-
 	function securityPool(address questionLedger) internal view returns (address authority) {
 		authority = address(IQuestionLedger(payable(questionLedger)).securityPool());
 		require(authority != address(0), 'Reporter security pool required');
@@ -36,20 +32,23 @@ library EscalationGameRepCustody {
 	}
 
 	/// @dev `authority` is the game's security pool and `finalAfter` is the game's deadline in security pool time.
-	function receiveDeposit(address authority, address tokenAddress, uint256 amountAttoRep, uint48 finalAfter) internal {
-		ISecurityPoolReporterLedger custody = _ledgerOf(authority);
-		IERC20(tokenAddress).safeTransfer(address(custody), amountAttoRep);
-		custody.depositAndScheduleFinality(address(this), amountAttoRep, finalAfter);
+	/// The question ledger already sent the REP to the reporter ledger, which checks that it arrived.
+	function receiveDeposit(address authority, uint256 amountAttoRep, uint48 finalAfter) internal {
+		_ledgerOf(authority).depositAndScheduleFinality(address(this), amountAttoRep, finalAfter);
 	}
 
 	function transfer(address questionLedger, address recipient, uint256 amountAttoRep) internal {
 		if (amountAttoRep == 0) return;
-		transfer(ledger(questionLedger), recipient, amountAttoRep);
+		ledger(questionLedger).transferFromGame(address(this), recipient, amountAttoRep);
 	}
 
-	function transfer(ISecurityPoolReporterLedger custody, address recipient, uint256 amountAttoRep) internal {
+	function burn(address questionLedger, uint256 amountAttoRep) internal {
 		if (amountAttoRep == 0) return;
-		custody.transferFromGame(address(this), recipient, amountAttoRep);
+		burn(ledger(questionLedger), amountAttoRep);
+	}
+
+	function burn(ISecurityPoolReporterLedger custody, uint256 amountAttoRep) internal {
+		custody.burnFromGame(address(this), amountAttoRep);
 	}
 
 	/// @dev `finalAfter` is the game's own deadline in security pool time, never rewritten, so the reporter and

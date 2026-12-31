@@ -42,7 +42,7 @@ async function setup(overrides: Parameters<typeof capitalSnapshot>[0] = {}, extr
 			if (ready) stage = 3n
 			const values: Record<string, unknown> = {
 				getForkSchedule: [phase, snapshot.forkTime, 2000n, 3000n],
-				forks: [100n * unit, 20n * unit, 10n * unit, 5n * unit, true, true],
+				forks: [100n * unit, 20n * unit, 10n * unit, 5n * unit, true],
 				choices: [1n, chosen],
 				getChildUniverseId: 42n,
 				getRepToken: token,

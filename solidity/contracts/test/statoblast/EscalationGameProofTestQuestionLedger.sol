@@ -157,7 +157,13 @@ contract EscalationGameProofTestQuestionLedger {
 	function transferFromGame(address game, address recipient, uint256 amountAttoRep) external {
 		require(msg.sender == game && game == address(escalationGame), 'Only test game');
 		reporterBalanceAttoRep -= amountAttoRep;
-		if (recipient != address(this)) require(repToken().transfer(recipient, amountAttoRep), 'Transfer failed');
+		require(repToken().transfer(recipient, amountAttoRep), 'Transfer failed');
+	}
+
+	function burnFromGame(address game, uint256 amountAttoRep) external {
+		require(msg.sender == game && game == address(escalationGame), 'Only test game');
+		reporterBalanceAttoRep -= amountAttoRep;
+		zoltar.burnRep(universeId, amountAttoRep);
 	}
 
 	function scheduleFinality(address game, uint48) external view {
@@ -171,14 +177,10 @@ contract EscalationGameProofTestQuestionLedger {
 	}
 
 	// Question ledger callbacks.
-	function burnEscalationWinnerHaircut(uint256 amount) external {
-		require(msg.sender == address(escalationGame), 'Only game');
-		zoltar.burnRep(universeId, amount);
-	}
 
 	function depositOnOutcome(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount) external returns (uint256, uint256) {
 		(uint256 acceptedAmount, uint256 resultingCumulativeAmount) = escalationGame.previewDepositOnOutcome(outcome, amount);
-		require(repToken().transferFrom(msg.sender, address(escalationGame), acceptedAmount), 'Transfer failed');
+		require(repToken().transferFrom(msg.sender, this.reporters(), acceptedAmount), 'Transfer failed');
 		uint256 depositId = escalationGame.recordDepositFromQuestionLedger(depositor, outcome, acceptedAmount, resultingCumulativeAmount);
 		return (acceptedAmount, depositId);
 	}

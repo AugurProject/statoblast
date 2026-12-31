@@ -14,7 +14,7 @@ export const questionForkerContractReference: ContractReference = {
 		{
 			title: 'Branch activation',
 			paragraphs: [
-				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. Anyone may call `prepareSourceMigration` after the freeze to reserve admission backing. Preparation never extends a deadline.',
+				'`prepareBranch`, `choose` and `startBranch` can freeze the source and create the child contracts. The freeze also moves the source’s pledged REP into the fork coordinator’s Zoltar migration balance, and its unresolved reporting REP into the reporter ledger’s. Preparation never extends a deadline.',
 				'`startBranch` migrates pledged REP once per branch. If the branch is short of collateral, it also opens the [repair auction](#repair-auctions) for REP of owners who did not choose the branch. `activateBranch` can also trigger the start.',
 				'One week after choices close, finalization can install funded winning commitments and activate the branch with assigned cash plus auction proceeds. No step before activation reads a price, and the branch accepts its [first price report](./open-oracle.html#security-pool-preparation-reports) only afterward. A shortfall blocks new minting and ordinary holding fees. Protected final claims retain their source collateral.',
 			],

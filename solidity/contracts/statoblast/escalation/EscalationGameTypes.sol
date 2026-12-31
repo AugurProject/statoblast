@@ -10,12 +10,6 @@ uint256 constant MAX_ATANH_ITERATIONS = 16;
 uint256 constant MAX_EXP_ITERATIONS = 16;
 uint256 constant EXCESS_REWARD_WINDOW_DIVISOR = 2;
 
-enum NonDecisionState {
-	None,
-	Local,
-	InheritedThresholdTie
-}
-
 /// @dev One accepted deposit in the game that received it. Deposits are never edited or removed:
 /// claims and settlement record consumption separately, keyed by `depositId`.
 struct Deposit {

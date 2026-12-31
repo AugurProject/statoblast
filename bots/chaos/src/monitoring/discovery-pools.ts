@@ -190,28 +190,14 @@ export async function discoverPools({
 			universeRepToken: universe.repToken,
 		})
 		const escalationAddress = getAddress(escalationGame)
-		const [
-			escalationCanTriggerOwnFork,
-			escalationForkContinuation,
-			escalationForkResumed,
-			escalationGameEndTime,
-			escalationHasReachedNonDecision,
-			escalationNonDecisionState,
-			escalationStartBondAttoRep,
-			escalationNonDecisionThresholdAttoRep,
-			escalationOutcomeBalancesAttoRep,
-			escalationResolved,
-			escalationFinalQuestionResolution,
-		] =
+		const [escalationCanTriggerOwnFork, escalationForkContinuation, escalationGameEndTime, escalationHasReachedNonDecision, escalationStartBondAttoRep, escalationNonDecisionThresholdAttoRep, escalationOutcomeBalancesAttoRep, escalationResolved, escalationFinalQuestionResolution] =
 			escalationAddress === zeroAddress
-				? [false, false, false, 0n, false, 0n, 0n, 0n, [0n, 0n, 0n] as const, false, 3n]
+				? [false, false, 0n, false, 0n, 0n, [0n, 0n, 0n] as const, false, 3n]
 				: await drainConcurrent([
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'canTriggerOwnFork' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkContinuation' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'forkResumed' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getEscalationGameEndDate' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'hasReachedNonDecision' }),
-						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionState' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'startBondAttoRep' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'nonDecisionThresholdAttoRep' }),
 						client.readContract({ abi: abis.escalationGameAbi, address: escalationAddress, blockNumber, functionName: 'getOutcomeBalancesAttoRep' }),
@@ -269,10 +255,8 @@ export async function discoverPools({
 			ownQuestionForkShortfallAttoRep: ownQuestionForkShortfallAttoRep.toString(),
 			escalationCanTriggerOwnFork,
 			escalationForkContinuation,
-			escalationForkResumed,
 			escalationGameEndTime: escalationGameEndTime.toString(),
 			escalationHasReachedNonDecision,
-			escalationNonDecisionState: bigintToSafeNumber(escalationNonDecisionState),
 			initialEscalationGameDepositAttoRep: firstReportMinimum.toString(),
 			escalationStartBondAttoRep: escalationStartBondAttoRep.toString(),
 			escalationNonDecisionThresholdAttoRep: escalationNonDecisionThresholdAttoRep.toString(),
