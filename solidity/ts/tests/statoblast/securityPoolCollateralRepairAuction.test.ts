@@ -224,8 +224,9 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect((await readOwnerCollateral(context.owner, context.capital, first.bidder)).slice(0, 2)).toEqual([base.principal + unsold, base.commitment])
 		const [unclaimedFirst] = await readRepairAuctionPositions(context.owner, context.capital, [first.id])
 		expect(unclaimedFirst).toMatchObject({ bidder: first.bidder, principal: firstFill.principalAttoRep, commitment: 2n * unit, claimed: false })
-		// Anyone may claim.
-		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
+		// Only the bidder may claim fully backed lots.
+		await expect(context.other.simulateContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] })).rejects.toThrow('Only the bidder can claim fully backed lots')
+		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id]] }))
 		const virtual = [base.principal + unsold + firstFill.principalAttoRep, base.commitment + 2n * unit]
 		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'totals' })).toEqual(totalsBefore)
 		const account = await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'ownerAccount', args: [first.bidder] })
@@ -293,11 +294,11 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		expect(await unclaimed(bidder)).toBe(2n)
 		expect(await position(before.positionId)).toMatchObject({ rep: held, commitment: imported.commitment })
 		// Each claim merges exactly its own bid.
-		await claim(context.other, [winner.id])
+		await claim(context.owner, [winner.id])
 		expect(await unclaimed(bidder)).toBe(1n)
 		expect(await position(before.positionId)).toMatchObject({ rep: held + winnerFill.principalAttoRep, commitment: imported.commitment + 2n * unit })
-		// A batch may mix claimed, winning and losing bids of several bidders; claimed ones are skipped.
-		await claim(context.other, [winner.id, partial.id, loser.id])
+		// A batch may mix claimed, winning and losing bids, and anyone may claim a losing one; claimed ones are skipped.
+		await claim(context.owner, [winner.id, partial.id, loser.id])
 		expect(await unclaimed(bidder)).toBe(0n)
 		expect(await unclaimed(losing)).toBe(0n)
 		const merged = await position(before.positionId)

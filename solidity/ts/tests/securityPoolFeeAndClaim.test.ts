@@ -4,7 +4,7 @@ import { statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRe
 import { readOwnerCollateral } from '../testSupport/capitalLens'
 import { backedAsk, repairAuctionControls } from './statoblast/securityPoolCollateralRepairAuctionFixture'
 import { wrapWeth } from '../testSupport/simulator/utils/contracts/statoblast'
-import { writeContractAndWait } from '../testSupport/simulator/utils/clients'
+import { writeContractAndWait, type WriteClient } from '../testSupport/simulator/utils/clients'
 import { DAY } from '../testSupport/simulator/utils/constants'
 import { getRepTokenAddress } from '../testSupport/simulator/utils/contracts/zoltar'
 import { BRANCH_GAS, createE2E } from './forkLifecycleHarness'
@@ -102,10 +102,13 @@ describe('repair claim ordering', () => {
 		const ledger = { abi: capitalArtifact.abi, address: context.capital }
 		const position = async () => (await readOwnerCollateral(bidder, context.capital, bidder.account.address))[1]
 		const setCommitment = (value: bigint) => writeContractAndWait(bidder, () => bidder.writeContract({ ...ledger, functionName: 'setCommitment', args: [value], gas: BRANCH_GAS }))
-		const claim = () => writeContractAndWait(stranger, () => stranger.writeContract({ ...ledger, functionName: 'claimRepairAuctionBids', args: [[bid.id]], gas: BRANCH_GAS }))
+		const claimAs = (client: WriteClient) => writeContractAndWait(client, () => client.writeContract({ ...ledger, functionName: 'claimRepairAuctionBids', args: [[bid.id]], gas: BRANCH_GAS }))
 
 		const before = await position()
-		await claim()
+		// Nobody else can add healthy lots to the bidder's commitment; its own earlier claim still can.
+		await expect(claimAs(stranger)).rejects.toThrow('Only the bidder can claim fully backed lots')
+		expect(await position()).toBe(before)
+		await claimAs(bidder)
 		expect(await position()).toBeGreaterThan(250n * unit)
 		expect(before).toBe(200n * unit)
 		const claimed = await position()

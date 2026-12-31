@@ -50,22 +50,23 @@ export const claimingBid = 'Claiming bid…'
 export const claimAvailableBids = 'Claim available bids'
 export const claimAllBids = 'Claim all bids'
 export const claimingAllBids = 'Claiming bids…'
-export const claimHint = 'Claim every bid, including bids that won nothing, before choosing a branch in a later fork. Anyone can start a claim. Use Claim bid to review a separate win still in liquidation.'
+export const claimHint = 'Claim every bid, including bids that won nothing, before you exit or choose a branch in a later fork. Before a fork, claiming a win can pledge all your free REP in this pool. First withdraw any you don’t want at risk. Use Claim bid to review a separate win still in liquidation.'
 export const allBidsClaimed = 'All your bids are claimed.'
 export const claimAfterClose = 'Bids can be claimed after the auction closes.'
 export const claimIndividually = 'Use Claim bid to review each remaining bid separately.'
 export const claimedStatus = 'Claimed'
+const claimPledge = 'Before a fork, lots that join your position also pledge all your free REP in this pool if the position is fully backed.'
 const claimTiming = 'If someone separates winning lots before this transaction runs, it can use surplus pledged REP to meet your health target at a fresh price.'
 export const claimBidReview = (id: bigint, winning: boolean, repeatClaim?: 'primary' | 'merge') => {
 	if (repeatClaim === 'primary') return `Claim bid ${id} again as this wallet’s main position. Its liquidation continues.`
 	if (repeatClaim === 'merge') return `Claim bid ${id} again. This uses surplus pledged REP from your healthy position to cover the remaining lots. The combined position must meet your health target at a fresh price.`
-	return winning ? `Claim bid ${id}. Its winning lots join this wallet’s position unless they need to stay separate during liquidation. ${claimTiming}` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`
+	return winning ? `Claim bid ${id}. Its winning lots join this wallet’s position unless they need to stay separate during liquidation. ${claimPledge} ${claimTiming}` : `Claim bid ${id}. It won nothing, so this only marks it claimed.`
 }
 export const claimAllReview = (batch: number, total: number, partial = false) => {
-	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction. ${claimTiming}`
+	if (partial) return `Claim ${batch} available ${batch === 1 ? 'bid' : 'bids'}. Check the remaining bids again after this transaction. ${claimPledge} ${claimTiming}`
 	let scope = batch === 1 ? 'your unclaimed bid' : `all ${batch} of your unclaimed bids`
 	if (batch < total) scope = `${batch} of your ${total} unclaimed bids now; claim again for the rest`
-	return `Claim ${scope}. Winning lots can stay separate during liquidation. ${claimTiming}`
+	return `Claim ${scope}. Winning lots can stay separate during liquidation. ${claimPledge} ${claimTiming}`
 }
 export const refresh = 'Refresh auction'
 export const refreshing = 'Refreshing auction…'

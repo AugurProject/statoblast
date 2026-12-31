@@ -52,7 +52,7 @@ export function buildSecurityPoolAuctionBidRequest(snapshot: SecurityPoolAuction
 	if (snapshot.walletCollateral < quote.bidRawCollateral) throw new Error('Insufficient collateral for the bid.')
 	return { account: snapshot.bidder, to: auction.address, value: 0n, data: encodeFunctionData({ abi, functionName: 'submitBid', args: [quote.lots, quote.minimumAttoRepPerLot, quote.bidRawCollateral, auction.closesAt] }) }
 }
-/** Why a bid cannot be claimed now, or undefined when it can. Anyone may claim any bid; the UI claims the bidder's own. */
+/** Why a bid cannot be claimed now, or undefined when it can. Only the bidder may claim fully backed winning lots; anyone may claim losing bids and other lots. The UI claims the bidder's own. */
 export function securityPoolAuctionClaimReason(snapshot: SecurityPoolAuctionSnapshot, bidId: bigint): string | undefined {
 	const auction = requireAuction(snapshot)
 	const bid = auction.bids.find(candidate => candidate.id === uint(bidId, 'Bid ID'))

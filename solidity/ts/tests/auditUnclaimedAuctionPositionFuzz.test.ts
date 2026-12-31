@@ -209,10 +209,16 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				if (!owners.some(holder => holder.takenOver) && totals[1] !== expectedCommitment) throw new Error(`${label}: total commitment ${totals[1]} != ${expectedCommitment}: ${context()}`)
 			}
 			let forked = false
-			// Anyone claims any batch of bids, already claimed ones included; each claim moves only its own bid.
+			// A bidder claims any batch of its own bids, already claimed ones included, while a keeper claims only lots in
+			// liquidation. Each claim moves only its own bid.
 			const materialize = async (bid: (typeof bids)[number]) => {
-				const batch = [bid, ...bids.filter(other => other !== bid && below(3) === 0)]
-				const client = below(2) === 0 ? keeper : bid.owner.client
+				const others = bids.filter(other => other !== bid && below(3) === 0)
+				const byKeeper = below(2) === 0 && !bid.claimed
+				const distressed = (await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'liquidationStarted', args: [auctionPositionId] })) !== 0n
+				if (byKeeper && !distressed) expect(await reasonOf(() => keeper.simulateContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))).toContain('Only the bidder can claim fully backed lots')
+				const keeperClaims = byKeeper && distressed
+				const client = keeperClaims ? keeper : bid.owner.client
+				const batch = [bid, ...others.filter(other => (keeperClaims ? !other.claimed : other.owner === bid.owner))]
 				await writeContractAndWait(client, () => client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [batch.map(entry => entry.id)] }))
 				for (const entry of batch) entry.claimed = true
 			}
@@ -337,7 +343,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 				await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setFork', args: [timestamp] }))
 				forked = true
 			}
-			await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [bids.map(bid => bid.id)] }))
+			for (const holder of owners) await writeContractAndWait(holder.client, () => holder.client.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimRepairAuctionBids', args: [bids.filter(bid => bid.owner === holder).map(bid => bid.id)] }))
 			await check('fork settlement')
 			for (const holder of owners) expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'unclaimedRepairAuctionBids', args: [holder.address] })).toBe(0n)
 			// Claims pay floors of a per-lot accumulator; only their dust, below one attoETH per bid plus one, stays unallocated.

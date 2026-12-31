@@ -10,7 +10,7 @@ const parkedBid = (until: bigint): Operation[] => [
 	{ c: 'importChoice', o: 1, rep: 10n * MINC, k: MINC, order: 0n, remaining: 0n, target: BPS },
 	{ c: 'finishImport', demand: 10n * MINC },
 	{ c: 'price', price: 2n * WAD, until },
-	{ c: 'materialize', o: 1, bid: 1n },
+	{ c: 'materialize', o: 0, bid: 1n },
 ]
 
 export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean; trace: (genesis: bigint) => Operation[] }[] = [
@@ -28,14 +28,37 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 		},
 	},
 	{
-		name: '#2256 a stranger’s claim after a fork leaves short and healthy lots apart, and the bidder then merges and exports them',
+		name: '#2256 a stranger’s claim after a fork leaves short lots apart, and the bidder then merges and exports them',
 		requireSuccess: true,
-		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 1, bid: 1n }, { c: 'materialize', o: 0, bid: 1n }, { c: 'export', o: 0 }],
+		trace: genesis => [...parkedBid(genesis + DAY), { c: 'price', price: 3n * WAD, until: genesis + DAY }, { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 1, bid: 1n }, { c: 'materialize', o: 0, bid: 1n }, { c: 'export', o: 0 }],
 	},
 	{
 		name: '#2097 a post-fork claim merges healthy parked lots into a liquidating position',
 		requireSuccess: true,
 		trace: genesis => [...parkedBid(genesis + DAY), { c: 'fork', back: 0n, freeze: true }, { c: 'materialize', o: 0, bid: 1n }],
+	},
+	{
+		name: '#2162 only the bidder can claim or join fully backed lots, so nobody else pledges its free REP',
+		trace: genesis => {
+			const until = genesis + 30n * DAY
+			return [
+				{ c: 'beginImport' },
+				{ c: 'installRepairAuction', lots: 3n, repPerLot: requiredRep(MINC, WAD, BPS), commitmentPerLot: MINC },
+				{ c: 'setBid', bid: 1n, o: 0, lots: 1n },
+				{ c: 'setBid', bid: 2n, o: 0, lots: 2n },
+				{ c: 'finishImport', demand: 3n * MINC },
+				{ c: 'deposit', o: 0, amount: MINC },
+				{ c: 'materialize', o: 1, bid: 1n },
+				// In liquidation a stranger's claims leave the free REP alone, and the second bid's lots stay separate.
+				{ c: 'price', price: 3n * WAD, until },
+				{ c: 'materialize', o: 1, bid: 1n },
+				{ c: 'materialize', o: 1, bid: 2n },
+				{ c: 'price', price: WAD, until },
+				{ c: 'materialize', o: 1, bid: 2n },
+				{ c: 'withdraw', o: 0, to: 0, amount: MINC / 2n },
+				{ c: 'materialize', o: 0, bid: 2n },
+			]
+		},
 	},
 	{
 		name: 'a takeover prices the source with its share of the leftover REP',
@@ -83,7 +106,7 @@ export const ledgerRegressionScenarios: { name: string; requireSuccess?: boolean
 			{ c: 'setBid', bid: 1n, o: 0, lots: 3n },
 			{ c: 'finishImport', demand: 10n * MINC },
 			{ c: 'price', price: 2n * WAD, until: genesis + DAY },
-			{ c: 'materialize', o: 1, bid: 1n },
+			{ c: 'materialize', o: 0, bid: 1n },
 		],
 	},
 	{

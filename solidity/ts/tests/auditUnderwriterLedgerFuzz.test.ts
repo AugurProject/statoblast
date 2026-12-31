@@ -42,6 +42,7 @@ import {
 	bufferedPrice,
 	ceilDiv,
 	checkpoint,
+	claimOperation,
 	adoptLeftover,
 	droppedReports,
 	collateral,
@@ -271,9 +272,8 @@ const generateTime = (m: Model, random: Random): Operation => {
 const bootstrap = (m: Model, random: Random, owners: number, position: number): Operation => {
 	if (position < owners) {
 		const owner = ownerOf(m, position)
-		// A winning bidder's lots often join its account through a keeper before anything else.
 		const bid = Object.entries(m.bids).find(([, entry]) => entry.owner === position && entry.positionId === 0n)
-		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return { c: 'materialize', o: random.int(owners), bid: BigInt(bid[0]) }
+		if (bid !== undefined && m.auctionPositionId !== 0n && random.chance(0.75)) return claimOperation(m, random.int(owners), BigInt(bid[0]))
 		const p = findPosition(m, owner.positionId)
 		const ceiling = maximumCommitment(m, owner.free + (p === undefined ? 0n : p.rep), targetOf(owner))
 		if (ceiling < MINC || p?.queued === true || !priceValid(m)) return { c: 'deposit', o: position, amount: randomAmount(random, 17, 21) }
@@ -301,7 +301,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 		if (roll < 96) return { c: 'commit', o, value: 0n }
 		if (roll < 97) return generatePrice(m, random)
 		if (roll < 98) return { c: 'tryExecuteReduction', o, id: 0n }
-		if (roll < 99) return { c: 'materialize', o, bid: BigInt(1 + random.int(4)) }
+		if (roll < 99) return claimOperation(m, o, BigInt(1 + random.int(4)))
 		return generateTakeover(m, random, owners)
 	}
 	if (!priceValid(m) && random.chance(0.5)) return generatePrice(m, random)
@@ -388,7 +388,7 @@ const generate = (m: Model, random: Random, owners: number, plan: Plan): Operati
 	if (roll < 935 && m.auctionPositionId !== 0n) {
 		const bids = Object.keys(m.bids)
 		const bid = bids.length === 0 || random.chance(0.1) ? BigInt(random.int(5)) : BigInt(random.pick(bids))
-		if (random.chance(0.6)) return { c: 'materialize', o, bid }
+		if (random.chance(0.6)) return claimOperation(m, o, bid)
 		const lots = m.bids[bid.toString()]?.lots ?? 1n
 		const k = random.chance(0.7) ? lots * m.commitmentPerLot : MINC
 		const free = ownerOf(m, o).free

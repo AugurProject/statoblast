@@ -165,7 +165,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		expect(result).toEqual({ attoRepPerLot: minimum, filledLots: 3n })
 		const virtual = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(virtual.principal).toBe(3n * result.attoRepPerLot)
-		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
+		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
 		const materialized = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(materialized.principal).toBe(3n * minimum)
 		// The unsold REP is in custody too, for the owner who chose the branch and not for the winner.

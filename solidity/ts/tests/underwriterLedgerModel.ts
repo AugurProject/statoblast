@@ -604,7 +604,9 @@ const takeover = (m: Model, o: number, id: bigint, k: bigint, minimumTakeoverRew
 	m.totalFree += debit - takeoverReward
 	return { cut, merged: existing !== undefined, takeoverReward, debit, sourceOwner: source.owner, receiverPrincipal: existingRep + received, receiverCommitment: existingK + k }
 }
-/** Anyone claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. */
+/** A random claim, mostly by the bid's own bidder: a stranger's claim of fully backed lots is refused, which some draws still cover. */
+export const claimOperation = (m: Model, drawn: number, bid: bigint): Operation => ({ c: 'materialize', o: drawn % 4 === 0 ? drawn : (m.bids[bid.toString()]?.owner ?? drawn), bid })
+/** The bidder claims one bid: its winning lots join the bidder's account; a bid that won nothing only stops counting. Others may claim only a losing bid or lots that are not fully backed. */
 const materialize = (m: Model, bidId: bigint, caller: number) => {
 	requireModel(!m.importing, 'Auction capital unavailable')
 	const bid = m.bids[bidId.toString()]
@@ -620,6 +622,8 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	const ownerLiquidating = () => guarded && shortPosition(owner.positionId)
 	if (bid.claimed) {
 		if (!bid.isolated) return owner.positionId
+		// Joining the owner's position can pledge all its free REP, so only the bidder claims fully backed lots (#2162).
+		requireModel(caller === bid.owner || shortPosition(bid.positionId), 'Only the bidder can claim fully backed lots')
 		settle(m, bid.owner)
 		const rest = positionOf(m, bid.positionId)
 		if (ownerLiquidating()) return rest.id
@@ -664,6 +668,7 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (bid.lots === 0n) return owner.positionId
 	// Filled bids exist only after the auction position is installed.
 	if (m.auctionPositionId === 0n) throw new Error('MODEL: filled auction bid without an installed auction position')
+	requireModel(caller === bid.owner || shortPosition(m.auctionPositionId), 'Only the bidder can claim fully backed lots')
 	settle(m, bid.owner)
 	requireModel(!owner.forkChoiceExported, 'Auction bidder already exported')
 	const source = positionOf(m, m.auctionPositionId)
