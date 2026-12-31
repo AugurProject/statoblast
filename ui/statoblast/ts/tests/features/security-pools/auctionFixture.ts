@@ -35,7 +35,7 @@ export async function auctionFixture() {
 		bidderBidId: 1n,
 		bids: [owner, false, false, 2n, 60n * unit],
 		previewBid: [owner, 1n, unit, 100n * unit, unit],
-		clearing: [100n * unit, 1n, unit, 100n * unit, false],
+		clearing: [100n * unit, 1n],
 		repairAuctionPositions: [[owner, 100n * unit, unit, 0n, false, 7n * unit]],
 	})
 	fixture.set(capital, 'universeId', 42n)

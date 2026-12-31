@@ -271,13 +271,13 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		for (const bid of bids) if (!engine.settledEarly.has(bid.id) && cannotWin(config, bids, bid)) engine.everRefundable.add(bid.id)
 		const outcome = results[0]
 		if (outcome === undefined || !outcome.success) throw new Error(`previewFinalization reverted: ${describeEngine(engine)}`)
-		const words = wordsOf(outcome.returnData, 5)
-		const actual = { attoRepPerLot: wordAt(words, 0), filledLots: wordAt(words, 1), raisedRawCollateral: wordAt(words, 2), soldAttoRep: wordAt(words, 3), raiseLimitReached: wordAt(words, 4) === 1n }
+		const words = wordsOf(outcome.returnData, 2)
+		const actual = { attoRepPerLot: wordAt(words, 0), filledLots: wordAt(words, 1) }
 		const { fills, ...expectedFields } = modelClearing(config, bids)
 		const context = describeEngine(engine)
 		const modelProblems = specViolations(config, bids, expectedFields, fills)
 		if (modelProblems.length !== 0) throw new Error(`MODEL violates the specification (${modelProblems.join('; ')}): ${context}`)
-		expect({ context, ...actual }).toEqual({ context, ...expectedFields })
+		expect({ context, ...actual }).toEqual({ context, attoRepPerLot: expectedFields.attoRepPerLot, filledLots: expectedFields.filledLots })
 		// A bid that was ever provably excluded never fills, whatever came later.
 		for (const id of engine.everRefundable) if (fills.get(id) !== 0n) throw new Error(`EARLY-REFUNDABLE BID FILLS LATER: bid ${id} fills ${fills.get(id)}: ${context}`)
 		// The highest limit a new one-lot bid could enter with, found by trying every level that matters.
@@ -357,20 +357,12 @@ describe('audit fuzz: repair auction bid book versus a brute-force model', () =>
 		const authorityBefore = await balanceOf(harness)
 		const burnedBefore = await balanceOf(BURN_ADDRESS)
 		await send(harness, encodeFunctionData({ abi: harnessArtifact.abi, functionName: 'finalize', args: [engine.address] }))
-		const sale = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'previewSettlement' })
-		expect(sale).toMatchObject({
-			gross: expectedFields,
-			unsoldAttoRep: config.inventory - expected.soldAttoRep,
-			netRawCollateral: net,
-			surplusRawCollateral: surplus,
-			remainingShortfallRawCollateral: config.shortfall - net,
-		})
-		// Finalization pays what covers the shortfall straight to the fork authority and burns the rest.
-		if ((await balanceOf(harness)) - authorityBefore !== net) throw new Error(`finalize paid the fork authority a different amount than ${net}: ${context}`)
+		// Finalization lets collateral custody, here the harness, collect what covers the shortfall and burns the rest.
+		if ((await balanceOf(harness)) - authorityBefore !== net) throw new Error(`custody collected a different amount than ${net}: ${context}`)
 		if ((await balanceOf(BURN_ADDRESS)) - burnedBefore !== surplus) throw new Error(`finalize burned a different amount than ${surplus}: ${context}`)
 		const stored = await client.readContract({ abi: engineArtifact.abi, address: engine.address, functionName: 'clearing' })
-		const [attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached] = stored
-		expect({ context, attoRepPerLot, filledLots, raisedRawCollateral, soldAttoRep, raiseLimitReached }).toEqual({ context, ...expectedFields })
+		const [attoRepPerLot, filledLots] = stored
+		expect({ context, attoRepPerLot, filledLots }).toEqual({ context, attoRepPerLot: expected.attoRepPerLot, filledLots: expected.filledLots })
 
 		const order = priceOrder(bids)
 		const claimed = new Set<bigint>()

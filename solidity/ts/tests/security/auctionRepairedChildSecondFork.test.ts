@@ -79,9 +79,9 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		const supplyBeforeClose = await e2e.supply(C)
 		await context.finalize()
 		const clearing = await owner.readContract({ ...auction, functionName: 'clearing' })
-		const [repPerLot, filledLots, raised, sold] = clearing
+		const [repPerLot, filledLots] = clearing
+		const sold = filledLots * repPerLot
 		expect(filledLots).toBe(10n)
-		expect(raised).toBe(10n * unit)
 		// Every winner receives the highest winning ask.
 		expect(repPerLot).toBe(6n * unit)
 		expect(sold).toBe(10n * repPerLot)
@@ -277,7 +277,8 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		const second = await context.bid(b4, 2n, 6n * unit)
 		const supplyBeforeClose = await e2e.supply(C)
 		await context.finalize()
-		const [repPerLot, filledLots, , sold] = await owner.readContract({ ...auction, functionName: 'clearing' })
+		const [repPerLot, filledLots] = await owner.readContract({ ...auction, functionName: 'clearing' })
+		const sold = filledLots * repPerLot
 		expect(filledLots).toBe(3n)
 		expect(sold).toBe(3n * repPerLot)
 		expect(await e2e.rep(C, context.capital)).toBe(2_000n * unit)

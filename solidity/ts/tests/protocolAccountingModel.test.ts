@@ -221,7 +221,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			expect((await chain.cash(burnAddress)) - beforeClose).toBe(result.surplus)
 			expect(await chain.supply(child)).toBe(childSupply)
 			expect(await chain.rep(child, coordinator.address)).toBe(0n)
-			expect((await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })).slice(2, 4)).toEqual([result.gross, result.sold])
+			const [repPerLot, filledLots] = await owner.readContract({ abi: auction.abi, address: controls.auction, functionName: 'clearing' })
+			expect([filledLots * lot, filledLots * repPerLot]).toEqual([result.gross, result.sold])
 			for (const bid of bids) {
 				const filled = result.fills.get(bid.owner) ?? 0n
 				if (filled < bid.lots) await writeContractAndWait(bid.sender, () => bid.sender.writeContract({ abi: auction.abi, address: controls.auction, functionName: 'refundBid', args: [bid.id, bid.owner] }))

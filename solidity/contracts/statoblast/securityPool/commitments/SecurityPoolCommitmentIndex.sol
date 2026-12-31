@@ -308,13 +308,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return 0;
 	}
 
-	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
-	/// An ordinary position is a single lot.
-	function _lotBacking(uint96 id, uint256 rep, uint256 commitment, uint256 price) private view returns (uint256 lots, uint256 supported) {
-		lots = id == auctionId ? commitment / lotSize : 1;
-		supported = CapitalMath.repBackedAmount(rep / lots, backingMultiplierBps, price);
-	}
-
 	/// @notice Cut a short position's unbacked commitment, down to `target` or the minimum at the lowest, while the pool covers demand.
 	/// @dev The ledger admits only the position's owner. A position whose REP backs less than the minimum stays short.
 	function settleFreeCut(uint96 id, uint256 target) external onlyUnderwriterLedger returns (uint256 removed) {
@@ -414,7 +407,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes. An invalid `named` start returns no epoch.
-	/// Unclaimed bids share a price but must each round down independently.
 	function repairSource(uint96 id, uint64 named) public view returns (RepairSource memory source) {
 		source.epoch = _liquidationEpoch(id, named);
 		if (source.epoch == 0) return source;
@@ -423,9 +415,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.rep = account.rep;
 		source.commitment = account.commitment;
 		source.price = repairPrice;
-		(uint256 lots, uint256 supported) = _lotBacking(id, source.rep, source.commitment, source.price);
-		source.supported = supported * lots;
-		source.spare = _allowance(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
+		source.supported = CapitalMath.repBackedAmount(source.rep, backingMultiplierBps, source.price);
+		source.spare = _allowance(Math.saturatingSub(source.commitment, source.supported), source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
 		source.elapsed = block.timestamp - _timestampAt(clockEpoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
@@ -437,13 +428,13 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// Once backing covers demand every unsupported unit can be removed.
 	/// During a shortage each completed repair can remove only its current
 	/// fraction of spare. Repeating an observation cannot renew a budget.
-	function _allowance(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
+	function _allowance(uint256 deficit, uint256 price, uint256 demand) internal view returns (uint256) {
 		uint256 backed = healthyCommitment(price);
-		if (backed >= demand) return lots * deficit;
+		if (backed >= demand) return deficit;
 		(, uint256 total) = totals();
 		// Nothing is spare. After leftover REP is shared, `backed` can also equal `total` while a position lacks a raw unit.
 		if (total <= demand) return 0;
-		return lots * Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
+		return Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
 	}
 
 	/// @dev A new pool shortage restarts the reward clock of every liquidation already open.
