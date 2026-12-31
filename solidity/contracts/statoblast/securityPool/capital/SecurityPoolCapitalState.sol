@@ -117,7 +117,7 @@ abstract contract SecurityPoolCapitalState {
 	}
 
 	function minimumCommitmentRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_ATTO_ETH, SecurityPoolCapitalBindings.WORDS);
+		return SecurityPoolBoundClones.word(SecurityPoolCapitalBindings.MINIMUM_COMMITMENT_RAW_COLLATERAL, SecurityPoolCapitalBindings.WORDS);
 	}
 
 	function collateralCustody() public view returns (address) {

@@ -425,7 +425,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.price = repairPrice;
 		(uint256 lots, uint256 supported) = _lotBacking(id, source.rep, source.commitment, source.price);
 		source.supported = supported * lots;
-		source.spare = _allowance(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
+		source.spare = _removableCommitment(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
 		source.elapsed = block.timestamp - _timestampAt(clockEpoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
@@ -437,7 +437,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// Once backing covers demand every unsupported unit can be removed.
 	/// During a shortage each completed repair can remove only its current
 	/// fraction of spare. Repeating an observation cannot renew a budget.
-	function _allowance(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
+	function _removableCommitment(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
 		uint256 backed = healthyCommitment(price);
 		if (backed >= demand) return lots * deficit;
 		(, uint256 total) = totals();

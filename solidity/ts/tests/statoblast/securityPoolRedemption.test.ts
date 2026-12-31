@@ -331,7 +331,7 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		await mockWindow.setTime(disputeEnd + 1n)
 		expect(BigInt(childQuestion.finalAfter)).toBeLessThan(BigInt(await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'securityPoolTime', args: [child] })))
 		const [cash] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [childCollateralStateId] })
-		const deficit = (await owner.readContract({ ...claimLedger, functionName: 'requiredCash', args: [childCollateralStateId] })) - cash
+		const deficit = (await owner.readContract({ ...claimLedger, functionName: 'requiredCollateral', args: [childCollateralStateId] })) - cash
 		expect(deficit).toBeGreaterThan(0n)
 		const finalizeHash = await writeContractAndWait(other, () => other.writeContract({ abi: settlementArtifact.abi, address: engine, functionName: 'finalizeQuestion', args: [child, reportTarget], gas: 1_500_000n }))
 		const [, frozenChildClaim] = await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })

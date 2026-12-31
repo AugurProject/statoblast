@@ -11,7 +11,7 @@ const abi = parseAbi([
 	'function getChildUniverseId(uint256 universeId,uint256 outcome) pure returns (uint256)',
 	'function getRepToken(uint256 universeId) view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
-	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 cash,uint256 units,uint256 chosenPledgedAttoRep,bool frozen)',
+	'function forks(uint256 universeId) view returns (uint256 pledgedAttoRep,uint256 commitment,uint256 collateral,uint256 claimUnits,uint256 chosenPledgedAttoRep,bool frozen)',
 	'function choices(uint256 source,address owner) view returns (uint256 outcome,bool recorded)',
 	'function freeze(uint256 source)',
 	'function choose(uint256 source,uint256 outcome,uint256 expectedRep,uint256 expectedCommitment,uint256 deadline) returns (uint256,uint256)',
@@ -65,13 +65,13 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 	const zoltar = address(zoltarValue)
 	const [authority, protocol, scheduleValue, forkValue, choiceValue] = await Promise.all([read(controller, 'securityPool'), read(controller, 'zoltar'), read(controller, 'getForkSchedule', [universeId]), read(controller, 'forks', [universeId]), read(controller, 'choices', [universeId, owner])])
 	if (address(authority) !== securityPool || address(protocol) !== zoltar) throw new Error('The fork contract belongs to a different security pool.')
-	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'cash', 'units', 'chosenPledgedAttoRep', 'frozen'], 'Invalid security pool fork response.')
+	const f = decodeFields(forkValue, ['pledgedAttoRep', 'commitment', 'collateral', 'claimUnits', 'chosenPledgedAttoRep', 'frozen'], 'Invalid security pool fork response.')
 	const c = decodeFields(choiceValue, ['outcome', 'recorded'], 'Invalid security pool fork response.')
 	const fork = {
 		pledgedAttoRep: decodeUint(f[0], 'Fork pledged REP'),
 		commitment: decodeUint(f[1], 'Fork commitment'),
-		cash: decodeUint(f[2], 'Fork cash'),
-		units: decodeUint(f[3], 'Fork units'),
+		collateral: decodeUint(f[2], 'Fork collateral'),
+		claimUnits: decodeUint(f[3], 'Fork claim units'),
 		chosenPledgedAttoRep: decodeUint(f[4], 'Chosen fork REP'),
 		frozen: decodeBool(f[5], 'Invalid security pool fork state.'),
 	}
@@ -108,8 +108,8 @@ export async function loadSecurityPoolForkSnapshot(parameters: { client: Securit
 		const prepared = stage !== 'unprepared'
 		const parent = decodeUint(b[1], 'Parent universe', 256)
 		const branchOutcome = decodeUint(b[2], 'Branch outcome')
-		const collateralFromParent = decodeUint(b[5], 'Child cash')
-		if (collateralFromParent > fork.cash) throw new Error('Invalid fork accounting.')
+		const collateralFromParent = decodeUint(b[5], 'Collateral from parent')
+		if (collateralFromParent > fork.collateral) throw new Error('Invalid fork accounting.')
 		if (prepared && (parent !== universeId || branchOutcome !== outcomeIndex)) throw new Error('Selected branch belongs to a different fork.')
 		const [token, capital] = prepared ? await Promise.all([read(zoltar, 'getRepToken', [child]), read(securityPool, 'underwriterLedger', [child])]) : [zeroAddress, zeroAddress]
 		branch = {

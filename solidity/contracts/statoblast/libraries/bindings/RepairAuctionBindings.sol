@@ -23,9 +23,9 @@ library RepairAuctionBindings {
 	uint256 internal constant UNIVERSE_ID = 2;
 	uint256 internal constant CLOSES_AT = 3;
 	uint256 internal constant INVENTORY_ATTO_REP = 4;
-	uint256 internal constant SHORTFALL_ATTO_ETH = 5;
+	uint256 internal constant SHORTFALL_RAW_COLLATERAL = 5;
 	uint256 internal constant CAPITAL = 6;
 	uint256 internal constant COLLATERAL_TOKEN = 7;
-	uint256 internal constant MINIMUM_LOT_ATTO_ETH = 8;
+	uint256 internal constant MINIMUM_LOT_RAW_COLLATERAL = 8;
 	uint256 internal constant REP_GRID = 9;
 }

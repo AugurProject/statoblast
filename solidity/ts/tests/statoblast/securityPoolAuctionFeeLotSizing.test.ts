@@ -49,7 +49,7 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		expect(await context.balance(context.auction)).toBe(0n)
 		const claimLedger = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		const parentCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.source] })
-		const targetCash = await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'requiredForkCash', args: [parentCollateralStateId] })
+		const targetCash = await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'requiredForkCollateral', args: [parentCollateralStateId] })
 
 		const preview = await read({ ...auction, functionName: 'previewSettlement' })
 		expect(preview).toMatchObject({
