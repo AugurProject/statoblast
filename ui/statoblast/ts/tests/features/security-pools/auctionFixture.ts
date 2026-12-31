@@ -25,7 +25,7 @@ export async function auctionFixture() {
 		maximumAdmissibleBidAttoRepPerLot: 100n * unit,
 		depositedRawCollateral: 2n * unit,
 		securityMultiplierBps: 20_000n,
-		conservativePrice: 2n * unit,
+		repairPrice: 2n * unit,
 		liquidationPrice: unit,
 		priceValidUntil: 4_000n,
 		acceptedExposureLimitRawCollateral: 20n * unit,
