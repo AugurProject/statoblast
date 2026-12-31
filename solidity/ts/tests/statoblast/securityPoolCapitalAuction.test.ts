@@ -15,6 +15,7 @@ import { createWriteClient, writeContractAndWait, type WriteClient } from '../..
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCapitalTestComponents } from './securityPoolCapitalTestComponents'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const ATTO_ETH_PER_ETH = 10n ** 18n
 const LOT = 10n ** 15n
@@ -214,7 +215,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'approve', args: [capital, 3n * REP] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'deposit', args: [3n * REP] }))
 		if (expired) await getAnvilWindowEthereum().advanceTime(61n)
-		const bounds = { maximumOwnerPrincipal: 5n * REP, maximumOwnerCommitment: LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }), liquidationEpoch: 0n }
+		const bounds = { maximumOwnerPrincipal: 5n * REP, maximumOwnerCommitment: LOT, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: await readLedgerPrice(caller, capital, 'epoch'), liquidationEpoch: 0n }
 		expect(await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'isPriceValid' })).toBe(!expired)
 		await expect(caller.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'takeOverRepairAuctionBid', args: [1n, LOT, 0n, 3n * REP, { ...bounds, maximumOwnerPrincipal: 3n * REP - 1n }] })).rejects.toThrow('Takeover owner principal exceeds limit')
 		expect((await owner(first.account.address)).positionId).toBe(0n)
@@ -331,8 +332,9 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect((await owner(second.account.address)).feesRawCollateral).toBe(20n)
 		expect((await owner(first.account.address)).feesRawCollateral).toBe(0n)
 		// The first owner has claimed 40 attoETH; only the second owner
-		// still owns the remaining 20 attoETH in capital custody.
-		expect(await collateralBalance(caller, harness, capital)).toBe(20n)
+		// still owns the remaining 20 attoETH in settlement custody.
+		expect(await collateralBalance(caller, harness, harness)).toBe(20n)
+		expect(await collateralBalance(caller, harness, capital)).toBe(0n)
 	})
 
 	test('frozen ownership detaches after backing migration without moving principal or changing the snapshot', async () => {
@@ -689,7 +691,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		await importChoice(first.account.address, { rep: 4n * REP, commitment: 2n * LOT, targetCommitment: LOT, reductionOrder: 1n })
 		await activate(0n)
 		const existing = (await owner(first.account.address)).positionId
-		const preview = (id: bigint) => caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [id, ATTO_ETH_PER_ETH, 0n] })
+		const preview = (id: bigint) => caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [id, 0n] })
 		expect((await preview(existing)).commitmentReduction).toBe(LOT)
 		await materialize(1n)
 		const merged = await position(existing)

@@ -12,7 +12,9 @@ import { SecurityPoolCapitalMath as CapitalMath } from '../capital/SecurityPoolC
 /// the tree and keeps only the fees its owner has not claimed.
 abstract contract SecurityPoolCommitmentTree {
 	uint256 private constant MAX_DEPTH = 192;
-	uint256 internal lastNode;
+	/// @dev A leaf's key is its position's ID. Inner nodes take keys above every ID.
+	uint256 private constant FIRST_BRANCH = uint256(1) << 96;
+	uint256 private lastBranch;
 	uint256 internal backingMultiplierBps;
 	uint256 internal minimumPosition;
 	uint96 internal auctionId;
@@ -32,7 +34,6 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 commitment;
 		uint256 lowestMaxHealthyPrice;
 		uint128 collateralFees;
-		uint96 positionId;
 		uint16 height;
 		uint96 members;
 		/// @dev Leftover REP of the fork, in REP grid steps, that this node's own amounts include and its children's do not yet.
@@ -43,7 +44,6 @@ abstract contract SecurityPoolCommitmentTree {
 	struct Position {
 		address owner;
 		bool queued;
-		uint256 node;
 		uint64 lastResolvedEpoch;
 		uint64 pinnedEpoch;
 		/// @dev Latest report when a change last left the position short. The current health price applies only to later reports.
@@ -108,7 +108,7 @@ abstract contract SecurityPoolCommitmentTree {
 			cursor = leaf.lowestMaxHealthyPrice < nodes[nodes[cursor].right].lowestMaxHealthyPrice ? nodes[cursor].left : nodes[cursor].right;
 		}
 		uint256 parent = nodes[cursor].parent;
-		uint256 branch = ++lastNode;
+		uint256 branch = FIRST_BRANCH + ++lastBranch;
 		if (leaf.lowestMaxHealthyPrice < nodes[cursor].lowestMaxHealthyPrice) {
 			_branch(branch, leafId, cursor);
 		} else {
@@ -211,7 +211,7 @@ abstract contract SecurityPoolCommitmentTree {
 		uint256 cursor = root;
 		result.total = nodes[cursor].commitment;
 		if (auctionId != 0) {
-			Node storage auction = nodes[positions[auctionId].node];
+			Node storage auction = nodes[auctionId];
 			// The multiplier conversion is exact for each installed lot. Allow
 			// for rounding the second conversion separately on every claim.
 			if (auction.commitment != 0 && auction.lowestMaxHealthyPrice < price) result.members += auction.commitment / lotSize - 1;
@@ -384,8 +384,8 @@ abstract contract SecurityPoolCommitmentTree {
 
 	/// @dev Push ancestors root-first so a position sees every pending credit.
 	function _touch(uint96 id) internal {
-		uint256 cursor = positions[id].node;
-		require(cursor != 0, 'Unknown commitment position');
+		require(positions[id].owner != address(0), 'Unknown commitment position');
+		uint256 cursor = id;
 		uint256[MAX_DEPTH] memory path;
 		uint256 depth;
 		while (nodes[cursor].parent != 0) {
@@ -432,13 +432,13 @@ abstract contract SecurityPoolCommitmentTree {
 
 	function accountOf(uint96 id) public view returns (Account memory account) {
 		Position storage position = positions[id];
-		if (position.node == 0) return account;
-		Node storage leaf = nodes[position.node];
+		if (position.owner == address(0)) return account;
+		Node storage leaf = nodes[id];
 		account.owner = position.owner;
 		account.queued = position.queued;
 		account.targetCommitment = leaf.targetCommitment;
 		uint256 steps;
-		(account.feesRawCollateral, steps) = _preview(position.node);
+		(account.feesRawCollateral, steps) = _preview(id);
 		account.rep = leaf.rep + _repOf(steps);
 		account.maxHealthyPrice = _exactPrice(leaf, steps);
 		account.commitment = leaf.commitment;
@@ -446,7 +446,7 @@ abstract contract SecurityPoolCommitmentTree {
 
 	function _claim(uint96 id) internal returns (uint256 feesRawCollateral, uint256 commitment) {
 		_touch(id);
-		Node storage leaf = nodes[positions[id].node];
+		Node storage leaf = nodes[id];
 		feesRawCollateral = leaf.collateralFees;
 		leaf.collateralFees = 0;
 		commitment = leaf.commitment;

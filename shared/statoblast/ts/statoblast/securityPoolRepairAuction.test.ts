@@ -58,7 +58,8 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		maximumAdmissibleBidAttoRepPerLot: 18n * unit,
 		depositedRawCollateral: 6n * unit,
 		securityMultiplierBps: 20_000n,
-		conservativePrice: 2n * unit,
+		commitmentIndex: capital,
+		repairPrice: 2n * unit,
 		earlyRefundRawCollateral: 0n,
 		bidderBidCount: 3n,
 		balanceOf: options.walletAttoEth ?? 100n * unit,
@@ -186,7 +187,7 @@ describe('security pool collateral repair auction SDK', () => {
 	test('no price is read before the auction closes', async () => {
 		const source = fixture()
 		await load(source)
-		expect(source.calls.some(call => ['priceFeed', 'conservativePrice', 'isPriceValid', 'oracleExposure'].includes(call.functionName))).toBe(false)
+		expect(source.calls.some(call => ['priceFeed', 'repairPrice', 'isPriceValid', 'oracleExposure'].includes(call.functionName))).toBe(false)
 	})
 	test('one account can place any number of bids', async () => {
 		for (const count of [8n, 9n, 100n]) expect(quoteSecurityPoolAuctionBid(await load(fixture({ bidderBidCount: count })), bidTerms).lots).toBe(2n)
@@ -298,7 +299,7 @@ describe('security pool collateral repair auction SDK', () => {
 			ownerAccount: [unit, 0n, 12_000n, 9n],
 			liquidationStarted: 0n,
 			ownerCollateral: [pledged + unit, unit, 0n],
-			conservativePrice: 2n * unit + 1n,
+			repairPrice: 2n * unit + 1n,
 			isPriceValid: true,
 		}
 		const source = fixture(isolated, { finalized: true })

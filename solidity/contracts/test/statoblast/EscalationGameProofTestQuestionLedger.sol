@@ -80,6 +80,10 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(this);
 	}
 
+	function factory() external view returns (address) {
+		return address(this);
+	}
+
 	function securityPoolOf(address) external view virtual returns (address) {
 		return address(this);
 	}

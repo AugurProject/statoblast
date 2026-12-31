@@ -115,7 +115,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			const model = accountingModel(root, fee)
 			const reconcile = async () => {
 				const expected = model.custody()
-				expect(await chain.cash(settlement)).toBe(expected.settlement)
+				expect(await chain.cash(settlement)).toBe(expected.settlement + expected.fees)
 				expect(await chain.cash(coordinator.address)).toBe(0n)
 				expect((await chain.cash(trader.account.address)) - initialCash).toBe(expected.traderDelta)
 			}
@@ -179,7 +179,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 			await redeem(root, first, extra)
 			const burnAddress = addressString(BURN_ADDRESS)
 			const beforeBurn = await chain.cash(burnAddress)
-			expect(await chain.cash(fixture.underwriterLedger)).toBe(model.custody().fees)
+			expect(await chain.cash(fixture.underwriterLedger)).toBe(0n)
 			const childSupply = await freeze(root)
 			await chain.choose(owner, root, YES)
 			// The other provider's branch is never started, so its half stays reserved in settlement.
@@ -282,7 +282,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 				await writeContractAndWait(provider, () => provider.writeContract({ abi: capital.abi, address: fixture.underwriterLedger, functionName: 'claimEarnings', args: [address] }))
 				distributed += (await chain.cash(address)) - before
 			}
-			expect(await chain.cash(fixture.underwriterLedger)).toBe(0n)
+			// Every fee has left settlement, and only the cash that backs claims remains.
+			expect(await chain.cash(settlement)).toBe(model.custody().settlement)
 			expect(distributed + (await chain.cash(burnAddress)) - beforeBurn).toBe(model.custody().fees + result.surplus)
 		})
 	test('reporter escrow and winning shares settle independently in the same child', async () => {
@@ -324,7 +325,8 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 		for (const outcome of OUTCOMES) await chain.migrateShares(trader, root, outcome, [YES])
 		await mockWindow.advanceTime(3n * DAY + 1n)
 		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: model.redeem(child, q, 10n * unit), rep: 0n })
-		expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
+		const held = model.custody()
+		expect(await chain.cash(await chain.settlement())).toBe(held.settlement + held.fees)
 		expect(await chain.redeemShares(trader, pool)).toEqual({ cash: 0n, rep: 0n })
 	})
 })

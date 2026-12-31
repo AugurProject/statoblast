@@ -251,7 +251,10 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 				expect(await getShareTokenSupplyAttoShares(client, childPool)).toBe(0n)
 			}
 		}
-		expect(cashBefore - paid).toBeLessThanOrEqual(4n)
+		// The two purchase fees stay in custody for the parent's underwriters; only rounding dust remains of the claims.
+		const purchaseFees = BigInt(questions.length) * (await client.readContract({ ...securityPool(), functionName: 'minimumPurchaseFeeRawCollateral' }))
+		expect(cashBefore - paid).toBeGreaterThanOrEqual(purchaseFees)
+		expect(cashBefore - paid).toBeLessThanOrEqual(purchaseFees + 4n)
 	})
 
 	test('an empty security pool activates a zero-collateral child without an auction', async () => {

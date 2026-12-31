@@ -98,8 +98,8 @@
 							<td><code>deployChildQuestionLedger(parent, universeId)</code><wbr /></td>
 							<td><code>QuestionForker</code> only (<code>Only question forker</code>)</td>
 							<td>Parent is a canonical question ledger (<code>Parent pool is not canonical</code>); the security pool has no ledger of the question in the target universe yet (<code>Question ledger already deployed</code>); the ledger initialization succeeds.</td>
-							<td>Creates and initializes a canonical child question ledger clone with the parent’s security pool, question and share token, the pool’s security multiplier and its branch feed, creating that feed if no one has yet, records it in the registry and <code>securityPoolOf</code>, and makes it the share token’s canonical ledger for the universe.</td>
-							<td>In emitted order: <code>SharedPriceFeedRegistered</code> when the branch feed is newly deployed, then <code>DeployQuestionLedger</code>.</td>
+							<td>Creates and initializes a canonical child question ledger clone with the parent’s security pool, question and share token, records it in the registry and <code>securityPoolOf</code>, and makes it the share token’s canonical ledger for the universe.</td>
+							<td><code>DeployQuestionLedger</code></td>
 						</tr>
 					</tbody>
 				</table>

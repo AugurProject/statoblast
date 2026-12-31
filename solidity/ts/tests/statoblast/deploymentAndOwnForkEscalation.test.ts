@@ -88,8 +88,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		for (const securityMultiplierBps of [13_000n, 15_000n]) {
 			const created = await fixture.deploySecurityPool(undefined, undefined, { securityMultiplierBps })
 			await fixture.register(fixture.base.questionId, created)
-			const native = await fixture.owner().readContract({ ...securityPool(created), functionName: 'getQuestionLedger', args: [fixture.base.questionId, fixture.base.genesisUniverse] })
-			expect(await fixture.owner().readContract({ abi: poolArtifact.abi, address: native, functionName: 'statoblastSecurityMultiplierBps' })).toBe(securityMultiplierBps)
+			expect(await fixture.owner().readContract({ ...securityPool(created), functionName: 'statoblastSecurityMultiplierBps' })).toBe(securityMultiplierBps)
 		}
 	})
 

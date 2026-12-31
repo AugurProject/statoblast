@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from '../statoblast/securityPoolCapitalTestFixture'
 import { capitalTotals } from './capitalTotals'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // Bounds of the unbacked commitment a takeover or an owner's cut removes. The removal
 // originally removed the unbacked part of a commitment, rounded up to the economic minimum, and
@@ -165,7 +166,7 @@ describe('removing unbacked commitment never leaves a commitment below the minim
 
 		// REP weakens by 1%, well inside the 2% band on either side of the accepted price.
 		await fixture.price((101n * E) / 100n)
-		const conservative = await admin().readContract({ ...fixture.capital, functionName: 'conservativePrice' })
+		const conservative = await readLedgerPrice(admin(), fixture.capital.address, 'conservative')
 		const backed = (((required * 10_000n) / 10_500n) * E) / conservative
 		expect((await totals()).healthy).toBe(100n * E + backed)
 		expect(await started(b)).toBe(0n)

@@ -39,5 +39,5 @@ export async function deployTestSecurityPool(client: WriteClient, universeId: bi
 	if (receipt.status !== 'success') throw new Error('Test security pool deployment failed')
 	const securityPool = securityPoolAddressFromDeploymentLogs(receipt.logs, infrastructure.securityPoolFactory)
 	await writeContractAndWait(client, () => client.writeContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'addQuestion', args: [questionId] }))
-	return { securityPool, ...getQuestionLedgerAddresses(zeroAddress, universeId, questionId, securityMultiplierBps, securityPool) }
+	return { securityPool, ...getQuestionLedgerAddresses(zeroAddress, universeId, questionId, securityPool) }
 }

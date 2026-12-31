@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const boundedAbi = parseAbi([
 	'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch,uint64 liquidationEpoch) bounds) returns(uint96)',
@@ -20,7 +21,7 @@ describe('Statoblast: takeover owner consent bounds', () => {
 		await writeContractAndWait(fixture.client(), () => fixture.client().writeContract({ ...fixture.harness, functionName: 'seedDemand', args: [100n * E + receiverCommitment] }))
 		await fixture.price(2n * E)
 		await fixture.getAnvilWindowEthereum().advanceTime(7201n)
-		const epoch = await fixture.client().readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
+		const epoch = await readLedgerPrice(fixture.client(), fixture.capital.address, 'epoch')
 		return {
 			source,
 			bounds: { maximumOwnerPrincipal: (5525n * E) / 10n, maximumOwnerCommitment: receiverCommitment + 50n * E, expectedTargetHealthFactorBps: 10_000n, expectedAcceptedPriceEpoch: epoch, liquidationEpoch: await liquidationEpochOf(fixture.client(), fixture.capital.address, source) },

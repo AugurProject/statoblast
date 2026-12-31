@@ -123,7 +123,7 @@ describe('Statoblast: guards against a re-entering counterparty', () => {
 			)
 			await send(oracleReturnsReport(1n))
 			await send(request)
-			await reenterDuring('acceptPrice(uint256,uint48,uint256,uint256,address,uint256)', [oracleReturnsReport(2n), request, { target: feed, value: 0n, data: recover(2n) }])
+			await reenterDuring('acceptPrice(uint256,uint48,address,uint256)', [oracleReturnsReport(2n), request, { target: feed, value: 0n, data: recover(2n) }])
 
 			await writeContractAndWait(client, () => client.sendTransaction({ to: feed, data: recover(1n) }))
 			expect(await reentryError()).toBe('Report processing active')

@@ -1059,7 +1059,7 @@ describe('event-only replay', () => {
 		const deployment = replayed.poolDeployments.get(child.questionLedger)
 		if (deployment === undefined) throw new Error('child pool deployment replay missing')
 		const [storedStatoblastSecurityMultiplierBps, storedPriorityFee, storedSystemState, storedSourceGame, storedCarryTotals, sourceCarryTotals] = await Promise.all([
-			client.readContract({ address: child.questionLedger, abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, functionName: 'statoblastSecurityMultiplierBps', args: [] }),
+			client.readContract({ address: securityPoolFixture.securityPool, abi: securityPoolArtifact.abi, functionName: 'statoblastSecurityMultiplierBps', args: [] }),
 			client.readContract({
 				address: child.priceFeed,
 				abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi,

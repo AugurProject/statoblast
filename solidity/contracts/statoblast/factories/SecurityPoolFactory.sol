@@ -28,7 +28,8 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 	IQuestionForker immutable questionForker;
 	/// @notice Every question ledger is a CREATE2 clone of this implementation, which this constructor deploys.
 	QuestionLedger public immutable questionLedgerImplementation;
-	QuestionLedgerDeployment[] private questionLedgerDeployments;
+	// Every canonical question ledger, in deployment order.
+	IQuestionLedger[] private questionLedgerList;
 	// Every security pool this factory deployed, in deployment order.
 	address[] private securityPools;
 	// The question ledger registry: security pool -> question -> universe -> canonical ledger.
@@ -57,14 +58,14 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		zoltar = _zoltar;
 		questionData = _questionData;
 		// The implementation trusts its creator as the only factory that may initialize its clones.
-		questionLedgerImplementation = new QuestionLedger(_zoltar, address(_questionForker), _questionData, _escalationGameFactory, _openOracle);
+		questionLedgerImplementation = new QuestionLedger(_zoltar, address(_questionForker), _questionData, _escalationGameFactory);
 		// The module implementations are deterministic addresses that may be deployed after this
 		// factory. Every security pool's `initialize` requires each of them to hold code.
 		securityPoolImplementation = new SecurityPool(_zoltar, SecurityPool.Modules({ capital: _securityPoolModules[0], underwriterOperationsDelegate: _securityPoolModules[1], commitments: _securityPoolModules[2], fees: _securityPoolModules[3], claimLedger: _securityPoolModules[4], settlement: _securityPoolModules[5], reporters: _securityPoolModules[6], forks: _securityPoolModules[7], repairAuction: _securityPoolModules[8] }));
 	}
 
 	function questionLedgerDeploymentCount() external view returns (uint256) {
-		return questionLedgerDeployments.length;
+		return questionLedgerList.length;
 	}
 
 	function securityPoolCount() external view returns (uint256) {
@@ -87,22 +88,26 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		return questionLedgers[securityPool][questionId][universeId];
 	}
 
+	/// @dev Read from each ledger and its security pool. Their bindings never change, so neither does an entry.
 	function questionLedgerDeploymentsRange(uint256 startIndex, uint256 count) external view returns (QuestionLedgerDeployment[] memory deployments) {
-		require(startIndex <= questionLedgerDeployments.length, 'Pool range start out of bounds');
-		require(count <= questionLedgerDeployments.length - startIndex, 'Pool range count too large');
+		require(startIndex <= questionLedgerList.length, 'Pool range start out of bounds');
+		require(count <= questionLedgerList.length - startIndex, 'Pool range count too large');
 		deployments = new QuestionLedgerDeployment[](count);
 		for (uint256 index = 0; index < count; index++) {
-			deployments[index] = questionLedgerDeployments[startIndex + index];
+			IQuestionLedger ledger = questionLedgerList[startIndex + index];
+			ISecurityPool pool = ISecurityPool(securityPoolOf[ledger]);
+			uint256 universeId = ledger.universeId();
+			deployments[index] = QuestionLedgerDeployment({ questionLedger: ledger, priceFeed: SharedPoolPriceFeed(sharedPriceFeeds[address(pool)][universeId]), shareToken: ledger.shareToken(), parent: ledger.parent(), universeId: universeId, questionId: ledger.questionId(), statoblastSecurityMultiplierBps: pool.statoblastSecurityMultiplierBps(), initialReportPriorityFeeAttoEthPerGas: pool.initialReportPriorityFeeAttoEthPerGas() });
 		}
 	}
 
 	/// @notice Forker only: the fork child of a canonical `parent` in `universeId`, with the parent's
-	/// security pool, question and share token. Creates the branch's shared price feed if no one has yet.
+	/// security pool, question and share token.
 	function deployChildQuestionLedger(IQuestionLedger parent, uint256 universeId) external returns (IQuestionLedger) {
 		require(msg.sender == address(questionForker), 'Only question forker');
 		address securityPool = securityPoolOf[parent];
 		require(securityPool != address(0), 'Parent pool is not canonical');
-		return _deployQuestionLedger(_getOrCreateSharedPriceFeed(securityPool, universeId), parent.shareToken(), parent, universeId, parent.questionId(), securityPool);
+		return _deployQuestionLedger(parent.shareToken(), parent, universeId, parent.questionId(), securityPool);
 	}
 
 	/// @notice Maximum report deposit in raw collateral units under OpenOracle's uint128 amount and halt-multiplier bounds.
@@ -157,49 +162,24 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		require(SecurityPoolUtils.nonDecisionThresholdAttoRep(zoltar.getForkThresholdAttoRep(universeId)) > SecurityPoolUtils.calculateInitialEscalationDepositAttoRep(supplyAttoRep), 'Escalation threshold too low');
 		// Each question has one share token, shared by its ledgers in every universe.
 		IShareToken shareToken = shareTokenFactory.deployShareToken(keccak256(abi.encode(securityPool, questionId)), questionId);
-		return _deployQuestionLedger(_getOrCreateSharedPriceFeed(securityPool, universeId), shareToken, IQuestionLedger(payable(address(0))), universeId, questionId, securityPool);
+		return _deployQuestionLedger(shareToken, IQuestionLedger(payable(address(0))), universeId, questionId, securityPool);
 	}
 
 	/// @dev Atomically clones, initializes and registers the canonical ledger for (security pool, question, universe).
-	/// Bindings follow `QuestionLedgerBindings.Config`; security multiplier and priority fee come from the pool.
 	/// Only this function writes the registry, `securityPoolOf` and the share token's ledger registration.
-	function _deployQuestionLedger(SharedPoolPriceFeed priceFeed, IShareToken shareToken, IQuestionLedger parent, uint256 universeId, uint256 questionId, address securityPool) private returns (IQuestionLedger questionLedger) {
+	/// The event reports the security pool's price feed, multiplier and priority fee; the ledger does not hold them.
+	function _deployQuestionLedger(IShareToken shareToken, IQuestionLedger parent, uint256 universeId, uint256 questionId, address securityPool) private returns (IQuestionLedger questionLedger) {
 		mapping(uint256 => IQuestionLedger) storage universes = questionLedgers[securityPool][questionId];
 		require(address(universes[universeId]) == address(0), 'Question ledger already deployed');
-		QuestionLedgerDeployment memory deployment;
-		deployment.priceFeed = priceFeed;
-		deployment.shareToken = shareToken;
-		deployment.parent = parent;
-		deployment.universeId = universeId;
-		deployment.questionId = questionId;
-		deployment.statoblastSecurityMultiplierBps = ISecurityPool(securityPool).statoblastSecurityMultiplierBps();
-		deployment.initialReportPriorityFeeAttoEthPerGas = ISecurityPool(securityPool).initialReportPriorityFeeAttoEthPerGas();
-
-		bytes memory bindings = _questionLedgerBindings(securityPool, deployment);
+		bytes memory bindings = abi.encode(QuestionLedgerBindings.Config({ securityPool: securityPool, parent: address(parent), shareToken: address(shareToken), repToken: address(zoltar.getRepToken(universeId)), universeId: universeId, questionId: questionId }));
 		bytes32 salt = keccak256(abi.encode(securityPool, questionId, universeId));
 		questionLedger = IQuestionLedger(payable(SecurityPoolBoundClones.create2(address(questionLedgerImplementation), bindings, salt)));
 		QuestionLedger(address(questionLedger)).initialize();
-		universes[deployment.universeId] = questionLedger;
+		universes[universeId] = questionLedger;
 		securityPoolOf[questionLedger] = securityPool;
-		deployment.shareToken.registerQuestionLedger(deployment.universeId, questionLedger);
-		deployment.questionLedger = questionLedger;
-		questionLedgerDeployments.push(deployment);
-		emit DeployQuestionLedger(questionLedger, deployment.priceFeed, deployment.shareToken, deployment.parent, deployment.universeId, deployment.questionId, deployment.statoblastSecurityMultiplierBps, deployment.initialReportPriorityFeeAttoEthPerGas);
-	}
-
-	/// @dev Match the clone's word order in QuestionLedgerBindings.Config.
-	/// The priority fee stays in the deployment record, outside the clone bindings.
-	function _questionLedgerBindings(address securityPool, QuestionLedgerDeployment memory deployment) private view returns (bytes memory) {
-		QuestionLedgerBindings.Config memory config;
-		config.securityPool = securityPool;
-		config.parent = address(deployment.parent);
-		config.shareToken = address(deployment.shareToken);
-		config.priceFeed = address(deployment.priceFeed);
-		config.repToken = address(zoltar.getRepToken(deployment.universeId));
-		config.universeId = deployment.universeId;
-		config.questionId = deployment.questionId;
-		config.statoblastSecurityMultiplierBps = deployment.statoblastSecurityMultiplierBps;
-		return abi.encode(config);
+		shareToken.registerQuestionLedger(universeId, questionLedger);
+		questionLedgerList.push(questionLedger);
+		emit DeployQuestionLedger(questionLedger, SharedPoolPriceFeed(sharedPriceFeeds[securityPool][universeId]), shareToken, parent, universeId, questionId, ISecurityPool(securityPool).statoblastSecurityMultiplierBps(), ISecurityPool(securityPool).initialReportPriorityFeeAttoEthPerGas());
 	}
 
 	/// @notice Creates `securityPool`'s shared price feed for `universeId` if it does not exist yet, and returns it.

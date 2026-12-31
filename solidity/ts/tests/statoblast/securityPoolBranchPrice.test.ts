@@ -20,6 +20,7 @@ import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getUniverse
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 describe('Statoblast: first price of a child security pool', () => {
 	const fixture = useSecurityPoolFixture()
@@ -115,7 +116,7 @@ describe('Statoblast: first price of a child security pool', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(context.owner, report)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
-		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
+		expect(await readLedgerPrice(context.owner, context.capital, 'accepted')).toBe(unit)
 		await expect(context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, context.child] })).rejects.toThrow('Question pool unavailable')
 		await withdrawSettledReportFunding(context.owner, report)
 		expect(await context.balance(context.weth)).toBe(wethBefore)
@@ -222,6 +223,6 @@ describe('Statoblast: first price of a child security pool', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)
 		expect(await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptedPrice' })).toBe(2n * unit)
+		expect(await readLedgerPrice(owner, fixture.underwriterLedger, 'accepted')).toBe(2n * unit)
 	})
 })

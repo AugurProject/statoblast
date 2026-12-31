@@ -110,7 +110,7 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		// Winning lots earn no share of it.
 		for (const winner of [b3, b4, b5]) expect(await leftoverOf(context.capital, winner)).toBe(0n)
 		// One settlement engine holds every universe: 20 sealed in the origin (10 carried here, 10 reserved for the No child) plus 10 raised.
-		expect(await e2e.cash(settlement)).toBe(30n * unit)
+		expect((await e2e.cash(settlement)) - (await e2e.owedFees(U0))).toBe(30n * unit)
 		// The first price after activation reserves the fork question, whose claims are final; the other question's claims stay live.
 		expect((await e2e.collateralStateTotals(C))[0]).toBe(20n * unit)
 		await context.report()
@@ -240,13 +240,15 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		const reservedForNo = (await branch(getChildUniverseId(U0, NO))).collateralFromParent
 		expect(reservedForNo).toBe(10n * unit)
 		const custody = await cashOf({ settlement, coordinator: coordinator.address, auction: context.auction, capitalC: context.capital, capitalG1, capitalG2 })
-		// Settlement custody ends at the cash the unstarted No child still has to receive plus rounding dust.
-		expect(custody['settlement']).toBe(reservedForNo + cash - g1.collateralFromParent - g2.collateralFromParent)
-		expect(sum(custody)).toBeLessThanOrEqual(reservedForNo + 3n)
+		const originFees = await e2e.owedFees(U0)
+		expect(originFees).toBeGreaterThan(0n)
+		// Settlement custody ends at the origin's unclaimed fees, the cash the unstarted No child still has to receive and rounding dust.
+		expect(custody['settlement']).toBe(originFees + reservedForNo + cash - g1.collateralFromParent - g2.collateralFromParent)
+		expect(sum(custody)).toBeLessThanOrEqual(originFees + reservedForNo + 3n)
 
 		// The origin's purchase-fee stream kept vesting for the providers who earned it and pays out completely.
 		for (const claimant of [owner, trader]) await writeContractAndWait(claimant, () => claimant.writeContract({ abi: capitalArtifact.abi, address: capital0, functionName: 'claimEarnings', args: [claimant.account.address] }))
-		expect(await e2e.cash(capital0)).toBe(0n)
+		expect(await e2e.owedFees(U0)).toBe(0n)
 		expect(await e2e.rep(U0, capital0)).toBe(0n)
 
 		// ---- the winner who never acted: its lots stayed in the snapshot and now back the branches' claims ----

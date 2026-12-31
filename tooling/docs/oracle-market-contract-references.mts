@@ -1,12 +1,12 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const oracleMarketContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: 'cba3bde8f2f091cd7a3e74d94709c3f3edf958f2b9d104f7ca25bf6e70abe384',
+		compiledAbiFingerprint: 'a8eade53a46ee46659d03f4c5220a4973aeab36f558ca478408bd3f7c64ec01c',
 		name: 'SharedPoolPriceFeed',
 		purpose: 'Canonical REP/collateral reporting and price source for every question in one security pool and universe.',
-		readAbiFingerprint: 'a5256eb94980088c65811c81d8e9088de618662e7fd4a0244ff39328a2b393ac',
+		readAbiFingerprint: '12b1f1245a55212476b071ec01501235cdffdb8ba284438e72d7034d0440dfac',
 		readSurface:
-			'`canonicalObservation()` returns the shared observation and epoch. Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. `reportCandidates` also returns the bounty the feed still holds, and `settlementPayment` previews what completing the report would pay now. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and report getters: `reportCandidates`, `settlementPayment`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedRepExposureLimitAttoRep`, `acceptedEpoch`, `sponsorOperationReport`.',
+			'Accepted price and freshness: `lastPrice`, `lastSettlementTimestamp`, `priceValidUntil` and `isPriceValid`. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. `reportCandidates` also returns the bounty the feed still holds, and `settlementPayment` previews what completing the report would pay now. Every report names `reportCallback` as its OpenOracle callback. Configuration, exposure and report getters: `reportCandidates`, `settlementPayment`, `reportOutcome`, `universeId`, `reputationToken`, `aggregateExposureRawCollateral`, `validateExposure`, `conservativePrice`, `liquidationPrice`, `minimumToken1ReportRawCollateral`, `minimumToken2ReportAttoRep`, `minimumToken1ReportRawCollateralForPrice`, `getSettlementCallbackGasLimit`, `getRequestPriceCostAttoEth`, `priceValidityWindowSeconds`, `timeType`, `trackDisputes`, `OPEN_INTEREST_DIVIDER`, `REPORT_OPERATION_GAS_OVERHEAD`, `MAXIMUM_REPORT_OPERATION_DATA_BYTES`, `FEED_SETTLEMENT_GAS_OVERHEAD`, `securityPool`, `openOracle`, `collateralToken`, `minimumReportCollateral`, `weth`, `initialReportPriorityFeeAttoEthPerGas`, `maximumReportPriorityFeeAttoEthPerGas`, `targetPriceErrorForDispute`, `settlementTime`, `disputeDelay`, `protocolFee`, `feePercentage`, `multiplier`, `protocolFeeRecipient`, `escalationHaltMultiplierBps`, `maxSettlementBaseFeeMultiplierBps`, `pendingReportId`, `acceptedExposureLimitRawCollateral`, `acceptedEpoch`, `sponsorOperationReport`.',
 		sourcePath: 'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol',
 		securityBoundary:
 			'Timely settlement needs [A-SUBMISSION](./security-model.html#a-submission), [A-INCLUSION](./security-model.html#a-inclusion) and a [round without another dispute](./security-model.html#a-dispute-limit). Assess [correction capability and price accuracy](./security-model.html#correction-test) separately.',
@@ -25,7 +25,6 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{ name: 'minimumToken1ReportRawCollateralForPrice' },
 			{ name: 'getSettlementCallbackGasLimit' },
 			{ name: 'getRequestPriceCostAttoEth' },
-			{ name: 'canonicalObservation' },
 			{ name: 'isPriceValid' },
 			{ name: 'priceValidityWindowSeconds' },
 			{ name: 'priceValidUntil' },
@@ -56,7 +55,6 @@ export const oracleMarketContractReferences: ContractReference[] = [
 			{ name: 'maxSettlementBaseFeeMultiplierBps' },
 			{ name: 'pendingReportId' },
 			{ name: 'acceptedExposureLimitRawCollateral' },
-			{ name: 'acceptedRepExposureLimitAttoRep' },
 			{ name: 'acceptedEpoch' },
 			{ name: 'lastPrice' },
 			{ name: 'lastSettlementTimestamp' },

@@ -32,7 +32,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 		const capital0 = await e2e.capital(U0)
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const F = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [U0] })
@@ -217,7 +217,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 				auctionRep: await auctionRep(child),
 			})
 		}
-		expect(cashOut + (await e2e.cash(engine)) + (await e2e.cash(coordinator))).toBe(sealedCash)
+		expect(cashOut + (await e2e.cash(engine)) - (await e2e.owedFees(U0)) + (await e2e.cash(coordinator))).toBe(sealedCash)
 		return { table, cashTable }
 	}
 	const auctionRep = async (child: bigint) => {

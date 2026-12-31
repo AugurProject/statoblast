@@ -42,8 +42,8 @@
 	{
 		"name": "foreign reporter game balance",
 		"file": "solidity/contracts/statoblast/securityPool/reporting/SecurityPoolReporterLedger.sol",
-		"from": "securityPoolOf(questionLedger) != securityPool() || address(questionLedger.escalationGame()) != game) return 0;",
-		"to": "securityPoolOf(questionLedger) != securityPool() && address(questionLedger.escalationGame()) != game) return 0;",
+		"from": "securityPoolOf(questionLedger) != pool || address(questionLedger.escalationGame()) != game) return (identity, false);",
+		"to": "securityPoolOf(questionLedger) != pool && address(questionLedger.escalationGame()) != game) return (identity, false);",
 		"test": "solidity/ts/tests/statoblast/securityPoolEntryGuards.test.ts",
 		"testName": "the reporter ledger reports no balance for a game its pool does not recognize"
 	},

@@ -27,6 +27,7 @@ export type PoolCatalogPage = {
 
 const PAGE_SIZE = 12n
 const securityPoolAbi = [
+	{ type: 'function', name: 'statoblastSecurityMultiplierBps', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 	{ type: 'function', name: 'collateralToken', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
 	{ type: 'function', name: 'underwriterLedger', stateMutability: 'view', inputs: [{ name: 'universeId', type: 'uint256' }], outputs: [{ type: 'address' }] },
 ] as const
@@ -39,7 +40,7 @@ async function findPoolDeployment(client: ReadClient, factory: Address, address:
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'parent', args: [], blockNumber }),
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'universeId', args: [], blockNumber }),
 		client.readContract({ abi: questionLedgerAbi, address, functionName: 'questionId', args: [], blockNumber }),
-		client.readContract({ abi: questionLedgerAbi, address, functionName: 'statoblastSecurityMultiplierBps', args: [], blockNumber }),
+		client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'statoblastSecurityMultiplierBps', args: [], blockNumber }),
 	])
 	return [{ questionLedger: address, parent, universeId, questionId, statoblastSecurityMultiplierBps }]
 }

@@ -541,15 +541,14 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				call: '`deployChildQuestionLedger(parent, universeId)`',
 				caller: '`QuestionForker` only (`Only question forker`)',
-				effect:
-					'Creates and initializes a canonical child question ledger clone with the parent\u2019s security pool, question and share token, the pool\u2019s security multiplier and its branch feed, creating that feed if no one has yet, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe.',
+				effect: 'Creates and initializes a canonical child question ledger clone with the parent\u2019s security pool, question and share token, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe.',
 				declarations: [
 					{
 						name: 'deployChildQuestionLedger',
 					},
 				],
 				preconditions: 'Parent is a canonical question ledger (`Parent pool is not canonical`); the security pool has no ledger of the question in the target universe yet (`Question ledger already deployed`); the ledger initialization succeeds.',
-				signals: 'In emitted order: `SharedPriceFeedRegistered` when the branch feed is newly deployed, then `DeployQuestionLedger`.',
+				signals: '`DeployQuestionLedger`',
 			},
 		],
 	},

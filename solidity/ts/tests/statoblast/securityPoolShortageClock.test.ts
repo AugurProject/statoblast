@@ -169,7 +169,7 @@ describe('Statoblast: a negligible shortage does not age the reward for a later 
 			return freeAttoRep + (await owner.readContract({ ...index, functionName: 'accountOf', args: [positionId] })).rep
 		}
 		const shortage = async () => {
-			const price = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+			const price = await owner.readContract({ ...index, functionName: 'repairPrice' })
 			return (await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })) - (await owner.readContract({ ...index, functionName: 'healthyCommitment', args: [price] }))
 		}
 		await fixture.refreshPrice()
