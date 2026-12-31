@@ -159,7 +159,7 @@ contract QuestionLedger {
 		zoltar.burnRep(universeId(), amountAttoRep);
 	}
 
-	/// @notice Security pool only: the first settlement synchronization after it registers this ledger.
+	/// @notice Security pool only: the first settlement synchronization after the factory registers this ledger.
 	/// @dev Always emits one reconciliation checkpoint after `PoolInitialization`. A fork child's universe can
 	/// already hold this question's settlement, which only this checkpoint reports.
 	/// A fork child whose universe has already forked then enters fork mode, after the factory's
