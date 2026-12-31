@@ -46,16 +46,15 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(later - VESTING / 8n)
 	})
 
-	test('#2119 a better report keeps the average, and the part it removed returns at that average', async () => {
+	test('#2119 a better report keeps the clock, and so does a return to the earlier peak', async () => {
 		const { id, start } = await prepare(60n * E, 2n * E)
 		const deeper = await priceAt(5n * E, start + VESTING)
 		const clock = deeper - VESTING / 4n
 		expect(await started(id)).toBe(clock)
 		const better = await priceAt(2n * E, deeper + 60n)
 		expect(await started(id)).toBe(clock)
-		const back = await priceAt(5n * E, better + 400n)
-		const age = VESTING / 4n + 60n
-		expect(back - (await started(id))).toBe((10n * (age + 400n) + 30n * age) / 40n)
+		await priceAt(5n * E, better + 400n)
+		expect(await started(id)).toBe(clock)
 	})
 
 	test('#2119 the shortage keeps its age after the report that started it is no longer kept', async () => {
@@ -72,28 +71,12 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(later - VESTING / 4n)
 	})
 
-	test('#2119 a large shortage that went away does not age while a small one remains', async () => {
-		// The spike to 5 leaves a shortage of 40 for a minute. For two hours after it only 10 remain.
-		const { id, start } = await prepare(60n * E, 5n * E)
+	test('#2119 only shortage beyond the earlier peak starts at age zero', async () => {
+		// The peak at 2.5 leaves a shortage of 20. A dip to 2 keeps 10 of it, and a price of 5 then raises it to 40.
+		const { id, start } = await prepare(60n * E, (5n * E) / 2n)
 		const dip = await priceAt(2n * E, start + 60n)
-		expect(await started(id)).toBe(start)
-		const back = await priceAt(5n * E, dip + VESTING)
-		// The 10 that stayed count two hours. The 30 that returned count the minute they had before.
-		expect(await started(id)).toBe(back - (10n * VESTING + 30n * 60n) / 40n)
-	})
-
-	test('#2119 shortage that returns in steps resumes the age it had', async () => {
-		const { id, start } = await prepare(60n * E, 5n * E)
-		const dip = await priceAt(2n * E, start + 400n)
-		// 20 of the 30 that went away return at a price of 10 / 3, which backs 30.
-		const partial = await priceAt((10n * E) / 3n, dip + 1_200n)
-		const partialAge = (10n * 1_600n + 20n * 400n) / 30n
-		expect(partial - (await started(id))).toBeGreaterThanOrEqual(partialAge - 1n)
-		expect(partial - (await started(id))).toBeLessThanOrEqual(partialAge)
-		const full = await priceAt(5n * E, partial + 900n)
-		const fullAge = (30n * (partialAge + 900n) + 10n * 400n) / 40n
-		expect(full - (await started(id))).toBeGreaterThanOrEqual(fullAge - 2n)
-		expect(full - (await started(id))).toBeLessThanOrEqual(fullAge)
+		const deeper = await priceAt(5n * E, dip + VESTING)
+		expect(await started(id)).toBe(deeper - VESTING / 2n)
 	})
 
 	test('#2119 reports around one price cannot wear the clock down', async () => {
@@ -101,8 +84,7 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		let last = await priceAt(5n * E, start + VESTING)
 		expect(await started(id)).toBe(start)
 		for (const price of [4n * E, 5n * E, 2n * E, (9n * E) / 2n, 3n * E, 5n * E]) last = await priceAt(price, last + 2n)
-		// The shortage has existed for the full duration, so at most rounding is lost.
-		expect(last - (await started(id))).toBeGreaterThanOrEqual(VESTING - 3n)
+		expect(await started(id)).toBe(start)
 	})
 
 	test('#2119 a covered pool ends the shortage and clears every age', async () => {
@@ -156,6 +138,21 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		await priceAt(20n * E, start + VESTING)
 		expect(await started(id)).toBeGreaterThan(start)
 		expect((await terms())[4]).toBe(paid)
+	})
+
+	test('#2119 after a large payout, a much deeper fall pays nothing until the clock catches up', async () => {
+		const { id, start } = await prepare(100n * E, (14n * E) / 10n)
+		const take = async (commitment: bigint) => {
+			const before = (await f.position(id)).rep
+			await f.takeOver(KEEPER, id, commitment, 0n, 5_000n * E)
+			return before - (await f.position(id)).rep
+		}
+		await f.getAnvilWindowEthereum().setTime(start + VESTING)
+		expect(await take(52n * E)).toBeGreaterThan(50n * E)
+		await priceAt(4n * E, start + VESTING + 60n)
+		expect(await take(5n * E)).toBe(0n)
+		await f.getAnvilWindowEthereum().advanceTime(VESTING / 2n)
+		expect(await take(5n * E)).toBeGreaterThan(0n)
 	})
 })
 

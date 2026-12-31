@@ -37,10 +37,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	uint64 private shortageStart;
 	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
 	uint24 internal priceError;
-	/// @dev Average age in seconds, at most the full duration, of shortage that a higher price caused before and the latest price does not.
-	/// It carries no weight while the latest price is the highest of the shortage.
-	uint24 private pausedShortageAge;
-	/// @dev When the shortage's reward clock began. A report that raises the shortage moves it later, so it can lie after `shortageStart`.
+	/// @dev When the shortage's reward clock began. A report that deepens the shortage beyond its peak moves it later, so it can lie after `shortageStart`.
 	uint48 private shortageSince;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
@@ -284,27 +281,16 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			shortageStart = epoch;
 			shortageSince = uint48(block.timestamp);
 			shortagePeakPrice = conservativePrice;
-		} else if (conservativePrice != previousPrice) {
-			_updateShortageAge(conservativePrice > previousPrice, demandRawCollateral, demandRawCollateral - backed, demandRawCollateral - previouslyBacked);
-			if (conservativePrice > shortagePeakPrice) shortagePeakPrice = conservativePrice;
+		} else if (conservativePrice > shortagePeakPrice) {
+			// Average the age by size: shortage that existed at the previous peak keeps its age and the rest starts at zero,
+			// so a small aged shortage cannot carry its age to a large one (#2119). Both use the current demand and backing.
+			uint256 shortage = demandRawCollateral - backed;
+			uint256 agedShortage = Math.min(shortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
+			uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
+			shortageSince = uint48(block.timestamp - (agedShortage * age) / shortage);
+			shortagePeakPrice = conservativePrice;
 		}
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
-	}
-
-	/// @dev Shortage ages only while the latest price causes it, so a small aged shortage cannot carry its age to a large
-	/// one (#2119). A lower price pauses the age of the part it removes. A higher price brings that part back at its paused
-	/// age and adds the rest at age zero. The current and the paused part each keep one average, weighted by size.
-	/// Every shortage uses the current demand and backing. Ages stop at the full duration, which fits a uint24, and round down.
-	function _updateShortageAge(bool rising, uint256 demandRawCollateral, uint256 shortage, uint256 previousShortage) private {
-		uint256 peakShortage = Math.max(previousShortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
-		uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
-		uint256 remaining = Math.min(shortage, previousShortage);
-		if (rising) {
-			uint256 resumed = Math.min(shortage, peakShortage) - remaining;
-			shortageSince = uint48(block.timestamp - (remaining * age + resumed * pausedShortageAge) / shortage);
-		} else if (peakShortage > remaining) {
-			pausedShortageAge = uint24(((previousShortage - remaining) * age + (peakShortage - previousShortage) * pausedShortageAge) / (peakShortage - remaining));
-		}
 	}
 
 	/// @dev The oldest report still kept.
@@ -458,7 +444,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.price = repairPrice;
 		(uint256 lots, uint256 supported) = _lotBacking(id, source.rep, source.commitment, source.price);
 		source.supported = supported * lots;
-		source.spare = _allowance(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
+		source.spare = _removableCommitment(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
 		source.elapsed = block.timestamp - _clockStart(source.epoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
@@ -470,7 +456,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// Once backing covers demand every unsupported unit can be removed.
 	/// During a shortage each completed repair can remove only its current
 	/// fraction of spare. Repeating an observation cannot renew a budget.
-	function _allowance(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
+	function _removableCommitment(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
 		uint256 backed = healthyCommitment(price);
 		if (backed >= demand) return lots * deficit;
 		(, uint256 total) = totals();
@@ -484,7 +470,7 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		return trigger > shortageStart ? trigger : shortageStart;
 	}
 
-	/// @dev When the reward clock of a liquidation began. A report that raises the shortage moves it later but keeps the payment totals.
+	/// @dev When the reward clock of a liquidation began. A report that deepens the shortage beyond its peak moves it later but keeps the payment totals.
 	function _clockStart(uint64 trigger) private view returns (uint48) {
 		uint48 triggered = _timestampAt(trigger);
 		return triggered > shortageSince ? triggered : shortageSince;

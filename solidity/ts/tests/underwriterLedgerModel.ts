@@ -92,8 +92,6 @@ export type Model = {
 	shortageStart: number
 	/** When the shortage's reward clock began. A report that deepens the shortage moves it later. */
 	shortageSince: bigint
-	/** Average age of shortage that a higher price caused before and the latest price does not. */
-	pausedAge: bigint
 	/** Highest conservative price since the shortage started. */
 	shortagePeak: bigint
 	/** Conservative price of the last recorded report. */
@@ -140,7 +138,6 @@ export const newModel = (now: bigint, releasedThrough: bigint, wallet: bigint, g
 	observations: [],
 	shortageStart: 0,
 	shortageSince: 0n,
-	pausedAge: 0n,
 	shortagePeak: 0n,
 	repair: 0n,
 	liq: 0n,
@@ -460,16 +457,12 @@ const observe = (m: Model) => {
 		m.shortagePeak = m.repair
 		return
 	}
-	const shortageAt = (price: bigint) => max(0n, m.demand - eligible(m, price))
-	const [current, before] = [m.demand - backed, shortageAt(previous)]
-	const peak = max(before, shortageAt(m.shortagePeak))
-	const age = min(m.now - m.shortageSince, 2n * HOUR)
-	// Shortage that a lower price removes keeps its age until a higher price brings it back.
-	// Leftover REP orders positions slightly below their exact price, so a higher price can shrink the shortage by dust.
-	const remaining = min(current, before)
-	if (m.repair > previous) m.shortageSince = m.now - (remaining * age + (min(current, peak) - remaining) * m.pausedAge) / current
-	else if (m.repair < previous && peak > remaining) m.pausedAge = ((before - remaining) * age + (peak - before) * m.pausedAge) / (peak - remaining)
-	m.shortagePeak = max(m.shortagePeak, m.repair)
+	// Only a price above every earlier one of this shortage adds shortage that has not aged.
+	if (m.repair <= m.shortagePeak) return
+	const shortage = m.demand - backed
+	const aged = min(shortage, max(0n, m.demand - eligible(m, m.shortagePeak)))
+	m.shortageSince = m.now - (aged * min(m.now - m.shortageSince, 2n * HOUR)) / shortage
+	m.shortagePeak = m.repair
 }
 const settleFreeCut = (m: Model, o: number, id: bigint) => {
 	const p = findPosition(m, id)

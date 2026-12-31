@@ -692,11 +692,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(7201n)
 		await price(2n * E)
 		await price(3n * E)
-		// The clock counts at most the full duration, so it can stand later than the first report but not below that duration.
-		const resumed = await liquidationStarted(id)
-		expect(resumed).toBeGreaterThanOrEqual(started)
-		expect((await timestamp()) - resumed).toBeGreaterThanOrEqual(7198n)
-		await getAnvilWindowEthereum().advanceTime(2n)
+		expect(await liquidationStarted(id)).toBe(started)
 		await takeOver(keeper, id, 50n * E, 0n, 1_000n * E)
 		expect((await position(id)).rep).toBe((105n * E) / 2n)
 	})
