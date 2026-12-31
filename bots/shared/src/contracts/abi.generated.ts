@@ -2767,7 +2767,7 @@ export const securityPoolCommitmentIndexAbi = [
 	},
 	{ type: 'function', name: 'creditProportionalFees', stateMutability: 'nonpayable', inputs: [{ name: 'amountRawCollateral', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: 'unassignedRawCollateral', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'healthyCommitment', stateMutability: 'view', inputs: [{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
-	{ type: 'function', name: 'healthyCommitmentForNewDemand', stateMutability: 'view', inputs: [{ name: 'conservativePrice', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
+	{ type: 'function', name: 'healthyCommitmentForNewDemand', stateMutability: 'view', inputs: [{ name: 'bufferedPrice', type: 'uint256', internalType: 'uint256' }], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{
 		type: 'function',
 		name: 'importPosition',

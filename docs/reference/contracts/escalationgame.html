@@ -58,7 +58,7 @@
 							<td><code>recordDepositFromQuestionLedger(depositor, outcome, amountAttoRep, expectedCumulativeAttoRep)</code><wbr /></td>
 							<td>Owning <code>QuestionLedger</code> only (<code>Only question ledger</code>)</td>
 							<td>The <code>previewDepositOnOutcome</code> prerequisites: the question ledger previews the same deposit earlier in the call and records exactly the quoted amount and cumulative balance. The outcome is below the threshold (<code>Outcome full</code>).</td>
-							<td>Appends the nominal deposit and returns its deposit id. In ordinary games, it burns any increase in the minimum outcome balance through the reporter ledger as it accrues; only the new report’s retained contribution receives collateral credit. Continuations burn no ordinary surplus.</td>
+							<td>Appends the nominal deposit and returns its deposit id. In ordinary games, it burns any increase in the minimum outcome balance through the reporter ledger as it accrues. Continuations burn no ordinary surplus.</td>
 							<td><code>DepositOnOutcome</code>, <code>EscalationSurplusBurned</code> when the ordinary minimum increases, and <code>NonDecisionReached</code> when the deposit reaches non-decision</td>
 						</tr>
 						<tr>
