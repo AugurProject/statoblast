@@ -7,9 +7,7 @@ import { SafeERC20Ops } from '../../SafeERC20Ops.sol';
 import { Zoltar } from '../../Zoltar.sol';
 import { Constants } from '../../Constants.sol';
 import { IShareToken } from '../interfaces/IShareToken.sol';
-import { SharedPoolPriceFeed } from '../oracle/SharedPoolPriceFeed.sol';
 import { IQuestionLedger, AccountingReason, QuestionSnapshot, SystemState, QuestionOutcome, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
-import { OpenOracle } from '../openOracle/OpenOracle.sol';
 import { SecurityPoolUtils } from '../securityPool/SecurityPoolUtils.sol';
 import { EscalationGameFactory } from '../factories/EscalationGameFactory.sol';
 import { CarriedDeposit } from '../escalation/EscalationGameTypes.sol';
@@ -34,7 +32,6 @@ contract QuestionLedger {
 	uint256 public constant initialReportingResponseWindow = Constants.FORK_RESPONSE_DELAY;
 
 	Zoltar public immutable zoltar;
-	OpenOracle public immutable openOracle;
 	EscalationGameFactory public immutable escalationGameFactory;
 	ZoltarQuestionData public immutable questionData;
 	address public immutable questionForker;
@@ -77,13 +74,12 @@ contract QuestionLedger {
 	}
 
 	/// @dev Deployed by the security pool factory constructor, which every ledger clone trusts for initialization.
-	constructor(Zoltar _zoltar, address _questionForker, ZoltarQuestionData _questionData, EscalationGameFactory _escalationGameFactory, OpenOracle _openOracle) {
+	constructor(Zoltar _zoltar, address _questionForker, ZoltarQuestionData _questionData, EscalationGameFactory _escalationGameFactory) {
 		securityPoolFactory = ISecurityPoolFactory(msg.sender);
 		zoltar = _zoltar;
 		questionForker = _questionForker;
 		questionData = _questionData;
 		escalationGameFactory = _escalationGameFactory;
-		openOracle = _openOracle;
 		initialized = true;
 	}
 
@@ -120,10 +116,6 @@ contract QuestionLedger {
 		return IShareToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.SHARE_TOKEN, QuestionLedgerBindings.WORDS));
 	}
 
-	function priceFeed() public view returns (SharedPoolPriceFeed) {
-		return SharedPoolPriceFeed(payable(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.PRICE_FEED, QuestionLedgerBindings.WORDS)));
-	}
-
 	function repToken() public view returns (ReputationToken) {
 		return ReputationToken(SecurityPoolBoundClones.boundAddress(QuestionLedgerBindings.REP_TOKEN, QuestionLedgerBindings.WORDS));
 	}
@@ -134,10 +126,6 @@ contract QuestionLedger {
 
 	function questionId() public view returns (uint256) {
 		return SecurityPoolBoundClones.word(QuestionLedgerBindings.QUESTION_ID, QuestionLedgerBindings.WORDS);
-	}
-
-	function statoblastSecurityMultiplierBps() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(QuestionLedgerBindings.STATOBLAST_SECURITY_MULTIPLIER_BPS, QuestionLedgerBindings.WORDS);
 	}
 
 	function _requireUnforkedOperational(uint256 forkTime) private view {
@@ -171,7 +159,7 @@ contract QuestionLedger {
 		zoltar.burnRep(universeId(), amountAttoRep);
 	}
 
-	/// @notice Security pool only: the first settlement synchronization after it registers this ledger.
+	/// @notice Security pool only: the first settlement synchronization after the factory registers this ledger.
 	/// @dev Always emits one reconciliation checkpoint after `PoolInitialization`. A fork child's universe can
 	/// already hold this question's settlement, which only this checkpoint reports.
 	/// A fork child whose universe has already forked then enters fork mode, after the factory's

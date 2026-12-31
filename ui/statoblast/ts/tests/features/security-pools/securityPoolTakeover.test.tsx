@@ -21,7 +21,7 @@ function installTakeoverReader(snapshot: SecurityPoolAccountSnapshot) {
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), queued: false, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
-	reader.setRead('acceptedPriceEpoch', 4n, capital)
+	reader.setRead('latestObservationEpoch', 4n, index)
 	reader.install()
 	return reader
 }
@@ -180,7 +180,7 @@ test.each([true, false])('manual takeover requires consent bounds even after pri
 	reader.setRead('isPriceValid', false, capital)
 	await request.validateBeforeSubmit?.()
 	reader.setRead('isPriceValid', true, capital)
-	reader.setRead('acceptedPriceEpoch', 5n, capital)
+	reader.setRead('latestObservationEpoch', 5n, index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	const refreshedData = await request.refreshReviewData?.()
 	expect(refreshedData).toBeDefined()
@@ -281,7 +281,7 @@ test.each([
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), queued, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
-	reader.setRead('acceptedPriceEpoch', 4n, capital)
+	reader.setRead('latestObservationEpoch', 4n, index)
 	reader.install()
 	const view = await renderTakeover(snapshot, idleActions)
 	await fill(view.container.querySelector('input') ?? undefined, '2')
@@ -303,7 +303,7 @@ test.each([
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: snapshot.owner, queued, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
-	reader.setRead('acceptedPriceEpoch', 4n, capital)
+	reader.setRead('latestObservationEpoch', 4n, index)
 	reader.install()
 	const requests: SecurityPoolTransaction[] = []
 	const actions = {
@@ -347,7 +347,7 @@ test.each([
 	reader.setRead('demandRawCollateral', 20n * unit, capital)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	reader.setRead('demandRawCollateral', 10n * unit, capital)
-	reader.setRead('acceptedPriceEpoch', 5n, capital)
+	reader.setRead('latestObservationEpoch', 5n, index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 })
 
@@ -417,7 +417,7 @@ test('a position the unused commitment cannot restore keeps the takeover and dis
 	const reader = capitalClient(snapshot)
 	reader.setRead('accountOf', { owner: getAddress('0x0000000000000000000000000000000000000099'), queued: false, rep: 15n * unit, commitment: 10n * unit, maxHealthyPrice: unit, feesRawCollateral: 0n, targetCommitment: 0n }, index)
 	reader.setRead('liquidationStarted', 1n, capital)
-	reader.setRead('acceptedPriceEpoch', 4n, capital)
+	reader.setRead('latestObservationEpoch', 4n, index)
 	reader.install()
 	const actions = { ownerReason: undefined, scope: [], busy: undefined, runSecurityPoolAction: async () => undefined }
 	const view = await renderIntoDocument(<SecurityPoolTakeover model={{ snapshot }} actions={actions} />)
@@ -623,7 +623,7 @@ test('operator reviews a prefunded batch with separate REP floors and an ETH gas
 	])
 	expect(request.readReviewRows?.()).toContainEqual({ label: 'Minimum total reward', value: '1.5 REP' })
 	await request.validateBeforeSubmit?.()
-	reader.setRead('acceptedPriceEpoch', 5n, capital)
+	reader.setRead('latestObservationEpoch', 5n, index)
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow(changedSinceReview)
 	await act(() => action(view, 'Remove #2')?.click())
 	expect(action(view, 'Review batch')?.disabled).toBe(true)

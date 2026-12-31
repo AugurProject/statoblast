@@ -97,13 +97,13 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 				if (confirmed.hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
 				if (submission.hash === undefined) throw new Error('Takeover submission block is missing')
 				const atReceipt = { address: ledger, abi: securityPoolUnderwriterLedgerAbi, blockNumber } as const
-				const [epoch, oldDemand, demand, oldTotals, totals, index, importing, frozen, zoltar, universeId] = await Promise.all([
-					client.readContract({ ...atReceipt, functionName: 'acceptedPriceEpoch' }),
+				const index = await client.readContract({ ...atReceipt, functionName: 'commitmentIndex' })
+				const [epoch, oldDemand, demand, oldTotals, totals, importing, frozen, zoltar, universeId] = await Promise.all([
+					client.readContract({ address: index, abi: securityPoolCommitmentIndexAbi, functionName: 'latestObservationEpoch', blockNumber }),
 					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral', blockNumber: intent.submissionBlock }),
 					client.readContract({ ...atReceipt, functionName: 'demandRawCollateral' }),
 					client.readContract({ ...atReceipt, functionName: 'totals', blockNumber: intent.submissionBlock }),
 					client.readContract({ ...atReceipt, functionName: 'totals' }),
-					client.readContract({ ...atReceipt, functionName: 'commitmentIndex' }),
 					client.readContract({ ...atReceipt, functionName: 'importing' }),
 					client.readContract({ ...atReceipt, functionName: 'frozen' }),
 					client.readContract({ ...atReceipt, functionName: 'zoltar' }),

@@ -2,7 +2,7 @@ import { emitFlowAlert } from '@zoltar/ui-core-shared/lib/flowAlerts.js'
 import { marketsCopy } from '../copy/markets.js'
 import { readOperationClient, runReadOperation } from '@zoltar/ui-core-shared/lib/readOperation.js'
 import { getAddress, zeroAddress, type Address, type Hash, type PublicClient } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_factories_SecurityPoolFactory_SecurityPoolFactory, statoblast_questions_QuestionLedger_QuestionLedger, statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
+import { statoblast_factories_SecurityPoolFactory_SecurityPoolFactory, statoblast_questions_QuestionLedger_QuestionLedger, statoblast_securityPool_SecurityPool_SecurityPool } from '@zoltar/ui-statoblast-shared/contractArtifact.js'
 import { getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import type { DeploymentConfiguration } from './config.js'
 import { shareTokenAbi } from './authorization.js'
@@ -27,6 +27,7 @@ import {
 import { latestBlockIdentity } from './tradeQuote.js'
 
 const poolAbi = statoblast_questions_QuestionLedger_QuestionLedger.abi
+const securityPoolAbi = statoblast_securityPool_SecurityPool_SecurityPool.abi
 const poolFactoryAbi = statoblast_factories_SecurityPoolFactory_SecurityPoolFactory.abi
 const tradingFactoryAbi = tradingContracts['contracts/trading/TwoWayConstantProductFactory.sol'].TwoWayConstantProductFactory.abi
 type PairDeployment = Readonly<{ pair: Address; questionLedger: Address; shareToken: Address; universeId: bigint }>
@@ -58,12 +59,11 @@ async function loadCanonicalPoolDeployment(client: PublicClient, configuration: 
 	// The factory registers a ledger, and makes it its share token's canonical ledger, in the call that deploys it.
 	const securityPool = await client.readContract({ abi: poolFactoryAbi, address: configuration.securityPoolFactory, functionName: 'securityPoolOf', args: [pool] })
 	if (getAddress(securityPool) === zeroAddress) throw questionLedgerNotFound('This address is not a registered question ledger.')
-	const [questionId, statoblastSecurityMultiplierBps, manager] = await Promise.all([
+	const [questionId, statoblastSecurityMultiplierBps, initialReportPriorityFeeAttoEthPerGas] = await Promise.all([
 		client.readContract({ abi: poolAbi, address: pool, functionName: 'questionId' }),
-		client.readContract({ abi: poolAbi, address: pool, functionName: 'statoblastSecurityMultiplierBps' }),
-		client.readContract({ abi: poolAbi, address: pool, functionName: 'priceFeed' }),
+		client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'statoblastSecurityMultiplierBps' }),
+		client.readContract({ abi: securityPoolAbi, address: securityPool, functionName: 'initialReportPriorityFeeAttoEthPerGas' }),
 	])
-	const initialReportPriorityFeeAttoEthPerGas = await client.readContract({ abi: statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, address: getAddress(manager), functionName: 'initialReportPriorityFeeAttoEthPerGas' })
 	return { questionLedger: pool, shareToken: getAddress(shareToken), universeId, questionId, statoblastSecurityMultiplierBps, initialReportPriorityFeeAttoEthPerGas }
 }
 

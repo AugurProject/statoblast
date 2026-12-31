@@ -5,6 +5,7 @@ import { SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS } from '@zoltar/statoblast-shar
 import { createWriteClient, writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { capitalUnit as E, useCapitalTestFixture } from './securityPoolCapitalTestFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 async function importOwners(fixture: ReturnType<typeof useCapitalTestFixture>, count: number, alternating: boolean, demand: bigint, leftover = 0n) {
 	const sender = fixture.client()
@@ -159,9 +160,8 @@ describe('Statoblast: production capital reduction gas', () => {
 				const claim = (await sender.getTransactionReceipt({ hash: claimHash })).gasUsed
 				expect(await balance()).toBeGreaterThan(initial)
 				await ethereum.anvilRevert(beforeClaim)
-				const price = await sender.readContract({ ...fixture.capital, functionName: 'conservativePrice' })
 				const demand = await sender.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
-				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewReduction', args: [2n, price, demand] })
+				const preview = await sender.estimateContractGas({ ...fixture.commitments, functionName: 'previewReduction', args: [2n, demand] })
 				const targetedHash = await writeContractAndWait(claimant, () => claimant.writeContract({ ...fixture.capital, functionName: 'tryExecuteReduction', args: [2n] }))
 				const targeted = (await sender.waitForTransactionReceipt({ hash: targetedHash })).gasUsed
 				const after = await sender.readContract({ ...fixture.capital, functionName: 'totals' })
@@ -208,7 +208,7 @@ describe('Statoblast: production bounded takeover gas', () => {
 				const owner = await fixture.owner(1)
 				const before = await buyer.readContract({ ...fixture.capital, functionName: 'totals' })
 				const demand = await buyer.readContract({ ...fixture.capital, functionName: 'demandRawCollateral' })
-				const epoch = await buyer.readContract({ ...fixture.capital, functionName: 'acceptedPriceEpoch' })
+				const epoch = await readLedgerPrice(buyer, fixture.capital.address, 'epoch')
 				const started = await buyer.readContract({ ...fixture.capital, functionName: 'liquidationStarted', args: [id] })
 				// Match the bot's full-source path: no spare commitment for a removal,
 				// an empty funded receiver, matching target, and a fully earned takeover reward.

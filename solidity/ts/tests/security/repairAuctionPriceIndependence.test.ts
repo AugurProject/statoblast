@@ -14,6 +14,7 @@ import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/
 import { YES } from '../forkLifecycleHarness'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // #1241, #1242, #1363 and #2132: the repair sale once took its REP per lot from price reports. A stale quote, a report one
 // unit higher or a dispute could then cancel the sale, and a false report could raise the REP each winner received.
@@ -32,7 +33,7 @@ describe('no price report can change a collateral repair auction', () => {
 		await fixture.authorize(200n * unit, other)
 		await fixture.mint(10n * unit)
 		await fixture.refreshPrice(fixture.base.questionId, parentPrice)
-		expect(await owner.readContract({ abi: ledgerArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptedPrice' })).toBe(parentPrice)
+		expect(await readLedgerPrice(owner, fixture.underwriterLedger, 'accepted')).toBe(parentPrice)
 		const { forks, forkTime } = await fixture.forkAndStartContestedYesBranch()
 		const context = await repairAuctionControls(fixture, { forks, parent: source, outcome: YES, deadline: forkTime + 63n * DAY })
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
@@ -54,7 +55,7 @@ describe('no price report can change a collateral repair auction', () => {
 		const [first, ...rest] = sales
 		if (first === undefined) throw new Error('Missing sale')
 		expect(first.terms).toEqual([5n * unit, 1_000n * unit, 5n, unit, 200n * unit])
-		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n, raisedRawCollateral: 5n * unit })
+		expect(first.clearing).toMatchObject({ attoRepPerLot: 200n * unit, filledLots: 5n })
 		expect(first.fills.map(fill => fill.filledLots)).toEqual([2n, 2n, 1n])
 		for (const sale of rest) expect(sale).toEqual(first)
 	})
@@ -88,7 +89,7 @@ describe('no price report can change a collateral repair auction', () => {
 		const auction = { abi: auctionArtifact.abi, address: context.auction }
 		const bid = await context.bid(context.other, 5n)
 		await context.finalize()
-		const outcome = async () => ({ sale: await context.owner.readContract({ ...auction, functionName: 'previewSettlement' }), fill: await context.owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] }) })
+		const outcome = async () => ({ sale: await context.owner.readContract({ ...auction, functionName: 'previewFinalization' }), fill: await context.owner.readContract({ ...auction, functionName: 'previewBid', args: [bid.id] }) })
 		const settled = await outcome()
 		expect(settled.fill).toMatchObject({ filledLots: 5n, principalAttoRep: 30n * unit, refundRawCollateral: 0n })
 		await context.report(10n * unit, 20n * unit)

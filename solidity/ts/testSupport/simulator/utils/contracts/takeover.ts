@@ -2,6 +2,7 @@ import { buildSecurityPoolCapitalTakeOverWithBoundsRequest } from '@zoltar/stato
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact } from '../../../../types/contractArtifact'
 import type { WriteClient } from '../clients'
+import { readLedgerPrice } from '../../../ledgerPrices'
 
 /** Elapsed reward seconds and rewards already paid on a position's current clock. Both are zero outside liquidation. */
 export async function liquidationProgress(client: WriteClient, commitmentIndex: Address, positionId: bigint) {
@@ -18,7 +19,7 @@ export async function liquidationEpochOf(client: WriteClient, underwriterLedger:
 /** Snapshot quote identity for tests of takeover mechanics; consent-limit tests supply explicit bounds. */
 export async function takeoverRequest(client: WriteClient, underwriterLedger: Address, positionId: bigint, commitment: bigint, minimumTakeoverReward: bigint, maximumOwnAttoRep: bigint) {
 	const capital = { abi: capitalArtifact.abi, address: underwriterLedger }
-	const [owner, epoch, liquidationEpoch] = await Promise.all([client.readContract({ ...capital, functionName: 'ownerAccount', args: [client.account.address] }), client.readContract({ ...capital, functionName: 'acceptedPriceEpoch' }), liquidationEpochOf(client, underwriterLedger, positionId)])
+	const [owner, epoch, liquidationEpoch] = await Promise.all([client.readContract({ ...capital, functionName: 'ownerAccount', args: [client.account.address] }), readLedgerPrice(client, capital.address, 'epoch'), liquidationEpochOf(client, underwriterLedger, positionId)])
 	return buildSecurityPoolCapitalTakeOverWithBoundsRequest({
 		owner: client.account.address,
 		underwriterLedger,

@@ -29,7 +29,7 @@ describe('continuation games mix inherited and local claims across generations',
 		await fixture.mint(10n * unit)
 		const ledger = await e2e.reporterLedger()
 		const engine = await e2e.settlement()
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const plan: readonly (readonly [WriteClient, number, bigint])[] = [
 			[r2, YES, 30n * K],
@@ -273,7 +273,8 @@ describe('continuation games mix inherited and local claims across generations',
 		const gotAB = await e2e.redeemShares(trader, childAB.pool)
 		expect(gotAA.cash).toBe(sealedCash)
 		expect(gotAB.cash).toBe(0n)
-		expect(await e2e.cash(engine)).toBe(0n)
+		// Only the origin's fees stay in custody, for its underwriters.
+		expect(await e2e.cash(engine)).toBe(await e2e.owedFees(U0))
 		expect(await e2e.shareBalance(trader.account.address, AA, YES)).toBe(0n)
 		expect(await e2e.shareBalance(trader.account.address, AB, NO)).toBe(0n)
 		expect(await e2e.rep(AA, engine)).toBe(0n)

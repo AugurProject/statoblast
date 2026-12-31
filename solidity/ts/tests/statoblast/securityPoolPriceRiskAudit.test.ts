@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 // Executable audit boundaries, not assertions that the oracle is truthful.
 // These cases deliberately settle undisputed wrong prices through the real feed.
@@ -24,7 +25,7 @@ describe('Statoblast: remaining accepted-price assumptions (#1344)', () => {
 		await fixture.refreshPrice(fixture.base.questionId, unit)
 		const [, , backed] = await owner.readContract({ ...capital, functionName: 'totals' })
 		const multiplier = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
-		const conservative = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const conservative = await readLedgerPrice(owner, capital.address, 'conservative')
 		expect(backed).toBe((((70n * unit * 10_000n) / multiplier) * unit) / conservative)
 		expect(backed).toBeLessThan(await owner.readContract({ ...capital, functionName: 'demandRawCollateral' }))
 	})

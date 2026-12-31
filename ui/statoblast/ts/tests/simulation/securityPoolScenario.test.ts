@@ -9,7 +9,7 @@ import { loadStatoblastQuestion } from '@zoltar/ui-statoblast-shared/protocol/qu
 const abi = parseAbi([
 	'function securityPool() view returns (address)',
 	'function underwriterLedger(uint256 universeId) view returns (address)',
-	'function priceFeed() view returns (address)',
+	'function priceFeed(uint256 universeId) view returns (address)',
 	'function totals() view returns (uint256 rep,uint256 commitment,uint256 healthy)',
 	'function aggregateExposureRawCollateral() view returns (uint256)',
 	'function acceptedExposureLimitRawCollateral() view returns (uint256)',
@@ -37,7 +37,7 @@ test(
 				const totals = await client.readContract({ address: capital, abi, functionName: 'totals' })
 				if (!Array.isArray(totals) || typeof totals[1] !== 'bigint') throw new Error('Invalid capital totals')
 				const commitment = totals[1]
-				const feedValue = await client.readContract({ address: pool.questionLedgerAddress, abi, functionName: 'priceFeed' })
+				const feedValue = await client.readContract({ address: getAddress(securityPool), abi, functionName: 'priceFeed', args: [pool.universeId] })
 				if (typeof feedValue !== 'string') throw new Error('Missing feed address')
 				const feed = getAddress(feedValue)
 				feeds.add(feed)

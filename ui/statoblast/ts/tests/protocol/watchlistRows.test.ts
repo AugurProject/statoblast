@@ -126,7 +126,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 							expect(call.address).toBe(otherLedger)
 							expect(call.args).toEqual([1n])
 							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n })
-						case 'conservativePrice':
+						case 'repairPrice':
 							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
 						case 'securityMultiplierBps':
 							return success(state === 'rounding' ? 10500n : 10000n)
@@ -163,7 +163,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 5)
 		expect(capitalBatch?.includes('ownerAccount')).toBe(state !== 'public')
 		const needsHealth = state === 'fresh' || state === 'rounding' || state === 'position-failed'
-		expect(calls.filter(name => name === 'conservativePrice')).toHaveLength(needsHealth ? 1 : 0)
+		expect(calls.filter(name => name === 'repairPrice')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'securityMultiplierBps')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'accountOf')).toHaveLength(state === 'public' || state === 'owner-failed' || state === 'idle' ? 0 : 1)
 	})

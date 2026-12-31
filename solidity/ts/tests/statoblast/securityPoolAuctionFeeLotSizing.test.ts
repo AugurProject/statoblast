@@ -51,21 +51,15 @@ describe('Statoblast: repair auction lots under a holding fee', () => {
 		const parentCollateralStateId = await read({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.source] })
 		const targetCash = await read({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'requiredForkCollateral', args: [parentCollateralStateId] })
 
-		const preview = await read({ ...auction, functionName: 'previewSettlement' })
-		expect(preview).toMatchObject({
-			gross: { filledLots: lots, raisedRawCollateral: lots * lot, soldAttoRep: price * lots, raiseLimitReached: true },
-			unsoldAttoRep: inventory - price * lots,
-			netRawCollateral: shortfall,
-			surplusRawCollateral: lots * lot - shortfall,
-			remainingShortfallRawCollateral: 0n,
-		})
+		const preview = await read({ ...auction, functionName: 'previewFinalization' })
+		expect(preview).toEqual({ attoRepPerLot: price, filledLots: lots })
 		await context.finalize()
-		expect(await read({ ...auction, functionName: 'previewSettlement' })).toEqual(preview)
+		expect(await read({ ...auction, functionName: 'previewFinalization' })).toEqual(preview)
 
 		const clearing = await read({ abi: auctionArtifact.abi, address: context.auction, functionName: 'clearing' })
-		const [, filledLots, raisedRawCollateral, soldAttoRep] = clearing
-		expect(filledLots).toBe(lots)
-		expect(raisedRawCollateral).toBe(lots * lot)
+		expect(clearing).toMatchObject({ attoRepPerLot: price, filledLots: lots })
+		const raisedRawCollateral = lots * lot
+		const soldAttoRep = lots * price
 		const fills = await Promise.all(bids.map(bid => read({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewBid', args: [bid.id] })))
 		expect(fills.map(fill => fill.filledLots)).toEqual([ownerLots, firstOtherLots, secondOtherLots])
 		expect(fills.reduce((sum, fill) => sum + fill.usedRawCollateral, 0n)).toBe(raisedRawCollateral)

@@ -141,7 +141,7 @@ describe('liquidator price report integration', () => {
 
 	test('at a real base fee it opens only a report it can settle, then settles it in the first eligible block', async () => {
 		const bot = await reportingBot()
-		const { state, settings, reader } = bot
+		const { state, settings } = bot
 		const { mockWindow } = fixture.base
 		const baseFee = 10n ** 8n
 		const setBaseFee = () => mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
@@ -182,8 +182,7 @@ describe('liquidator price report integration', () => {
 			bot.conditions.nextBlockTime = eligibleAt
 			expect(await bot.cycle()).toBe(true)
 			expect(labels(state)[0]).toBe('Settle sponsored takeover report')
-			const [observation] = await reader.readContract({ abi: sharedPoolPriceFeedAbi, address: (await bot.observe()).snapshot.priceFeed, functionName: 'canonicalObservation' })
-			expect(observation.price).toBe(bot.price)
+			expect((await bot.observe()).snapshot.acceptedPrice).toBe(bot.price)
 			expect((await bot.observe()).snapshot.ownerCommitmentRawCollateral).toBeGreaterThan(0n)
 		} finally {
 			await bot.stop()

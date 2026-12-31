@@ -60,7 +60,7 @@ export async function readTakeoverTerms(client: Pick<ReadClient, 'multicall'>, s
 async function loadTarget(snapshot: TakeoverSnapshot, id: bigint) {
 	const client = createConnectedReadClient()
 	const [epoch, { position, started, demandRawCollateral, liquidationTerms, liquidationElapsed: elapsed, takeoverRewardPaidAttoRep, reporterBudget, liquidationEpoch }, [, auctionPositionId]] = await Promise.all([
-		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'acceptedPriceEpoch', blockNumber: snapshot.blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: index.abi, functionName: 'latestObservationEpoch', blockNumber: snapshot.blockNumber }),
 		readTakeoverTerms(client, snapshot, id, snapshot.blockNumber),
 		client.readContract({ address: snapshot.underwriterLedger, abi: capital.abi, functionName: 'unclaimedAuctionPosition', blockNumber: snapshot.blockNumber }),
 	])

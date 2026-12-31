@@ -74,10 +74,9 @@ contract SecurityPoolCapitalLens {
 		require(address(result.commitmentIndex) != address(0), 'Capital not initialized');
 		result.repToken = address(host.repToken());
 		result.securityMultiplierBps = host.securityMultiplierBps();
-		result.acceptedPrice = host.acceptedPrice();
-		result.conservativePrice = host.conservativePrice();
-		result.liquidationPrice = host.liquidationPrice();
-		result.acceptedPriceEpoch = host.acceptedPriceEpoch();
+		(result.acceptedPrice, result.liquidationPrice) = result.commitmentIndex.latestPrices();
+		result.conservativePrice = result.commitmentIndex.repairPrice();
+		result.acceptedPriceEpoch = result.commitmentIndex.latestObservationEpoch();
 		result.priceValidUntil = host.priceValidUntil();
 		result.priceValid = host.isPriceValid();
 		result.demandRawCollateral = host.demandRawCollateral();
@@ -116,16 +115,16 @@ contract SecurityPoolCapitalLens {
 		if (result.account.positionId != 0) (, , , result.liquidationElapsed, result.takeoverRewardPaidAttoRep, , , , result.liquidationStarted) = index.liquidationTerms(result.account.positionId);
 		SecurityPoolCapitalState.Owner memory owner = result.account;
 		SecurityPoolCommitmentIndex.Account memory position = result.position;
-		if (position.queued && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.conservativePrice(), host.demandRawCollateral());
+		if (position.queued && position.commitment != 0) result.reduction = index.previewReduction(owner.positionId, host.demandRawCollateral());
 		result.withdrawable = owner.freeAttoRep;
 		result.principal = result.withdrawable + position.rep;
 		result.commitment = position.commitment;
 		if (result.commitment == 0) return result;
-		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(host.conservativePrice()) < host.demandRawCollateral()) return result;
+		if ((result.reduction.status != SecurityPoolCommitmentIndex.ReductionStatus.Ready && result.liquidationStarted != 0) || host.importing() || host.forkChoiceExported(holder) || host.zoltar().getForkTime(host.universeId()) != 0 || !host.isPriceValid() || index.healthyCommitment(index.repairPrice()) < host.demandRawCollateral()) return result;
 		uint256 target = owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 		uint256 withdrawalCommitment = result.commitment;
 		if (position.queued && result.reduction.status == SecurityPoolCommitmentIndex.ReductionStatus.Ready) withdrawalCommitment = position.targetCommitment;
-		uint256 price = host.conservativePrice();
+		uint256 price = index.repairPrice();
 		uint256 multiplier = host.securityMultiplierBps();
 		// The pledge must meet the owner's target and keep the safety buffer; see the ledger's withdrawPrincipal.
 		uint256 required = Math.max(CapitalMath.requiredRepOf(withdrawalCommitment, price, multiplier, target), CapitalMath.requiredRepOf(withdrawalCommitment, CapitalMath.bufferedPrice(price), multiplier, SecurityPoolUtils.BPS_DENOMINATOR));

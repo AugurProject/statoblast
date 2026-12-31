@@ -102,8 +102,7 @@ contract QuestionForker {
 		prepared.sourceGame = reporterState.sourceGame;
 		if (address(prepared.child) == address(0)) {
 			IQuestionLedger source = prepared.sourceGame == address(0) ? _nearestAncestorLedger(factory, securityPool, questionId, targetUniverse) : EscalationGame(prepared.sourceGame).questionLedger();
-			// The factory creates the branch's shared price feed if needed and registers the child with the
-			// question's share token as it deploys it. A child in an already forked universe starts forked.
+			// The factory registers the child with the question's share token as it deploys it. A child in an already forked universe starts forked.
 			prepared.child = factory.deployChildQuestionLedger(source, targetUniverse);
 			_requireFromFactory(prepared.child, factory);
 			securityPool.registerChildQuestionLedger(prepared.child);

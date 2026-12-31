@@ -69,7 +69,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		await context.finalize()
 		expect(await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'finalized' })).toBeTrue()
 		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
-		expect(clearing).toMatchObject({ filledLots: 0n, soldAttoRep: 0n, raisedRawCollateral: 0n })
+		expect(clearing).toEqual({ attoRepPerLot: 0n, filledLots: 0n })
 		expect(await supply()).toBe(supplyBefore)
 		expect((await context.balance(context.capital)) - capitalBefore).toBe(inventory)
 		expect(await leftoverOf(context, context.owner.account.address)).toBe(inventory)
@@ -85,7 +85,8 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const [supplyBefore, capitalBefore] = await Promise.all([supply(), context.balance(context.capital)])
 		expect(await context.balance(context.forks)).toBe(inventory)
 		await context.finalize()
-		const { soldAttoRep } = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
+		const { attoRepPerLot, filledLots } = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
+		const soldAttoRep = filledLots * attoRepPerLot
 		expect(soldAttoRep).toBeGreaterThan(0n)
 		expect(soldAttoRep).toBeLessThan(inventory)
 		// REP conservation: every unit of the inventory reaches capital custody, sold or left over, and none is burned.
@@ -161,8 +162,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		const bid = await context.bid(context.other, 3n, minimum)
 		await context.finalize()
 		const result = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
-		expect(result.soldAttoRep).toBe(3n * minimum)
-		expect(result.soldAttoRep).toBe(result.filledLots * result.attoRepPerLot)
+		expect(result).toEqual({ attoRepPerLot: minimum, filledLots: 3n })
 		const virtual = await repairAuctionPositionOf(context.owner, context.capital, bid.id)
 		expect(virtual.principal).toBe(3n * result.attoRepPerLot)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[bid.id]] }))
@@ -171,7 +171,7 @@ describe('Statoblast: ETH-only collateral-repair-auction funding', () => {
 		// The unsold REP is in custody too, for the owner who chose the branch and not for the winner.
 		expect(await context.balance(context.capital)).toBe(2_000n * unit)
 		expect(await leftoverOf(context, context.other.account.address)).toBe(0n)
-		expect(await leftoverOf(context, context.owner.account.address)).toBe(1_000n * unit - result.soldAttoRep)
+		expect(await leftoverOf(context, context.owner.account.address)).toBe(1_000n * unit - 3n * minimum)
 		// Unsold inventory creates no winner earning, including after the winner
 		// migrates its purchased principal to another fork.
 		const threshold = await getZoltarForkThreshold(context.owner, context.child)

@@ -253,7 +253,7 @@ test('a direct repeat claim reviews adoption and rejects a change of effect befo
 	await act(() => state.hook.state().claimBid(firstBid(state, 'isolated win')))
 	expect(last(state.requests).reviewDescription).toContain('liquidation continues')
 	await last(state.requests).validateBeforeSubmit?.()
-	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], conservativePrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
+	Object.assign(state.values, { ownerAccount: [0n, 0n, 12_000n, 1n], ownerCollateral: [10n * unit, unit, 0n], repairPrice: 2n * unit, isPriceValid: true, liquidationStarted: 0n })
 	await expect(last(state.requests).validateBeforeSubmit?.()).rejects.toThrow('Auction, wallet or network changed. Refresh and review again.')
 	await act(() => state.hook.state().refresh())
 	await waitFor(() => expect(firstBid(state, 'merge').repeatClaim).toBe('merge'))

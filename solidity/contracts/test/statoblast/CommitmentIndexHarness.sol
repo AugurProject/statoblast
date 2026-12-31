@@ -21,6 +21,11 @@ contract InspectableCommitmentIndex is SecurityPoolCommitmentIndex {
 		_resolve(positions[id]);
 	}
 
+	/// Reduction tests choose the conservative price directly. Production derives it from the latest report.
+	function setRepairPrice(uint256 price) external onlyUnderwriterLedger {
+		repairPrice = price;
+	}
+
 	/// Production fixes the error at initialization.
 	function setPriceError(uint24 chosenError) external onlyUnderwriterLedger {
 		priceError = chosenError;
@@ -76,11 +81,14 @@ contract CommitmentTreeValidator is SecurityPoolCommitmentTree {
 		assert(node.parent == parent);
 		if (node.left == 0) {
 			assert(node.right == 0 && node.height == 0);
-			Position storage position = positions[node.positionId];
-			assert(position.node == id && node.commitment != 0);
+			// A leaf's key is its position ID, below every branch key.
+			assert(id <= type(uint96).max && node.commitment != 0);
+			Position storage position = positions[uint96(id)];
+			assert(position.owner != address(0));
 			assert(node.targetCommitment == 0 || (position.queued && node.targetCommitment < node.commitment));
 			return node.lowestMaxHealthyPrice;
 		}
+		assert(id > type(uint96).max);
 		uint256 leftLast = _check(node.left, id);
 		lastPrice = _check(node.right, id);
 		Node storage left = nodes[node.left];
@@ -187,6 +195,9 @@ contract CommitmentIndexHarness {
 	function setPriceError(uint24 chosenError) external {
 		index.setPriceError(chosenError);
 	}
+	function recordObservationWithDemand(uint256 price, uint256 demand) external {
+		index.recordObservation(price, demand, address(0), 0);
+	}
 	function recordObservationTwice(uint256 first, uint256 second) external {
 		index.recordObservation(first, 0, address(0), 0);
 		index.recordObservation(second, 0, address(0), 0);
@@ -202,13 +213,21 @@ contract CommitmentIndexHarness {
 	function credit(uint256 amountRawCollateral) external {
 		unassignedRawCollateral += index.creditProportionalFees(amountRawCollateral);
 	}
-	function tryExecuteReduction(uint256 price, uint256 demand) external {
-		_recordReduction(index.tryExecuteReduction(price, demand, 0, 0));
+	/// @dev The index uses `price` as its conservative price for this call only.
+	modifier atPrice(uint256 price) {
+		uint256 recorded = index.repairPrice();
+		index.setRepairPrice(price);
+		_;
+		index.setRepairPrice(recorded);
 	}
-	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external {
-		SecurityPoolCommitmentIndex.Account memory before = index.accountOf(id);
-		SecurityPoolCommitmentIndex.Reduction memory result = index.tryExecuteReduction(price, demand, id, before.maxHealthyPrice);
-		_recordReduction(result);
+	function previewReductionAt(uint96 id, uint256 price, uint256 demand) external atPrice(price) returns (SecurityPoolCommitmentIndex.ReductionPreview memory) {
+		return index.previewReduction(id, demand);
+	}
+	function tryExecuteReduction(uint256 price, uint256 demand) external atPrice(price) {
+		_recordReduction(index.tryExecuteReduction(demand, 0, 0));
+	}
+	function tryExecutePositionReduction(uint96 id, uint256 price, uint256 demand) external atPrice(price) {
+		_recordReduction(index.tryExecuteReduction(demand, id, index.accountOf(id).maxHealthyPrice));
 	}
 	function _recordReduction(SecurityPoolCommitmentIndex.Reduction memory result) private {
 		releasedRep += result.rep;

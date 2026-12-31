@@ -92,6 +92,8 @@ export function createE2E(fixture: Fixture) {
 	const collateralStateTotals = async (universe: bigint) => owner().readContract({ ...(await claimLedger()), functionName: 'totals', args: [await collateralStateId(universe)] })
 	const rep = (universe: bigint, holder: Address) => getERC20Balance(owner(), getRepTokenAddress(universe), holder)
 	const cash = async (holder: Address) => getERC20Balance(owner(), await collateral(), holder)
+	/** Fee cash that settlement holds for the universe's underwriters. */
+	const owedFees = async (universe: bigint) => (await owner().readContract({ abi: settlementArtifact.abi, address: await settlement(), functionName: 'universes', args: [universe] })).owedCapitalFees
 	const supply = (universe: bigint) => owner().readContract({ ...zoltar(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
 	const burned = () => rep(fixture.base.genesisUniverse, addressString(BURN_ADDRESS))
 	const forkTime = async (universe: bigint) => (await getUniverseData(owner(), universe)).forkTime
@@ -270,6 +272,7 @@ export function createE2E(fixture: Fixture) {
 		collateralStateTotals,
 		rep,
 		cash,
+		owedFees,
 		supply,
 		burned,
 		forkTime,

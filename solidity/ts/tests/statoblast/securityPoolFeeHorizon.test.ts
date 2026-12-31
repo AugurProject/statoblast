@@ -39,6 +39,7 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		await fixture.mint(unit, fixture.secondQuestionId)
 		const client = fixture.owner()
 		const engine = await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
+		const purchaseFee = (await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] })).owedCapitalFees
 		const claimLedger = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'claimLedger' })
 		const collateralStateId = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'collateralStateIds', args: [fixture.base.genesisUniverse] })
 		const readQuestion = async () => (await client.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'question', args: [collateralStateId, fixture.secondQuestionId] }))[0]
@@ -51,8 +52,8 @@ describe('Statoblast: funded security pool time-fee horizon', () => {
 		const [, , owed] = await client.readContract({ abi: engineArtifact.abi, address: engine, functionName: 'universes', args: [fixture.base.genesisUniverse] })
 		expect(BigInt(timestamp)).toBeGreaterThan(feeEnd)
 		expect(escrow).toBe(0n)
-		expect(owed).toBeGreaterThan(0n)
-		expect(cash + owed).toBe(unit)
+		expect(owed).toBeGreaterThan(purchaseFee)
+		expect(cash + owed).toBe(unit + purchaseFee)
 		// Whatever budget rounding left is the only fee that can still be charged.
 		expect((await readQuestion()).outcomeSupplyAttoShares).toBeGreaterThan(0n)
 	})

@@ -423,7 +423,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return Math.min(unchosenAttoRep, Math.max(byShortfall, byLot));
 	}
 
-	/// @dev The coordinator supplies REP and receives proceeds. The child capital
+	/// @dev The coordinator supplies REP and collateral custody collects the proceeds. The child capital
 	/// ledger records winning positions.
 	function _createRepairAuction(uint256 child, uint256 closesAt, uint256 inventoryAttoRep, uint256 collateralShortfall) private returns (SecurityPoolRepairAuction) {
 		ISecurityPool poolRoot = securityPool();
@@ -477,8 +477,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 leftoverAttoRep = forks[branch.parent].pledgedAttoRep - branch.chosenPledgedAttoRep;
 		SecurityPoolRepairAuction repairAuction = branch.repairAuction;
 		SecurityPoolRepairAuction.Clearing memory result;
-		if (address(repairAuction) != address(0)) result = repairAuction.finalize();
-		leftoverAttoRep -= result.soldAttoRep;
+		if (address(repairAuction) != address(0)) (result, raisedCollateral) = repairAuction.finalize();
+		uint256 soldAttoRep = result.filledLots * result.attoRepPerLot;
+		leftoverAttoRep -= soldAttoRep;
 		if (leftoverAttoRep != 0) {
 			if (branch.chosenCommitment == 0) {
 				zoltar().burnRep(child, leftoverAttoRep);
@@ -488,15 +489,13 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 			}
 		}
 		if (result.filledLots != 0) {
-			token.safeTransfer(address(capital), result.soldAttoRep);
+			token.safeTransfer(address(capital), soldAttoRep);
 			capital.installUnclaimedAuctionPosition(address(repairAuction), result.filledLots, result.attoRepPerLot, repairAuction.lotRawCollateral());
 		}
-		return result.raisedRawCollateral;
 	}
 
 	function _initializeChildSettlement(uint256 child, Branch storage branch, uint256 collateralFromParent, uint256 raisedCollateral) private {
 		SecurityPoolCollateralCustody settlement = securityPool().collateralCustody();
-		securityPool().collateralToken().safeApprove(address(settlement), raisedCollateral);
 		uint256 nativeForkTime = zoltar().getForkTime(child);
 		SecurityPoolCollateralCustody.ChildSettlement memory terms;
 		if (!_inheritsFixedAnswer(branch)) {
@@ -508,6 +507,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		terms.childUniverseId = child;
 		terms.collateralFromParent = collateralFromParent;
 		terms.collateralFromAuction = raisedCollateral;
+		terms.auction = address(branch.repairAuction);
 		// The fee clock follows the security pool clock, which reads `inheritedTime + 1` at activation.
 		terms.nativeFeeStart = CheckedCast.toUint48(nativeForkTime == 0 ? block.timestamp - 1 : nativeForkTime);
 		settlement.createChildUniverse(terms);

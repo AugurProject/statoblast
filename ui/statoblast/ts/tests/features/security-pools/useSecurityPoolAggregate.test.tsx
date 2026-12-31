@@ -520,6 +520,17 @@ test('a report that raises the REP needed during review asks for another review'
 	await expect(request.validateBeforeSubmit()).rejects.toThrow('REP needed to end liquidation changed')
 })
 
+test('#2119 a moved reward clock alone does not block a reviewed deposit', async () => {
+	const { hook, requests, transport } = await setup(liquidating())
+	await act(() => hook.state().setDepositAmount('1'))
+	await act(() => hook.state().deposit())
+	const request = requests[0]
+	if (request?.validateBeforeSubmit === undefined) throw new Error('Deposit preflight missing')
+	const latest = liquidating()
+	transport.setSnapshot({ ...latest, positions: latest.positions.map(position => ({ ...position, liquidationStarted: position.liquidationStarted + 60n })) })
+	await request.validateBeforeSubmit()
+})
+
 test('a funded fill still allows a full deposit on the remaining commitment', async () => {
 	const snapshot = liquidating(true)
 	const { hook } = await setup({ ...snapshot, positions: snapshot.positions.map(position => ({ ...position, liquidationTerms: [snapshot.liquidationPrice, snapshot.conservativePrice, 0n] as const })) })
