@@ -509,7 +509,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await price(2n * E)
 		await expect(authorize(alice, 100n * E)).rejects.toThrow('Chosen health target unmet')
 		await getAnvilWindowEthereum().advanceTime(3601n)
-		await price(3n * E)
+		await price(2n * E)
 		const nextStart = await liquidationStarted(id)
 		expect(nextStart).toBe(previousStart)
 		const takeover = async () => takeOver(keeper, id, 50n * E, 0n, 1_000n * E)
@@ -542,7 +542,7 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(enlarged.commitment + repaired.commitment).toBe(200n * E)
 	})
 
-	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and renewal', async () => {
+	test('a paid partial takeover inside the price uncertainty band keeps the original auction through expiry and a deeper report', async () => {
 		await priceError(500_000n)
 		await price(E)
 		await deposit(alice, 130n * E)
@@ -572,17 +572,20 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await getAnvilWindowEthereum().advanceTime(600n)
 		expect(await clockStart()).toBe(started)
 		await price(2n * E)
-		expect(await clockStart()).toBe(started)
+		// The deeper shortage moves the clock later without ending the auction.
+		const moved = await clockStart()
+		expect(moved).toBeGreaterThan(started)
+		expect(moved).toBeLessThan(await timestamp())
 		expect(await paidSoFar()).toBe(paid)
 		const renewed = await terms()
 		expect(renewed.liquidation).toBe(liquidation)
 		expect(renewed.conservative).toBeGreaterThan(conservative)
 		await deposit(alice, E)
-		expect(await clockStart()).toBe(started)
+		expect(await clockStart()).toBe(moved)
 		expect(await paidSoFar()).toBe(paid)
 	})
 
-	test('an adverse renewal updates the repair price and preserves the trigger and elapsed time', async () => {
+	test('an adverse renewal updates the repair price, keeps the trigger and ages only the earlier shortage', async () => {
 		await deposit(alice, 105n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
@@ -595,12 +598,18 @@ describe('Statoblast: individual shared-custody capital', () => {
 		expect(await readLedger('isPriceValid')).toBe(false)
 		expect(await liquidationStarted(id)).toBe(previousStart)
 		await price(3n * E)
-		// The observation timestamp changes but the reward clock keeps running.
-		expect((await liquidationTerms(id)).elapsed).toBe((await timestamp()) - previousStart)
-		expect(await liquidationStarted(id)).toBe(previousStart)
+		// The added shortage starts at age zero, so the age is averaged over the whole shortage.
+		const observedAt = await timestamp()
+		const shortageAt = async (repairPrice: bigint) => 100n * E - (await client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [repairPrice] }))
+		const expectedElapsed = ((observedAt - previousStart) * (await shortageAt(2n * E))) / (await shortageAt(3n * E))
+		const nextStart = observedAt - expectedElapsed
+		expect(expectedElapsed).toBeGreaterThan(0n)
+		expect(expectedElapsed).toBeLessThan(observedAt - previousStart)
+		expect((await liquidationTerms(id)).elapsed).toBe(expectedElapsed)
+		expect(await liquidationStarted(id)).toBe(nextStart)
 		// The deposit backs the position at 2 REP but not at 3, so the first report still marks the start.
 		await deposit(alice, 105n * E)
-		expect(await liquidationStarted(id)).toBe(previousStart)
+		expect(await liquidationStarted(id)).toBe(nextStart)
 		expect(await liquidationTerms(id)).toMatchObject({ liquidation: 2n * E, conservative: 3n * E })
 	})
 
@@ -680,11 +689,11 @@ describe('Statoblast: individual shared-custody capital', () => {
 		await deposit(keeper, 1_000n * E)
 		const id = await authorize(alice, 100n * E)
 		await sellBeforeDecline(100n * E)
-		await price(2n * E)
+		await price(3n * E)
 		const started = await liquidationStarted(id)
 		await getAnvilWindowEthereum().advanceTime(7201n)
-		await price(3n * E)
 		await price(2n * E)
+		await price(3n * E)
 		expect(await liquidationStarted(id)).toBe(started)
 		await takeOver(keeper, id, 50n * E, 0n, 1_000n * E)
 		expect((await position(id)).rep).toBe((105n * E) / 2n)

@@ -1869,9 +1869,6 @@ export const securityPoolRepairAuctionAbi = [
 		outputs: [
 			{ name: 'attoRepPerLot', type: 'uint256', internalType: 'uint256' },
 			{ name: 'filledLots', type: 'uint256', internalType: 'uint256' },
-			{ name: 'raisedRawCollateral', type: 'uint256', internalType: 'uint256' },
-			{ name: 'soldAttoRep', type: 'uint256', internalType: 'uint256' },
-			{ name: 'raiseLimitReached', type: 'bool', internalType: 'bool' },
 		],
 	},
 	{ type: 'function', name: 'closesAt', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
@@ -1891,11 +1888,9 @@ export const securityPoolRepairAuctionAbi = [
 				components: [
 					{ name: 'attoRepPerLot', type: 'uint256', internalType: 'uint256' },
 					{ name: 'filledLots', type: 'uint256', internalType: 'uint256' },
-					{ name: 'raisedRawCollateral', type: 'uint256', internalType: 'uint256' },
-					{ name: 'soldAttoRep', type: 'uint256', internalType: 'uint256' },
-					{ name: 'raiseLimitReached', type: 'bool', internalType: 'bool' },
 				],
 			},
+			{ name: 'netRawCollateral', type: 'uint256', internalType: 'uint256' },
 		],
 	},
 	{ type: 'function', name: 'finalized', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
@@ -1940,40 +1935,6 @@ export const securityPoolRepairAuctionAbi = [
 				components: [
 					{ name: 'attoRepPerLot', type: 'uint256', internalType: 'uint256' },
 					{ name: 'filledLots', type: 'uint256', internalType: 'uint256' },
-					{ name: 'raisedRawCollateral', type: 'uint256', internalType: 'uint256' },
-					{ name: 'soldAttoRep', type: 'uint256', internalType: 'uint256' },
-					{ name: 'raiseLimitReached', type: 'bool', internalType: 'bool' },
-				],
-			},
-		],
-	},
-	{
-		type: 'function',
-		name: 'previewSettlement',
-		stateMutability: 'view',
-		inputs: [],
-		outputs: [
-			{
-				name: 'sale',
-				type: 'tuple',
-				internalType: 'struct SecurityPoolRepairAuction.Settlement',
-				components: [
-					{
-						name: 'gross',
-						type: 'tuple',
-						internalType: 'struct SecurityPoolRepairAuction.Clearing',
-						components: [
-							{ name: 'attoRepPerLot', type: 'uint256', internalType: 'uint256' },
-							{ name: 'filledLots', type: 'uint256', internalType: 'uint256' },
-							{ name: 'raisedRawCollateral', type: 'uint256', internalType: 'uint256' },
-							{ name: 'soldAttoRep', type: 'uint256', internalType: 'uint256' },
-							{ name: 'raiseLimitReached', type: 'bool', internalType: 'bool' },
-						],
-					},
-					{ name: 'unsoldAttoRep', type: 'uint256', internalType: 'uint256' },
-					{ name: 'netRawCollateral', type: 'uint256', internalType: 'uint256' },
-					{ name: 'surplusRawCollateral', type: 'uint256', internalType: 'uint256' },
-					{ name: 'remainingShortfallRawCollateral', type: 'uint256', internalType: 'uint256' },
 				],
 			},
 		],
@@ -3384,6 +3345,7 @@ export const securityPoolCollateralCustodyAbi = [
 					{ name: 'childUniverseId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'collateralFromParent', type: 'uint256', internalType: 'uint256' },
 					{ name: 'collateralFromAuction', type: 'uint256', internalType: 'uint256' },
+					{ name: 'auction', type: 'address', internalType: 'address' },
 					{ name: 'nativeFeeStart', type: 'uint48', internalType: 'uint48' },
 					{ name: 'fixedQuestionId', type: 'uint256', internalType: 'uint256' },
 					{ name: 'finalAfter', type: 'uint48', internalType: 'uint48' },
@@ -5180,16 +5142,16 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolUnderwriterLedger: { runtimeCodeHash: '0x33e5439e7f4e53aaea9b69a1eaf7f8fdc9b83f4a3e6428065b4754eba8838e1d', runtimeCodeLength: 19945, immutableReferences: { '35540': [{ length: 32, start: 11527 }] } },
-	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x9c60414794a71585836ccc462cc0c8d6bd8ba50a134f6b8510c6b4452c8413ef', runtimeCodeLength: 17948, immutableReferences: {} },
+	SecurityPoolCommitmentIndex: { runtimeCodeHash: '0x3fb79aae7138ce0ef95e625496f553f1d7a952a2afd13a9c9b1adc437095b341', runtimeCodeLength: 18126, immutableReferences: {} },
 	SecurityPoolCapitalFeeStreams: { runtimeCodeHash: '0x2c9689ffb770c233e5dd85b9e7279894bbfc9307b7375e20ad9dcb842fca1f4c', runtimeCodeLength: 3085, immutableReferences: {} },
 	SecurityPoolCollateralCustody: {
-		runtimeCodeHash: '0xc74a3088285f0d8c9b0773b78a1f27f2d8567c014624b377efacc6113363cc4c',
-		runtimeCodeLength: 17363,
+		runtimeCodeHash: '0x9fe66775faf302ac17b42d9785689a30e2ae1df0add70db50fa76f1cf3f32e17',
+		runtimeCodeLength: 17384,
 		immutableReferences: {
-			'56749': [
+			'56483': [
 				{ length: 32, start: 877 },
-				{ length: 32, start: 9898 },
-				{ length: 32, start: 10212 },
+				{ length: 32, start: 9899 },
+				{ length: 32, start: 10213 },
 			],
 		},
 	},
@@ -5210,7 +5172,7 @@ export const securityPoolRuntimeIdentities = {
 		},
 	},
 	SecurityPoolReporterLedger: { runtimeCodeHash: '0x0d88d571bd3c6c039261c517c7e5af3c7a8c5f9312a953b099d82b1b21c61453', runtimeCodeLength: 14924, immutableReferences: {} },
-	SecurityPoolForkCoordinator: { runtimeCodeHash: '0xca61cfd023eeb4618afc0909a3326f211bfff6f1f91164fd8aae3aed22e1f947', runtimeCodeLength: 18249, immutableReferences: {} },
+	SecurityPoolForkCoordinator: { runtimeCodeHash: '0x1a9d2b198158cd0167bd250491b6fff01ef800772f1abd156e5886887f776280', runtimeCodeLength: 18194, immutableReferences: {} },
 	SecurityPoolUnderwriterOperationsDelegate: {
 		runtimeCodeHash: '0xbda869e733871b0af0a30bdc292dae8cf1db727efc6fb92f47405098c3707dc2',
 		runtimeCodeLength: 15430,
@@ -5227,6 +5189,6 @@ export const securityPoolRuntimeIdentities = {
 			],
 		},
 	},
-	SecurityPoolRepairAuction: { runtimeCodeHash: '0x12ada66da042d0122926af37adddd03119e1596c7f633d4c3dc13cb8336a2dec', runtimeCodeLength: 11987, immutableReferences: {} },
+	SecurityPoolRepairAuction: { runtimeCodeHash: '0x74b5b655e57eb2d1cc07af782a5386d4a3af3e840790fe037b9e19c9709916f5', runtimeCodeLength: 11112, immutableReferences: {} },
 	Multicall3: { runtimeCodeHash: '0xad55caea7364f94219be562b8d5eb0484d8262cd419014bec8f8c943fd7ed0db', runtimeCodeLength: 2575, immutableReferences: {} },
 } as const

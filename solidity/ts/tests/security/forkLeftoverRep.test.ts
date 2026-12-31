@@ -58,7 +58,8 @@ describe('leftover REP of a fork goes to the owners who chose the branch', () =>
 		}
 		await e2e.activateBranch(genesis, YES)
 		const ledger = await ledgerOf(child)
-		const soldRep = auction === zeroAddress ? 0n : (await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'clearing' }))[3]
+		const [repPerLot, filledLots] = auction === zeroAddress ? [0n, 0n] : await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'clearing' })
+		const soldRep = filledLots * repPerLot
 		/** Accepts a first branch price, which opens withdrawals and takeovers. */
 		const report = async (price: bigint) => {
 			await e2e.migrateWalletRep(owner, genesis, 5_000n * unit, [YES])

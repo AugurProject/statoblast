@@ -572,7 +572,10 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		expect(await position(existing)).toMatchObject({ rep: before.rep, commitment: before.commitment })
 		await getAnvilWindowEthereum().advanceTime(86_400n)
 		await setPrice((7n * ATTO_ETH_PER_ETH) / 4n)
-		expect(await liquidationElapsed(existing)).toBeGreaterThanOrEqual(93_600n)
+		// The deeper report keeps 0.4 of 0.857 lots of shortage at the full two hours. The lots did not reset the clock.
+		const elapsed = await liquidationElapsed(existing)
+		expect(elapsed).toBeGreaterThanOrEqual(3_359n)
+		expect(elapsed).toBeLessThanOrEqual(3_360n)
 	})
 
 	test('distressed lots remain takeable independently of a well-backed bidder', async () => {

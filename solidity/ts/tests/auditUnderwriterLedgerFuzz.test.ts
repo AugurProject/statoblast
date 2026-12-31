@@ -54,7 +54,6 @@ import {
 	findPosition,
 	inTree,
 	integral,
-	ledgerRegressionScenarios,
 	live,
 	max,
 	maxHealthyPrice,
@@ -80,6 +79,7 @@ import {
 	type Operation,
 	type TakeoverResult,
 } from './underwriterLedgerModel'
+import { ledgerRegressionScenarios } from './underwriterLedgerScenarios'
 
 // Seeded stateful fuzz of the capital layer against an independent naive reference model.
 //

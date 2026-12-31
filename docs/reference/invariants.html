@@ -555,7 +555,7 @@
 							<td>
 								<a href="#i-bid-tree"><code>I-BID-TREE</code></a>
 							</td>
-							<td>Auction tree height and claimed lots</td>
+							<td>Auction tree height and lot counts</td>
 							<td>Safety</td>
 							<td>Tested property</td>
 						</tr>
@@ -1417,7 +1417,7 @@
 					<details class="invariant-entry" id="i-liquidation-lock">
 						<summary><code>I-LIQUIDATION-LOCK</code><span class="invariant-title">Liquidation terms and recovery</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">A continuously underbacked position in an underbacked pool keeps its auction clock and cumulative payouts through expiry and adverse reports. A new report changes the repair price. Full backing at that price ends liquidation even without a position update. A deposit can also restore the remainder at the last accepted price, even after it expires. A smaller deposit keeps the clock and payouts and counts as pledge. Earlier transfers remain final. A later breach starts a new auction if a change or a report left the position fully backed or the pool covered demand in between. If the pool covers demand and a later report creates a shortage, the clock restarts and the cumulative payouts start again from zero. Only the last 32 reports are kept. A start fixed by a paid transfer holds while every report since the position’s last change is kept. Any other start holds while its own report is kept. After that, the auction can start no earlier than the first kept report at which the position was below its liquidation threshold, and lapses if there is none.</div>
+							<div class="invariant-property">A continuously underbacked position in an underbacked pool keeps its auction clock and cumulative payouts through price expiry. An adverse report keeps the cumulative payouts. The clock counts from the later of the position’s own start and the <a href="./contracts/securitypoolfactory.html#liquidation-bounds">start of the shortage’s clock</a>, which can move later when a report raises the shortage. A new report changes the repair price. Full backing at that price ends liquidation even without a position update. A deposit can also restore the remainder at the last accepted price, even after it expires. A smaller deposit keeps the clock and payouts and counts as pledge. Earlier transfers remain final. A later breach starts a new auction if a change or a report left the position fully backed or the pool covered demand in between. If the pool covers demand and a later report creates a shortage, the clock restarts and the cumulative payouts start again from zero. Only the last 32 reports are kept. A start fixed by a paid transfer holds while every report since the position’s last change is kept. Any other start holds while its own report is kept. After that, the auction can start no earlier than the first kept report at which the position was below its liquidation threshold, and lapses if there is none.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1432,7 +1432,8 @@
 									<dd>
 										<a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolUnderwriterLedger.test.ts"><code>securityPoolUnderwriterLedger.test.ts</code></a
 										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/auditUnderwriterLedgerFuzz.test.ts"><code>auditUnderwriterLedgerFuzz.test.ts</code></a
-										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolPartialRepair.test.ts"><code>securityPoolPartialRepair.test.ts</code></a>
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolPartialRepair.test.ts"><code>securityPoolPartialRepair.test.ts</code></a
+										>, <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/ts/tests/statoblast/securityPoolShortageClock.test.ts"><code>securityPoolShortageClock.test.ts</code></a>
 									</dd>
 								</div>
 							</dl>
@@ -1911,7 +1912,7 @@
 					<details class="invariant-entry" id="i-net-proceeds">
 						<summary><code>I-NET-PROCEEDS</code><span class="invariant-title">Gross and net proceeds</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the fork coordinator equals the lesser of gross cash and the original shortfall. The difference goes to the burn address, or stays in the auction if the token refuses that transfer. Gross cash equals delivered cash plus this difference, even with a one-unit shortfall.</div>
+							<div class="invariant-property">The auction’s gross cash equals filled lots times lot size. Cash delivered to the pool’s collateral custody equals the lesser of gross cash and the original shortfall. The difference goes to the burn address, or stays in the auction if the token refuses that transfer. Gross cash equals delivered cash plus this difference, even with a one-unit shortfall.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1999,9 +2000,9 @@
 						</div>
 					</details>
 					<details class="invariant-entry" id="i-bid-tree">
-						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and claimed lots</span></summary>
+						<summary><code>I-BID-TREE</code><span class="invariant-title">Auction tree height and lot counts</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Every auction bid tree node has stored height <code>1 + max(leftHeight,rightHeight)</code>, children differing by at most one level, and subtree lots equal to left lots plus its own plus right lots. After finalization, its claimed winning lots equal the filled lots of the claimed bids in its subtree. Its traversal is ordered by minimum REP and then bid ID. The height of a valid tree of at most <code>2⁹⁶−1</code> bid IDs is at most 137, with a leaf at height one.</div>
+							<div class="invariant-property">Every auction bid tree node has stored height <code>1 + max(leftHeight,rightHeight)</code>, children differing by at most one level, and subtree lots equal to left lots plus its own plus right lots. Its traversal is ordered by minimum REP and then bid ID. The height of a valid tree of at most <code>2⁹⁶−1</code> bid IDs is at most 137, with a leaf at height one.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

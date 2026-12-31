@@ -48,7 +48,7 @@ const abi = parseAbi([
 	'function repairAuctionPositions(address ledger,uint256[] bidIds) view returns ((address bidder,uint256 principal,uint256 commitment,uint48 liquidationStarted,bool claimed,uint256 earnedRawCollateral)[] results)',
 	'function unclaimedRepairAuctionBids(address owner) view returns (uint256)',
 	'function importing() view returns (bool)',
-	'function clearing() view returns (uint256 attoRepPerLot,uint256 filledLots,uint256 raisedRawCollateral,uint256 soldAttoRep,bool raiseLimitReached)',
+	'function clearing() view returns (uint256 attoRepPerLot,uint256 filledLots)',
 ])
 type AuctionReadClient = SecurityPoolReadClient & { getBalance(parameters: { address: Address; blockNumber: bigint }): Promise<bigint> }
 export type SecurityPoolAuctionBid = {
@@ -229,15 +229,12 @@ export async function loadSecurityPoolAuctionSnapshot(parameters: { client: Auct
 				return { ...bid, claimed: current.claimed, ...claim, claimable: claim.claimBlocked === undefined, position }
 			}),
 		)
-		let clearing: { attoRepPerLot: bigint; filledLots: bigint; raisedRawCollateral: bigint; soldAttoRep: bigint; raiseLimitReached: boolean } | undefined
+		let clearing: { attoRepPerLot: bigint; filledLots: bigint } | undefined
 		if (finalized) {
-			const result = decodeFields(await read(auctionAddress, 'clearing'), ['attoRepPerLot', 'filledLots', 'raisedRawCollateral', 'soldAttoRep', 'raiseLimitReached'], 'Invalid auction response.')
+			const result = decodeFields(await read(auctionAddress, 'clearing'), ['attoRepPerLot', 'filledLots'], 'Invalid auction response.')
 			clearing = {
 				attoRepPerLot: decodeUint(result[0], 'Clearing REP per lot'),
 				filledLots: decodeUint(result[1], 'Filled lots'),
-				raisedRawCollateral: decodeUint(result[2], 'Raised collateral'),
-				soldAttoRep: decodeUint(result[3], 'Sold REP'),
-				raiseLimitReached: decodeBool(result[4], 'Invalid auction state.'),
 			}
 		}
 		return { ...terms, mergeReason, clearing, totalBidCount, bidStart: start, bids }

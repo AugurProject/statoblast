@@ -94,7 +94,7 @@ describe('audit fuzz: collateral repair auction on the full stack', () => {
 		const supplyBefore = await supply()
 		await context.finalize()
 		const clearing = await context.owner.readContract({ abi: auctionArtifact.abi, address: context.auction, functionName: 'previewFinalization' })
-		expect({ label, filled: clearing.filledLots, attoRepPerLot: clearing.attoRepPerLot, sold: clearing.soldAttoRep }).toEqual({ label, filled: expected.filled, attoRepPerLot: expected.attoRepPerLot, sold: expected.sold })
+		expect({ label, filled: clearing.filledLots, attoRepPerLot: clearing.attoRepPerLot, sold: clearing.filledLots * clearing.attoRepPerLot }).toEqual({ label, filled: expected.filled, attoRepPerLot: expected.attoRepPerLot, sold: expected.sold })
 		// Every winning lot receives at least one grid unit and at most its share of the sale.
 		if (clearing.filledLots !== 0n) {
 			expect(clearing.attoRepPerLot).toBeGreaterThanOrEqual(grid)

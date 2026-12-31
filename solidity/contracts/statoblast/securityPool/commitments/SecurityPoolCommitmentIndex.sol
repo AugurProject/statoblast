@@ -37,6 +37,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	uint64 private shortageStart;
 	/// @dev The price feed's fixed targetPriceErrorForDispute, of OPEN_ORACLE_PERCENTAGE_PRECISION. Both bounds of every report follow from it.
 	uint24 internal priceError;
+	/// @dev When the shortage's reward clock began. A report that deepens the shortage beyond its peak moves it later, so it can lie after `shortageStart`.
+	uint48 private shortageSince;
 	uint256 public constant LIQUIDATION_AUCTION_DURATION = CapitalMath.LIQUIDATION_AUCTION_DURATION;
 
 	struct Observation {
@@ -50,6 +52,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	Observation[PRICE_HISTORY] private observations;
 	/// @notice Conservative price of the latest observation, or zero before the first. It decides how much commitment REP backs.
 	uint256 public repairPrice;
+	/// @dev Highest conservative price since `shortageStart`. A report above it adds shortage that no earlier report caused.
+	uint256 private shortagePeakPrice;
 	// Keyed by the observation that started the reward clock. A later breach or a restarted
 	// clock uses a later observation, so neither inherits past payments.
 	mapping(uint96 positionId => mapping(uint64 clockEpoch => uint256 amountAttoRep)) private rewardsPaid;
@@ -259,18 +263,33 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	// Price observations and liquidation auctions
 
-	/// @notice Record the price and the start of a new shortage. No spare is withheld
+	/// @notice Record the price and the start or growth of a shortage. No spare is withheld
 	/// from the pool. Purchases and exits are limited by actual REP backing.
 	function recordObservation(uint256 price, uint256 demandRawCollateral, address reporter, uint256 reporterBudgetAttoRep) external onlyUnderwriterLedger operational {
 		require(price <= type(uint192).max, 'Observation out of range');
 		uint64 epoch = ++latestObservationEpoch;
 		observations[epoch % PRICE_HISTORY] = Observation({ price: uint192(price), timestamp: uint48(block.timestamp) });
 		uint256 previousPrice = repairPrice;
-		repairPrice = OraclePriceMath.conservativePrice(price, priceError);
+		uint256 conservativePrice = OraclePriceMath.conservativePrice(price, priceError);
+		repairPrice = conservativePrice;
+		uint256 backed = healthyCommitment(conservativePrice);
+		if (backed >= demandRawCollateral) return;
 		// Time during which the whole pool could repair without a paid fill
 		// must not vest a reward for a subsequent shortfall.
-		if (healthyCommitment(repairPrice) >= demandRawCollateral) return;
-		if (healthyCommitment(previousPrice) >= demandRawCollateral) shortageStart = epoch;
+		uint256 previouslyBacked = healthyCommitment(previousPrice);
+		if (epoch == 1 || previouslyBacked >= demandRawCollateral) {
+			shortageStart = epoch;
+			shortageSince = uint48(block.timestamp);
+			shortagePeakPrice = conservativePrice;
+		} else if (conservativePrice > shortagePeakPrice) {
+			// Average the age by size: shortage that existed at the previous peak keeps its age and the rest starts at zero,
+			// so a small aged shortage cannot carry its age to a large one (#2119). Both use the current demand and backing.
+			uint256 shortage = demandRawCollateral - backed;
+			uint256 agedShortage = Math.min(shortage, Math.saturatingSub(demandRawCollateral, healthyCommitment(shortagePeakPrice)));
+			uint256 age = Math.min(block.timestamp - shortageSince, LIQUIDATION_AUCTION_DURATION);
+			shortageSince = uint48(block.timestamp - (agedShortage * age) / shortage);
+			shortagePeakPrice = conservativePrice;
+		}
 		if (reporterBudgetAttoRep != 0) reporterBudgets[epoch] = ReporterBudget(reporter, uint96(Math.min(reporterBudgetAttoRep, type(uint96).max)));
 	}
 
@@ -312,13 +331,6 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 			if (_liquidationPriceAt(epoch) > healthPrice) return epoch;
 		}
 		return 0;
-	}
-
-	/// @dev Round each unclaimed lot independently so a split cannot lose backing.
-	/// An ordinary position is a single lot.
-	function _lotBacking(uint96 id, uint256 rep, uint256 commitment, uint256 price) private view returns (uint256 lots, uint256 supported) {
-		lots = id == auctionId ? commitment / lotSize : 1;
-		supported = CapitalMath.repBackedAmount(rep / lots, backingMultiplierBps, price);
 	}
 
 	/// @notice Cut a short position's unbacked commitment, down to `target` or the minimum at the lowest, while the pool covers demand.
@@ -411,17 +423,16 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 
 	/// @notice Price, relief, clock, past payments, the most this position can still pay the reporter, the start to name
 	/// and when its clock began, for one quote. All zero while no liquidation is open. If a start is older than
-	/// every kept report, its price and time are those of the oldest one.
+	/// every kept report, its price is that of the oldest one, and the clock began no earlier than that one.
 	/// @dev For clients only; see `_findLiquidationEpoch`.
 	function liquidationTerms(uint96 id) external view returns (uint256 liquidation, uint256 conservative, uint256 spare, uint256 elapsed, uint256 paidAttoRep, address reporter, uint256 reporterBudgetAttoRep, uint64 liquidationEpoch, uint48 started) {
 		RepairSource memory source = repairSource(id, _findLiquidationEpoch(id));
 		if (source.epoch == 0) return (0, 0, 0, 0, 0, address(0), 0, 0, 0);
 		uint64 oldest = _oldestEpoch();
-		return (_liquidationPriceAt(source.epoch > oldest ? source.epoch : oldest), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _timestampAt(_clockEpoch(source.epoch)));
+		return (_liquidationPriceAt(source.epoch > oldest ? source.epoch : oldest), source.price, source.spare, source.elapsed, source.paidAttoRep, source.reporter, source.reporterBudgetAttoRep, source.epoch, _clockStart(source.epoch));
 	}
 
 	/// @dev The ledger quotes and applies each repair without intervening writes. An invalid `named` start returns no epoch.
-	/// Unclaimed bids share a price but must each round down independently.
 	function repairSource(uint96 id, uint64 named) public view returns (RepairSource memory source) {
 		source.epoch = _liquidationEpoch(id, named);
 		if (source.epoch == 0) return source;
@@ -430,11 +441,10 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		source.rep = account.rep;
 		source.commitment = account.commitment;
 		source.price = repairPrice;
-		(uint256 lots, uint256 supported) = _lotBacking(id, source.rep, source.commitment, source.price);
-		source.supported = supported * lots;
-		source.spare = _removableCommitment(Math.saturatingSub(source.commitment / lots, supported), lots, source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
+		source.supported = CapitalMath.repBackedAmount(source.rep, backingMultiplierBps, source.price);
+		source.spare = _removableCommitment(Math.saturatingSub(source.commitment, source.supported), source.price, IUnderwriterDemand(underwriterLedger()).demandRawCollateral());
 		uint64 clockEpoch = _clockEpoch(source.epoch);
-		source.elapsed = block.timestamp - _timestampAt(clockEpoch);
+		source.elapsed = block.timestamp - _clockStart(source.epoch);
 		source.paidAttoRep = rewardsPaid[id][clockEpoch];
 		ReporterBudget storage budget = reporterBudgets[clockEpoch];
 		source.reporter = budget.reporter;
@@ -444,18 +454,24 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 	/// Once backing covers demand every unsupported unit can be removed.
 	/// During a shortage each completed repair can remove only its current
 	/// fraction of spare. Repeating an observation cannot renew a budget.
-	function _removableCommitment(uint256 deficit, uint256 lots, uint256 price, uint256 demand) internal view returns (uint256) {
+	function _removableCommitment(uint256 deficit, uint256 price, uint256 demand) internal view returns (uint256) {
 		uint256 backed = healthyCommitment(price);
-		if (backed >= demand) return lots * deficit;
+		if (backed >= demand) return deficit;
 		(, uint256 total) = totals();
 		// Nothing is spare. After leftover REP is shared, `backed` can also equal `total` while a position lacks a raw unit.
 		if (total <= demand) return 0;
-		return lots * Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
+		return Math.mulDiv(deficit, Math.saturatingSub(total, demand), total - backed);
 	}
 
-	/// @dev A new pool shortage restarts the reward clock of every liquidation already open.
+	/// @dev A new pool shortage restarts the reward clock and the payment totals of every liquidation already open.
 	function _clockEpoch(uint64 trigger) private view returns (uint64) {
 		return trigger > shortageStart ? trigger : shortageStart;
+	}
+
+	/// @dev When the reward clock of a liquidation began. A report that deepens the shortage beyond its peak moves it later but keeps the payment totals.
+	function _clockStart(uint64 trigger) private view returns (uint48) {
+		uint48 triggered = _timestampAt(trigger);
+		return triggered > shortageSince ? triggered : shortageSince;
 	}
 
 	function _resolve(Position storage position) internal {
