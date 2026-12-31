@@ -539,8 +539,7 @@ export const coreContractReferences: ContractReference[] = [
 			{
 				call: '`deployChildQuestionLedger(parent, universeId)`',
 				caller: '`QuestionForker` only (`Only question forker`)',
-				effect:
-					'Creates and initializes a canonical child question ledger clone with the parent\u2019s security pool, question and share token, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe.',
+				effect: 'Creates and initializes a canonical child question ledger clone with the parent\u2019s security pool, question and share token, records it in the registry and `securityPoolOf`, and makes it the share token\u2019s canonical ledger for the universe.',
 				declarations: [
 					{
 						name: 'deployChildQuestionLedger',

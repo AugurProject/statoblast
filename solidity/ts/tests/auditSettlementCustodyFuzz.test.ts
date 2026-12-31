@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeDeployData, encodeFunctionData, parseAbiParameters, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact, test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact, test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact, test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact } from '../types/contractArtifact'
+import {
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
+	test_statoblast_SecurityPoolSettlementHarness_SecurityPoolSettlementHarness as custodyArtifact,
+	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
+	test_statoblast_SettlementSecurityPoolStub_SettlementSecurityPoolStub as poolStubArtifact,
+} from '../types/contractArtifact'
 import { boundCloneInitCode } from '../testSupport/boundClones'
 import { sendRaw } from '../testSupport/rawTransactions'
 import type { AnvilWindowEthereum } from '../testSupport/simulator/AnvilWindowEthereum'
@@ -169,7 +174,7 @@ describe('audit fuzz: settlement custody holds exactly what the collateral state
 				if (choice < 7 && universes.length < 15 && universe.children < 3) {
 					const childId = BigInt(universes.length)
 					const contribution = random.pick([0n, available, available / 2n, random.big(available)])
-					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCash', args: [universe.collateralStateId] })
+					const required = await client.readContract({ ...ledgerTarget, functionName: 'requiredForkCollateral', args: [universe.collateralStateId] })
 					const room = required > contribution ? required - contribution : 0n
 					const auction = random.pick([room, room, room, room, 0n, random.big(room), room + 1n])
 					// Former recovery REP draws, still consumed so each seed keeps its operation stream.

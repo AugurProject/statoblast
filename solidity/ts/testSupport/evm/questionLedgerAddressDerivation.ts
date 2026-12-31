@@ -24,10 +24,7 @@ export function getQuestionLedgerImplementationAddress(securityPoolFactory: Addr
 
 /** Bindings of a question ledger clone, in `QuestionLedger`'s order, as the security pool factory appends them. */
 export function questionLedgerCloneBindings(ledger: { securityPool: Address; parent: Address; shareToken: Address; repToken: Address; universeId: bigint; questionId: bigint }): Hex {
-	return encodeAbiParameters(
-		[{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }],
-		[ledger.securityPool, ledger.parent, ledger.shareToken, ledger.repToken, ledger.universeId, ledger.questionId],
-	)
+	return encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }], [ledger.securityPool, ledger.parent, ledger.shareToken, ledger.repToken, ledger.universeId, ledger.questionId])
 }
 
 export function createQuestionLedgerAddressHelper(config: QuestionLedgerAddressConfig) {
