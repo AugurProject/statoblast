@@ -118,7 +118,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		totalFreeAttoRep -= free;
 		uint256 pledged = amount - free;
 		if (pledged != 0) {
-			require(owner.positionId != 0 && ownerAddress != forkAuthority(), 'Insufficient owner principal');
+			require(owner.positionId != 0, 'Insufficient owner principal');
 			_requireOpen();
 			require(isPriceValid(), 'Capital price stale');
 			uint256 conservativePrice = commitmentIndex.repairPrice();
@@ -263,7 +263,6 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		}
 		require(claimant == bidder || commitmentIndex.isShort(isolated == 0 ? unclaimedAuctionPosition.positionId : isolated), 'Only the bidder can claim fully backed lots');
 		_creditOwner(bidder);
-		require(!state.forkChoiceExported, 'Auction bidder already exported');
 		bool forked = zoltar().getForkTime(universeId()) != 0;
 		// After a fork only the bidder may put short lots and backed ones in one position. A short position earns no fees,
 		// so a stranger could otherwise end the bidder's share of the fees still vesting. The bidder can always merge.

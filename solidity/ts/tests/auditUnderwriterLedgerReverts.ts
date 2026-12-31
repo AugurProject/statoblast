@@ -38,7 +38,6 @@ export const KNOWN_REVERTS = [
 	'Takeover owner commitment exceeds limit',
 	'Empty fee stream',
 	'Auction capital unavailable',
-	'Auction bidder already exported',
 	'Only the bidder can claim fully backed lots',
 	'Auction bid does not exist',
 	'Claim repair auction bids before choosing',
