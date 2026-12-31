@@ -38,12 +38,13 @@ test('samples the current question ledger ABI and live settlement quotes without
 		securityPoolFactory: pool,
 		securityPoolOf: pool,
 		collateralToken: pool,
+		securityPool: pool,
+		collateralCustody: pool,
 		symbol: 'WETH',
 		decimals: 18n,
-		settlementRawCollateral: 43n * 10n ** 18n,
+		snapshotQuestion: { outcomeSupplyAttoShares: 60n * 10n ** 18n, questionCash: 43n * 10n ** 18n, poolTime: 1n },
 		systemState: 0n,
 		isEscalationResolved: false,
-		shareTokenSupplyAttoShares: 60n * 10n ** 18n,
 		statoblastSecurityMultiplierBps: 25000n,
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (address, abi, name, args) => {
@@ -72,10 +73,10 @@ for (const supply of [0n, 1n]) {
 	test(`question quote stays within the remaining supply of ${supply}`, async () => {
 		const pool = getAddress('0x1111111111111111111111111111111111111111')
 		const snapshot = await sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, _abi, name, args) => {
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'collateralCustody'].includes(name)) return pool
 			if (name === 'symbol') return 'WETH'
 			if (name === 'decimals') return 18n
-			if (name === 'shareTokenSupplyAttoShares') return supply
+			if (name === 'snapshotQuestion') return { outcomeSupplyAttoShares: supply, questionCash: supply, poolTime: 1n }
 			if (name === 'attoSharesToRawCollateral') {
 				expect(args).toEqual([supply])
 				return supply
@@ -93,14 +94,13 @@ test('samples source-owned frozen collateral cash and the authoritative winning 
 	const sample = (frozen: bigint, source: bigint, clock: bigint) =>
 		sampleEntityStateWithRead({ entityType: 'pool', entityIdentity: pool, address: pool }, async (_address, abi, name) => {
 			expect(abi.some(item => item.type === 'function' && item.name === name)).toBe(true)
-			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'questionForker', 'collateralCustody', 'claimLedger', 'forkController'].includes(name)) return pool
+			if (['securityPoolFactory', 'securityPoolOf', 'collateralToken', 'securityPool', 'questionForker', 'collateralCustody', 'claimLedger', 'forkController'].includes(name)) return pool
 			const values: Record<string, unknown> = {
 				symbol: 'USDC',
 				decimals: 6n,
 				systemState: 0n,
 				isEscalationResolved: true,
-				shareTokenSupplyAttoShares: 100n,
-				settlementRawCollateral: 47n,
+				snapshotQuestion: { outcomeSupplyAttoShares: 100n, questionCash: 47n, poolTime: 7n },
 				attoSharesToRawCollateral: 43n,
 				statoblastSecurityMultiplierBps: 25000n,
 				getQuestionOutcome: 2n,

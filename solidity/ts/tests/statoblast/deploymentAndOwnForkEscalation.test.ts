@@ -1,3 +1,4 @@
+import { getSettlementRawCollateral } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
@@ -112,7 +113,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 			tokens.push(token)
 			expect(await owner.readContract({ ...factory(), functionName: 'getQuestionLedger', args: [namespace, fixture.base.questionId, fixture.base.genesisUniverse] })).toBe(native)
 			expect(await owner.readContract({ ...factory(), functionName: 'securityPoolOf', args: [native] })).toBe(namespace)
-			expect(await owner.readContract({ abi: poolArtifact.abi, address: native, functionName: 'settlementRawCollateral' })).toBe(cash)
+			expect(await getSettlementRawCollateral(owner, native)).toBe(cash)
 			expect(await owner.readContract({ abi: shareArtifact.abi, address: token, functionName: 'canonicalQuestionLedgerByUniverse', args: [fixture.base.genesisUniverse] })).toBe(native)
 			await expect(owner.writeContract({ abi: shareArtifact.abi, address: token, functionName: 'registerQuestionLedger', args: [fixture.base.genesisUniverse, native === pool() ? secondPool : pool()] })).rejects.toThrow('ShareToken caller is not its security pool factory')
 		}

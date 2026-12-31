@@ -1,3 +1,4 @@
+import { getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { getShareId } from '@zoltar/statoblast-shared/statoblast/shareToken'
 import { loadMintPurchaseQuote } from '../../../../ui/trading/ts/protocol/mintPurchaseQuote.js'
 import { describe, expect, test } from 'bun:test'
@@ -58,7 +59,7 @@ describe('Trading: security-pool-funded complete sets', () => {
 		const router = await deployContract(owner, encodeDeployData({ abi: routerArtifact.abi, bytecode: `0x${routerArtifact.evm.bytecode.object}`, args: [factory] }))
 		const deadline = fixture.base.questionData.endTime - 1n
 		await expect(owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, owner.account.address, deadline, unit], value: unit })).rejects.toThrow('Purchase fee exceeds budget')
-		expect(await owner.readContract({ abi: poolArtifact.abi, address: native.questionLedger, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+		expect(await getShareTokenSupplyAttoShares(owner, native.questionLedger)).toBe(0n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: routerArtifact.abi, address: router, functionName: 'provideLiquidity', args: [native.questionLedger, unit, 5_000n, maxUint256, maxUint256, 0n, 0n, 1n, owner.account.address, deadline, 2n * unit], value: 2n * unit }))
 		const pair = await owner.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'getPair', args: [native.questionLedger] })
 		const entry = { abi: routerArtifact.abi, address: router, functionName: 'enterPosition' as const, args: [pair, unit, 1, 1n, owner.account.address, deadline, 2n * unit] as const, value: 2n * unit }

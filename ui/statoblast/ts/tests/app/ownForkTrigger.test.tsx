@@ -40,7 +40,6 @@ const reportingDetails: ActiveReportingDetails = {
 	parentWithdrawalEnabled: false,
 	questionOutcome: 'none',
 	questionLedgerAddress: pool,
-	settlementRawCollateral: 1n,
 	settlementState: 'locked',
 	sides: [side('invalid', 'Invalid', 20n), side('yes', 'Yes', 20n), side('no', 'No', 0n)],
 	startBondAttoRep: 1n,

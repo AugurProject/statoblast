@@ -126,7 +126,6 @@ contract QuestionForker {
 			securityPool.registerReporterGame(address(child.escalationGame()));
 		}
 		child.activate();
-		child.updateSettlementCollateral();
 	}
 
 	function _hasProtectedQuestionCash(ISecurityPool securityPool, uint256 universe, uint256 questionId) private view returns (bool) {

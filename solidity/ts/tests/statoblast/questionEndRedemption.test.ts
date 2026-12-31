@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { decodeEventLog } from '@zoltar/core-shared/evm/ethereum'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { approveToken, getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { balanceOfShares } from '../../testSupport/simulator/utils/contracts/statoblast'
-import { redeemShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getShareTokenSupplyAttoShares, readQuestionSnapshot, redeemShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import {
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_escalation_EscalationGame_EscalationGame as gameArtifact,
@@ -18,7 +19,7 @@ describe('Statoblast: question end and security pool principal redemption', () =
 	const fixture = useSecurityPoolFixture()
 	const pool = () => ({ abi: poolArtifact.abi, address: fixture.poolFor(fixture.base.questionId).questionLedger })
 	const capital = () => ({ abi: capitalArtifact.abi, address: fixture.underwriterLedger })
-	const supply = () => fixture.owner().readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' })
+	const supply = () => getShareTokenSupplyAttoShares(fixture.owner(), pool().address)
 	const demand = () => fixture.owner().readContract({ ...capital(), functionName: 'demandRawCollateral' })
 	const withdraw = (amount: bigint) => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [amount, fixture.owner().account.address] }))
 	const finalize = async () => {
@@ -30,6 +31,19 @@ describe('Statoblast: question end and security pool principal redemption', () =
 		await fixture.base.mockWindow.setTime(end + 60n)
 		return game
 	}
+
+	test('redeeming with no winning shares pays nothing and reports the remaining figures', async () => {
+		await fixture.prepare()
+		await fixture.mint(unit)
+		await finalize()
+		const ledger = pool().address
+		const before = await readQuestionSnapshot(fixture.owner(), ledger)
+		const hash = await redeemShares(fixture.owner(), ledger)
+		const events = (await fixture.owner().getTransactionReceipt({ hash })).logs.flatMap(log => (log.address.toLowerCase() === ledger.toLowerCase() ? [decodeEventLog({ abi: poolArtifact.abi, topics: log.topics, data: log.data })] : []))
+		expect(events.map(event => event.eventName)).toEqual(['SharesRedeemed', 'QuestionAccountingCheckpoint'])
+		expect(events[0]?.args).toMatchObject({ winningSharesBurnedAttoShares: 0n, settlementRedeemedRawCollateral: 0n, resultingShareTokenSupplyAttoShares: unit, resultingSettlementRawCollateral: before.questionCash })
+		expect(await readQuestionSnapshot(fixture.owner(), ledger)).toEqual(before)
+	})
 
 	test('allows the final pre-end mint at end minus one second', async () => {
 		await fixture.prepare()

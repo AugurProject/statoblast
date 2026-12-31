@@ -95,20 +95,29 @@ const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareS
 	return { outcome, supply, questionUnits, collateralUnits: questionUnits, collateralCash: fullQuote }
 }
 
+// The claim ledger's figures for one question, as of its pool's last fee checkpoint in this universe.
+const questionSnapshot = async (questionLedger: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
+	const securityPool = getAddress(String(await read(questionLedger, poolAbi, 'securityPool')))
+	const settlement = getAddress(String(await read(securityPool, snapshotAbi('securityPool'), 'collateralCustody')))
+	const snapshot = await read(settlement, snapshotAbi('securityPoolCollateralCustody'), 'snapshotQuestion', [questionLedger])
+	if (!isPlainRecord(snapshot)) throw new Error('snapshotQuestion returned an invalid snapshot')
+	return snapshot
+}
+
 const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const address = target.address
-	const values = await Promise.all([read(address, poolAbi, 'settlementRawCollateral'), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(address, poolAbi, 'shareTokenSupplyAttoShares'), read(address, poolAbi, 'statoblastSecurityMultiplierBps')])
-	const supply = exact(values[3], 'shareTokenSupplyAttoShares')
+	const values = await Promise.all([questionSnapshot(address, read), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(address, poolAbi, 'statoblastSecurityMultiplierBps')])
+	const supply = exact(values[0]['outcomeSupplyAttoShares'], 'snapshotQuestion.outcomeSupplyAttoShares')
 	const settlement = exact(await read(address, poolAbi, 'attoSharesToRawCollateral', [BigInt(supply)]), 'attoSharesToRawCollateral(supply)')
 	const result: Record<string, unknown> = {
-		settlementRawCollateral: exact(values[0], 'settlementRawCollateral'),
+		settlementRawCollateral: exact(values[0]['questionCash'], 'snapshotQuestion.questionCash'),
 		questionSettlementRawCollateral: settlement,
 		// Average value avoids requesting a whole share when less than one remains.
 		averageRawCollateralPerShare: undefined,
 		systemState: exact(values[1], 'systemState'),
 		escalationResolved: flag(values[2], 'isEscalationResolved'),
 		shareTokenSupplyAttoShares: supply,
-		securityMultiplierBps: exact(values[4], 'statoblastSecurityMultiplierBps'),
+		securityMultiplierBps: exact(values[3], 'statoblastSecurityMultiplierBps'),
 	}
 	// ERC20 metadata is optional. A failed metadata read must not erase an otherwise valid accounting snapshot.
 	try {

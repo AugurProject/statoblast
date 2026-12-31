@@ -6,6 +6,8 @@ import { normalizeSnapshotTarget, type StateRead, sampleEntityStateWithRead } fr
 const pool = getAddress('0x1111111111111111111111111111111111111111')
 const vault = getAddress('0x2222222222222222222222222222222222222222')
 const coordinator = getAddress('0x3333333333333333333333333333333333333333')
+const securityPool = getAddress('0x5555555555555555555555555555555555555555')
+const settlement = getAddress('0x6666666666666666666666666666666666666666')
 
 for (const [entityType, contractKind] of [
 	['pool', 'questionLedger'],
@@ -20,10 +22,13 @@ for (const [entityType, contractKind] of [
 			isEscalationResolved: [false],
 			isPriceValid: [false],
 			priceFeed: [coordinator],
+			securityPool: [securityPool],
+			collateralCustody: [settlement],
+			snapshotQuestion: [{ outcomeSupplyAttoShares: 1n, questionCash: 1n, poolTime: 1n }],
 			finalized: [false],
 		}
 		const read: StateRead = async (address, abi, functionName, args = []) => {
-			const kind = address === coordinator ? 'sharedPoolPriceFeed' : contractKind
+			const kind = ({ [coordinator]: 'sharedPoolPriceFeed', [securityPool]: 'securityPool', [settlement]: 'securityPoolCollateralCustody' } as const)[address] ?? contractKind
 			const compiled = abiForKind(kind)
 			if (compiled === undefined) throw new Error(`Missing compiled ABI ${kind}`)
 			for (const item of abi) {
@@ -167,6 +172,8 @@ test('attributes a member ledger snapshot to its shared pool price feed', async 
 	const feed = getAddress('0x4444444444444444444444444444444444444444')
 	const read: StateRead = async (_address, _abi, name) => {
 		if (name === 'priceFeed') return feed
+		if (name === 'securityPool' || name === 'collateralCustody') return securityPool
+		if (name === 'snapshotQuestion') return { outcomeSupplyAttoShares: 1n, questionCash: 1n, poolTime: 1n }
 		if (name === 'isPriceValid') return true
 		if (name === 'isEscalationResolved') return false
 		return 1n

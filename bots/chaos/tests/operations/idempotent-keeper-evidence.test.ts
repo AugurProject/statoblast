@@ -21,6 +21,7 @@ function dueFeeSnapshot() {
 	if (pool === undefined || question === undefined) throw new Error('Statoblast fixture is incomplete')
 	question.endTime = (BigInt(snapshot.anchor.timestamp) + 100n).toString()
 	pool.lastSettlementSecurityPoolTime = (BigInt(snapshot.anchor.timestamp) - 10n).toString()
+	pool.lastSettlementFeeTimestamp = pool.lastSettlementSecurityPoolTime
 	return snapshot
 }
 
@@ -58,11 +59,11 @@ describe('idempotent Statoblast keeper evidence', () => {
 			if (step === undefined) throw new Error(`${definitionId} is missing its keeper step`)
 			expect(step.evidence).toEqual([
 				{
-					abi: 'function lastSettlementSecurityPoolTime() view returns (uint256)',
-					args: [],
-					contract: pool.address,
+					abi: 'function feeTimestamp(uint256 universeId) view returns (uint48)',
+					args: [pool.universeId],
+					contract: pool.collateralCustody,
 					expected: snapshot.anchor.timestamp,
-					functionName: 'lastSettlementSecurityPoolTime',
+					functionName: 'feeTimestamp',
 					kind: 'storage-postcondition',
 					relation: 'at-least',
 				},
@@ -96,11 +97,11 @@ test('#1708 descendant checkpoints use pool time after a pause, even after calen
 	const pool = snapshot.pools[0]
 	const question = snapshot.questions[0]
 	if (pool === undefined || question === undefined) throw new Error('Missing pool')
-	const descendant = { ...pool, securityPoolTime: '500', lastSettlementSecurityPoolTime: '499' }
+	const descendant = { ...pool, securityPoolTime: '500', lastSettlementSecurityPoolTime: '499', lastSettlementFeeTimestamp: '10499' }
 	snapshot.pools = [descendant]
 	question.endTime = '100'
 	const plan = planFor(snapshot, 'statoblast.pool.checkpoint-fees')
-	expect(plan.steps[0]?.evidence).toContainEqual(expect.objectContaining({ expected: '500' }))
+	expect(plan.steps[0]?.evidence).toContainEqual(expect.objectContaining({ expected: '10500' }))
 	descendant.lastSettlementSecurityPoolTime = '500'
 	const definition = STATOBLAST_OPERATIONS.find(candidate => candidate.id === plan.definitionId)
 	expect(definition?.buildPlan(snapshot, options)).toBeUndefined()

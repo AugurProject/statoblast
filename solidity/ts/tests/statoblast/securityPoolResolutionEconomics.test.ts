@@ -145,16 +145,13 @@ describe('Statoblast: reporting and unresolved capital compensation', () => {
 		expect(observed).toBe(await outstanding('purchase'))
 		expect(await fixture.owner().readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'observedCompleteAccounting' })).toBe(true)
 	})
-	test('recipient rejection rolls back purchase collateral states, local accounting, fees and buyer funds', async () => {
+	test('recipient rejection rolls back purchase collateral states, fees and buyer funds', async () => {
 		await fixture.prepare()
 		const owner = fixture.owner()
 		const receiver = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}`, args: [(await streams()).address] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setRejectPurchase', args: [true] }))
 		const state = async () => ({
 			snapshot: await owner.readContract({ ...(await service()), functionName: 'snapshotQuestion', args: [pool().address] }),
-			localSupply: await owner.readContract({ ...pool(), functionName: 'shareTokenSupplyAttoShares' }),
-			localCash: await owner.readContract({ ...pool(), functionName: 'settlementRawCollateral' }),
-			localTime: await owner.readContract({ ...pool(), functionName: 'lastSettlementSecurityPoolTime' }),
 			demand: await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'demandRawCollateral' }),
 			fees: await outstanding('purchase'),
 			buyer: await collateralBalance(owner, fixture.securityPool, fixture.other().account.address),
