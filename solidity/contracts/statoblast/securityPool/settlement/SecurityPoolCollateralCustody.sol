@@ -76,7 +76,7 @@ contract SecurityPoolCollateralCustody {
 	/// universe's collateral state and not yet withdrawn by that universe's underwriter ledger.
 	struct UniverseSettlement {
 		uint64 collateralStateId;
-		uint256 availableForkCash;
+		uint256 availableForkCollateral;
 		uint256 owedCapitalFees;
 	}
 
@@ -432,7 +432,7 @@ contract SecurityPoolCollateralCustody {
 		(uncollectedFees, rawCash, ) = _reserveCapitalFees(universeId, collateralStateId);
 		require(uncollectedFees == 0, 'Uncollected settlement fees');
 		units = claimLedger.scaledUnits(collateralStateId);
-		universes[universeId].availableForkCash = rawCash;
+		universes[universeId].availableForkCollateral = rawCash;
 	}
 
 	/// @dev The parent supplies existing collateral. The auction adds new
@@ -456,8 +456,8 @@ contract SecurityPoolCollateralCustody {
 		UniverseSettlement storage destination = universes[child.childUniverseId];
 		require(destination.collateralStateId == 0, 'Settlement universe registered');
 		UniverseSettlement storage source = universes[child.sourceUniverseId];
-		require(child.collateralFromParent <= source.availableForkCash, 'Fork settlement cash insufficient');
-		source.availableForkCash -= child.collateralFromParent;
+		require(child.collateralFromParent <= source.availableForkCollateral, 'Fork settlement cash insufficient');
+		source.availableForkCollateral -= child.collateralFromParent;
 		Collateral.pull(collateralToken(), child.auction, address(this), child.collateralFromAuction);
 		collateralStateId = claimLedger.createChildCollateralState(_collateralStateId(child.sourceUniverseId), child.collateralFromParent + child.collateralFromAuction, child.nativeFeeStart);
 		destination.collateralStateId = collateralStateId;

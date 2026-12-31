@@ -98,7 +98,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return SecurityPoolBoundClones.word(RepairAuctionBindings.INVENTORY_ATTO_REP, RepairAuctionBindings.WORDS);
 	}
 	function shortfallRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(RepairAuctionBindings.SHORTFALL_ATTO_ETH, RepairAuctionBindings.WORDS);
+		return SecurityPoolBoundClones.word(RepairAuctionBindings.SHORTFALL_RAW_COLLATERAL, RepairAuctionBindings.WORDS);
 	}
 	function capital() public view returns (SecurityPoolUnderwriterLedger) {
 		return SecurityPoolUnderwriterLedger(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.CAPITAL, RepairAuctionBindings.WORDS));
@@ -107,7 +107,7 @@ contract SecurityPoolRepairAuction is ISecurityPoolRepairAuctionCapital {
 		return IERC20(SecurityPoolBoundClones.boundAddress(RepairAuctionBindings.COLLATERAL_TOKEN, RepairAuctionBindings.WORDS));
 	}
 	function minimumLotRawCollateral() public view returns (uint256) {
-		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_ATTO_ETH, RepairAuctionBindings.WORDS);
+		return SecurityPoolBoundClones.word(RepairAuctionBindings.MINIMUM_LOT_RAW_COLLATERAL, RepairAuctionBindings.WORDS);
 	}
 	/// @notice Bids are positive multiples of this REP amount per lot, so it is also the lowest bid.
 	function repGrid() public view returns (uint256) {

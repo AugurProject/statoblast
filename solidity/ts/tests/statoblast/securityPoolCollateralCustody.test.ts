@@ -140,7 +140,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		await mint(finalPool, 100n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [finalPool, 99, 0, 0n] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealUniverse', args: [0n, 100] }))
-		expect((await client.readContract({ ...target(), functionName: 'universes', args: [0n] })).availableForkCash).toBe(500n)
+		expect((await client.readContract({ ...target(), functionName: 'universes', args: [0n] })).availableForkCollateral).toBe(500n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildUniverse', args: [{ sourceUniverseId: 0n, childUniverseId: 1n, collateralFromParent: 200n, collateralFromAuction: 0n, auction: zeroAddress, nativeFeeStart: 100, fixedQuestionId: 0n, finalAfter: 0 }] }))
 		await register(childPool, 1n, 1n)
 		await register(addressString(TEST_ADDRESSES[6]), 1n, 2n)
@@ -157,7 +157,7 @@ describe('Statoblast: central settlement ERC20 custody', () => {
 		expect(await collateralBalance(address)).toBe(420n)
 		await redeem(addressString(TEST_ADDRESSES[6]), 300n, 100)
 		// The 300 no child received stay locked in the sealed source.
-		expect((await client.readContract({ ...target(), functionName: 'universes', args: [0n] })).availableForkCash).toBe(300n)
+		expect((await client.readContract({ ...target(), functionName: 'universes', args: [0n] })).availableForkCollateral).toBe(300n)
 		expect(await collateralBalance(address)).toBe(300n)
 	})
 
