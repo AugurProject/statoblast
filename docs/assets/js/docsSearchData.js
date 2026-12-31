@@ -2116,7 +2116,7 @@ window.statoblastDocsSearch = [
     "fragment": "in-the-ui",
     "heading": "Remove in the UI",
     "path": "how-to/trading-remove-liquidity.html",
-    "text": "Open the market and select the Liquidity tab, then Remove . Enter the LP tokens to remove in Amount . You receive ≈ shows the Yes and No you get back. Select Remove liquidity and confirm. The transaction reverts if it would return less than the estimate allows after your slippage tolerance. Removing liquidity. The UI calls the trading pool directly, so it never asks for a router allowance."
+    "text": "Open the market and select the Liquidity tab, then Remove . Enter the LP tokens to remove in Amount . You receive ≈ shows the Yes and No you get back. Select Remove liquidity and confirm. The transaction reverts if it would return less than the estimate allows after your slippage tolerance. Removing liquidity. Removal needs no token approval."
   },
   {
     "fragment": "through-the-pair",
