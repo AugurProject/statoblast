@@ -148,16 +148,22 @@ describe('Statoblast: privileged authorization matrix', () => {
 		await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedger, functionName: 'initializeSettlement' }), /Only security pool/)
 	})
 
-	test('escalation accounting rejects direct callers without changing capital', async () => {
+	test('reporter custody only pays or burns REP for the canonical game itself', async () => {
 		await securityPool.prepare()
 		const attacker = securityPool.other()
 		const reporters = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'reporters' })
-		for (const [claimedGame, reason] of [
-			[attacker.account.address, /Reporter game is not registered/],
-			[questionLedger, /Only canonical reporter game/],
-		] as const) {
-			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'burnFromGame', args: [claimedGame, 1n] }), reason)
-			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'transferFromGame', args: [claimedGame, attacker.account.address, 1n] }), reason)
+		// This contract names the real question ledger as its own, but the ledger records a different game or none.
+		const impostorAddress: Address = '0x5e1f00000000000000000000000000000000f0c2'
+		await mockWindow.request({ method: 'anvil_setCode', params: [impostorAddress, `0x73${questionLedger.slice(2)}60005260206000f3`] })
+		const impostor = createWriteClient(mockWindow, BigInt(impostorAddress))
+		for (const { caller, claimedGame, reason } of [
+			{ caller: impostor, claimedGame: impostorAddress, reason: /Reporter game is not registered/ },
+			// A wallet cannot name a question ledger, so the lookup itself reverts.
+			{ caller: attacker, claimedGame: attacker.account.address, reason: /execution reverted/ },
+			{ caller: attacker, claimedGame: questionLedger, reason: /Only canonical reporter game/ },
+		]) {
+			await assert.rejects(caller.simulateContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'burnFromGame', args: [claimedGame, 1n] }), reason)
+			await assert.rejects(caller.simulateContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'transferFromGame', args: [claimedGame, attacker.account.address, 1n] }), reason)
 		}
 	})
 
