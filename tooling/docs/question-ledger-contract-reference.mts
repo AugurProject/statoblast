@@ -202,7 +202,7 @@ export const questionLedgerContractReference: ContractReference = {
 				},
 			],
 			preconditions:
-				'No inherited fixed outcome and universe unforked (`Forked`); question ledger operational (`Pool inactive`); without a game, the question has ended (`Question active`); the game is ordinary or a resumed continuation without a fixed outcome, its provisional resolution is `None`, the outcome is not `None`, the first offer in an ordinary game covers 1.3 times the effective start bond (rounded up to the nearest attoREP and capped at the non-decision threshold), every other offer, including any into a resumed continuation, is positive, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie (`Invalid deposit preview`); the caller balance and allowance to this question ledger cover the accepted REP.',
+				'No inherited fixed outcome and universe unforked (`Forked`); question ledger operational (`Pool inactive`); without a game, the question has ended (`Question active`); the game is ordinary or a continuation without a fixed outcome, its provisional resolution is `None`, the outcome is not `None`, the first offer in an ordinary game covers 1.3 times the effective start bond (rounded up to the nearest attoREP and capped at the non-decision threshold), every other offer, including any into a continuation, is positive, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie (`Invalid deposit preview`); the caller balance and allowance to this question ledger cover the accepted REP.',
 			signals: '`EscalationGameSet` when the game is created, then REP `Transfer`, `DepositOnOutcome`, `EscalationSurplusBurned` when the ordinary minimum increases, and `NonDecisionReached` when the deposit reaches non-decision. `QuestionAccountingCheckpoint` with reason Accrual comes last.',
 		},
 		{
@@ -274,8 +274,7 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'activate',
 				},
 			],
-			effect:
-				'Makes a prepared child ledger operational and, when it has a continuation game, resumes that game from the shared child branch activation timestamp, then refreshes security pool fee accounting. Until then, a child with a continuation game is not operational, which blocks complete-set minting and wallet reporting.',
+			effect: 'Makes a prepared child ledger operational and, when it has a continuation game, resumes that game from the shared child branch activation timestamp, then refreshes security pool fee accounting. Until then, a prepared child is not operational, which blocks complete-set minting and wallet reporting.',
 			preconditions:
 				'The forker activates only a prepared child ledger that has never been operational, once, after its inherited carry is installed and its game is registered as the reporter source; an origin ledger or an activated child, even after its universe forks, reverts with `Ledger already activated`. Resumption requires funded central reporter custody.',
 			signals: '`SystemStateSet` with Operational and `ForkContinuationResumed` for a resumed game. The fee refresh emits `QuestionAccountingCheckpoint`. Central checkpoints and stream replacement apply when needed.',

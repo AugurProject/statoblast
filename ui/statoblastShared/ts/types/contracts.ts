@@ -256,7 +256,7 @@ export type ActiveReportingDetails = ReportingDetailsBase & {
 	reportingQuestionId?: bigint
 	bindingCapital: bigint
 	currentRequiredBond: bigint
-	/** Meaningless once `hasReachedNonDecision` is true: an undecided dispute has no end date. */
+	/** Meaningless while an unresolved dispute has `hasReachedNonDecision`: an undecided dispute has no end date. */
 	escalationEndTime: bigint
 	latestEscalationEndTime?: bigint | undefined
 	escalationGameAddress: Address

@@ -50,14 +50,19 @@ for (const [entityType, contractKind] of [
 	})
 }
 
-test.each([false, true])('an escalation snapshot has an end time only while the game is not undecided (%s)', async undecided => {
+test.each([
+	{ reached: false, final: 3n, end: '100' },
+	{ reached: true, final: 3n, end: undefined },
+	{ reached: true, final: 1n, end: '100' },
+])('an escalation snapshot has an end time unless the game is undecided (%o)', async ({ reached, final, end }) => {
 	const read: StateRead = async (_address, _abi, functionName) => {
-		if (functionName === 'hasReachedNonDecision') return undecided
+		if (functionName === 'hasReachedNonDecision') return reached
+		if (functionName === 'getFinalQuestionResolution') return final
 		return functionName === 'getOutcomeBalancesAttoRep' ? [1n, 2n, 3n] : 100n
 	}
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'escalation', entityIdentity: vault, address: vault }, read)
-	expect(snapshot.readResult).toMatchObject({ hasReachedNonDecision: undecided })
-	expect(snapshot.readResult?.['endTimestamp']).toBe(undecided ? undefined : '100')
+	expect(snapshot.readResult).toMatchObject({ hasReachedNonDecision: reached })
+	expect(snapshot.readResult?.['endTimestamp']).toBe(end)
 })
 
 test('normalizes chain snapshot targets and rejects unsupported entity types', () => {

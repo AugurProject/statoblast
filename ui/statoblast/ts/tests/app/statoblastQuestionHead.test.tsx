@@ -50,12 +50,13 @@ test('an undecided dispute shows no end date, because its game keeps returning o
 
 test.each([
 	{ questionOutcome: 'yes' as const, universeHasForked: true, reporting: undefined },
-	{ questionOutcome: 'none' as const, universeHasForked: false, reporting: testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'resolved', questionOutcome: 'yes', hasReachedNonDecision: true, sides: [] }) },
+	{ questionOutcome: 'none' as const, universeHasForked: false, reporting: testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'resolved', questionOutcome: 'yes', hasReachedNonDecision: true, escalationEndTime: 3_700n, sides: [] }) },
 ])('the question head shows the resolved stage even when the question or its parent forked', async ({ reporting, ...result }) => {
 	installStatoblastRouting()
 	const view = lifecycle.trackRendered(await renderIntoDocument(<StatoblastQuestionHead page={{ kind: 'question', pool, questionId: 1n, tab: 'claims' }} question={{ ...question, ...result }} reporting={reporting} now={20n} hasShares={false} presentationOnly />))
 	expect(view.container.querySelector('.statoblast-question-stage .badge')?.textContent).toBe('Resolved')
 	expect(view.container.textContent).not.toContain('Ended undecided')
+	if (reporting !== undefined) expect(view.container.querySelector('time[datetime="1970-01-01T01:01:40.000Z"]')).not.toBeNull()
 })
 
 test.each([

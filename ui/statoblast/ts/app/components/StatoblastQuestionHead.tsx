@@ -80,14 +80,14 @@ export function StatoblastQuestionHead({
 				<CurrencyValue value={threshold} suffix={pageCopy.rep} />
 			</>
 		)
-	// An undecided dispute has no end date.
+	// An undecided dispute has no end date; a branch that inherited its outcome does.
 	const responseEnd = reporting?.status === 'active' ? reporting.escalationEndTime : undefined
 	const responseDeadline = responseEnd === undefined || responseEnd === 0n ? pageCopy.responseWindowBeforeReport : <TimestampValue timestamp={responseEnd} relative={false} />
 	const forkDetail = question.universeHasForked ? undefined : pageCopy.waitingForFork
 	const steps = [
 		{ label: forkStep ? pageCopy.tradingEnded : pageCopy.trading, detail: step === 0 && !forkStep && !question.universeHasForked ? pageCopy.tradingActive : undefined },
 		{ label: forkStep ? pageCopy.reportingOpened : pageCopy.reportingOpens, detail: <TimestampValue timestamp={question.marketDetails.endTime} relative={now === undefined ? false : 'after'} {...(now === undefined ? {} : { currentTimestamp: now })} /> },
-		{ label: forkStep ? pageCopy.endedUndecided : pageCopy.responseWindow, detail: nonDecision === true ? undefined : responseDeadline },
+		{ label: forkStep ? pageCopy.endedUndecided : pageCopy.responseWindow, detail: nonDecision === true && !resolved ? undefined : responseDeadline },
 		{ label: forkStep ? pageCopy.fork : pageCopy.resolved, detail: forkStep ? forkDetail : pageCopy.resolutionAction },
 	]
 	return (

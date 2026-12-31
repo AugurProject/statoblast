@@ -142,6 +142,9 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			// The fork decided this question in the grandchild, so it is final from the branch's activation.
 			expect(await owner.readContract({ ...g, functionName: 'getEscalationGameEndDate' })).toBe(resumedAt)
 			expect(await owner.readContract({ ...g, functionName: 'getFinalQuestionResolution' })).toBe(BigInt(outcome))
+			// Its stakes still meet the threshold, but the fixed outcome decides.
+			expect(await owner.readContract({ ...g, functionName: 'hasReachedNonDecision' })).toBe(true)
+			expect(await owner.readContract({ ...g, functionName: 'canTriggerOwnFork' })).toBe(false)
 			for (const losing of OUTCOMES) {
 				const loser = leaves[losing]?.[0]
 				if (losing !== outcome && loser !== undefined) await expect(e2e.simulateInheritedClaim(owner, pool, losing, loser)).rejects.toThrow('Not winning outcome')

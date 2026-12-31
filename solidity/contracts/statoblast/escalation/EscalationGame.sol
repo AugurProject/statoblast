@@ -119,13 +119,14 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @notice The security pool time after which the question is final: the game's only deadline. None exists
-	/// (`type(uint256).max`) before start. An undecided game never becomes final, so read `hasReachedNonDecision` first.
+	/// (`type(uint256).max`) before start. Without a fixed outcome, a game for which
+	/// `hasReachedNonDecision` is true never becomes final, so read that first.
 	function finalAfter() public view returns (uint256) {
 		return _finalAfter(ISecurityPoolForkCoordinator(address(0)), 0);
 	}
 
 	/// @notice Display only: the native time at which `finalAfter` is reached if the universe does not fork first.
-	/// It means nothing once `hasReachedNonDecision` is true.
+	/// Without a fixed outcome it means nothing once `hasReachedNonDecision` is true.
 	function getEscalationGameEndDate() external view returns (uint256) {
 		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint256 deadline = _finalAfter(clock, universe);
