@@ -102,7 +102,8 @@ contract SecurityPoolCommitmentIndex is SecurityPoolCommitmentTree, SecurityPool
 		priceError = uint24(targetPriceError);
 	}
 
-	/// @dev The ledger imports positions only while its own `importing` flag is set, and refuses new exposure and prices meanwhile.
+	/// @dev The ledger imports positions only while its own `importing` flag is set, and refuses new exposure meanwhile.
+	/// The fork coordinator accepts no price before the branch is active.
 	/// A nonzero order queues the position at its place in the source's reduction order.
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 maxHealthyPrice, uint256 targetCommitment, uint64 order) external onlyUnderwriterLedger returns (uint96) {
 		require(targetCommitment < commitment && (order != 0 || targetCommitment == 0), 'Invalid imported reduction target');
