@@ -655,7 +655,7 @@ describe('Statoblast: linear liquidation auction', () => {
 	test('a renewal preserves elapsed time and earlier partial takeover rewards', async () => {
 		const source = await prepare()
 		await f.deposit(2, 10n)
-		await f.price(2n * E, 60n)
+		await f.price(3n * E, 60n)
 		const started = await f.liquidationStarted(source)
 		await f.getAnvilWindowEthereum().advanceTime(900n)
 		expect(await f.readLedger('isPriceValid')).toBe(false)
@@ -665,7 +665,7 @@ describe('Statoblast: linear liquidation auction', () => {
 		expect(paid).toBe(105n * E - (await f.position(source)).rep)
 		expect(await f.liquidationStarted(source)).toBe(started)
 		await f.getAnvilWindowEthereum().advanceTime(1000n)
-		for (const price of [2n * E, 3n * E, 2n * E]) {
+		for (const price of [3n * E, (5n * E) / 2n, 2n * E]) {
 			await f.price(price)
 			expect(await f.liquidationTerms(source)).toEqual({ liquidation: 2n * E, conservative: price, spare: 0n, elapsed: (await f.timestamp()) - started, paidAttoRep: paid, reporter: zeroAddress, reporterBudgetAttoRep: 0n, liquidationEpoch: 2n, started })
 			expect(await f.liquidationStarted(source)).toBe(started)

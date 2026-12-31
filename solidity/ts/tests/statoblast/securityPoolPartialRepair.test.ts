@@ -98,21 +98,25 @@ describe('Statoblast: partial repair deposits', () => {
 		const { id, started } = await prepare(2n * E)
 		await f.getAnvilWindowEthereum().advanceTime(VESTING / 2n)
 		await f.price(3n * E)
+		// The report at 3 deepens the shortage from 50 to about 67, so three quarters of the age remain.
+		const deepened = await clock(id)
+		expect(deepened).toBeGreaterThan(started)
+		expect(deepened).toBeLessThan((await f.client().getBlock()).timestamp)
 		// Each deposit leaves enough REP for the first price, but not for the second.
 		await f.deposit(OWNER, backingAt((201n * E) / 100n) - PLEDGE)
-		expect(await clock(id)).toBe(started)
-		await f.price((31n * E) / 10n)
-		await f.deposit(OWNER, 105n * E - 5n * E)
-		expect(await clock(id)).toBe(started)
+		expect(await clock(id)).toBe(deepened)
+		await f.price((29n * E) / 10n)
+		await f.deposit(OWNER, 80n * E)
+		expect(await clock(id)).toBe(deepened)
 		await takeAt(id, E, started + VESTING)
 		expect((await terms(id)).paid).toBeGreaterThan(0n)
-		expect(await clock(id)).toBe(started)
+		expect(await clock(id)).toBe(deepened)
 	})
 
-	test('a later report keeps the clock while the position is short, and a new shortage restarts it', async () => {
+	test('a later report at the same price keeps the clock while the position is short, and a new shortage restarts it', async () => {
 		const { id, started } = await prepare(2n * E)
 		await f.deposit(OWNER, 10n * E)
-		await f.price(3n * E)
+		await f.price(2n * E)
 		expect(await clock(id)).toBe(started)
 		await f.price(E)
 		expect(await clock(id)).toBe(0n)
