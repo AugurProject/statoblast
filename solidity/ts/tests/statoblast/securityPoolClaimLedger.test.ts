@@ -43,7 +43,7 @@ describe('Statoblast: central internal settlement units', () => {
 		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] })).securityPoolTimestamp)
 		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'sealForFork', args: [collateralStateId, nowTime] }))
 	}
-	const child = (source: bigint, cash: bigint) => createChildCollateralStateWithSourceFees(client, address, source, cash)
+	const child = (source: bigint, cash: bigint, nativeFeeStart?: number) => createChildCollateralStateWithSourceFees(client, address, source, cash, nativeFeeStart)
 	const schedule = async (collateralStateId: bigint, question: bigint, finalAfter: number, timestamp?: number) => {
 		const nowTime = timestamp ?? Number((await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] })).securityPoolTimestamp)
 		return writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'scheduleFinality', args: [collateralStateId, question, finalAfter, nowTime, 0n] }))
@@ -100,34 +100,28 @@ describe('Statoblast: central internal settlement units', () => {
 		const execution = await client.simulateContract(request)
 		const preview = await client.readContract({
 			...target(),
-			functionName: 'previewRedemptionWithFeeCutoff',
-			args: [1n, 1n, 1000n, 50, 50],
+			functionName: 'previewRedemption',
+			args: [1n, 1n, 1000n, 50],
 		})
 		expect(preview.rawCash).toBe(execution.result.rawCash)
 		expect(preview.rawCash).toBe(950n)
-		const pausedPreview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 1000n, 50, 25] })
-		expect(pausedPreview.rawCash).toBe(975n)
-		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 2n, 1000n, 50, 50] })
+		const zeroFeeControl = await client.readContract({ ...target(), functionName: 'previewRedemption', args: [1n, 2n, 1000n, 50] })
 		expect(zeroFeeControl.rawCash).toBe(1000n)
 	})
 
-	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with an explicit fee pause at $expiry through maturity', async ({ expiry }) => {
+	test.each([{ expiry: 3 }, { expiry: 7 }, { expiry: 12 }])('redemption preview agrees with redeem through maturity after a fee pause at $expiry', async ({ expiry }) => {
 		await mint(1n, 1n, 101n)
 		await mint(1n, 2n, 73n)
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 333_333_333n, 7, 0] }))
 		await schedule(1n, 2n, 10)
-		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, id, shares, 15, expiry] })
+		const preview = (id: bigint, shares: bigint) => client.readContract({ ...target(), functionName: 'previewRedemption', args: [1n, id, shares, 15] })
 		const execute = (id: bigint, shares: bigint) => client.simulateContract({ ...target(), functionName: 'redeem', args: [1n, id, shares, 15] })
-		const before = await collateralState(1n)
-		const active = await preview(1n, 47n)
-		const mature = await preview(2n, 31n)
-		expect(await collateralState(1n)).toEqual(before)
 
-		// Expiry caps fee accrual only. The second question matures at pool time 11
-		// even when the price expired before the deadline.
+		// The pause stops fee accrual only. The second question matures at pool time 11
+		// even when fees stopped before the deadline.
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [1n, false, expiry] }))
-		expect([...(await execute(1n, 47n)).result]).toEqual([...active])
-		expect([...(await execute(2n, 31n)).result]).toEqual([...mature])
+		expect([...(await preview(1n, 47n))]).toEqual([...(await execute(1n, 47n)).result])
+		expect([...(await preview(2n, 31n))]).toEqual([...(await execute(2n, 31n)).result])
 		await redeem(1n, 2n, 31n, 15)
 		const [, frozenId] = await question(1n, 2n)
 		expect(frozenId).toBeGreaterThan(0n)
@@ -138,7 +132,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await mint(1n, 1n, 100n)
 		await seal(1n)
 		expect(await quote(1n, 1n, 100n)).toEqual([100n, 100n])
-		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 100n, 0, 0] })
+		const [rawCash, wholeUnitsBurned] = await client.readContract({ ...target(), functionName: 'previewRedemption', args: [1n, 1n, 100n, 0] })
 		expect(rawCash).toBe(0n)
 		expect(wholeUnitsBurned).toBe(0n)
 	})
@@ -453,11 +447,11 @@ describe('Statoblast: central internal settlement units', () => {
 		const timestamp = (await collateralState(1n)).securityPoolTimestamp
 		for (const shares of [0n, 1n, 50n, 101n]) {
 			const current = await quote(1n, 1n, shares)
-			const projected = [...(await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, shares, timestamp, timestamp] }))]
+			const projected = [...(await client.readContract({ ...target(), functionName: 'previewRedemption', args: [1n, 1n, shares, timestamp] }))]
 			expect(projected).toEqual(current)
 		}
 		await expect(quote(1n, 1n, 102n)).rejects.toThrow('Invalid outcome burn')
-		await expect(client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [1n, 1n, 102n, timestamp, timestamp] })).rejects.toThrow('Invalid outcome burn')
+		await expect(client.readContract({ ...target(), functionName: 'previewRedemption', args: [1n, 1n, 102n, timestamp] })).rejects.toThrow('Invalid outcome burn')
 	})
 
 	test('exhausted questions quote zero without making invalid burns payable', async () => {
@@ -836,7 +830,7 @@ describe('Statoblast: central internal settlement units', () => {
 			await impair()
 			await finalize(1n)
 			for (const shares of [1n, 33n, 67n, 199n, 200n]) {
-				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 2n, shares, cutoff, cutoff] })
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemption', args: [2n, 2n, shares, cutoff] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 2n, shares, cutoff] })
 				expect([...preview]).toEqual(result.slice(0, 2))
 			}
@@ -889,7 +883,7 @@ describe('Statoblast: central internal settlement units', () => {
 		for (const timestamp of [cutoff - 1, cutoff]) {
 			await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'checkpointFees', args: [2n, timestamp] }))
 			for (const shares of [1n, 2n, 3n]) {
-				const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [2n, 1n, shares, timestamp, timestamp] })
+				const preview = await client.readContract({ ...target(), functionName: 'previewRedemption', args: [2n, 1n, shares, timestamp] })
 				const { result } = await client.simulateContract({ ...target(), functionName: 'redeem', args: [2n, 1n, shares, timestamp] })
 				expect([...preview]).toEqual(result.slice(0, 2))
 				// Maturity first reserves floor(1.5) raw units, so a partial burn can round down once more.
@@ -1064,7 +1058,7 @@ describe('Statoblast: central internal settlement units', () => {
 	test('unauthorized callers cannot create virtual funding or consume claims', async () => {
 		const outsider = createWriteClient(getAnvilWindowEthereum(), TEST_ADDRESSES[1])
 		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'mint', args: [1n, 1n, 100n, 0] }))).rejects.toThrow('Only settlement authority')
-		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 0n] }))).rejects.toThrow('Only settlement authority')
+		await expect(writeContractAndWait(outsider, () => outsider.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 0n, 0] }))).rejects.toThrow('Only settlement authority')
 	})
 
 	test('aggregate time fees materialize question units once and preserve replacement boundaries', async () => {
@@ -1128,8 +1122,7 @@ describe('Statoblast: central internal settlement units', () => {
 		await seal(1n, 130)
 		expect((await collateralState(1n)).slice(0, 3)).toEqual([1_080n, 1_080n, 20n])
 
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 1_080n] }))
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeClock', args: [2n, 200] }))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 1_080n, 200] }))
 		await enabled(2n, true, 130)
 		await freeze(2n, 135)
 		expect((await collateralState(2n)).slice(0, 3)).toEqual([1_075n, 1_075n, 5n])
@@ -1141,12 +1134,10 @@ describe('Statoblast: central internal settlement units', () => {
 	})
 
 	test('native fee deadlines expire during fork pauses and never back-charge across two forks or runoff', async () => {
-		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralStateId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralStateId) view returns(uint48)'])
-		const enabled = (collateralStateId: bigint, on: boolean, time: number) => writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [collateralStateId, on, time] }))
-		const clock = (collateralStateId: bigint, time: number) => writeContractAndWait(client, () => client.writeContract({ address, abi: clockAbi, functionName: 'setFeeClock', args: [collateralStateId, time] }))
+		const feeTimestamp = (collateralStateId: bigint) => client.readContract({ ...target(), functionName: 'feeTimestamp', args: [collateralStateId] })
 		const checkProjectedRedemption = async (collateralStateId: bigint, timestamp: number, expectedCash: bigint) => {
 			const args = [collateralStateId, 2n, 1_000n, timestamp] as const
-			const preview = await client.readContract({ ...target(), functionName: 'previewRedemptionWithFeeCutoff', args: [...args, timestamp] })
+			const preview = await client.readContract({ ...target(), functionName: 'previewRedemption', args })
 			const execution = await client.simulateContract({ ...target(), functionName: 'redeem', args })
 			expect(preview.rawCash).toBe(expectedCash)
 			expect(execution.result.rawCash).toBe(preview.rawCash)
@@ -1156,41 +1147,32 @@ describe('Statoblast: central internal settlement units', () => {
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 1n, 1n * 1_000_000_000n, 200, 0] }))
 		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'replaceFeeStream', args: [1n, 2n, 2n * 1_000_000_000n, 500, 0] }))
 		await seal(1n, 100)
-		await child(1n, 1_700n)
-		await enabled(2n, false, 100)
-		await clock(2n, 400)
-		await enabled(2n, true, 100)
+		await child(1n, 1_700n, 400)
 		await checkProjectedRedemption(2n, 150, 700n)
 		await freeze(2n, 150)
 		expect((await question(2n, 1n)).state.wholeUnits).toBe(900n)
 		expect((await question(2n, 2n)).state.wholeUnits).toBe(700n)
-		await expect(clock(2n, 500)).rejects.toThrow('Pause fees before clock change')
 		await seal(2n, 150)
-		await child(2n, 1_000n)
-		await enabled(3n, false, 150)
-		await clock(3n, 475)
-		await enabled(3n, true, 150)
+		await child(2n, 1_000n, 475)
 		await checkProjectedRedemption(3n, 200, 437n)
 		await freeze(3n, 160)
 		expect((await question(3n, 2n)).state.wholeUnits).toBe(700n)
 		await freeze(3n, 200)
-		expect(await client.readContract({ address, abi: clockAbi, functionName: 'feeTimestamp', args: [3n] })).toBe(525n)
+		expect(await feeTimestamp(3n)).toBe(525n)
 		expect((await question(3n, 1n)).state.wholeUnits).toBe(900n)
 		expect((await question(3n, 2n)).state.wholeUnits).toBe(700n)
 		expect((await collateralState(3n)).slice(0, 3)).toEqual([1_000n, 1_600n, 0n])
-		await schedule(3n, 2n, 300, 200)
-		await enabled(3n, false, 200)
-		await expect(clock(3n, 524)).rejects.toThrow('Fee clock cannot go backwards')
+		// A fee start before the inherited fee time leaves the clock where it was.
+		await seal(3n, 200)
+		await child(3n, 1_000n, 524)
+		expect(await feeTimestamp(4n)).toBe(525n)
 	})
 
 	test('a prepared child may hold a future native fee anchor while accrual stays disabled', async () => {
-		const clockAbi = parseAbi(['function setFeeClock(uint64 collateralStateId,uint48 nativeTimestamp)', 'function feeTimestamp(uint64 collateralStateId) view returns(uint48)'])
 		await seal(1n)
-		await child(1n, 0n)
-		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [2n, false, 0] }))
 		const future = Number((await client.getBlock()).timestamp) + 100
-		await writeContractAndWait(client, () => client.writeContract({ address, abi: clockAbi, functionName: 'setFeeClock', args: [2n, future] }))
-		expect(await client.readContract({ address, abi: clockAbi, functionName: 'feeTimestamp', args: [2n] })).toBe(BigInt(future))
+		await writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'createChildCollateralState', args: [1n, 0n, future] }))
+		expect(await client.readContract({ ...target(), functionName: 'feeTimestamp', args: [2n] })).toBe(BigInt(future))
 		await expect(writeContractAndWait(client, () => client.writeContract({ ...target(), functionName: 'setFeeAccrualEnabled', args: [2n, true, 0] }))).rejects.toThrow('Fee activation is in the future')
 	})
 

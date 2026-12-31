@@ -6,7 +6,7 @@ import * as ticketCopy from '../../copy/tradeTicket.js'
 
 describe('settlement model', () => {
 	test('derives bounded settlement actions from lifecycle and aggregate balances', () => {
-		const open = { tradingStatus: 5, systemState: 0, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n }
+		const open = { tradingStatus: 3, systemState: 0, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n }
 		const balances = { invalid: 5n, yes: 7n, no: 6n }
 		expect(settlementAvailability(open, balances)).toEqual({ completeSets: 5n, winningBalance: 0n, canRedeemCompleteSets: true, canRedeemWinningShares: false, canMigrateShares: false })
 		expect(settlementAvailability({ ...open, questionOutcome: 2 }, balances)).toEqual({ completeSets: 5n, winningBalance: 6n, canRedeemCompleteSets: true, canRedeemWinningShares: true, canMigrateShares: false })

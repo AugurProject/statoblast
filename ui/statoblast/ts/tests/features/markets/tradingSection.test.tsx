@@ -115,6 +115,7 @@ function createTradingSectionProps(overrides: Partial<TradingSectionProps> = {})
 				address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
 				token: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
 				collateralCustody: '0x0000000000000000000000000000000000000068',
+				underwriterLedger: '0x0000000000000000000000000000000000000069',
 				securityPool: '0x0000000000000000000000000000000000000022',
 				symbol: 'WETH',
 				decimals: 18,

@@ -56,7 +56,7 @@ async function explainReport(feed: Address, data: Hex, receipt: TransactionRecei
  * Explains a reverted takeover, price report or report settlement by a change after signing that the ledger rejects, so the revert is an
  * expected expiry rather than a safety failure. `undefined` means no such change is evident.
  */
-export async function explainTakeoverReceiptExpiry(intent: PendingTransactionIntent, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement) {
+export async function explainTakeoverReceiptExpiry(intent: PendingTransactionIntent, receipt: TransactionReceipt, readers: readonly { client: ReadClient; endpoint: string }[], quorum: RpcQuorumRequirement, multicall3: Address) {
 	if (!intent.requiresMarketEvidence || intent.submissionBlock >= receipt.blockNumber) return undefined
 	const signed = parseTransaction(intent.serializedTransaction)
 	if (signed.to === undefined || signed.data === undefined || signed.gas === undefined || receipt.gasUsed >= signed.gas) return undefined
@@ -69,10 +69,24 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 			const reason = await explainLeg(positionId, request.bounds, false)
 			if (reason !== undefined) return reason
 		}
-		return undefined
+		return explainMaturedDemand()
 	}
 	if (call.functionName !== 'takeOverWithBounds' && call.functionName !== 'takeOverRepairAuctionBid') return undefined
-	return explainLeg(call.args[0], call.args[4], call.functionName === 'takeOverRepairAuctionBid')
+	return (await explainLeg(call.args[0], call.args[4], call.functionName === 'takeOverRepairAuctionBid')) ?? explainMaturedDemand()
+
+	/** A takeover first moves the claims of every final question out of demand. The revert restores that demand, so stored demand looks unchanged. */
+	async function explainMaturedDemand() {
+		return settledQuorumValue(
+			'finalized question evidence',
+			readers.map(async ({ client, endpoint }) => {
+				const [signed, included] = await Promise.all([maturedDemand(client, ledger, multicall3, intent.submissionBlock), maturedDemand(client, ledger, multicall3, receipt.blockNumber)])
+				if ((await client.getBlock({ blockNumber: receipt.blockNumber })).hash !== receipt.blockHash) throw new Error('Takeover receipt block changed during reconciliation')
+				// Reserving the same claims can move one more raw unit of rounding dust out of demand, which is no new question.
+				return { endpoint, value: included > signed + 1n ? 'A question became final after signing' : undefined }
+			}),
+			quorum,
+		)
+	}
 
 	async function explainLeg(target: bigint, bounds: { expectedAcceptedPriceEpoch: bigint; liquidationEpoch: bigint }, auction: boolean) {
 		const state = await settledQuorumValue(
@@ -129,6 +143,19 @@ export async function explainTakeoverReceiptExpiry(intent: PendingTransactionInt
 		if (state.position !== undefined && state.priorPosition !== undefined && (state.position.owner !== state.priorPosition.owner || state.position.commitment !== state.priorPosition.commitment)) return 'Target position changed'
 		return undefined
 	}
+}
+
+/** Demand of questions that are final at `blockNumber` but not reserved yet. A reduction attempt without a position only reserves them. */
+async function maturedDemand(client: ReadClient, address: Address, multicallAddress: Address, blockNumber: bigint) {
+	const ledger = { address, abi: securityPoolUnderwriterLedgerAbi } as const
+	const demand = { ...ledger, functionName: 'demandRawCollateral' } as const
+	const [, checkpointed, , reserved] = await client.multicall({
+		allowFailure: false,
+		blockNumber,
+		multicallAddress,
+		contracts: [{ ...ledger, functionName: 'checkpoint' }, demand, { ...ledger, functionName: 'tryExecuteReduction', args: [0n] }, demand] as const,
+	})
+	return checkpointed - reserved
 }
 
 /** Resolve isolated bids separately from a bidder's primary position. */

@@ -170,7 +170,7 @@ export async function loadSecurityPoolAccount(client: ReadClient, securityPool: 
 	const blockNumber = anchor.number
 	if (blockNumber === undefined || anchor.hash === undefined) throw new Error(positionNeedsConfirmedBlock)
 	await requireCanonicalSecurityPool(client, securityPool, blockNumber, fromDirectLink ? request => client.getCode(request) : undefined)
-	const snapshot = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(client), securityPool, owner, universeId, blockNumber })
+	const snapshot = await loadCurrentCapitalSnapshot(client, { securityPool, owner, universeId, blockNumber })
 	if (snapshot.blockHash !== anchor.hash) throw new Error(poolErrors.poolChanged)
 	await verifySecurityPoolClone(client, securityPool, blockNumber)
 	const [factory, zoltar, originUniverseId, admissionAddress, collateralCustody, reporters, forkController, feeStreamsValue, lifecycleValue, ledgerCollateralCustody, capitalForkValue, questionCount, auctionImplementationValue] = await Promise.all([
@@ -300,6 +300,12 @@ export async function sendSecurityPoolTransaction(client: WriteClient, request: 
 	const hash = await client.sendTransaction({ to: captured.to, data: captured.data, value: captured.value, nonce: captured.nonce, ...(captured.gasPrice === undefined ? {} : { gasPrice: captured.gasPrice }), ...gas })
 	const result = await waitForSubmittedTransactionReceipt(client, hash, receiptOptions)
 	return { hash: result.hash, receipt: result.receipt }
+}
+
+/** The snapshot that the next transaction sees: without the demand of questions that are already final. */
+export function loadCurrentCapitalSnapshot(client: ReadClient, parameters: Omit<Parameters<typeof loadSecurityPoolCapitalSnapshot>[0], 'client' | 'reserveFinalClaims'>) {
+	const reader = securityPoolReadClient(client)
+	return loadSecurityPoolCapitalSnapshot({ ...parameters, client: reader, reserveFinalClaims: { multicall: reader.multicall, multicallAddress: getMulticall3Address() } })
 }
 
 export function securityPoolReadClient(client: ReadClient): SecurityPoolReadClient & Pick<PublicClient, 'multicall'> {

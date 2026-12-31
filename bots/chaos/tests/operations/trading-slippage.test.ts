@@ -82,7 +82,7 @@ describe('trading economic bounds', () => {
 		const directSnapshot = openTradingSnapshot()
 		const directPair = directSnapshot.pairs[0]
 		if (directPair === undefined) throw new Error('Trading pair fixture is missing')
-		directPair.status = 5
+		directPair.status = 3
 		directPair.totalSupply = '0'
 		directPair.yesReserve = '0'
 		directPair.noReserve = '0'

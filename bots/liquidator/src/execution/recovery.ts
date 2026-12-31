@@ -32,7 +32,7 @@ export function resolveSecurityPoolReceipt(
 	intent: Parameters<typeof resolveFinalizedReceipt>[2],
 	receipt: Parameters<typeof resolveFinalizedReceipt>[3],
 ) {
-	return resolveFinalizedReceipt(settings.runtime.stateFile, state, intent, receipt, () => explainTakeoverReceiptExpiry(intent, receipt, recoveryReaders(settings, wallet, pool).clients, settings.connectivity.rpcQuorum))
+	return resolveFinalizedReceipt(settings.runtime.stateFile, state, intent, receipt, () => explainTakeoverReceiptExpiry(intent, receipt, recoveryReaders(settings, wallet, pool).clients, settings.connectivity.rpcQuorum, settings.deployment.multicall3))
 }
 
 export async function finalizedReceiptWithQuorum(settings: OperatorSettings, wallet: WalletClient<Transport, Chain, Account>, hash: Hex, pool = createRpcEndpointPool([settings.connectivity.readRpcUrl, ...settings.connectivity.quorumRpcUrls])) {

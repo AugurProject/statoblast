@@ -4,31 +4,25 @@ Start at [Settlement](settlement/SecurityPoolCollateralCustody.sol) for token tr
 
 ## Trace a purchase
 
-The pool locks purchases, checks that settlement is idle, prepares the branch and admits the question. Settlement looks up the registered ledger’s universe and question. It checkpoints income at the old weights, collects cash and fees, reserves capacity, records the mint and refreshes the stream. The [policy](settlement/SecurityPoolSettlementPolicy.sol) supplies read-only calculations. Only settlement can reserve demand. Delivery comes last so a receiver sees the final question snapshot and funded fees.
+The pool prepares the branch and admits the question. Settlement then locks purchases and redemptions and looks up the registered ledger’s universe and question. It checkpoints income at the old weights, collects cash and fees, reserves capacity, records the mint and refreshes the stream. The [policy](settlement/SecurityPoolSettlementPolicy.sol) supplies read-only calculations. Only settlement can reserve demand. Delivery comes last so a receiver sees the final question snapshot and funded fees.
 
 ## Trace a redemption
 
-For a partial [complete-set](../../../../docs/reference/glossary.html#complete-set) redemption, the question ledger calls settlement three times. Brackets mark the custody lock. The operation lock covers the middle call through demand synchronization. The [transaction trace test](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) checks this order against the deployed contracts.
+For a [complete-set](../../../../docs/reference/glossary.html#complete-set) redemption, the question ledger burns the shares and calls settlement once. Brackets mark the custody lock. The operation lock covers the settlement call through demand synchronization. The [transaction trace test](../../../ts/tests/statoblast/securityPoolSettlementSnapshot.test.ts) checks this order against the deployed contracts.
 
 ```text
 QuestionLedger.redeemCompleteSet
-├─ Settlement.checkpointQuestionSettlement(Checkpoint)
-│  ├─ [Claim ledger accrues → settlement records debt]
-│  ├─ Capital.checkpointFromSettlement → credit old weights → release demand
-│  └─ [Reserve if mature] → sync demand
 ├─ ShareToken.burnCompleteSets
-├─ Settlement.redeemQuestionSettlement
-│  ├─ [Claim ledger redeems → settlement snapshots → collateral transfer]
-│  └─ Capital credits remaining fees → synchronizes demand
-└─ Settlement.checkpointQuestionSettlement(Refresh)
-   └─ [Accrue] → credit capital → [refresh stream or finalize] → sync demand
+└─ Settlement.redeemQuestionSettlement
+   ├─ [Claim ledger accrues → reserves if mature → redeems → settlement records debt → collateral transfer]
+   └─ Capital credits fees → synchronizes demand
 ```
 
-1. Capital checkpoints the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Settlement’s `_checkpointCollateralState` collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt under the custody lock. After unlocking, settlement passes the result to capital. Capital credits fees before reducing demand. A sealed collateral state returns an inactive result and leaves demand alone.
-2. The first call reserves a mature claim. It gets its own reserve, at par in a fully funded universe and at the current rate in an underfunded one. Both redemption paths then burn shares without a receiver hook. The winning-outcome lookup is read-only. This lets settlement reuse the pre-burn checkpoint until payment.
-3. Under the custody lock, `_redeem` calls the claim ledger, records a snapshot and sends collateral. The claim ledger charges any remaining eligible interval, identifies the paying basket below and reduces the question's supply, principal and rate. A failed transfer reverts the entire transaction, including the original burn.
-4. Outside the custody lock, settlement credits any fees from this step and synchronizes demand even if the credit is zero. The ledger receives the remaining supply and question cash.
-5. The ledger checks the minimum payout before the last call refreshes fees on the remaining shares. Forked universes and scheduled questions skip stream replacement. A failed minimum check also rolls back the payment and burn.
+1. Both redemption paths burn shares without a receiver hook. The winning-outcome lookup is read-only.
+2. Under the custody lock, `_redeem` calls the claim ledger. Unless the universe is sealed, it charges fees through the current pool time. It then identifies the paying basket below. A mature claim first gets its own reserve, at par in a fully funded universe and at the current rate in an underfunded one. The claim ledger then reduces the question's supply, principal and fee rate. The rate scales with the remaining shares and its end stays fixed, so the fee stream needs no refresh. If the stream had a rate, `FeeStreamReplaced` reports the new one.
+3. Settlement collects fee escrow into the [universe](../../../../docs/reference/glossary.html#universe)’s deferred debt, records a snapshot and sends collateral. A failed transfer reverts the entire transaction, including the original burn.
+4. Outside the custody lock, capital credits the fees at the **old** underwriting weights, which determine how outstanding [commitments](../../../../docs/reference/glossary.html#underwriting-commitment) share fee income. Only then does it reduce demand. Vested purchase and resolution fees stay in their schedules until the next capital checkpoint.
+5. The ledger checks the minimum payout and emits the remaining supply and question cash. A failed minimum check also rolls back the payment and burn.
 
 | Claim at redemption | Paying basket | What to check |
 | --- | --- | --- |
@@ -38,7 +32,7 @@ QuestionLedger.redeemCompleteSet
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
 | Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
 
-Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** selects the eligible fee cutoff. It calls the claim ledger's `previewRedemptionWithFeeCutoff`, which uses current pool time for maturity even when fees stopped earlier. Pass the same pool time for both arguments when fees run through redemption.
+Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** passes the current pool time to the claim ledger's `previewRedemption`, which decides maturity and charges fees through that time, as a redemption does.
 
 ## Reconcile one universe’s collateral
 
@@ -87,7 +81,7 @@ Start at [UnderwriterLedger](capital/SecurityPoolUnderwriterLedger.sol). For a p
 
 | Boundary | Caller and permitted effect |
 | --- | --- |
-| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Price acceptance and child activation with a valid price ask it to reserve all claims already final, in one bulk step, before the price observation fixes the takeover allowance. Other operations leave them pending. Settlement-initiated operations use the same claim ledger calculation locally and pass the result to `checkpointFromSettlement`. The custody lock guards claim ledger writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
+| Ledger checkpoint | Capital calls `checkpointCapitalFees`. Price acceptance, child activation with a valid price, `withdrawPrincipal`, takeovers, `settleFreeCut`, `setCommitment`, `setHealthTarget` and `tryExecuteReduction` ask it to reserve all claims already final, in one bulk step, before comparing backing with demand. Other operations leave them pending. Purchases and `finalizeQuestion` use the same claim ledger calculation locally, where purchases also reserve final claims, and pass the result to `checkpointFromSettlement`. Redemptions, question checkpoints and reports pass their fees and demand to `applySettlement`, which leaves vested fees in their schedules. The custody lock guards claim ledger writes and debt reservation. Capital applies the returned credit and demand locally after the call returns. |
 | Reserve or release demand | A purchase calls `setDemandForPurchase` before minting. An increase needs an accepted price, which may have expired, and enough [backing for new demand](../../../../docs/reference/contracts/securitypoolfactory.html#purchase-capacity) one safety buffer beyond its conservative price. `applySettlement` credits fees before reducing or preserving the reservation. The fork authority uses `reduceDemandTo` at sealing. |
 | Payout | Settlement keeps deferred fees until the authorized underwriter ledger withdraws them. The claim ledger has already released that escrow. |
 

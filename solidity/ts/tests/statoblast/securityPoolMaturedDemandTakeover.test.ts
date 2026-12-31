@@ -7,12 +7,14 @@ import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
 	statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex as indexArtifact,
+	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
 import { settlementOf } from '../../testSupport/securityPoolModules'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY, MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
+import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { openOracleSettle, withdrawSettledReportFunding, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion, makeQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -26,7 +28,7 @@ const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 
 
 // Spare commitment is total commitment minus demand. Accepting a price fixes how much unbacked commitment is
 // removable without a reward, so a question that is already final must not shrink it or enable a takeover.
-describe('Statoblast: takeover demand excludes matured claims', () => {
+describe('Statoblast: demand excludes matured claims', () => {
 	const fixture = useSecurityPoolFixture()
 	const e2e = createE2E(fixture)
 	const capitalAt = (address: `0x${string}`) => ({ abi: capitalArtifact.abi, address })
@@ -132,6 +134,103 @@ describe('Statoblast: takeover demand excludes matured claims', () => {
 				expect((await e2e.collateralStateQuestion(universe, questionId)).frozenStateId).toBe(reserve)
 			}
 			expect(await demand()).toBe((await e2e.collateralStateTotals(universe)).rawCash)
+		})
+
+	// The price is accepted before the first question is final, so its claims are still demand at that observation.
+	for (const path of ['takeover', 'batch takeover', 'free cut', 'lower commitment'] as const)
+		test(`#2116 a ${path} does not count a question that resolved after the adverse price`, async () => {
+			const universe = fixture.base.genesisUniverse
+			const [admin, victim, keeper, reporter] = [fixture.owner(), fixture.other(), e2e.account(2), e2e.account(3)]
+			for (const to of [victim, keeper]) await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [to.account.address, 1_000n * unit] }))
+			await fixture.prepare(2_000n * unit, 100n * unit)
+			const capital = capitalAt(fixture.underwriterLedger)
+			const pledged = await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] })
+			await fixture.deposit(pledged, victim)
+			await fixture.authorize(100n * unit, victim)
+			await fixture.deposit(1_000n * unit, keeper)
+			await fixture.mint(100n * unit, fixture.base.questionId)
+			await fixture.mint(48n * unit, fixture.secondQuestionId)
+			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+			await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+			await fixture.refreshPrice(fixture.secondQuestionId, 8n * unit)
+			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+			const backing = async () => {
+				const index = await admin.readContract({ ...capital, functionName: 'commitmentIndex' })
+				return await admin.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [await admin.readContract({ ...capital, functionName: 'conservativePrice' })] })
+			}
+			// The pool is short when the price lands, and the question is final and the reward vested 60 days later.
+			expect(await demand()).toBeGreaterThan(await backing())
+			await fixture.base.mockWindow.advanceTime(60n * DAY)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			const before = await principalOf(capital, victim)
+			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const terms = bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))
+			const request = { commitment: before.commitment, minimumReward: 0n, maximumOwnAttoRep: 1_000n * unit, bounds: terms }
+			if (path === 'takeover' || path === 'batch takeover') {
+				const takeover = () =>
+					path === 'takeover'
+						? keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, request.commitment, request.minimumReward, request.maximumOwnAttoRep, terms] })
+						: keeper.writeContract({ ...capital, functionName: 'takeOverBatch', args: [[{ positionId: before.positionId, request }]] })
+				await expect(writeContractAndWait(keeper, takeover)).rejects.toThrow('Backing already covers demand')
+				expect(await principalOf(capital, victim)).toEqual(before)
+			} else {
+				if (path === 'free cut') await cutOwn(capital, victim, before.positionId)
+				else await writeContractAndWait(victim, () => victim.writeContract({ ...capital, functionName: 'setCommitment', args: [25n * unit] }))
+				// The pledge backs a quarter of the commitment at this price, up to price rounding, and the owner keeps all of it.
+				const after = await principalOf(capital, victim)
+				expect(after).toEqual({ ...before, commitment: after.commitment })
+				expect(after.commitment - 25n * unit).toBeGreaterThanOrEqual(0n)
+				expect(after.commitment - 25n * unit).toBeLessThan(100n)
+				expect(await demand()).toBeLessThan(await backing())
+				expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
+			}
+		})
+
+	// The price stays valid for a few minutes, so a question can become final while owners and buyers still act on it.
+	for (const path of ['withdrawal', 'purchase'] as const)
+		test(`a ${path} does not count a question that resolved while the price is valid`, async () => {
+			const universe = fixture.base.genesisUniverse
+			const [admin, victim, reporter] = [fixture.owner(), fixture.other(), e2e.account(3)]
+			await writeContractAndWait(admin, () => admin.writeContract({ abi: tokenArtifact.abi, address: getRepTokenAddress(universe), functionName: 'transfer', args: [victim.account.address, 1_000n * unit] }))
+			await fixture.prepare(3_000n * unit, 100n * unit)
+			const capital = capitalAt(fixture.underwriterLedger)
+			await fixture.deposit(await admin.readContract({ ...capital, functionName: 'requiredRep', args: [100n * unit, 20_000n] }), victim)
+			await fixture.authorize(100n * unit, victim)
+			await fixture.mint(100n * unit, fixture.base.questionId)
+			await fixture.mint(48n * unit, fixture.secondQuestionId)
+			await fixture.base.mockWindow.setTime(fixture.base.questionData.endTime + 10n)
+			await e2e.deposit(reporter, await e2e.poolOf(fixture.base.questionId, universe), YES, 10n * unit)
+			const settlement = await settlementOf(admin, fixture.securityPool)
+			const claimLedger = await admin.readContract({ ...settlement, functionName: 'claimLedger' })
+			const [question] = await admin.readContract({ abi: claimLedgerArtifact.abi, address: claimLedger, functionName: 'scaledQuestion', args: [await admin.readContract({ ...settlement, functionName: 'collateralStateIds', args: [universe] }), fixture.base.questionId] })
+			const finalAfter = BigInt(question.finalAfter)
+			await fixture.base.mockWindow.setTime(finalAfter - 600n)
+			await fixture.refreshPrice(fixture.secondQuestionId, 8n * unit)
+			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
+			const backing = async () => (await admin.readContract({ ...capital, functionName: 'totals' }))[2]
+			await fixture.base.mockWindow.setTime(finalAfter + 2n)
+			expect(await admin.readContract({ ...capital, functionName: 'isPriceValid' })).toBe(true)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			// The app reads the pool as the next transaction will see it. Stored state still counts the question.
+			const load = (reserve: boolean) => loadSecurityPoolCapitalSnapshot({ client: admin, securityPool: fixture.securityPool, owner: admin.account.address, ...(reserve ? { reserveFinalClaims: { multicall: admin.multicall, multicallAddress: getInfraContractAddresses().multicall3 } } : {}) })
+			expect(await load(false)).toMatchObject({ availableMintCapacityRawCollateral: 0n, withdrawableAttoRep: 0n })
+			const next = await load(true)
+			expect(next.demandRawCollateral).toBeLessThan(await backing())
+			expect(next.availableMintCapacityRawCollateral).toBeGreaterThan(unit)
+			expect(next.withdrawableAttoRep).toBeGreaterThan(unit)
+			expect(await demand()).toBeGreaterThan(await backing())
+
+			if (path === 'withdrawal') {
+				const before = await principalOf(capital, admin)
+				await writeContractAndWait(admin, () => admin.writeContract({ ...capital, functionName: 'withdrawPrincipal', args: [unit, admin.account.address] }))
+				expect(await principalOf(capital, admin)).toEqual({ ...before, rep: before.rep - unit })
+			} else {
+				await fixture.mint(unit, fixture.secondQuestionId)
+			}
+			expect(await demand()).toBeLessThan(await backing())
+			expect(await demand()).toBe((await e2e.collateralStateTotals(universe))[0])
 		})
 
 	// The fork question is final from activation, so its inherited claims are the matured demand.

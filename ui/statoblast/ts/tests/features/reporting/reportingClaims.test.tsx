@@ -34,7 +34,6 @@ test('claims the selected saved winning deposits together and shows losing depos
 		marketDetails: createMarketDetails({ endTime: 100n }),
 		hasReachedNonDecision: false,
 		questionLedgerAddress: zeroAddress,
-		settlementRawCollateral: 1n,
 		startBondAttoRep: rep(1n),
 		systemState: 'operational',
 		requiredSupportAttoRep: rep(1n),

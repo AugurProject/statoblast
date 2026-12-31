@@ -16,7 +16,7 @@ describe('live workflow guards', () => {
 	test('blocks new risk for every uninitialized lifecycle guard', () => {
 		const open = { tradingStatus: undefined, systemState: 0, universeForkTime: 0n, questionOutcome: 3, endTime: 2_000n } satisfies Pick<LiveMarket, 'tradingStatus' | 'systemState' | 'universeForkTime' | 'questionOutcome' | 'endTime'>
 		expect(marketAcceptsNewRisk(open, 1_000n)).toBeTrue()
-		expect(marketAcceptsNewRisk({ ...open, tradingStatus: 5 }, 1_000n)).toBeTrue()
+		expect(marketAcceptsNewRisk({ ...open, tradingStatus: 3 }, 1_000n)).toBeTrue()
 		expect(marketAcceptsNewRisk({ ...open, universeForkTime: 999n }, 1_000n)).toBeFalse()
 		expect(marketAcceptsNewRisk({ ...open, questionOutcome: 1 }, 1_000n)).toBeFalse()
 		expect(marketAcceptsNewRisk({ ...open, systemState: 3 }, 1_000n)).toBeFalse()
@@ -30,7 +30,7 @@ describe('live workflow guards', () => {
 
 	test('does not present a created pair as initialized before it has reserves and LP supply', () => {
 		const pair = '0x0000000000000000000000000000000000000001' as const
-		expect(livePairInitialized({ pair, lpTotalSupply: 0n, yesReserve: 0n, noReserve: 0n, tradingStatus: 5 })).toBeFalse()
+		expect(livePairInitialized({ pair, lpTotalSupply: 0n, yesReserve: 0n, noReserve: 0n, tradingStatus: 3 })).toBeFalse()
 		expect(livePairInitialized({ pair, lpTotalSupply: 1n, yesReserve: 1n, noReserve: 1n, tradingStatus: 0 })).toBeTrue()
 	})
 

@@ -10,7 +10,7 @@ import { createWriteClient, writeContractAndWait } from '../../testSupport/simul
 import { MAX_UINT256, DAY, GENESIS_REPUTATION_TOKEN, TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getScalarOutcomeIndex } from '@zoltar/zoltar-shared/questions/scalarOutcome'
-import { getSystemState } from '../../testSupport/simulator/utils/contracts/questionLedger'
+import { getSystemState, getShareTokenSupplyAttoShares } from '../../testSupport/simulator/utils/contracts/questionLedger'
 import { balanceOfShares, migrateShares, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
 import { forkUniverse, getRepTokenAddress, getUniverseData, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { createQuestion } from '../../testSupport/simulator/utils/contracts/zoltarQuestionData'
@@ -248,7 +248,7 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 				expect(await getERC20Balance(client, getRepTokenAddress(child), fixture.other().account.address)).toBe(balanceBefore)
 				paid += cash
 				expect(await collateralBalance(client, fixture.securityPool, settlement)).toBe(cashBefore - paid)
-				expect(await client.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+				expect(await getShareTokenSupplyAttoShares(client, childPool)).toBe(0n)
 			}
 		}
 		expect(cashBefore - paid).toBeLessThanOrEqual(4n)
@@ -266,6 +266,6 @@ describe('Statoblast: shared security pool multi-branch migration', () => {
 		const childPool = await client.readContract({ ...securityPool(), functionName: 'getQuestionLedger', args: [questionId, child] })
 		expect(await getSystemState(client, childPool)).toBe(SystemState.Operational)
 		expect(await client.readContract({ ...(await settlementOf(client, securityPool().address)), functionName: 'previewRedemptionNow', args: [childPool, 0n] })).toBe(0n)
-		expect(await client.readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'shareTokenSupplyAttoShares' })).toBe(0n)
+		expect(await getShareTokenSupplyAttoShares(client, childPool)).toBe(0n)
 	})
 })

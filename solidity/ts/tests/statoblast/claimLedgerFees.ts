@@ -18,10 +18,10 @@ export const createCollateralStateWithFees = async (client: WriteClient, address
 	return collateralStateId
 }
 
-/** Creates a child collateral state whose fee accrual matches its source's and returns the creation transaction hash. */
-export const createChildCollateralStateWithSourceFees = async (client: WriteClient, address: Address, sourceStateId: bigint, rawCash: bigint) => {
+/** Creates a child collateral state whose fee accrual matches its source's and returns the creation transaction hash. Its fee clock moves forward to `nativeFeeStart`. */
+export const createChildCollateralStateWithSourceFees = async (client: WriteClient, address: Address, sourceStateId: bigint, rawCash: bigint, nativeFeeStart = 0) => {
 	const source = await client.readContract({ abi: artifact.abi, address, functionName: 'collateralStates', args: [sourceStateId] })
-	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildCollateralState', args: [sourceStateId, rawCash] }))
+	const hash = await writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'createChildCollateralState', args: [sourceStateId, rawCash, nativeFeeStart] }))
 	const collateralStateId = await client.readContract({ abi: artifact.abi, address, functionName: 'lastCollateralStateId' })
 	// The `collateralStates` getter returns the security pool timestamp at index 6 and `feesEnabled` at index 10.
 	const sourceFeesEnabled = source.feesEnabled

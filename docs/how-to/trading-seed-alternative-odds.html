@@ -19,7 +19,7 @@
 				<h2>Before you call initialize</h2>
 				<p>Creating and initializing the trading pool in separate transactions lets someone seed it first. Prefer the router’s <a href="../reference/trading/router.html#entrypoints"><code>provideLiquidity</code></a> for atomic initialization with deposit and liquidity bounds. The <a href="../tutorials/trading-first-market.html">first-market tutorial</a> shows the UI path.</p>
 				<ul>
-					<li>The question has not ended, its universe has not forked, and the question ledger is <code>Operational</code> and unresolved.</li>
+					<li>The question has not ended and its universe has not forked.</li>
 					<li>The smaller deposit must exceed <code>MINIMUM_LIQUIDITY</code> (1,000 share base units).</li>
 				</ul>
 				<p>The <a href="../reference/trading/contracts.html#pair">pair reference</a> lists the remaining preconditions of <code>initialize</code>.</p>

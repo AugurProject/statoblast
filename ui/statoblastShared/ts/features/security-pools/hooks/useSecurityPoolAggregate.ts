@@ -13,14 +13,13 @@ import {
 	buildSecurityPoolCapitalSetCommitmentRequest,
 	buildSecurityPoolCapitalTryExecuteReductionRequest,
 	buildSecurityPoolCapitalClaimEarningsRequest,
-	loadSecurityPoolCapitalSnapshot,
 	securityPoolBackingOpportunity,
 	minimumSecurityPoolHealthFactorBps,
 	type SecurityPoolCapitalSnapshot,
 } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { ABIS } from '@zoltar/ui-core-shared/abis.js'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
-import { securityPoolReadClient, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
+import { loadCurrentCapitalSnapshot, type SecurityPoolTransaction } from '../../../protocol/securityPool.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
 import * as capitalCopy from '../../../copy/securityPoolCapital.js'
@@ -172,7 +171,7 @@ export function useSecurityPoolAggregate(
 					},
 					validateBeforeSubmit: async () => {
 						const reader = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed)
-						const latest = await loadSecurityPoolCapitalSnapshot({ client: securityPoolReadClient(reader), securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
+						const latest = await loadCurrentCapitalSnapshot(reader, { securityPool: selected.securityPool, owner: selected.owner, universeId: selected.universeId })
 						if (latest.chainId !== selected.chainId || latest.underwriterLedger !== selected.underwriterLedger) throw new Error(poolChanged)
 						if (['depositSecurityPoolRep', 'depositSecurityPoolHealthRep', 'approveSecurityPoolRep', 'approveSecurityPoolHealthRep'].includes(action)) {
 							const before = selected.positions.find(position => position.liquidationStarted !== 0n)

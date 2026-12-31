@@ -366,10 +366,11 @@ describe('security pool collateral repair auction SDK', () => {
 		expect(securityPoolAuctionClaimReason(pending, 1n)).toContain('after the auction closes')
 		expect(() => buildSecurityPoolAuctionMaterializeRequest(pending, [1n])).toThrow('after the auction closes')
 		const excluded = await load(fixture({ bids: [bidder, true, false, 2n, 5n * unit], repairAuctionPosition: [bidder, 0n, 0n, 0n, false, 0n] }))
+		// A refunded bid also waits for the auction to close.
 		expect(excluded.auction?.bids.map(bid => [bid.claimable, bid.claimed])).toEqual([
-			[true, false],
-			[true, false],
-			[true, false],
+			[false, false],
+			[false, false],
+			[false, false],
 		])
 		const finalized = fixture({}, { finalized: true })
 		const snapshot = await load(finalized)

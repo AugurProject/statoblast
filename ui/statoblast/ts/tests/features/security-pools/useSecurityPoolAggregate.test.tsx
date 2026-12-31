@@ -244,6 +244,7 @@ test('the reduction review promises no immediate removal during a shortage', asy
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
+	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
 })
 test('target sizing suggests the exact commitment for a small reduction', async () => {
 	const { hook } = await setup()

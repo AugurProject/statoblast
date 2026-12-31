@@ -58,9 +58,9 @@ describe('Statoblast: security pool entry and payout guards', () => {
 		const trader = fixture.other()
 		const { genesisUniverse, questionId } = fixture.base
 		const { token, pool, questionLedger, shares, balanceOf } = await mintInHookedPool(10n * unit)
-		// A zero purchase fails on its amount as soon as it is past the guard, so the reason shows which check stopped it.
-		const purchase = encodeFunctionData({ abi: poolArtifact.abi, functionName: 'createCompleteSet', args: [genesisUniverse, questionId, 0n, trader.account.address, 0n, 0n] })
-		await expect(trader.call({ to: pool, data: purchase })).rejects.toThrow('Purchase amount zero')
+		// Without a fee budget the purchase fails as soon as it is past the settlement lock, so the reason shows which check stopped it.
+		const purchase = encodeFunctionData({ abi: poolArtifact.abi, functionName: 'createCompleteSet', args: [genesisUniverse, questionId, unit, trader.account.address, 0n, 0n] })
+		await expect(trader.call({ to: pool, data: purchase })).rejects.toThrow('Purchase fee exceeds budget')
 		await writeContractAndWait(trader, () => trader.writeContract({ ...token, functionName: 'callOnNextTransfer', args: [pool, purchase] }))
 
 		const before = await balanceOf(trader.account.address)

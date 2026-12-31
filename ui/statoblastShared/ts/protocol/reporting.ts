@@ -57,7 +57,6 @@ async function projectCheckedResponseDeadline(client: ReadClient, address: Addre
 type ReportingBootstrapReadResult = {
 	questionId: bigint
 	escalationGameAddress: Address
-	settlementRawCollateral: bigint
 	universeId: bigint
 	zoltarAddress: Address
 	initialEscalationGameDepositAttoRep: bigint
@@ -67,11 +66,10 @@ type ReportingBootstrapReadResult = {
 }
 
 function requireReportingBootstrapReadResult(value: unknown): ReportingBootstrapReadResult {
-	const [questionId, escalationGameAddress, settlementRawCollateral, universeId, zoltarAddress, initialEscalationGameDepositAttoRep, systemStateValue, questionOutcomeValue, parentQuestionLedgerAddress] = requireTupleValue(value, 9, 'question reporting details')
+	const [questionId, escalationGameAddress, universeId, zoltarAddress, initialEscalationGameDepositAttoRep, systemStateValue, questionOutcomeValue, parentQuestionLedgerAddress] = requireTupleValue(value, 8, 'question reporting details')
 	return {
 		questionId: requireBigintValue(questionId, 'question ID'),
 		escalationGameAddress: requireAddressValue(escalationGameAddress, 'reporting game address'),
-		settlementRawCollateral: requireBigintValue(settlementRawCollateral, 'collateral held for this question'),
 		universeId: requireBigintValue(universeId, 'reporting universe ID'),
 		zoltarAddress: requireAddressValue(zoltarAddress, 'universe contract for reporting'),
 		initialEscalationGameDepositAttoRep: requireBigintValue(initialEscalationGameDepositAttoRep, 'minimum first report'),
@@ -112,12 +110,6 @@ export async function loadReportingDetails(client: ReadClient, questionLedgerAdd
 		},
 		{
 			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
-			functionName: 'settlementRawCollateral',
-			address: questionLedgerAddress,
-			args: [],
-		},
-		{
-			abi: statoblast_questions_QuestionLedger_QuestionLedger.abi,
 			functionName: 'universeId',
 			address: questionLedgerAddress,
 			args: [],
@@ -153,7 +145,7 @@ export async function loadReportingDetails(client: ReadClient, questionLedgerAdd
 			args: [],
 		},
 	]
-	const { questionId, escalationGameAddress, settlementRawCollateral, universeId, zoltarAddress, initialEscalationGameDepositAttoRep, systemStateValue, questionOutcomeValue, parentQuestionLedgerAddress } = requireReportingBootstrapReadResult(await readRequiredMulticall(client, reportingPoolReads, blockNumber))
+	const { questionId, escalationGameAddress, universeId, zoltarAddress, initialEscalationGameDepositAttoRep, systemStateValue, questionOutcomeValue, parentQuestionLedgerAddress } = requireReportingBootstrapReadResult(await readRequiredMulticall(client, reportingPoolReads, blockNumber))
 	const systemState = getQuestionLedgerSystemState(systemStateValue)
 	const normalizedQuestionOutcome = getReportingOutcomeKey(questionOutcomeValue)
 	const [marketDetails, escalationGameCode, forkThresholdAttoRep] = await Promise.all([
@@ -176,7 +168,6 @@ export async function loadReportingDetails(client: ReadClient, questionLedgerAdd
 			...(inheritedOutcome ? { reportingBlockedReason: reportingCopy.inheritedOutcomeReportingClosed } : {}),
 			canTriggerOwnFork: false,
 			...walletReportingState,
-			settlementRawCollateral,
 			currentTime: block.timestamp,
 			forkThresholdAttoRep,
 			marketDetails,
@@ -306,7 +297,6 @@ export async function loadReportingDetails(client: ReadClient, questionLedgerAdd
 		...(reportingBlockedReason === undefined ? {} : { reportingBlockedReason }),
 		canTriggerOwnFork,
 		bindingCapital,
-		settlementRawCollateral,
 		currentRequiredBond: requiredSupportAttoRep === 0n ? startBondAttoRep : requiredSupportAttoRep,
 		currentTime: block.timestamp,
 		escalationEndTime,

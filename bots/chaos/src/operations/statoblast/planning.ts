@@ -68,12 +68,14 @@ function feeCheckpointTarget(_snapshot: EcosystemSnapshot, pool: PoolSnapshot) {
 export function poolAccountingCurrentEvidence(snapshot: EcosystemSnapshot, pool: PoolSnapshot): OperationEvidence {
 	const target = feeCheckpointTarget(snapshot, pool)
 	if (target === undefined) throw new Error(`Pool ${pool.address} is missing its fee checkpoint boundary`)
+	// Settlement reports the checkpoint on the native clock, which stays a fixed distance ahead of security pool time.
+	const nativeOffset = amount(pool.lastSettlementFeeTimestamp) - amount(pool.lastSettlementSecurityPoolTime)
 	return {
-		abi: 'function lastSettlementSecurityPoolTime() view returns (uint256)',
-		args: [],
-		contract: pool.address,
-		expected: target.toString(),
-		functionName: 'lastSettlementSecurityPoolTime',
+		abi: 'function feeTimestamp(uint256 universeId) view returns (uint48)',
+		args: [pool.universeId],
+		contract: pool.collateralCustody,
+		expected: (target + nativeOffset).toString(),
+		functionName: 'feeTimestamp',
 		kind: 'storage-postcondition',
 		relation: 'at-least',
 	}

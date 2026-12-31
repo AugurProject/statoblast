@@ -172,10 +172,6 @@ contract EscalationGameProofTestQuestionLedger {
 		zoltar.burnRep(universeId, amount);
 	}
 
-	function refreshSecurityPoolFees() external view {
-		require(msg.sender == address(escalationGame), 'Only game');
-	}
-
 	function depositOnOutcome(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amount) external returns (uint256, uint256) {
 		(uint256 acceptedAmount, uint256 resultingCumulativeAmount) = escalationGame.previewDepositOnOutcome(outcome, amount);
 		require(repToken().transferFrom(msg.sender, address(escalationGame), acceptedAmount), 'Transfer failed');
