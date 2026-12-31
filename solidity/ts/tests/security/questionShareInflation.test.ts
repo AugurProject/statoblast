@@ -1,3 +1,4 @@
+import { quoteAtCheckpoint } from '../../testSupport/quoteAtCheckpoint'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../../types/contractArtifact'
@@ -27,7 +28,7 @@ describe('Statoblast: question share value inflation (#1832)', () => {
 	const redeem = async (collateralStateId: bigint, question: bigint, shares: bigint) => await write({ ...target(), functionName: 'redeem', args: [collateralStateId, question, shares, hour] })
 	const question = async (collateralStateId: bigint, questionId: bigint) => (await client.readContract({ ...target(), functionName: 'question', args: [collateralStateId, questionId] }))[0]
 	const quoteMint = async (collateralStateId: bigint, questionId: bigint, cash: bigint) => await client.readContract({ ...target(), functionName: 'quoteMint', args: [collateralStateId, questionId, cash] })
-	const redemptionValue = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => (await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, questionId, shares] }))[0]
+	const redemptionValue = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => (await quoteAtCheckpoint(client, address, collateralStateId, questionId, shares)).rawCash
 	const totals = async (collateralStateId: bigint) => await client.readContract({ ...target(), functionName: 'totals', args: [collateralStateId] })
 	const forkChild = async (cash: bigint) => await forkChildFromSeededRoot(client, address, node.getAnvilWindowEthereum(), root, cash)
 	// The issue's bootstrap: the first buyer keeps a single share, which holds the rounded-up units.

@@ -129,12 +129,12 @@ const known = (m: Model, id: bigint) => {
 	if (p === undefined) throw new ModelRevert('Unknown commitment position')
 	return p
 }
-const reinsert = (m: Model, p: Position, previousPrice: bigint) => {
+const reinsert = (m: Model, p: Position, previousPrice: bigint, conservativePrice = latestPrice(m)) => {
 	if (p.queued && p.k <= p.remaining) {
 		p.remaining = 0n
 		p.queued = false
 	}
-	if (p.price >= latestPrice(m)) resolve(m, p)
+	if (p.price >= conservativePrice) resolve(m, p)
 	else {
 		p.changed = m.history.length
 		if (p.pinned < 0 && p.startThreshold === 0n && p.price > previousPrice && m.history.some((report, index) => index >= Math.max(p.boundary, dropped(m)) && report.price > previousPrice)) p.startThreshold = previousPrice === 0n ? 1n : previousPrice
@@ -221,9 +221,9 @@ const tryExecuteReduction = (m: Model, price: bigint, demand: bigint, id: bigint
 		m.released += p.rep
 		p.rep = 0n
 	}
-	// The harness keeps the health key, so a short position stays short on the same clock.
+	// The harness keeps the health key and executes with `price` as the index's conservative price.
 	p.k = p.remaining
-	reinsert(m, p, p.price)
+	reinsert(m, p, p.price, price)
 }
 
 const credit = (m: Model, eth: bigint) => {
@@ -591,7 +591,7 @@ describe('audit fuzz: commitment index and fee streams against naive reference m
 		const eligibleAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitment', args: [price] })))
 		const activeAt = prices.map(price => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'healthyCommitmentForNewDemand', args: [price] })))
 		const orders = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'reductionOrder', args: [probe.id] })))
-		const previews = probes.map(probe => add(index, encodeFunctionData({ abi: indexAbi, functionName: 'previewReduction', args: [probe.id, probe.price, probe.demand] })))
+		const previews = probes.map(probe => add(harness, encodeFunctionData({ abi: harnessAbi, functionName: 'previewReductionAt', args: [probe.id, probe.price, probe.demand] })))
 		const [returned, snapshots] = await Promise.all([client().readContract({ abi: multicallArtifact.abi, address: multicall, functionName: 'aggregate3', args: [batch] }), client().readContract({ abi: harnessAbi, address: harness, functionName: 'positionSnapshots', args: [BigInt(positions)] })])
 		const data = (offset: number) => {
 			const entry = returned[offset]

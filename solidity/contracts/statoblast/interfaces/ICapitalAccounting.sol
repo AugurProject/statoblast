@@ -34,4 +34,6 @@ interface ICapitalSettlementAccounting {
 	/// `maturedClaims` is `Reserve`. The ledger applies the returned credit and demand before
 	/// changing underwriting weights.
 	function checkpointCapitalFees(uint256 universeId, MaturedClaims maturedClaims) external returns (HoldingFeeCheckpoint memory);
+	/// @dev Pay `recipient` from the fee cash owed to the calling ledger. Reverts above what is owed.
+	function payCapitalFees(uint256 universeId, address recipient, uint256 amount) external;
 }

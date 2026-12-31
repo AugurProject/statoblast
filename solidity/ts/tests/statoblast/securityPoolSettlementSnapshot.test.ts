@@ -35,7 +35,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			[claimLedger, 'replaceFeeStream(uint64,uint256,uint128,uint48,uint48)'],
 			[capital, 'applySettlement(uint256,uint256)'],
 			[ledger, 'applyCompleteSetMint(uint256,uint256,(uint256,uint256,uint48))'],
-			[capital, 'fundVestedFees(uint256)'],
+			[capital, 'fundFees(uint8,uint256)'],
 			[ledger, 'mintCompleteSetShares(address,uint256)'],
 		] as const
 		expect(calls.filter(call => call === capital.toLowerCase() + keccak256('checkpointFromSettlement((bool,uint256,uint256))').slice(0, 10))).toHaveLength(1)
@@ -143,6 +143,7 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		const capital = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
 		const settlement = { abi: settlementArtifact.abi, address: await client.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await client.readContract({ ...settlement, functionName: 'claimLedger' }) }
+		const purchaseFee = (await client.readContract({ ...settlement, functionName: 'universes', args: [fixture.base.genesisUniverse] })).owedCapitalFees
 		const expiry = BigInt(await client.readContract({ ...capital, functionName: 'priceValidUntil' }))
 		await fixture.base.mockWindow.setTime(expiry + 60n)
 		const checkpoint = () => writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
@@ -174,8 +175,8 @@ describe('#1507 question settlement checkpoint semantics', () => {
 		expect(enabled).toBe(true)
 		expect(BigInt(clock)).toBeGreaterThan(expiry)
 		expect(escrow).toBe(0n)
-		expect(owed).toBeGreaterThan(0n)
-		expect(cash + owed).toBe(10n * unit)
+		expect(owed).toBeGreaterThan(purchaseFee)
+		expect(cash + owed).toBe(10n * unit + purchaseFee)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await checkpoint()
 		const nextOwed = (await balances()).owedCapitalFees
@@ -203,16 +204,17 @@ describe('#1507 question settlement checkpoint semantics', () => {
 			expect(await collateralBalance(client, fixture.securityPool, settlement.address)).toBe(cash + owed)
 			expect(weights.outcomeSupplyAttoShares).toBe(shares)
 			expect(sibling.outcomeSupplyAttoShares).toBe(remainingSiblingShares)
-			expect(weights.units + sibling.units).toBe(await client.readContract({ ...claimLedger, functionName: 'scaledUnits', args: [collateralStateId] }))
+			expect(weights.units + sibling.units).toBe((await client.readContract({ ...claimLedger, functionName: 'collateralStates', args: [collateralStateId] })).units)
 			return { cash, owed }
 		}
 
 		await fixture.mint(10n * unit)
 		const initial = await reconcile(10n * unit, 0n)
 		expect(initial.cash).toBe(10n * unit)
+		const siblingFee = siblingShares > 0n ? await client.readContract({ ...settlement, functionName: 'purchaseQuote', args: [genesisUniverse, fixture.secondQuestionId, siblingShares] }) : 0n
 		if (siblingShares > 0n) await fixture.mint(siblingShares, fixture.secondQuestionId)
 		const funded = await reconcile(10n * unit)
-		expect(funded.cash + funded.owed).toBe(initial.cash + initial.owed + siblingShares)
+		expect(funded.cash + funded.owed).toBe(initial.cash + initial.owed + siblingShares + siblingFee)
 		await fixture.base.mockWindow.advanceTime(60n)
 		await writeContractAndWait(client, () => client.writeContract({ ...capital, functionName: 'checkpoint' }))
 		const accrued = await reconcile(10n * unit)

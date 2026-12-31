@@ -1,6 +1,6 @@
 import { readRepairAuctionPositions } from '../../../../solidity/ts/testSupport/capitalLens'
 import { describe, expect, test } from 'bun:test'
-import { securityPoolUnderwriterLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
+import { securityPoolCommitmentIndexAbi, securityPoolUnderwriterLedgerAbi as capitalAbi, erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import { useSecurityPoolFixture, unit } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { loadSecurityPoolObservation } from '../../src/monitoring/security-pool-monitor.ts'
@@ -59,7 +59,7 @@ describe('security pool abandoned funding integration', () => {
 					maximumOwnerPrincipal: funding + (terms.lotCount - 1n) * terms.backedRepPerLot,
 					maximumOwnerCommitment: commitment,
 					expectedTargetHealthFactorBps: 10_000n,
-					expectedAcceptedPriceEpoch: await reader.readContract({ ...ledger, functionName: 'acceptedPriceEpoch' }),
+					expectedAcceptedPriceEpoch: await reader.readContract({ address: await reader.readContract({ ...ledger, functionName: 'commitmentIndex' }), abi: securityPoolCommitmentIndexAbi, functionName: 'latestObservationEpoch' }),
 					liquidationEpoch: 0n,
 				}
 				await writeContractAndWait(competitor, () => competitor.writeContract({ ...ledger, functionName: 'takeOverRepairAuctionBid', args: [second.id, commitment, 0n, funding, bounds] }))

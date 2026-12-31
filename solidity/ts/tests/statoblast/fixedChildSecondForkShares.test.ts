@@ -46,7 +46,7 @@ describe('Statoblast: fork-question shares through a second fork of a fixed-outc
 		}
 		await e2e.forkOn(reporter, U0, base.questionId)
 		await e2e.choose(owner, U0, YES)
-		const recapitalization = await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkRecapitalizationDeadline', args: [U0] })
+		const recapitalization = (await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkSchedule', args: [U0] })).activationDeadline
 		await e2e.startBranch(U0, YES)
 		await base.mockWindow.setTime(recapitalization + activationDelay)
 		const C = await e2e.activateBranch(U0, YES)

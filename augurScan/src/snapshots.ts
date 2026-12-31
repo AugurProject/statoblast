@@ -96,8 +96,7 @@ const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareS
 }
 
 // The claim ledger's figures for one question, as of its pool's last fee checkpoint in this universe.
-const questionSnapshot = async (questionLedger: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
-	const securityPool = getAddress(String(await read(questionLedger, poolAbi, 'securityPool')))
+const questionSnapshot = async (questionLedger: Address, securityPool: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const settlement = getAddress(String(await read(securityPool, snapshotAbi('securityPool'), 'collateralCustody')))
 	const snapshot = await read(settlement, snapshotAbi('securityPoolCollateralCustody'), 'snapshotQuestion', [questionLedger])
 	if (!isPlainRecord(snapshot)) throw new Error('snapshotQuestion returned an invalid snapshot')
@@ -106,7 +105,8 @@ const questionSnapshot = async (questionLedger: Address, read: StateRead): Promi
 
 const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const address = target.address
-	const values = await Promise.all([questionSnapshot(address, read), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(address, poolAbi, 'statoblastSecurityMultiplierBps')])
+	const boundSecurityPool = getAddress(String(await read(address, poolAbi, 'securityPool')))
+	const values = await Promise.all([questionSnapshot(address, boundSecurityPool, read), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(boundSecurityPool, snapshotAbi('securityPool'), 'statoblastSecurityMultiplierBps')])
 	const supply = exact(values[0]['outcomeSupplyAttoShares'], 'snapshotQuestion.outcomeSupplyAttoShares')
 	const settlement = exact(await read(address, poolAbi, 'attoSharesToRawCollateral', [BigInt(supply)]), 'attoSharesToRawCollateral(supply)')
 	const result: Record<string, unknown> = {
@@ -199,7 +199,10 @@ const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Pr
 	const quantities = ['closesAt', 'lotRawCollateral', 'targetLots', 'inventoryAttoRep', 'maximumBidAttoRepPerLot', 'repGrid', 'depositedRawCollateral', 'bidCount'] as const
 	const values = await Promise.all(quantities.map(name => read(target.address, auctionAbi, name)))
 	const [finalized, rawClearing] = await Promise.all([read(target.address, auctionAbi, 'finalized'), read(target.address, auctionAbi, 'clearing')])
-	const clearing = tuple(rawClearing, 5, 'clearing')
+	const clearing = tuple(rawClearing, 2, 'clearing')
+	const [, lotRawCollateral, targetLots] = values
+	const attoRepPerLot = BigInt(exact(clearing[0], 'clearing.attoRepPerLot'))
+	const filledLots = BigInt(exact(clearing[1], 'clearing.filledLots'))
 	// Bids, clearing proceeds and refunds are amounts of the auction's collateral token, not native ETH.
 	// Token metadata is optional: a failed read keeps the accounting snapshot and leaves explicit raw collateral units.
 	const collateral: Record<string, unknown> = {}
@@ -218,11 +221,11 @@ const auctionSnapshot = async (target: StateSnapshotTarget, read: StateRead): Pr
 		...Object.fromEntries(quantities.map((name, index) => [name, exact(values[index], name)])),
 		finalized: flag(finalized, 'finalized'),
 		clearing: {
-			attoRepPerLot: exact(clearing[0], 'clearing.attoRepPerLot'),
-			filledLots: exact(clearing[1], 'clearing.filledLots'),
-			raisedRawCollateral: exact(clearing[2], 'clearing.raisedRawCollateral'),
-			soldAttoRep: exact(clearing[3], 'clearing.soldAttoRep'),
-			raiseLimitReached: flag(clearing[4], 'clearing.raiseLimitReached'),
+			attoRepPerLot: attoRepPerLot.toString(),
+			filledLots: filledLots.toString(),
+			raisedRawCollateral: (filledLots * BigInt(exact(lotRawCollateral, 'lotRawCollateral'))).toString(),
+			soldAttoRep: (filledLots * attoRepPerLot).toString(),
+			raiseLimitReached: filledLots !== 0n && filledLots === BigInt(exact(targetLots, 'targetLots')),
 		},
 		...collateral,
 	}

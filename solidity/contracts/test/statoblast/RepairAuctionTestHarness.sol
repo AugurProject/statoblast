@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
+import { Collateral } from '../../Collateral.sol';
 import { IERC20 } from '../../IERC20.sol';
 import { SecurityPoolBoundClones } from '../../statoblast/libraries/SecurityPoolBoundClones.sol';
 import { SecurityPoolRepairAuction } from '../../statoblast/securityPool/repair/SecurityPoolRepairAuction.sol';
 import { ISecurityPoolRepairAuctionCapital } from '../../statoblast/interfaces/ISecurityPoolRepairAuctionCapital.sol';
 
-/// @dev Acts as pool, capital and coordinator for real auction clones with controlled inventory and shortfall.
+/// @dev Acts as pool, capital, custody and coordinator for real auction clones with controlled inventory and shortfall.
 contract RepairAuctionTestHarness {
 	uint256 public constant UNIVERSE = 1;
 	IERC20 public immutable collateralToken;
@@ -31,8 +32,14 @@ contract RepairAuctionTestHarness {
 		auction.initialize();
 	}
 
-	function finalize(SecurityPoolRepairAuction auction) external returns (SecurityPoolRepairAuction.Clearing memory) {
-		return auction.finalize();
+	/// @notice Closes the auction and collects the approved collateral, as collateral custody does.
+	function finalize(SecurityPoolRepairAuction auction) external returns (SecurityPoolRepairAuction.Clearing memory result, uint256 netRawCollateral) {
+		(result, netRawCollateral) = auction.finalize();
+		Collateral.pull(collateralToken, address(auction), address(this), netRawCollateral);
+	}
+
+	function collateralCustody() external view returns (address) {
+		return address(this);
 	}
 
 	function claimBid(SecurityPoolRepairAuction auction, uint256 bidId) external returns (ISecurityPoolRepairAuctionCapital.BidPosition memory) {

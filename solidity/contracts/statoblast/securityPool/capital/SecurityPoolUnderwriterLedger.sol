@@ -7,7 +7,7 @@ import { SecurityPoolCapitalBindings } from '../../libraries/bindings/SecurityPo
 import { ISecurityPoolForkCoordinator } from '../../interfaces/ISecurityPoolForkCoordinator.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
-import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
+import { ICapitalFeeStreams, HoldingFeeCheckpoint, MaturedClaims, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
 import { SecurityPoolUnderwriterOperationsDelegate } from './SecurityPoolUnderwriterOperationsDelegate.sol';
 
@@ -92,7 +92,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// @notice Healthy commitment uses the last accepted conservative price. Check isPriceValid() separately for operations requiring a fresh price.
 	function totals() external view returns (uint256 rep, uint256 commitment, uint256 healthy) {
 		(rep, commitment) = commitmentIndex.totals();
-		healthy = _hasAcceptedPrice() ? commitmentIndex.healthyCommitment(conservativePrice) : 0;
+		uint256 conservativePrice = commitmentIndex.repairPrice();
+		healthy = conservativePrice == 0 ? 0 : commitmentIndex.healthyCommitment(conservativePrice);
 	}
 
 	/// @notice Active commitment that can still be sold while leaving the safety buffer, at the last accepted conservative price even after it expires.
@@ -104,16 +105,17 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function _remainingActiveCapacity() private view returns (uint256) {
-		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(CapitalMath.bufferedPrice(conservativePrice));
+		uint256 active = commitmentIndex.healthyCommitmentForNewDemand(CapitalMath.bufferedPrice(commitmentIndex.repairPrice()));
 		return active > demandRawCollateral ? active - demandRawCollateral : 0;
 	}
 
 	function requiredRep(uint256 commitment, uint256 health) public view returns (uint256) {
-		return CapitalMath.requiredRepOf(commitment, conservativePrice, securityMultiplierBps(), health);
+		return CapitalMath.requiredRepOf(commitment, commitmentIndex.repairPrice(), securityMultiplierBps(), health);
 	}
 
+	/// @dev Accepted prices are positive, and the conservative price rounds up.
 	function _hasAcceptedPrice() private view returns (bool) {
-		return acceptedPrice != 0;
+		return commitmentIndex.repairPrice() != 0;
 	}
 
 	function _requireFreshPrice() private view {
@@ -256,7 +258,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		if (id == 0 || !isPriceValid()) return;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		uint256 reducedMaxPrice = CapitalMath.maximumHealthyPriceOf(position.rep, position.targetCommitment, securityMultiplierBps());
-		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(conservativePrice, demandRawCollateral, id, reducedMaxPrice);
+		SecurityPoolCommitmentIndex.Reduction memory result = commitmentIndex.tryExecuteReduction(demandRawCollateral, id, reducedMaxPrice);
 		if (result.commitment == 0) return;
 		owners[position.owner].account.freeAttoRep += result.rep;
 		totalFreeAttoRep += result.rep;
@@ -287,11 +289,11 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
-	/// report operation, and passes its new acceptance epoch, dispute uncertainty, the report's sponsor and that sponsor's fee budget.
+	/// report operation, and passes the report's sponsor and that sponsor's fee budget.
 	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
-	function acceptPrice(uint256 price, uint48 validUntil, uint256 epoch, uint256 uncertainty, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
+	function acceptPrice(uint256 price, uint48 validUntil, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, epoch, uncertainty, reporter, reporterBudgetAttoRep)));
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.acceptPrice, (price, validUntil, reporter, reporterBudgetAttoRep)));
 	}
 
 	// Settlement checkpoints and fees
@@ -363,19 +365,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		_reduceDemandTo(activeCash);
 	}
 
-	/// @notice Vest a purchase fee over the purchase-fee period.
-	/// @dev Settlement has already transferred `cash` collateral from the buyer to this ledger.
-	function fundVestedFees(uint256 cash) external onlySettlement {
-		_fundFees(PURCHASE_FEE_SCHEDULE, cash);
-	}
-
-	/// @notice Vest a resolution fee over the resolution-fee period while settlement keeps its custody,
-	/// owed to this ledger, so reporting never depends on a collateral transfer.
-	function fundDeferredResolutionFees(uint256 cash) external onlySettlement {
-		_fundFees(RESOLUTION_FEE_SCHEDULE, cash);
-	}
-
-	function _fundFees(uint8 kind, uint256 cash) private {
+	/// @notice Vest a purchase or resolution fee over the period of its schedule, `kind`.
+	/// @dev Settlement holds the cash, owed to this ledger, so reporting never depends on a collateral transfer.
+	function fundFees(uint8 kind, uint256 cash) external onlySettlement {
 		require(!importing, 'Capital imports are not complete');
 		// Settlement has applied the collateral state snapshot. Only the two independent
 		// vesting schedules must be current before starting a new stream.
@@ -544,7 +536,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		demandRawCollateral = fundedDemand;
 	}
 
-	/// @notice When the reward clock of an open liquidation started, or zero. For clients only.
+	/// @notice The time from which the reward clock of an open liquidation counts, or zero. A report that deepens the shortage beyond its peak moves it later. For clients only.
 	function liquidationStarted(uint96 id) external view returns (uint48 started) {
 		(, , , , , , , , started) = commitmentIndex.liquidationTerms(id);
 	}

@@ -665,7 +665,6 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 				// Claim weights are compared exactly above; their cash value changes with redemption dust.
 				if (frozenStateId === 0n) liveUnits += state.units
 				if (quotes && want.supply !== 0n) {
-					const [quoteCash, quoteUnits] = await client.readContract({ ...target, functionName: 'redemptionValueAtCheckpoint', args: [BigInt(collateralStateId), BigInt(id), want.supply] })
 					const frozen = want.frozen === 0 ? undefined : model.frozen.get(want.frozen)
 					const [view, reserveId] = await client.readContract({ ...target, functionName: 'question', args: [BigInt(collateralStateId), BigInt(id)] })
 					const projection = cashProjection(want, expected, frozen)
@@ -676,11 +675,10 @@ describe('audit fuzz: claim ledger ETH accounting against an eager reference mod
 					const frozenCash = (collateralState: ModelFrozen) => (collateralState.source === collateralStateId ? cashFor(collateralState.cash, collateralState.units, want.units) : 0n)
 					const wantCash = frozen === undefined ? cashFor(expected.cash, expected.units, want.units, expected.remainder) : frozenCash(frozen)
 					const wantUnits = frozen !== undefined && frozen.source !== collateralStateId ? 0n : want.units
-					if (quoteCash !== wantCash || quoteUnits !== ceilDiv(wantUnits, UNIT_SCALE)) return `${label}: redemptionValueAtCheckpoint (${quoteCash}, ${quoteUnits}) != model (${wantCash}, ${wantUnits})`
 					const [localSupply, localCash] = await client.readContract({ ...target, functionName: 'questionClaim', args: [BigInt(collateralStateId), BigInt(id)] })
 					const wantLocalSupply = frozen !== undefined && frozen.source !== collateralStateId ? 0n : want.supply
 					if (localSupply !== wantLocalSupply || localCash !== wantCash) return `${label}: local question claim (${localSupply}, ${localCash}) != model (${wantLocalSupply}, ${wantCash})`
-					// At the checkpoint the quotes agree except for sealed active claims.
+					// At the checkpoint the payable quote agrees except for sealed active claims.
 					// Frozen reserves belonging to this source remain payable after sealing.
 					const [payableCash, payableUnits] = await client.readContract({ ...target, functionName: 'previewRedemption', args: [BigInt(collateralStateId), BigInt(id), want.supply, expected.ts] })
 					const blocked = expected.isSealed && frozen === undefined

@@ -19,6 +19,7 @@ import { addRepToMigrationBalance, forkUniverse, getRepTokenAddress, getUniverse
 import { approveToken, getChildUniverseId } from '../../testSupport/simulator/utils/utilities'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 import { forkCoordinatorOf } from '../../testSupport/securityPoolModules'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 describe('Statoblast: first price of a child security pool', () => {
 	const fixture = useSecurityPoolFixture()
@@ -116,7 +117,7 @@ describe('Statoblast: first price of a child security pool', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(context.owner, report)
 		expect(await context.owner.readContract({ abi: feedArtifact.abi, address: context.feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
-		expect(await context.owner.readContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'acceptedPrice' })).toBe(unit)
+		expect(await readLedgerPrice(context.owner, context.capital, 'accepted')).toBe(unit)
 		await expect(context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'getQuestionLedger', args: [fixture.base.questionId, context.child] })).rejects.toThrow('Question pool unavailable')
 		await withdrawSettledReportFunding(context.owner, report)
 		expect(await context.balance(context.weth)).toBe(wethBefore)
@@ -129,7 +130,7 @@ describe('Statoblast: first price of a child security pool', () => {
 		const settlement = await context.owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralCustody' })
 		const claimLedger = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'claimLedger' })
 		expect(await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })).toBe(0n)
-		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'branches', args: [context.child] })).collateralFromParent
+		const before = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getBranchStatus', args: [context.child] })).collateralFromParent
 		await context.activate(context.deadline + 100n)
 		const collateralStateId = await context.owner.readContract({ abi: settlementArtifact.abi, address: settlement, functionName: 'collateralStateIds', args: [context.child] })
 		expect(collateralStateId).not.toBe(0n)
@@ -163,11 +164,11 @@ describe('Statoblast: first price of a child security pool', () => {
 		await splitMigrationRep(context.owner, context.source, threshold, [1])
 		// Zoltar lets the child fork while its branch is still in preparation.
 		await forkUniverse(context.owner, context.child, fixture.base.questionId)
-		const activation = await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkRecapitalizationDeadline', args: [context.source] })
+		const activation = (await context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'getForkSchedule', args: [context.source] })).activationDeadline
 		expect(activation).toBeGreaterThan(0n)
 		if ((await fixture.base.mockWindow.getTime()) < activation) await fixture.base.mockWindow.setTime(activation)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'activateBranch', args: [context.child] }))
-		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'clocks', args: [context.child] })).ready).toBe(true)
+		expect((await context.owner.readContract({ ...(await forkCoordinatorOf(context.owner, fixture.securityPool)), functionName: 'getBranchStatus', args: [context.child] })).stage).toBe(3n)
 		expect(await feesEnabled(context.child)).toBe(false)
 		await expect(context.request()).rejects.toThrow('Security pool reporting window closed')
 		// The fork question is final in the child, but its claims stay active for the child's own fork seal.
@@ -224,6 +225,6 @@ describe('Statoblast: first price of a child security pool', () => {
 		await fixture.base.mockWindow.advanceTime(481n)
 		await openOracleSettle(owner, report)
 		expect(await owner.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
-		expect(await owner.readContract({ abi: capitalArtifact.abi, address: fixture.underwriterLedger, functionName: 'acceptedPrice' })).toBe(2n * unit)
+		expect(await readLedgerPrice(owner, fixture.underwriterLedger, 'accepted')).toBe(2n * unit)
 	})
 })

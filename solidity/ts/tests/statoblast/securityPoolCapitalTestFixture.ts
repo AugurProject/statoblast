@@ -7,6 +7,7 @@ import {
 	ReputationToken_ReputationToken as rep,
 } from '../../types/contractArtifact'
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
+import { readLedgerPrice, type LedgerPrice } from '../../testSupport/ledgerPrices'
 import { takeoverRequest } from '../../testSupport/simulator/utils/contracts/takeover'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
@@ -74,7 +75,8 @@ export function useCapitalTestFixture(initialPrice = capitalUnit, { priceDuratio
 		const { liquidation, conservative, spare, elapsed, paidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch, started } = await client().readContract({ ...indexContract(), functionName: 'liquidationTerms', args: [id] })
 		return { liquidation, conservative, spare, elapsed, paidAttoRep, reporter, reporterBudgetAttoRep, liquidationEpoch, started }
 	}
-	const readLedger = <const Name extends 'conservativePrice' | 'liquidationPrice' | 'demandRawCollateral' | 'isPriceValid' | 'pendingBurnCash' | 'remainingActiveCapacity' | 'totalFreeAttoRep'>(functionName: Name) => client().readContract({ ...ledgerContract(), functionName })
+	const readLedger = <const Name extends 'demandRawCollateral' | 'isPriceValid' | 'pendingBurnCash' | 'remainingActiveCapacity' | 'totalFreeAttoRep'>(functionName: Name) => client().readContract({ ...ledgerContract(), functionName })
+	const readPrice = (name: LedgerPrice) => readLedgerPrice(client(), ledger, name)
 	const totals = () => client().readContract({ ...ledgerContract(), functionName: 'totals' })
 	const repBalance = (holder: Address) => client().readContract({ abi: rep.abi, address: token, functionName: 'balanceOf', args: [holder] })
 
@@ -134,6 +136,7 @@ export function useCapitalTestFixture(initialPrice = capitalUnit, { priceDuratio
 		liquidationStarted,
 		liquidationTerms,
 		readLedger,
+		readPrice,
 		totals,
 		repBalance,
 		deposit,

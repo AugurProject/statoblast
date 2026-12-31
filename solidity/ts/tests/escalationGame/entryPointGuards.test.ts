@@ -40,7 +40,7 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
 				address: deployment.escalationGameAddress,
-				functionName: 'sweepResidualRepToQuestionLedger',
+				functionName: 'settleGame',
 				args: [],
 			}),
 			/Question not final/,
@@ -50,29 +50,13 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		await startEscalationFromFork(emptyFinal.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.Yes)
 		await resumeEscalationFromFork(emptyFinal.escalationGameAddress)
 		await mockWindow.advanceTime(FRESH_FORK_RESPONSE_PERIOD + 1n)
-		await assert.rejects(
-			client.writeContract({
-				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-				address: emptyFinal.escalationGameAddress,
-				functionName: 'sweepResidualRepToQuestionLedger',
-				args: [],
-			}),
-			/No sweepable REP/,
-		)
+		assert.strictEqual((await client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: emptyFinal.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 
 		const unresolved = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcome(unresolved.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, 2n * reportBond)
 		const activationTime = await getActivationTime(client, unresolved.escalationGameAddress)
 		await mockWindow.setTime(activationTime + ESCALATION_DURATION + 1n)
-		await assert.rejects(
-			client.writeContract({
-				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-				address: unresolved.escalationGameAddress,
-				functionName: 'sweepResidualRepToQuestionLedger',
-				args: [],
-			}),
-			/No sweepable REP/,
-		)
+		assert.strictEqual((await client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: unresolved.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 	})
 
 	test('empty started game becomes final only after its exact end timestamp', async () => {

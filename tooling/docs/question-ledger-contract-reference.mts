@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: '49787de334f896f82bbaefcb0a674883899f5e5b8b896d1c28515857fa1017a0',
+	compiledAbiFingerprint: '4983d4223d2cc297bb93c7b39855ef38b1b8197d879d471085d9d4307d084dcc',
 	name: 'QuestionLedger',
 	moduleSections: [
 		{
@@ -11,7 +11,7 @@ export const questionLedgerContractReference: ContractReference = {
 				'Purchases require a ready branch, a fully funded universe with at least 100 REP of theoretical supply and an accepted price, which may have expired. Below that supply, `availableMintCapacity` returns zero even if the pool has spare commitments. In pools with a positive annual rate, the resulting question must support a holding-fee stream after rounding and reserving the resolution fee. Otherwise `purchaseQuote` reverts. Use `purchasePreview` to read the upfront fee, estimated resolution fee and whether the holding-fee budget permits this purchase. The underwriter ledger’s `remainingActiveCapacity()` reports the excess of [backing eligible for new demand](../reference/contracts/securitypoolfactory.html#purchase-capacity) over existing demand, floored at zero. It returns zero before the first accepted price. Settlement caps that amount further so that both cash and claim units stay below 2¹²⁸. Pending reports do not affect capacity.',
 				'The claim ledger starts with 10⁹ claim units per raw collateral unit. Later purchases use the current net cash value per unit. For a question with existing supply, the ledger rounds shares down and the claim units credited for those shares up. [I-SHARE-ROUNDING](./invariants.html#i-share-rounding) bounds the resulting change in value.',
 				'In a fully funded universe, the unused fraction of a purchase and rounding residues from partial redemptions or finality reservations accumulate in the internal `feeRemainders` mapping. Each whole raw unit moves from `rawCash` to `escrowedFees`. Residues from runoff, fork sealing and redemption of frozen claims stay in the corresponding universe’s collateral state.',
-				'The `wholeUnits` values returned by `question()` and `totals()` are rounded-up weights. `scaledQuestion`, `scaledUnits`, `collateralStates` and `frozenStates` expose full precision. `isCashFunded`, `requiredCollateral` and `requiredForkCollateral` determine actual backing. Setting a holding stream rounds its rate up. A partial burn rounds the remaining principal up and rate down until replacement.',
+				'The `wholeUnits` values returned by `question()` and `totals()` are rounded-up weights. `scaledQuestion`, `collateralStates` and `frozenStates` expose full precision. `isCashFunded`, `requiredCollateral` and `requiredForkCollateral` determine actual backing. Setting a holding stream rounds its rate up. A partial burn rounds the remaining principal up and rate down until replacement.',
 			],
 		},
 		{
@@ -25,7 +25,7 @@ export const questionLedgerContractReference: ContractReference = {
 		{
 			title: 'Fee custody and vesting',
 			paragraphs: [
-				'The purchase fee goes directly to the universe’s underwriter ledger. Only settlement can fund the purchase schedule. The first funded reporting schedule with a positive fee request charges the resolution fee once, including across child universes. Runoff defers that charge until a funded schedule. Settlement holds the charged collateral for the underwriter ledger. A question fixed by a fork without its own report pays no resolution fee.',
+				'The purchase fee is collected into settlement and owed to the universe’s underwriter ledger at once. Only settlement can fund the purchase schedule. The first funded reporting schedule with a positive fee request charges the resolution fee once, including across child universes. Runoff defers that charge until a funded schedule. Settlement holds both fees for the underwriter ledger and pays them out when an owner claims or unassigned income is burned. A question fixed by a fork without its own report pays no resolution fee.',
 				'`feeStreams()` exposes purchase schedule 0 and resolution schedule 1. `rewardDuration(kind)` gives the vesting period and `outstandingRawCollateral(kind)` the unreleased balance. `checkpoint()` releases both schedules. Funding in the same second shares an endpoint. Later additions retain their own expiry. Existing schedules stay with the source universe after a fork.',
 				'For holding fees and vested purchase and resolution fees, the index counts only positions whose REP backs their whole commitment at the last accepted [repair price](./contracts/securitypoolfactory.html#liquidation-bounds). It distributes all income among them in proportion to commitment. While no position is fully backed, all live positions share it by commitment. Income enters `pendingBurnCash` only while there is no commitment. Earlier credits remain claimable.',
 			],
@@ -33,9 +33,9 @@ export const questionLedgerContractReference: ContractReference = {
 	],
 	interactionNotes: 'See the [security pool module boundaries](./contracts/securitypoolfactory.html#module-authority) for capital, settlement, and reporter custody.',
 	purpose: 'Question ledger for one shared security pool, question and universe. Shares and reporting are question-specific; provider capital, settlement cash and fees are accounted centrally.',
-	readAbiFingerprint: '132f60fad079ac721f6f42db1ce69a0df4edd2465f173c105494d40953a6e225',
+	readAbiFingerprint: '479679a7d179087a40791fa513369631a276438b815fbba1874fd7674880040e',
 	readSurface:
-		'Read security pool owner positions from the underwriter ledger and question fee streams from the claim ledger. Amounts named `RawCollateral` use raw units of the security pool collateral token; no token metadata is required. Each question ledger is a clone of one shared implementation; its code binds its canonical security pool, parent, share token, price feed, REP token, universe, question and security multiplier, and exposes the security pool as `securityPool`. Question storage holds no settlement figures and does not enumerate owners: read a question’s cash and share supply, as of its universe’s last fee checkpoint, and that checkpoint’s security pool time from `SecurityPoolCollateralCustody.snapshotQuestion`. Fee stream deadlines use native time. `requireCompleteSetMintOpen` reverts unless the ledger is operational and unforked, the universe has at least 100 REP of [theoretical supply](./glossary.html#theoretical-rep-supply) according to `Zoltar.getUniverseTheoreticalSupplyAttoRep`, reporting has not started, no inherited fork outcome exists and the question has not ended; the security pool calls it before complete-set mint accounting. `additionalMintCapacityRawCollateral` is zero once the question ends, reporting starts or its admission policy rejects it; otherwise it returns available shared capacity, excluding existing question collateral. `attoSharesToRawCollateral` and `rawCollateralToAttoShares` quote central settlement. The collateral quote projects holding fees through the current pool time, including time after price expiry. After the source universe’s collateral state is sealed, active source claims quote zero current collateral; protected claims finalized in that source retain their ordinary quotes. `hasInheritedForkOutcome` means a fork fixed the answer and closed reporting, even before activation. `isEscalationResolved` becomes true only when the ledger is operational and `QuestionForker.getQuestionOutcome` returns a final answer. The claim ledger tracks each question’s fee stream. An unreported question can continue paying fees after its calendar end until reporting starts. `initialReportingResponseWindow` returns the seconds between the first report and ordinary escalation game activation, and can be read before a game exists. Additional validated configuration and accounting getters: `questionId`, `universeId`, `initialEscalationGameDepositAttoRep`, `zoltar`, `parent`, `shareToken`, `repToken`, `priceFeed`, `openOracle`, `escalationGameFactory`, `escalationGame`, `questionData`, `questionForker`, `securityPoolFactory`, `statoblastSecurityMultiplierBps`, `systemState`, `securityPool`.',
+		'Read security pool owner positions from the underwriter ledger and question fee streams from the claim ledger. Amounts named `RawCollateral` use raw units of the security pool collateral token; no token metadata is required. Each question ledger is a clone of one shared implementation; its code binds its canonical security pool, parent, share token, REP token, universe and question, and exposes the security pool as `securityPool`. Read the price feed and the security multiplier from that pool: `priceFeed(universeId)` and `statoblastSecurityMultiplierBps`. Question storage holds no settlement figures and does not enumerate owners: read a question’s cash and share supply, as of its universe’s last fee checkpoint, and that checkpoint’s security pool time from `SecurityPoolCollateralCustody.snapshotQuestion`. Fee stream deadlines use native time. `requireCompleteSetMintOpen` reverts unless the ledger is operational and unforked, the universe has at least 100 REP of [theoretical supply](./glossary.html#theoretical-rep-supply) according to `Zoltar.getUniverseTheoreticalSupplyAttoRep`, reporting has not started, no inherited fork outcome exists and the question has not ended; the security pool calls it before complete-set mint accounting. `additionalMintCapacityRawCollateral` is zero once the question ends, reporting starts or its admission policy rejects it; otherwise it returns available shared capacity, excluding existing question collateral. `attoSharesToRawCollateral` and `rawCollateralToAttoShares` quote central settlement. The collateral quote projects holding fees through the current pool time, including time after price expiry. After the source universe’s collateral state is sealed, active source claims quote zero current collateral; protected claims finalized in that source retain their ordinary quotes. `hasInheritedForkOutcome` means a fork fixed the answer and closed reporting, even before activation. `isEscalationResolved` becomes true only when the ledger is operational and `QuestionForker.getQuestionOutcome` returns a final answer. The claim ledger tracks each question’s fee stream. An unreported question can continue paying fees after its calendar end until reporting starts. `initialReportingResponseWindow` returns the seconds between the first report and ordinary escalation game activation, and can be read before a game exists. Additional validated configuration and accounting getters: `questionId`, `universeId`, `initialEscalationGameDepositAttoRep`, `zoltar`, `parent`, `shareToken`, `repToken`, `escalationGameFactory`, `escalationGame`, `questionData`, `questionForker`, `securityPoolFactory`, `systemState`, `securityPool`.',
 	securityBoundary:
 		'Token accounting relies on [A-EXACT-TRANSFERS](./security-model.html#a-exact-transfers). Timely progress requires [A-SUBMISSION](./security-model.html#a-submission) and [A-INCLUSION](./security-model.html#a-inclusion). For economic safety, evaluate [report accuracy and price movement](./security-model.html#correction-test).',
 	readDeclarations: [
@@ -68,12 +68,6 @@ export const questionLedgerContractReference: ContractReference = {
 			name: 'repToken',
 		},
 		{
-			name: 'priceFeed',
-		},
-		{
-			name: 'statoblastSecurityMultiplierBps',
-		},
-		{
 			name: 'securityPool',
 		},
 	],
@@ -87,9 +81,6 @@ export const questionLedgerContractReference: ContractReference = {
 		},
 		{
 			name: 'zoltar',
-		},
-		{
-			name: 'openOracle',
 		},
 		{
 			name: 'escalationGameFactory',
@@ -130,13 +121,13 @@ export const questionLedgerContractReference: ContractReference = {
 		{
 			call: '`initializeSettlement()`',
 			caller: 'The canonical security pool',
-			effect: 'Runs the first settlement synchronization after the security pool registers the ledger, in the transaction that creates it, and registers the question fee stream. A fork child whose universe has already forked then enters PoolForked.',
+			effect: 'Runs the first settlement synchronization after the factory registers the ledger, in the transaction that creates it, and registers the question fee stream. A fork child whose universe has already forked then enters PoolForked.',
 			declarations: [
 				{
 					name: 'initializeSettlement',
 				},
 			],
-			preconditions: 'Caller is the security pool bound into this ledger clone, which has registered the ledger with settlement.',
+			preconditions: 'Caller is the security pool bound into this ledger clone, and the factory has registered the ledger.',
 			signals: '`QuestionAccountingCheckpoint` with reason CollateralReconciliation. For a fork child it carries any settlement its universe already holds for the question. Then `SystemStateSet` with PoolForked for a fork child whose universe has already forked, after the factory\u2019s `DeployQuestionLedger`.',
 		},
 		{
@@ -148,7 +139,7 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'refreshSecurityPoolFees',
 				},
 			],
-			preconditions: 'The security pool has registered the ledger.',
+			preconditions: 'The factory has registered the ledger.',
 			signals: '`QuestionAccountingCheckpoint` with reason Accrual, even if nothing changed.',
 		},
 		{
@@ -239,7 +230,7 @@ export const questionLedgerContractReference: ContractReference = {
 					name: 'updateSettlementCollateral',
 				},
 			],
-			preconditions: 'The security pool has registered the ledger.',
+			preconditions: 'The factory has registered the ledger.',
 			signals: '`QuestionAccountingCheckpoint` with reason Accrual, even if nothing changed.',
 		},
 		{

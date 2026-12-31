@@ -74,6 +74,14 @@ contract SecurityPoolReporterAuthorityHarness {
 		return address(this);
 	}
 
+	/// @dev This harness is also its pool's factory. Every game harness is its own canonical question ledger.
+	function factory() external view returns (address) {
+		return address(this);
+	}
+	function securityPoolOf(address) external view returns (address) {
+		return address(this);
+	}
+
 	Zoltar public immutable zoltar;
 	address public immutable owner;
 	constructor(Zoltar protocol) {

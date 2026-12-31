@@ -24,8 +24,10 @@ describe('Statoblast contract liveness', () => {
 		const { child, forks, forkTime } = await fixture.forkAndStartYesBranch()
 		const window = fixture.base.mockWindow
 		await window.setTime(forkTime + 63n * DAY)
+		// Until its activation a branch reads its inherited time.
+		const inheritedTime = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'securityPoolTime', args: [child] })
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [child] }))
-		const [inheritedTime, activatedAt] = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'clocks', args: [child] })
+		const { activatedAt } = await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'getBranchStatus', args: [child] })
 		const settlement = { abi: settlementArtifact.abi, address: await owner.readContract({ ...root, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
 		const collateralStateId = await owner.readContract({ ...settlement, functionName: 'collateralStateIds', args: [child] })

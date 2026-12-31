@@ -45,7 +45,6 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	struct Game {
 		uint256 universeId;
 		uint256 questionId;
-		bool registered;
 	}
 
 	/// @dev Each reporter ledger clone binds its security pool and Zoltar as ABI words.
@@ -57,8 +56,6 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	uint64 private lastQuestionStateId;
 	mapping(uint256 => Book) public books;
 	mapping(uint64 => Question) private questions;
-	mapping(address => Game) private games;
-	mapping(uint256 => mapping(uint256 => address)) private registeredGames;
 
 	event GameRegistered(uint256 indexed universeId, uint256 indexed questionId, address indexed game);
 	event ReporterBalanceChanged(uint256 indexed universeId, uint256 indexed questionId, uint256 balanceAttoRep);
@@ -95,18 +92,15 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	/// ledger's universe and question; the factory binds the ledger, game and REP to this ledger's Zoltar.
 	function registerGame(uint256 universeId, uint256 questionId, address game) external onlySecurityPool {
 		Book storage book = _book(universeId);
-		address existing = registeredGames[universeId][questionId];
-		require(existing == address(0) || existing == game, 'Reporter game already bound');
-		if (existing == game) return;
 		if (!book.isSealed) _freezeMatured(book, _securityPoolTime(universeId));
 		(Question memory state, bool finalClaim) = _question(universeId, questionId);
+		// A canonical ledger has one game. Until it registers, the source is a game from an earlier universe or none.
+		if (state.sourceGame == game) return;
 		require(!finalClaim || state.balanceAttoRep != 0, 'Use source reporter claim');
 		// A final claim reaching here holds REP, so only live claims need an unsealed, unforked universe.
 		require(finalClaim || (!book.isSealed && zoltar().getForkTime(universeId) == 0), 'Reporter universe sealed');
 		state.sourceGame = game;
 		_writeQuestion(book, questionId, state);
-		games[game] = Game({ universeId: universeId, questionId: questionId, registered: true });
-		registeredGames[universeId][questionId] = game;
 		emit GameRegistered(universeId, questionId, game);
 	}
 
@@ -122,12 +116,8 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 	}
 
 	function balanceOfGame(address game) external view returns (uint256) {
-		Game memory identity = games[game];
-		if (!identity.registered) {
-			IQuestionLedger questionLedger = IReporterGameIdentity(game).questionLedger();
-			if (ISecurityPool(securityPool()).factory().securityPoolOf(questionLedger) != securityPool() || address(questionLedger.escalationGame()) != game) return 0;
-			identity = Game({ universeId: questionLedger.universeId(), questionId: questionLedger.questionId(), registered: false });
-		}
+		(Game memory identity, bool canonical) = _identify(game);
+		if (!canonical) return 0;
 		(Question memory state, ) = _question(identity.universeId, identity.questionId);
 		return state.balanceAttoRep;
 	}
@@ -364,8 +354,18 @@ contract SecurityPoolReporterLedger is ISecurityPoolReporterLedger {
 
 	function _authorizedGame(address game) private view returns (Game memory identity) {
 		require(msg.sender == game, 'Only canonical reporter game');
-		identity = games[game];
-		require(identity.registered, 'Reporter game is not registered');
+		bool canonical;
+		(identity, canonical) = _identify(game);
+		require(canonical, 'Reporter game is not registered');
+	}
+
+	/// @dev Canonical means the game of a question ledger that the factory records for this security pool. The ledger's
+	/// code fixes its universe and question.
+	function _identify(address game) private view returns (Game memory identity, bool canonical) {
+		IQuestionLedger questionLedger = IReporterGameIdentity(game).questionLedger();
+		address pool = securityPool();
+		if (ISecurityPool(pool).factory().securityPoolOf(questionLedger) != pool || address(questionLedger.escalationGame()) != game) return (identity, false);
+		return (Game({ universeId: questionLedger.universeId(), questionId: questionLedger.questionId() }), true);
 	}
 
 	function _book(uint256 universeId) private view returns (Book storage book) {

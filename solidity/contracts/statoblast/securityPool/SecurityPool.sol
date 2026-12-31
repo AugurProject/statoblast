@@ -8,7 +8,7 @@ import { Pagination } from '../../Pagination.sol';
 import { Constants } from '../../Constants.sol';
 import { CheckedCast } from '../../CheckedCast.sol';
 
-import { IQuestionLedger, ISecurityPoolFactory } from '../interfaces/IQuestionLedger.sol';
+import { IQuestionLedger, ISecurityPoolFactory, SystemState } from '../interfaces/IQuestionLedger.sol';
 import { ISecurityPoolQuestionAdmissionPolicy } from '../interfaces/ISecurityPoolQuestionAdmissionPolicy.sol';
 import { ISecurityPool } from '../interfaces/ISecurityPool.sol';
 import { ISecurityPoolForkCoordinator } from '../interfaces/ISecurityPoolForkCoordinator.sol';
@@ -37,7 +37,7 @@ interface ISecurityPoolReporterIdentity {
 /// IQuestionLedger identifies one question in one universe.
 ///
 /// Purchase: createCompleteSet -> admission -> Settlement.mintCompleteSets.
-/// Settlement collects cash, sends the purchase fee to capital, reserves demand,
+/// Settlement collects cash and the purchase fee it then owes capital, reserves demand,
 /// records the claim and refreshes the fee stream. The question ledger emits the
 /// final figures before mintCompleteSetShares can invoke a receiver.
 ///
@@ -49,7 +49,7 @@ interface ISecurityPoolReporterIdentity {
 /// Checkpoint: UnderwriterLedger -> Settlement.checkpointCapitalFees -> ClaimLedger.
 /// Settlement reserves fee cash under custodyLock and returns the credit and
 /// demand. Capital credits old weights, releases demand and vests both schedules
-/// before changing positions. Only withdrawCapitalFees moves reserved cash to capital.
+/// before changing positions. Fee cash stays in settlement until payCapitalFees pays it out.
 ///
 /// Takeover: UnderwriterLedger checkpoints -> UnderwriterOperationsDelegate runs in ledger storage
 /// and rejects the request when backing covers demand. Otherwise it checks bounds, has the
@@ -312,7 +312,7 @@ contract SecurityPool is ISecurityPool {
 		require(zoltar.getForkTime(origin) == 0, 'Origin universe forked');
 		questionLedger = factory.deploySecurityPoolQuestionLedger(origin, questionId);
 		questions.push(questionId);
-		_registerQuestionLedger(questionLedger, origin, questionId);
+		questionLedger.initializeSettlement();
 		emit QuestionRegistered(questionId, questionLedger);
 	}
 
@@ -320,29 +320,19 @@ contract SecurityPool is ISecurityPool {
 		require(questionAdmissionPolicy().isQuestionAllowed(address(this), originUniverseId(), questionId), 'Question rejected by admission policy');
 	}
 
-	/// @dev `questionLedger` is the unregistered canonical ledger of `questionId` in `universeId`, created in this
-	/// transaction. Settlement registers it before its first synchronization.
-	function _registerQuestionLedger(IQuestionLedger questionLedger, uint256 universeId, uint256 questionId) private {
-		collateralCustody.registerQuestion(address(questionLedger), universeId, questionId);
-		questionLedger.initializeSettlement();
-	}
-
+	/// @dev A child starts in fork migration and leaves it, by opening or as a forked ledger, in the transaction that
+	/// deploys it. So only that transaction initializes its settlement, and later calls change nothing.
 	function registerChildQuestionLedger(IQuestionLedger questionLedger) external {
 		uint256 universeId = questionLedger.universeId();
 		forkController.ensureReady(universeId);
-		uint256 questionId = questionLedger.questionId();
-		require(address(getQuestionLedger(questionId, universeId)) == address(questionLedger), 'Pool is not canonical');
-		if (!_isRegistered(address(questionLedger))) _registerQuestionLedger(questionLedger, universeId, questionId);
-	}
-
-	/// @dev Settlement's question registry holds exactly the ledgers `_registerQuestionLedger` registered.
-	function _isRegistered(address questionLedger) private view returns (bool registered) {
-		(, , registered) = collateralCustody.questions(questionLedger);
+		require(address(getQuestionLedger(questionLedger.questionId(), universeId)) == address(questionLedger), 'Pool is not canonical');
+		if (questionLedger.systemState() == SystemState.ForkMigration) questionLedger.initializeSettlement();
 	}
 
 	function _registeredQuestionLedger(address caller) private view returns (IQuestionLedger) {
-		require(_isRegistered(caller), 'Unknown question callback');
-		return IQuestionLedger(payable(caller));
+		IQuestionLedger questionLedger = IQuestionLedger(payable(caller));
+		require(factory.securityPoolOf(questionLedger) == address(this), 'Unknown question callback');
+		return questionLedger;
 	}
 
 	/// @notice Spend `mintRawCollateral` raw collateral units plus at most `maximumFee`.

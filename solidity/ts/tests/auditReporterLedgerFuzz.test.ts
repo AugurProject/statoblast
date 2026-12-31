@@ -114,11 +114,12 @@ const apply = (model: Model, op: Op, time: number, environment: Environment, rea
 	switch (op.k) {
 		case 'reg': {
 			if (book === undefined) return reject('Reporter universe is not registered')
-			if (book.registered.has(op.q)) return reject('Reporter game already bound')
 			if (!book.isSealed) {
 				const problem = freeze(op.u, book, securityPoolTime)
 				if (problem !== undefined) return reject(problem)
 			}
+			// Registering the same game again only checkpoints.
+			if (book.registered.has(op.q)) return { ok: true, touched: [op.u] }
 			const state = questionOf(book, op.q)
 			const seen = view(op.u, state)
 			if (seen.finalClaim && seen.balance === 0n) return reject('Use source reporter claim')
@@ -466,7 +467,8 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 				const game = 'q' in op ? games.get(`${op.u}:${op.q}`) : undefined
 				switch (op.k) {
 					case 'reg': {
-						const deployed = await aux(undefined, encodeDeployData({ abi: harness.abi, bytecode: `0x${harness.evm.bytecode.object}`, args: [getZoltarAddress(), ledger, id, questionId(op.q)] }))
+						// A canonical question ledger has one game, so a repeated registration always names the same one.
+						const deployed = game ?? (await aux(undefined, encodeDeployData({ abi: harness.abi, bytecode: `0x${harness.evm.bytecode.object}`, args: [getZoltarAddress(), ledger, id, questionId(op.q)] })))
 						if (deployed === undefined) throw new Error('game deployment failed')
 						const repToken = await token(op.u)
 						if (BigInt(repToken) !== 0n) await aux(repToken, encodeFunctionData({ abi: erc20, functionName: 'approve', args: [deployed, (1n << 255n) - 1n] }))

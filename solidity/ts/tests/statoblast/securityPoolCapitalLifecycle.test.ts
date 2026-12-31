@@ -21,7 +21,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		const delegateAbi = delegateArtifact.abi
 		expect(await sender.readContract({ abi: delegateAbi, address: delegate, functionName: 'implementation' })).toBe(delegate)
 		const ownerUpdates = [encodeFunctionData({ abi: delegateAbi, functionName: 'setHealthTarget', args: [sender.account.address, 10_000n] })]
-		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, 1n, 0n, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, 0n] })])
+		for (const data of [...ownerUpdates, encodeFunctionData({ abi: delegateAbi, functionName: 'acceptPrice', args: [E, 1_000_000, sender.account.address, 0n] }), encodeFunctionData({ abi: delegateAbi, functionName: 'authorize', args: [sender.account.address, E, 0n, 0n] })])
 			await expect(sender.call({ to: delegate, data })).rejects.toThrow('Only capital delegatecall')
 		// Migration runs in the ledger itself. Every entry must authenticate the fork authority.
 		for (const data of [
@@ -141,7 +141,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					healthy += backed
 					if (entry.queued) requested += entry.commitment - entry.remaining
 				}
-				// Schedule 0 holds the purchase fees this ledger custodies.
+				// Settlement, which this harness stands in for, holds every fee until it is paid out.
 				const outstandingRawCollateral = await sender.readContract({ ...streams, functionName: 'outstandingRawCollateral', args: [0] })
 				const custodyRep = (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })) + (await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] }))
 				expect((await sender.readContract({ ...fixture.capital, functionName: 'totals' })).commitment).toBe(totalK)
@@ -151,11 +151,10 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 				expect(custodyRep).toBe(principal)
 				expect(await sender.readContract({ ...fixture.token, functionName: 'totalSupply' })).toBe(initialSupply)
 				const pendingBurn = await sender.readContract({ ...fixture.capital, functionName: 'pendingBurnCash' })
-				expect(await collateralBalance(sender, fixture.harness.address, fixture.capital.address)).toBe(feesEth + outstandingRawCollateral + pendingBurn)
-				// Unassigned income is burned; nothing is retained by the harness authority.
-				expect(await collateralBalance(sender, fixture.harness.address, fixture.harness.address)).toBe(0n)
+				expect(await collateralBalance(sender, fixture.harness.address, fixture.harness.address)).toBe(feesEth + outstandingRawCollateral + pendingBurn)
+				expect(await collateralBalance(sender, fixture.harness.address, fixture.capital.address)).toBe(0n)
 				const burnedEth = (await burnedCollateralBalance(sender, fixture.harness.address)) - initialBurnedEth
-				expect((await collateralBalance(sender, fixture.harness.address, fixture.capital.address)) + burnedEth + paidEth).toBe(fundedEth)
+				expect((await collateralBalance(sender, fixture.harness.address, fixture.harness.address)) + burnedEth + paidEth).toBe(fundedEth)
 			}
 			const action = async (label: string, execute: () => Promise<unknown>, update: () => void = () => {}) => {
 				trace.push(label)

@@ -31,6 +31,7 @@ describe('Statoblast: bound complete-set delivery', () => {
 		await base.mockWindow.setBalance(helper, (await owner().getBalance({ address: helper })) + 7n)
 		await expect(other().writeContract({ abi: servicesArtifact.abi, address: helper, functionName: 'mintCompleteSets', args: [other().account.address, pool.questionLedger, unit, other().account.address, 0n, unit] })).rejects.toThrow('Only security pool')
 		const custodyBefore = await collateralBalance(owner(), fixture.securityPool, helper)
+		const purchaseFee = await owner().readContract({ abi: servicesArtifact.abi, address: helper, functionName: 'purchaseQuote', args: [base.genesisUniverse, base.questionId, 20n * unit] })
 		const supply = await getShareTokenSupplyAttoShares(owner(), pool.questionLedger)
 		const buyerBalances = await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, buyer)
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, helper)).toEqual([unit, unit, unit])
@@ -41,9 +42,10 @@ describe('Statoblast: bound complete-set delivery', () => {
 		const delivered = (await getShareTokenSupplyAttoShares(owner(), pool.questionLedger)) - unit
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, other().account.address)).toEqual([delivered, delivered, delivered])
 		expect(await balanceOfShares(owner(), pool.shareToken, base.genesisUniverse, helper)).toEqual([unit, unit, unit])
-		// Purchase fees move straight into capital; settlement retains purchase cash.
+		// Settlement keeps the purchase cash together with the fee it owes to underwriters.
 		expect(await owner().getBalance({ address: helper })).toBe(7n)
-		expect(await collateralBalance(owner(), fixture.securityPool, helper)).toBe(custodyBefore + 20n * unit)
+		expect(purchaseFee).toBeGreaterThan(0n)
+		expect(await collateralBalance(owner(), fixture.securityPool, helper)).toBe(custodyBefore + 20n * unit + purchaseFee)
 	})
 })
 

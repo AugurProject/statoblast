@@ -13,7 +13,6 @@ function fixture() {
 	const values: Record<string, unknown> = {
 		lens: capital,
 		repairAuctions: auction,
-		branches: [0n, 1n, 0n, 0n, 0n, true, true, auction, 0n],
 		unclaimedRepairAuctionBids: 1n,
 		capital,
 		universeId: 42n,
@@ -32,7 +31,7 @@ function fixture() {
 		bids: [owner, false, false, 1n, 3n * unit],
 		previewBid: { bidder: owner, filledLots: 1n, usedRawCollateral: unit, principalAttoRep: 10n * unit, refundRawCollateral: 0n },
 		repairAuctionPositions: [{ bidder: owner, principal: 10n * unit, commitment: unit, liquidationStarted: 0n, claimed: false, earnedRawCollateral: 7n }],
-		clearing: [10n * unit, 1n, unit, 10n * unit, false],
+		clearing: [10n * unit, 1n],
 	}
 	const scoped = new Map<string, unknown>()
 	const reads: { functionName: string; address: Address; blockNumber?: bigint | undefined }[] = []

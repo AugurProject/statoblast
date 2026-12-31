@@ -80,6 +80,10 @@ contract EscalationGameProofTestQuestionLedger {
 		return address(this);
 	}
 
+	function factory() external view returns (address) {
+		return address(this);
+	}
+
 	function securityPoolOf(address) external view virtual returns (address) {
 		return address(this);
 	}
@@ -235,7 +239,7 @@ contract EscalationGameProofTestQuestionLedger {
 		return escalationGame.claimLocalDeposit(depositIndex, outcome);
 	}
 
-	function sweepResidualRepToQuestionLedger() external {
-		escalationGame.sweepResidualRepToQuestionLedger();
+	function settleGame() external returns (uint256 burnedAttoRep) {
+		return escalationGame.settleGame();
 	}
 }

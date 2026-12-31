@@ -10,7 +10,6 @@ interface PoolBindingOverrides {
 	coordinatorOpenOracle?: Address
 	coordinatorRepToken?: Address
 	coordinatorWeth?: Address
-	poolOpenOracle?: Address
 	readFailure?: Error
 }
 
@@ -32,7 +31,7 @@ function poolBindingClient(pool: Address, coordinator: Address, overrides: PoolB
 				reads.push({ address: target, functionName, blockNumber: BigInt(block) })
 				if (overrides.readFailure !== undefined) throw overrides.readFailure
 				let value: Address | bigint
-				if (functionName === 'openOracle') value = target === pool ? (overrides.poolOpenOracle ?? address(6)) : (overrides.coordinatorOpenOracle ?? address(6))
+				if (functionName === 'openOracle') value = overrides.coordinatorOpenOracle ?? address(6)
 				else if (functionName === 'securityPoolFactory') value = address(4)
 				else if (functionName === 'securityPool' || functionName === 'securityPoolOf') value = address(90)
 				else if (functionName === 'universeId') value = 6n
@@ -64,7 +63,6 @@ describe('canonical shared feed protocol bindings', () => {
 			}),
 		).resolves.toBeUndefined()
 		expect(binding.reads.map(read => [read.address, read.functionName])).toEqual([
-			[pool, 'openOracle'],
 			[coordinator, 'openOracle'],
 			[coordinator, 'weth'],
 			[coordinator, 'reputationToken'],
@@ -78,11 +76,10 @@ describe('canonical shared feed protocol bindings', () => {
 		expect(binding.reads.every(read => read.blockNumber === 55n)).toBe(true)
 	})
 
-	test('rejects mismatched pool and coordinator oracle/token bindings', async () => {
+	test('rejects mismatched coordinator oracle/token bindings', async () => {
 		const pool = address(20)
 		const coordinator = address(21)
 		const cases: Array<{ expected: string; overrides: PoolBindingOverrides }> = [
-			{ expected: `Pool ${pool} OpenOracle edge`, overrides: { poolOpenOracle: address(99) } },
 			{ expected: `Coordinator ${coordinator} OpenOracle edge`, overrides: { coordinatorOpenOracle: address(99) } },
 			{ expected: `Coordinator ${coordinator} WETH edge`, overrides: { coordinatorWeth: address(99) } },
 			{ expected: `Coordinator ${coordinator} REP edge`, overrides: { coordinatorRepToken: address(99) } },

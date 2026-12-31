@@ -551,7 +551,7 @@ describe('chaos operation catalog', () => {
 
 		deposit.outcome = 1
 		const winning = urgentOperationPlans(snapshot, permissiveOptions).find(candidate => candidate.definitionId === 'statoblast.escalation.withdraw')
-		expect(winning?.steps[0]?.evidence[0]).toMatchObject({ signature: 'ClaimDeposit(address,uint8,uint256,uint256,uint256,uint256,bool)' })
+		expect(winning?.steps[0]?.evidence[0]).toMatchObject({ signature: 'ClaimDeposit(address,uint8,uint256,uint256,uint256,uint256)' })
 	})
 
 	test('initial reporting debits exact wallet REP through the question host', () => {
@@ -618,7 +618,7 @@ describe('chaos operation catalog', () => {
 		if (step === undefined) throw new Error('Missing carried claim step')
 		expect(decodeFunctionData({ abi: questionLedgerAbi, data: step.data })).toMatchObject({ functionName: 'withdrawForkedEscalationDeposits', args: [0n, [{ originGame, depositIndex: 7n }]] })
 		expect(step.preflightCalls).toHaveLength(1)
-		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: true, field: 'transferredRep', indexed: { depositor: snapshot.wallet.address, outcome: '0', depositId: candidate.depositId } }))
+		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: candidate.amountAttoRep, field: 'originalDepositAmountAttoRep', indexed: { depositor: snapshot.wallet.address, outcome: '0', depositId: candidate.depositId } }))
 		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: '12', field: 'amountToWithdrawAttoRep' }))
 		expect(step.evidence).toContainEqual(expect.objectContaining({ equals: '3', field: 'burnAmountAttoRep' }))
 		const presence = canonicalLifecyclePresence(snapshot, { ...permissiveOptions, maxEthSpendAttoEth: 0n.toString(), maxRepSpendAttoRep: 0n.toString() }).filter(entry => entry.definitionId === 'statoblast.escalation.withdraw-forked')

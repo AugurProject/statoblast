@@ -22,6 +22,7 @@ import { createE2E } from './forkLifecycleHarness'
 import { accountingModel } from './protocolAccountingModel'
 import { tradingModel } from './protocolTradingModel'
 import { unit, useSecurityPoolFixture } from './statoblast/securityPoolFixture'
+import { readLedgerPrice } from '../testSupport/ledgerPrices'
 
 describe('Accounting across liquidation fills', () => {
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n, minimumPurchaseFeeRawCollateral: 0n })
@@ -41,7 +42,7 @@ describe('Accounting across liquidation fills', () => {
 		const { positionId } = await owner.readContract({ ...host, functionName: 'ownerAccount', args: [owner.account.address] })
 		const start = BigInt(await owner.readContract({ ...host, functionName: 'liquidationStarted', args: [positionId] }))
 		const commitmentIndex = await owner.readContract({ ...host, functionName: 'commitmentIndex' })
-		const price = await owner.readContract({ ...host, functionName: 'conservativePrice' })
+		const price = await readLedgerPrice(owner, host.address, 'conservative')
 		const fill = model.liquidation(owner.account.address, price, 20000n, unit)
 		const take = (amount: bigint, limit: bigint) => writeContractAndWait(receiver, async () => receiver.sendTransaction(await takeoverRequest(receiver, address, positionId, amount, 0n, limit)))
 		await mockWindow.setTime(start + 900n)
@@ -74,7 +75,8 @@ describe('Accounting across liquidation fills', () => {
 			if (model.position(root, owner.account.address).commitment) expect((await liquidationProgress(owner, commitmentIndex, positionId)).paidAttoRep).toBe(expected.paid)
 			expect(await chain.rep(root, address)).toBe(model.capital(root).rep)
 			expect(await chain.rep(root, receiver.account.address)).toBe(wallet)
-			expect(await chain.cash(await chain.settlement())).toBe(model.custody().settlement)
+			const held = model.custody()
+			expect(await chain.cash(await chain.settlement())).toBe(held.settlement + held.fees)
 			expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
 		}
 		expect(model.position(root, receiver.account.address).rep).toBe(3400n * unit)
@@ -119,9 +121,9 @@ for (const annualBps of [1n, 375n, 2300n, 10000n])
 					expect(await owner.readContract({ abi: streams.abi, address: streamAddress, functionName: 'outstandingRawCollateral', args: [0] })).toBe(model.unvested(released))
 					expect((await chain.collateralStateTotals(root))[0]).toBe(model.cash(root))
 					expect(await owner.readContract({ ...host, functionName: 'demandRawCollateral' })).toBe(model.cash(root))
-					expect((await owner.readContract({ abi: settlement.abi, address: engine, functionName: 'universes', args: [root] }))[2]).toBe(model.holdingFees())
-					expect(await chain.cash(engine)).toBe(expected.settlement)
-					expect(await chain.cash(host.address)).toBe(expected.fees)
+					expect((await owner.readContract({ abi: settlement.abi, address: engine, functionName: 'universes', args: [root] }))[2]).toBe(model.holdingFees() + expected.fees)
+					expect(await chain.cash(engine)).toBe(expected.settlement + expected.fees)
+					expect(await chain.cash(host.address)).toBe(0n)
 					expect((await chain.cash(trader.account.address)) - initial).toBe(expected.traderDelta)
 				}
 				let previousProduct = 0n

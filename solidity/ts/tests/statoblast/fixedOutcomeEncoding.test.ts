@@ -49,7 +49,7 @@ describe('fixed fork outcome leaf encoding (#1538)', () => {
 				abi: forkArtifact.abi,
 				address: await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }),
 			}
-			const [logic, wall] = await owner.readContract({ ...target, functionName: 'clocks', args: [child] })
+			const { inheritedTime: logic, activatedAt: wall } = await owner.readContract({ ...target, functionName: 'getBranchStatus', args: [child] })
 			// Activation counts as one second of security pool time: the child's map starts one second before its activation.
 			for (const offset of [1, 0, -1, -2, 75, 40 * 86400]) {
 				const elapsed = BigInt(Math.max(0, offset + 1))

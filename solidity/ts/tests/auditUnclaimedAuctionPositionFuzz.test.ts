@@ -17,6 +17,7 @@ import {
 } from '../types/contractArtifact'
 import { auditFuzzSeed, fuzzBudget, fuzzReplay, fuzzScenarios } from './auditFuzzBudget'
 import { createFractionStream } from './auditFuzzRandom'
+import { readLedgerPrice } from '../testSupport/ledgerPrices'
 
 // Section C of the audit brief: the capital auction position on the real ledger with a mock adapter.
 // Each claimed bid's lots join its bidder's own account; one bidder may hold several bids.
@@ -274,7 +275,7 @@ describe('audit fuzz: capital auction position owned by bidders', () => {
 						maximumOwnerPrincipal: keeperDeposit + totalLots * repPerLot + principal,
 						maximumOwnerCommitment: totalLots * LOT,
 						expectedTargetHealthFactorBps: 10_000n,
-						expectedAcceptedPriceEpoch: await caller.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'acceptedPriceEpoch' }),
+						expectedAcceptedPriceEpoch: await readLedgerPrice(caller, capital, 'epoch'),
 						liquidationEpoch,
 					}
 					expect(target === 0n || target === 10_000n).toBe(true)

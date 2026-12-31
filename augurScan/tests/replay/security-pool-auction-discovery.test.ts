@@ -71,7 +71,7 @@ test('branch events discover the repair auction, index its opening event and sam
 			expect(address).toBe(auction)
 			expect(abi.some(item => item.type === 'function' && item.name === name && toFunctionSelector(item).length === 10)).toBe(true)
 			if (name === 'finalized') return false
-			if (name === 'clearing') return [0n, 0n, 0n, 0n, false]
+			if (name === 'clearing') return [0n, 0n]
 			return 1n
 		})
 		expect(snapshot.readStatus).toBe('success')

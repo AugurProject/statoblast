@@ -30,7 +30,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		const ledger = await e2e.reporterLedger()
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
@@ -82,7 +82,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 				const first = leaves[outcome]?.[0]
 				if (first !== undefined) await expect(e2e.simulateInheritedClaim(owner, child.pool, outcome, first)).rejects.toThrow('Question not final')
 			}
-			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+			await expect(owner.simulateContract({ ...g, functionName: 'settleGame' })).rejects.toThrow('Question not final')
 		}
 		// Zoltar imposes no parent cooldown: the tie child can trigger its own fork as soon as it is active.
 		const ownFork = { abi: forkerArtifact.abi, address: e2e.forker().address, functionName: 'forkZoltarWithOwnEscalationGame' } as const
@@ -121,7 +121,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			[childA.pool, 'Pool inactive'],
 		] as const)
 			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: pool, functionName: 'withdrawFromEscalationGame', args: [YES, [0n]] })).rejects.toThrow(reason)
-		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+		for (const game of [game0, childA.game]) await expect(owner.simulateContract({ ...e2e.game(game), functionName: 'settleGame' })).rejects.toThrow('Question not final')
 
 		await e2e.choose(owner, A, YES)
 		const grandchildren = []
@@ -184,7 +184,8 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			cashTable.push({ grandchild: ['Invalid', 'Yes', 'No'][outcome], cash: got.cash })
 		}
 		expect(cashOut).toBe(sealedCash)
-		expect(await e2e.cash(engine)).toBe(0n)
+		// Only the origin's fees stay in custody, for its underwriters.
+		expect(await e2e.cash(engine)).toBe(await e2e.owedFees(U0))
 		expect(await e2e.cash(coordinator)).toBe(0n)
 	})
 })

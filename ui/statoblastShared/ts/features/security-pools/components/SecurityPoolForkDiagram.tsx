@@ -6,7 +6,7 @@ import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import { createConnectedReadClient } from '@zoltar/ui-core-shared/wallet/clients.js'
 import { usePageVisible } from '@zoltar/ui-core-shared/hooks/useDataRefresh.js'
 import { readOptionalMulticall } from '@zoltar/ui-zoltar-shared/protocol/core.js'
-import type { SecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { decodeBranchStage, type SecurityPoolForkSnapshot } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact } from '../../../contractArtifact.js'
 import { withStatoblastRequestTimeout } from '../../../protocol/requestTimeout.js'
 import { currentStateCheckFailed } from '@zoltar/ui-core-shared/copy/transaction.js'
@@ -45,7 +45,7 @@ function useBranchBacking(fork: VerifiedFork | undefined, children: readonly Kno
 		const client = withStatoblastRequestTimeout(createConnectedReadClient(), currentStateCheckFailed, abort.signal)
 		void readOptionalMulticall(
 			client,
-			targets.map(child => ({ address: fork.controller, abi: forkArtifact.abi, functionName: 'branches' as const, args: [child.universeId] as const })),
+			targets.map(child => ({ address: fork.controller, abi: forkArtifact.abi, functionName: 'getBranchStatus' as const, args: [child.universeId] as const })),
 			fork.blockNumber,
 		)
 			.then(results => {
@@ -53,8 +53,8 @@ function useBranchBacking(fork: VerifiedFork | undefined, children: readonly Kno
 				for (const [index, target] of targets.entries()) {
 					const read = results[index]
 					if (read?.status !== 'success') continue
-					const [parent, outcomeIndex, backing, , , prepared] = read.result
-					if (!prepared) amounts.set(target.outcomeIndex, 0n)
+					const { parent, outcome: outcomeIndex, chosenPledgedAttoRep: backing, stage } = read.result
+					if (decodeBranchStage(stage) === 'unprepared') amounts.set(target.outcomeIndex, 0n)
 					else if (parent === fork.universeId && outcomeIndex === target.outcomeIndex) amounts.set(outcomeIndex, backing)
 				}
 				if (!abort.signal.aborted) setResult({ key, amounts })

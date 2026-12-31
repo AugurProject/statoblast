@@ -37,7 +37,7 @@ describe('REP to sell, commitment shares, automatic backing and separate claims 
 		}
 		const auctionOf = (child: bigint) => owner.readContract({ ...coordinator, functionName: 'repairAuctions', args: [child] })
 		/** Source collateral that a branch carries. */
-		const cashOf = async (child: bigint) => (await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] }))[4]
+		const cashOf = async (child: bigint) => (await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [child] })).collateralFromParent
 		/** The ledger owns every unit of REP it holds except less than one step (two units at 2x) of each sharing so far. */
 		const checkConservation = async (child: bigint, expectedRep: bigint, supply: bigint, cash: bigint) => {
 			const ledger = await ledgerOf(child)

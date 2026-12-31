@@ -81,7 +81,7 @@ try {
 	const capital = { abi: capitalArtifact.abi, address: await owner.readContract({ ...securityPool, functionName: 'underwriterLedger', args: [0n] }) }
 	await approveToken(owner, getRepTokenAddress(0n), capital.address)
 	await measure('2. Shared underwriting and trading', 'Deposit shared REP principal', owner, () => owner.writeContract({ ...capital, functionName: 'deposit', args: [1_000n * unit] }))
-	const coordinator = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+	const coordinator = await owner.readContract({ ...securityPool, functionName: 'priceFeed', args: [0n] })
 	await manipulatePriceOracle(owner, anvil, coordinator, unit, 100n * unit)
 	await measure('2. Shared underwriting and trading', 'Set owner commitment', owner, () => owner.writeContract({ ...capital, functionName: 'setCommitment', args: [200n * unit] }))
 	const quote = await trader.readContract({ ...(await settlementOf(trader, securityPool.address)), functionName: 'purchaseQuote', args: [0n, questionId, 100n * unit] })

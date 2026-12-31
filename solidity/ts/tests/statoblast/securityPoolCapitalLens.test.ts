@@ -64,7 +64,7 @@ describe('capital lens snapshots', () => {
 		await fixture.authorize(0n)
 		const queued = await snapshots()
 		expect(queued.owned.position.queued).toBe(true)
-		expect(queued.owned.reduction).toEqual(await queued.client.readContract({ abi: indexArtifact.abi, address: queued.pool.commitmentIndex, functionName: 'previewReduction', args: [queued.owned.account.positionId, queued.pool.conservativePrice, queued.pool.demandRawCollateral] }))
+		expect(queued.owned.reduction).toEqual(await queued.client.readContract({ abi: indexArtifact.abi, address: queued.pool.commitmentIndex, functionName: 'previewReduction', args: [queued.owned.account.positionId, queued.pool.demandRawCollateral] }))
 		const validUntil = queued.pool.priceValidUntil
 		const now = (await queued.client.getBlock()).timestamp
 		await fixture.base.mockWindow.advanceTime(BigInt(validUntil) - now + 1n)

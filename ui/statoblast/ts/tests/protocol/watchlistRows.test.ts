@@ -49,11 +49,11 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 					case 'universes':
 						expect(call.address).toBe(infrastructure.zoltar)
 						return result([8n, 1n, 0n, zeroAddress, 0n])
-					case 'getForkChoiceDeadline':
+					case 'getForkSchedule':
 						// The second pool's own branch is not ready yet, so its coordinator reports no window.
 						expect([controller, secondController]).toContain(call.address)
 						expect(call.args).toEqual([0n])
-						return result(call.address === controller ? 20n : 0n)
+						return result({ choiceDeadline: call.address === controller ? 20n : 0n })
 					case 'forkController':
 						return result(call.address === pool ? controller : secondController)
 					case 'choices':
@@ -66,12 +66,9 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 						return result('No')
 					case 'getChildUniverseId':
 						return result(7n)
-					case 'branches':
+					case 'getBranchStatus':
 						expect(call.address).toBe(controller)
-						return result([0n, 2n, 0n, 0n, 0n, true, false, zeroAddress, 0n])
-					case 'isReady':
-						expect(call.address).toBe(controller)
-						return result(false)
+						return result({ stage: 1n, parent: 0n, outcome: 2n })
 					case 'annualFeeBps':
 					case 'minimumPurchaseFeeRawCollateral':
 						return result(0n)
@@ -97,8 +94,8 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 	])
 	expect(batches.flat().filter(call => call === 'universes')).toHaveLength(1)
 	expect(rows[1]?.forkChoiceDeadline).toBeUndefined()
-	expect(batches.flat().filter(call => call === 'getForkChoiceDeadline')).toHaveLength(2)
-	expect(batches.findIndex(batch => batch.includes('getForkChoiceDeadline'))).toBe(batches.findIndex(batch => batch.includes('choices')))
+	expect(batches.flat().filter(call => call === 'getForkSchedule')).toHaveLength(2)
+	expect(batches.findIndex(batch => batch.includes('getForkSchedule'))).toBe(batches.findIndex(batch => batch.includes('choices')))
 	expect(batches.findIndex(batch => batch.includes('forkController'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('isSecurityPool')))
 	expect(batches.findIndex(batch => batch.includes('choices'))).toBeGreaterThan(batches.findIndex(batch => batch.includes('forkController')))
 	expect(decodeWatchlistRows(rows)?.[0]).toMatchObject({ forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false })
@@ -154,7 +151,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 							expect(call.address).toBe(otherLedger)
 							expect(call.args).toEqual([1n])
 							return state === 'position-failed' ? { status: 'failure', error: new Error('RPC failed') } : success({ owner, rep: state === 'rounding' ? 20n : 40n, commitment: state === 'rounding' ? 4n : 20n })
-						case 'conservativePrice':
+						case 'repairPrice':
 							return success(state === 'rounding' ? 10n ** 18n / 3n + 1n : 10n ** 18n)
 						case 'securityMultiplierBps':
 							return success(state === 'rounding' ? 10500n : 10000n)
@@ -191,7 +188,7 @@ for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'positi
 		expect(capitalBatch).toHaveLength(state === 'public' ? 3 : 5)
 		expect(capitalBatch?.includes('ownerAccount')).toBe(state !== 'public')
 		const needsHealth = state === 'fresh' || state === 'rounding' || state === 'position-failed'
-		expect(calls.filter(name => name === 'conservativePrice')).toHaveLength(needsHealth ? 1 : 0)
+		expect(calls.filter(name => name === 'repairPrice')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'securityMultiplierBps')).toHaveLength(needsHealth ? 1 : 0)
 		expect(calls.filter(name => name === 'accountOf')).toHaveLength(state === 'public' || state === 'owner-failed' || state === 'idle' ? 0 : 1)
 	})

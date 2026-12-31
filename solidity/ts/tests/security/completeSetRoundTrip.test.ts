@@ -1,3 +1,4 @@
+import { quoteAtCheckpoint } from '../../testSupport/quoteAtCheckpoint'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import type { Address } from '@zoltar/core-shared/evm/ethereum'
 import { statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as artifact } from '../../types/contractArtifact'
@@ -55,7 +56,7 @@ describe('Statoblast: complete-set round trips never return more than deposited 
 		await writeContractAndWait(client, () => client.writeContract(request))
 		return result[0]
 	}
-	const redemptionValue = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => (shares === 0n ? 0n : (await client.readContract({ ...target(), functionName: 'redemptionValueAtCheckpoint', args: [collateralStateId, questionId, shares] }))[0])
+	const redemptionValue = async (collateralStateId: bigint, questionId: bigint, shares: bigint) => (shares === 0n ? 0n : (await quoteAtCheckpoint(client, address, collateralStateId, questionId, shares)).rawCash)
 	const supply = async (collateralStateId: bigint, questionId: bigint) => (await client.readContract({ ...target(), functionName: 'scaledQuestion', args: [collateralStateId, questionId] }))[0].outcomeSupplyAttoShares
 	const seedRoot = async () => await seedRootWithFeeDust(client, address, node.getAnvilWindowEthereum(), root, 1n, 1_000_000_000n)
 	const forkChild = async () => await forkChildFromSeededRoot(client, address, node.getAnvilWindowEthereum(), root, 1_000_000_000n)

@@ -53,7 +53,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		const coordinator = await e2e.coordinator()
 		const locked = await lockedForkCash(owner, coordinator.address, source, [child])
-		const [, , , , carried, , , auctionAddress] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] })
+		const { collateralFromParent: carried, repairAuction: auctionAddress } = await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [child] })
 		const exposure = () => owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [child] })
 		const preparingExposure = await exposure()
 		const deadline = forkTime + 63n * DAY
@@ -80,7 +80,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		}
 		const held = await collect(holder)
 		const bought = latePurchase === 0n ? 0n : await collect(buyer)
-		return { held, bought, spent, locked, carried, target, preparingExposure, activeExposure, retained: await e2e.cash(await e2e.settlement()) }
+		return { held, bought, spent, locked, carried, target, preparingExposure, activeExposure, retained: (await e2e.cash(await e2e.settlement())) - (await e2e.owedFees(source)) }
 	}
 
 	test('repay the late buyer at most its price when the repair auction is fully funded', async () => {

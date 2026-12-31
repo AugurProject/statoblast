@@ -41,6 +41,7 @@ interface IQuestionLedger {
 	function initializeSettlement() external;
 	function refreshSecurityPoolFees() external;
 
+	function parent() external view returns (IQuestionLedger);
 	function questionId() external view returns (uint256);
 	function universeId() external view returns (uint256);
 	function zoltar() external view returns (Zoltar);
@@ -48,7 +49,6 @@ interface IQuestionLedger {
 	function shareToken() external view returns (IShareToken);
 	function repToken() external view returns (ReputationToken);
 	function securityPoolFactory() external view returns (ISecurityPoolFactory);
-	function priceFeed() external view returns (SharedPoolPriceFeed);
 
 	function requireCompleteSetMintOpen() external view;
 	function applyCompleteSetMint(uint256 cash, uint256 minted, QuestionSnapshot calldata snapshot) external;

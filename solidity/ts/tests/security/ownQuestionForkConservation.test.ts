@@ -32,7 +32,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 		const capital0 = await e2e.capital(U0)
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const F = await owner.readContract({ ...e2e.zoltar(), functionName: 'getForkThresholdAttoRep', args: [U0] })
@@ -126,7 +126,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 			if (first === undefined) continue
 			await expect(owner.simulateContract({ abi: poolArtifact.abi, address: source, functionName: 'withdrawFromEscalationGame', args: [outcome, [0n]] })).rejects.toThrow(variant === 'own-fork' ? 'Pool inactive' : 'Question not final')
 		}
-		await expect(owner.simulateContract({ ...e2e.game(game0), functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('Question not final')
+		await expect(owner.simulateContract({ ...e2e.game(game0), functionName: 'settleGame' })).rejects.toThrow('Question not final')
 
 		// The only capital owner follows the Yes branch.
 		await e2e.choose(owner, U0, YES)
@@ -179,14 +179,14 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 			expect(residual).toBe(liveBefore - haircut - surplus - paid - burnedByClaims)
 			expect(await owner.readContract({ ...g, functionName: 'winningReserveAttoRep' })).toBe(0n)
 			if (settleFirst) expect(residual).toBe(0n)
-			if (residual === 0n) await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+			if (residual === 0n) expect((await owner.simulateContract({ ...g, functionName: 'settleGame' })).result).toBe(0n)
 			else await e2e.sweep(thirdParty, game)
 			expect(await e2e.gameBalance(game)).toBe(0n)
 			expect(await e2e.rep(child, ledger)).toBe(0n)
 			expect(await e2e.rep(child, pool)).toBe(0n)
 			expect(supplyChild - (await e2e.supply(child))).toBe(surplus + burnedByClaims + residual)
 			expect(await owner.readContract({ ...g, functionName: 'getDisputeBackingAttoRep' })).toBe(0n)
-			await expect(owner.simulateContract({ ...g, functionName: 'sweepResidualRepToQuestionLedger' })).rejects.toThrow('No sweepable REP')
+			expect((await owner.simulateContract({ ...g, functionName: 'settleGame' })).result).toBe(0n)
 			table.push({ child: ['Invalid', 'Yes', 'No'][outcome], winning, paid, burnedByClaims, residualBurned: surplus + residual, backing: liveBefore - haircut })
 		}
 		// Reporter wallets: genesis spending includes the REP migrated for the rejected deposits.
@@ -216,7 +216,7 @@ describe('fork on the escalated question conserves reporter REP and settlement c
 				auctionRep: await auctionRep(child),
 			})
 		}
-		expect(cashOut + (await e2e.cash(engine)) + (await e2e.cash(coordinator))).toBe(sealedCash)
+		expect(cashOut + (await e2e.cash(engine)) - (await e2e.owedFees(U0)) + (await e2e.cash(coordinator))).toBe(sealedCash)
 		return { table, cashTable }
 	}
 	const auctionRep = async (child: bigint) => {

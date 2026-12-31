@@ -135,7 +135,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 					const outcome = client === alice || sameBranch ? 1n : 2n
 					await choose(client, outcome)
 					const fork = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
-					const branch = await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })
+					const branch = await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [await childId(outcome)] })
 					expect(fork.collateral).toBe(200n * E - 1n)
 					expect(branch.collateralFromParent).toBe((fork.collateral * branch.chosenPledgedAttoRep) / fork.pledgedAttoRep)
 				}
@@ -149,7 +149,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 	test('different choices split cash once while each branch receives its complete nominal liabilities', async () => {
 		await choose(alice, 1n)
 		await choose(bob, 2n)
-		await expect(choose(alice, 2n)).rejects.toThrow('Fork choice already recorded')
+		await expect(choose(alice, 2n)).rejects.toThrow('Fork choice unavailable')
 		await moveTo(forkTime + 8n * week)
 		await start(1n)
 		await start(2n)
@@ -215,7 +215,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 8n * week)
 		await start(1n)
 		const child = await childId(1n)
-		const auction = (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).repairAuction
+		const auction = (await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [child] })).repairAuction
 		expect(auction).not.toBe(zeroAddress)
 		const minimum = await owner.readContract({ ...rootTarget(), functionName: 'minimumCommitmentRawCollateral' })
 		expect(await owner.readContract({ abi: auctionArtifact.abi, address: auction, functionName: 'targetLots' })).toBe(1n)
@@ -341,7 +341,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await moveTo(forkTime + 9n * week)
 		const child = await childId(1n)
 		await finalize(child)
-		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).collateralFromParent).toBe(100n * E)
+		expect((await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [child] })).collateralFromParent).toBe(100n * E)
 		expect(await locked()).toBe(100n * E)
 		expect((await owner.readContract({ abi: settlementArtifact.abi, address: engine, functionName: 'universes', args: [0n] })).availableForkCollateral).toBe(100n * E)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
@@ -352,7 +352,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		// Just under half the pool is used. Alice alone may carry 100 x 1.05 x 0.6 = 63.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...rootTarget(), functionName: 'redeemQuestion', args: [0n, 1n, 100n * E + 1n, buyer.account.address] }))
 		await choose(alice, 1n)
-		const branch = async (outcome: bigint) => (await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [await childId(outcome)] })).collateralFromParent
+		const branch = async (outcome: bigint) => (await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [await childId(outcome)] })).collateralFromParent
 		expect([await branch(1n), await locked()]).toEqual([63n * E, 37n * E - 1n])
 		// With both owners choosing, each half of the odd cash balance falls below the limit and rounds down.
 		await choose(bob, 2n)
@@ -369,7 +369,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await start(1n)
 		const child = await childId(1n)
 		await finalize(child)
-		expect((await owner.readContract({ ...forkTarget(), functionName: 'branches', args: [child] })).collateralFromParent).toBe(0n)
+		expect((await owner.readContract({ ...forkTarget(), functionName: 'getBranchStatus', args: [child] })).collateralFromParent).toBe(0n)
 		expect(await locked()).toBe(200n * E)
 		expect(await collateralBalance(owner, root, engine)).toBe(200n * E)
 	})

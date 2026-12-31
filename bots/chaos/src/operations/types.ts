@@ -141,7 +141,8 @@ export interface PoolSnapshot {
 	/** The same checkpoint on the native clock, which `feeTimestamp` returns. */
 	lastSettlementFeeTimestamp: string
 	escalationRepBalanceAttoRep: CanonicalUintString
-	escalationResidualSweepExpectedSuccess: boolean
+	/** REP that `settleGame` would burn at the anchor block; zero when there is nothing to sweep. */
+	escalationResidualBurnAttoRep: CanonicalUintString
 	requestPriceCostAttoEth: CanonicalUintString
 	lastRepPerEthPrice: string
 	minimumToken1ReportRawCollateral: CanonicalUintString

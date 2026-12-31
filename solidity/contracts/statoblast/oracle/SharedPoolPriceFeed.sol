@@ -56,23 +56,10 @@ contract SharedPoolPriceFeed {
 	/// @dev Report ids start at 1.
 	uint256 public pendingReportId;
 	uint256 public acceptedExposureLimitRawCollateral;
-	uint256 public acceptedRepExposureLimitAttoRep;
 	uint256 public acceptedEpoch;
-	bool private processingReport;
 	uint8 private constant REPORT_PENDING = 0;
 	uint8 private constant REPORT_ACCEPTED = 1;
 	uint8 private constant REPORT_REJECTED = 2;
-	/// @notice Accepted evidence. The timestamp is settlement eligibility, not callback execution.
-	struct Observation {
-		uint256 price;
-		uint256 conservativePrice;
-		uint256 liquidationPrice;
-		uint256 timestamp;
-		uint256 validUntil;
-		uint256 exposureLimitRawCollateral;
-		uint256 repExposureLimitAttoRep;
-	}
-
 	struct ReportFundingQuote {
 		uint256 collateralAmount;
 		uint256 repAttoRep;
@@ -387,7 +374,6 @@ contract SharedPoolPriceFeed {
 	/// returns false. A later recovery at or below the ceiling completes it, and the
 	/// freshness check retires it once its validity window closes.
 	function _completeReport(uint256 reportId, uint256 amount1, uint256 amount2, ReportCandidate memory candidate, address recipient) private returns (bool completed) {
-		require(!processingReport, 'Report processing active');
 		// Both callers loaded the candidate just before, with no write in between.
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
 		(PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) = _validateSettledReport(reportId, amount1, amount2);
@@ -396,37 +382,34 @@ contract SharedPoolPriceFeed {
 			emit PriceReportDeferred(reportId, block.basefee, candidate.maxSettlementBaseFee);
 			return false;
 		}
-		processingReport = true;
 		// Publish the terminal outcome before calling capital.
 		pendingReportId = 0;
 		if (accepted) {
 			reports[reportId].outcome = REPORT_ACCEPTED;
-			_advanceCanonicalPrice(amount1, amount2, priceTimestamp, price, candidate.sponsor);
+			_advanceCanonicalPrice(amount1, priceTimestamp, price, candidate.sponsor);
 			emit PriceReported(reportId, price, priceTimestamp);
 			_executeReportOperations(reportId, candidate.sponsor);
 		} else {
 			reports[reportId].outcome = REPORT_REJECTED;
 			emit PriceReportRejected(reportId, reason, lastPrice, lastSettlementTimestamp);
 		}
-		processingReport = false;
 		_releaseBounty(reportId, candidate, recipient);
 		return true;
 	}
 
-	function _advanceCanonicalPrice(uint256 amount1, uint256 amount2, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
+	function _advanceCanonicalPrice(uint256 amount1, uint256 priceTimestamp, uint256 candidatePrice, address sponsor) private {
 		uint256 validForSeconds = priceValidityWindowSeconds();
 		require(priceTimestamp + validForSeconds <= type(uint48).max, 'Price clock overflow');
 		// Final report collateral may increase during disputes. Only its actually
 		// challenged final amount grants capacity, never a pending report.
 		acceptedExposureLimitRawCollateral = _exposureLimit(amount1);
-		acceptedRepExposureLimitAttoRep = amount2 * OPEN_INTEREST_DIVIDER;
 		acceptedEpoch++;
 		lastSettlementTimestamp = priceTimestamp;
 		lastPrice = candidatePrice;
 		// The required stake, not a larger posted one, bounds the reporter fee. It is a collateral amount,
 		// so the accepted price converts it to REP without any outside price.
 		uint256 reporterBudgetAttoRep = Math.mulDiv(minimumToken1ReportRawCollateral() / REPORTER_FEE_STAKE_DIVISOR, candidatePrice, SecurityPoolUtils.PRICE_PRECISION);
-		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), acceptedEpoch, targetPriceErrorForDispute, sponsor, reporterBudgetAttoRep);
+		securityPool().underwriterLedger(universeId()).acceptPrice(candidatePrice, uint48(priceTimestamp + validForSeconds), sponsor, reporterBudgetAttoRep);
 	}
 
 	function _executeReportOperations(uint256 reportId, address sponsor) private {
@@ -486,18 +469,6 @@ contract SharedPoolPriceFeed {
 		if (!_isFreshPriceTimestamp(priceTimestamp)) return (PriceReportRejectionReason.Stale, 0, 0);
 		// A zero REP amount or price also has a zero liquidation price.
 		if (OraclePriceMath.liquidationPrice(price, targetPriceErrorForDispute) == 0) return (PriceReportRejectionReason.ZeroLiquidationPrice, 0, 0);
-	}
-
-	/// @notice The current pool-wide observation. Expiry does not erase the last accepted evidence.
-	function canonicalObservation() external view returns (Observation memory observation, uint256 epoch) {
-		epoch = acceptedEpoch;
-		observation.price = lastPrice;
-		observation.conservativePrice = OraclePriceMath.conservativePrice(lastPrice, targetPriceErrorForDispute);
-		observation.liquidationPrice = OraclePriceMath.liquidationPrice(lastPrice, targetPriceErrorForDispute);
-		observation.timestamp = lastSettlementTimestamp;
-		observation.validUntil = priceValidUntil();
-		observation.exposureLimitRawCollateral = acceptedExposureLimitRawCollateral;
-		observation.repExposureLimitAttoRep = acceptedRepExposureLimitAttoRep;
 	}
 
 	function _exposureLimit(uint256 acceptedAmount) private view returns (uint256) {

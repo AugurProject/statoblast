@@ -33,13 +33,13 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function securityPool() view returns (address)'),
 	parseAbiItem('function underwriterLedger() view returns (address)'),
 	parseAbiItem('function universeId() view returns (uint256)'),
-	parseAbiItem('function acceptedPriceEpoch() view returns (uint256)'),
+	parseAbiItem('function latestObservationEpoch() view returns (uint64)'),
 	parseAbiItem('function getRepToken(uint256 universeId) view returns (address)'),
 	parseAbiItem('function lastPositionId() view returns (uint96)'),
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
 	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256,uint64,uint48)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
-	parseAbiItem('function previewReduction(uint96 id,uint256 conservativePrice,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
+	parseAbiItem('function previewReduction(uint96 id,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
 export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; since: bigint }[] }
@@ -124,7 +124,7 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 	if (typeof queued !== 'boolean') throw new Error('Invalid position queue state')
 	let reductionStatus = 'No pending reduction'
 	if (queued && uint(account['commitment']) !== 0n) {
-		const raw = await client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'previewReduction', args: [id, snapshot.conservativePrice, snapshot.demandRawCollateral], blockNumber })
+		const raw = await client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'previewReduction', args: [id, snapshot.demandRawCollateral], blockNumber })
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
@@ -182,7 +182,7 @@ export async function loadSecurityPoolObservation(client: ReadClient, settings: 
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'underwriterLedger', blockNumber }),
 		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'universeId', blockNumber }),
 		client.readContract({ address: settings.deployment.zoltar, abi: securityPoolMonitorAbi, functionName: 'getRepToken', args: [scope.universeId], blockNumber }),
-		client.readContract({ address: snapshot.underwriterLedger, abi: securityPoolMonitorAbi, functionName: 'acceptedPriceEpoch', blockNumber }),
+		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'latestObservationEpoch', blockNumber }),
 		client.readContract({ address: snapshot.commitmentIndex, abi: securityPoolMonitorAbi, functionName: 'lastPositionId', blockNumber }),
 		wallet === undefined ? 0n : client.readContract({ address: snapshot.repToken, abi: erc20Abi, functionName: 'balanceOf', args: [wallet], blockNumber }),
 		wallet === undefined ? 0n : client.getBalance({ address: wallet, blockNumber }),

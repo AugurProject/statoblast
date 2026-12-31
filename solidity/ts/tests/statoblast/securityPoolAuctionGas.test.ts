@@ -17,6 +17,7 @@ import {
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
 } from '../../types/contractArtifact'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 type Measurement = { label: string; gas: bigint; status: 'success' | 'reverted' }
 type Bid = { id: bigint; bidder: WriteClient }
@@ -304,7 +305,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		expect(await owner.readContract({ ...capital, functionName: 'liquidationStarted', args: [auctionPosition.positionId] })).toBe(distressStart)
 		const totalCommitment = (await owner.readContract({ ...capital, functionName: 'totals' })).commitment
 		const demand = await owner.readContract({ ...capital, functionName: 'demandRawCollateral' })
-		const acceptedPriceEpoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+		const acceptedPriceEpoch = await readLedgerPrice(owner, capital.address, 'epoch')
 		expect((await owner.readContract({ ...capital, functionName: 'totals' })).healthy).toBeLessThan(demand)
 		const liquidation = await snapshot()
 		// During a shortage the whole exit waits in the reduction queue.
@@ -316,7 +317,7 @@ describe('Statoblast: collateral-repair-auction lifecycle gas baselines', () => 
 		const winnerCommitment = (await repairAuctionPositionOf(owner, context.capital, winner.id)).commitment
 		await revertedGasOf('liquidation failure: takeover rejected by bounds', keeper, context.capital, encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, winnerCommitment, 0n, 600n * unit, { ...takeoverBounds, maximumOwnerPrincipal: 1n }] }))
 		const winnerPosition = await repairAuctionPositionOf(owner, context.capital, winner.id)
-		const conservativePrice = await owner.readContract({ ...capital, functionName: 'conservativePrice' })
+		const conservativePrice = await readLedgerPrice(owner, capital.address, 'conservative')
 		const securityMultiplierBps = await owner.readContract({ ...capital, functionName: 'securityMultiplierBps' })
 		const [trigger, repairPrice, spare, liquidationElapsed, takeoverRewardPaidAttoRep] = liquidationTerms
 		expect(liquidationElapsed).toBeGreaterThanOrEqual(7200n)

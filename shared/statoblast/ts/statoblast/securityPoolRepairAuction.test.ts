@@ -58,12 +58,13 @@ function fixture(overrides: Record<string, unknown> = {}, options: { timestamp?:
 		maximumAdmissibleBidAttoRepPerLot: 18n * unit,
 		depositedRawCollateral: 6n * unit,
 		securityMultiplierBps: 20_000n,
-		conservativePrice: 2n * unit,
+		commitmentIndex: capital,
+		repairPrice: 2n * unit,
 		earlyRefundRawCollateral: 0n,
 		bidderBidCount: 3n,
 		balanceOf: options.walletAttoEth ?? 100n * unit,
 		allowance: 100n * unit,
-		clearing: [6n * unit, 3n, 3n * unit, 18n * unit, false],
+		clearing: [6n * unit, 3n],
 		...overrides,
 	}
 	const client: Parameters<typeof loadSecurityPoolAuctionSnapshot>[0]['client'] = {
@@ -186,7 +187,7 @@ describe('security pool collateral repair auction SDK', () => {
 	test('no price is read before the auction closes', async () => {
 		const source = fixture()
 		await load(source)
-		expect(source.calls.some(call => ['priceFeed', 'conservativePrice', 'isPriceValid', 'oracleExposure'].includes(call.functionName))).toBe(false)
+		expect(source.calls.some(call => ['priceFeed', 'repairPrice', 'isPriceValid', 'oracleExposure'].includes(call.functionName))).toBe(false)
 	})
 	test('one account can place any number of bids', async () => {
 		for (const count of [8n, 9n, 100n]) expect(quoteSecurityPoolAuctionBid(await load(fixture({ bidderBidCount: count })), bidTerms).lots).toBe(2n)
@@ -250,7 +251,7 @@ describe('security pool collateral repair auction SDK', () => {
 	test('partial fills expose original principal while unused bid refunds remain separate transactions', async () => {
 		const snapshot = await load(fixture({}, { finalized: true }))
 		expect(snapshot.auction?.bids[0]?.fill).toEqual({ filledLots: 1n, usedRawCollateral: unit, refundRawCollateral: unit, principalAttoRep: 6n * unit })
-		expect(snapshot.auction).toMatchObject({ clearing: { soldAttoRep: 18n * unit } })
+		expect(snapshot.auction).toMatchObject({ clearing: { attoRepPerLot: 6n * unit, filledLots: 3n } })
 		expect(snapshot.auction?.bids[0]).toMatchObject({ claimed: false })
 		expect(snapshot.auction?.bids[0]?.position).toMatchObject({ principalAttoRep: 6n * unit, commitmentRawCollateral: unit, liquidationStarted: 30n, earnedRawCollateral: 7n })
 		expect(decodeFunctionData({ abi, data: buildSecurityPoolAuctionRefundRequest(snapshot, 1n, bidder).data })).toEqual({ functionName: 'refundBid', args: [1n, bidder] })
@@ -298,7 +299,7 @@ describe('security pool collateral repair auction SDK', () => {
 			ownerAccount: [unit, 0n, 12_000n, 9n],
 			liquidationStarted: 0n,
 			ownerCollateral: [pledged + unit, unit, 0n],
-			conservativePrice: 2n * unit + 1n,
+			repairPrice: 2n * unit + 1n,
 			isPriceValid: true,
 		}
 		const source = fixture(isolated, { finalized: true })

@@ -24,8 +24,8 @@ export function capitalPoolStateFixture(values: Readonly<Record<string, unknown>
 		lastPositionId: values['lastPositionId'] ?? 0n,
 		availableMintCapacityRawCollateral: values['availableMintCapacity'] ?? 0n,
 		forkTime: values['getForkTime'],
-		forkChoiceDeadline: values['getForkChoiceDeadline'] ?? 0n,
-		forkRecapitalizationDeadline: values['getForkRecapitalizationDeadline'] ?? 0n,
+		forkChoiceDeadline: values['forkChoiceDeadline'] ?? 0n,
+		forkRecapitalizationDeadline: values['forkRecapitalizationDeadline'] ?? 0n,
 		frozen: values['frozen'],
 		importing: values['importing'],
 	}

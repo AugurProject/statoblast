@@ -199,7 +199,7 @@ describe('LP claims survive a universe fork', () => {
 		expect(await balance(pair, yesId)).toBeLessThanOrEqual(1_000n)
 
 		const forks = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'forkController' })
-		const activationDeadline = await client.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'getForkRecapitalizationDeadline', args: [universeId] })
+		const activationDeadline = (await client.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'getForkSchedule', args: [universeId] })).activationDeadline
 		expect(activationDeadline).toBeGreaterThan(0n)
 		await fixture.mockWindow.setTime(activationDeadline + 1n)
 		// Prepare, start and activate the branch separately, as the production fork workflow does;
@@ -209,7 +209,7 @@ describe('LP claims survive a universe fork', () => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'startBranch', args: [universeId, 1n] }))
 		await writeContractAndWait(client, () => client.writeContract({ abi: forkArtifact.abi, address: forks, functionName: 'activateBranch', args: [childUniverse] }))
 		const coordinator = { abi: forkArtifact.abi, address: forks }
-		const [inherited, activatedAt] = await client.readContract({ ...coordinator, functionName: 'clocks', args: [childUniverse] })
+		const { inheritedTime: inherited, activatedAt } = await client.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [childUniverse] })
 		expect(activatedAt).toBe((await client.getBlock()).timestamp)
 		expect(await client.readContract({ ...coordinator, functionName: 'securityPoolTime', args: [childUniverse] })).toBe(inherited + 1n)
 		await writeContractAndWait(client, () => client.writeContract({ abi: sharesArtifact.abi, address: native.shareToken, functionName: 'migrate', args: [universeId, 1, [1n]] }))

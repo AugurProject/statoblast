@@ -3,7 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { canonicalLifecyclePresence, reevaluateOperationContinuation } from '../../src/operations/catalog.ts'
 import { classifiedMethod } from '../support/canonical-contracts.ts'
 import { eligibleOperationPlans, urgentOperationPlans } from '../support/operation-plans.ts'
-import { address, pendingPoolReportFixture, snapshotFixture } from './fixture.ts'
+import { stepReceiptEvidenceDisposition } from '../../src/execution/receipt-validation.ts'
+import { address, hash, pendingPoolReportFixture, snapshotFixture } from './fixture.ts'
 
 const options = {
 	allowHighRisk: true,
@@ -68,15 +69,25 @@ describe('raw lifecycle identity audit', () => {
 		const pool = snapshot.pools[0]
 		if (pool === undefined) throw new Error('Residual pool missing')
 		pool.escalationRepBalanceAttoRep = '777'
-		pool.escalationResidualSweepExpectedSuccess = false
+		pool.escalationResidualBurnAttoRep = '0'
 		expect(eligibleOperationPlans(snapshot, options).find(plan => plan.definitionId === 'statoblast.escalation.sweep-residual')).toBeUndefined()
 		expect(canonicalLifecyclePresence(snapshot, options).find(item => item.definitionId === 'statoblast.escalation.sweep-residual')).toBeUndefined()
-		pool.escalationResidualSweepExpectedSuccess = true
+		pool.escalationResidualBurnAttoRep = '5'
 		const plan = eligibleOperationPlans(snapshot, options).find(candidate => candidate.definitionId === 'statoblast.escalation.sweep-residual')
 		expect(plan?.metadata).toEqual({ balanceBefore: '777', escalationGame: pool.escalationGame, pool: pool.address })
 		expect(plan?.classification).toBe('selectable')
 		expect(plan?.obligation).toBe(false)
-		expect(classifiedMethod('EscalationGame', 'sweepResidualRepToQuestionLedger')).toMatchObject({ classification: 'selectable', operationId: 'statoblast.escalation.sweep-residual' })
+		const step = plan?.steps[0]
+		if (step === undefined) throw new Error('Residual sweep step missing')
+		// Execution re-reads the burn at the signing block, so a game that someone else settled is rediscovered instead of signed.
+		expect(step.preflightCalls).toEqual([{ caller: snapshot.wallet.address, data: step.data, expectedResult: `0x${'5'.padStart(64, '0')}`, label: 'Revalidate the residual REP burn', to: pool.escalationGame }])
+		// Losing the race after signing leaves a successful receipt without a burn event, which is not a failure.
+		const [evidence] = step.evidence
+		if (evidence?.kind !== 'storage-postcondition') throw new Error('Residual sweep must confirm the settled game')
+		const receipt = { blockHash: hash(101), blockNumber: 101n, logs: [], status: 'success' as const, transactionHash: hash(102) }
+		expect(stepReceiptEvidenceDisposition(step, receipt, { storage: [{ after: 'true', before: 'true', evidence }] })).toBe('confirmed')
+		expect(() => stepReceiptEvidenceDisposition(step, receipt, { storage: [{ after: 'false', before: 'false', evidence }] })).toThrow()
+		expect(classifiedMethod('EscalationGame', 'settleGame')).toMatchObject({ classification: 'selectable', operationId: 'statoblast.escalation.sweep-residual' })
 	})
 })
 

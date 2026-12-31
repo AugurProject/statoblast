@@ -84,7 +84,7 @@ describe('a second fork interrupts a continued game while holding fees accrue', 
 		expect(await e2e.gameBalance(childA.game)).toBe(backing)
 		const endA = await read(childA.game, 'getEscalationGameEndDate')
 		// A may fork at any time; this one lands a week after U0's branches could first activate.
-		const forkAt = (await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkRecapitalizationDeadline', args: [U0] })) + WEEK
+		const forkAt = (await owner.readContract({ ...(await e2e.coordinator()), functionName: 'getForkSchedule', args: [U0] })).activationDeadline + WEEK
 		expect(forkAt).toBe(fork0 + 10n * WEEK)
 		expect(forkAt).toBeLessThan(endA)
 		await base.mockWindow.setTime(forkAt + DAY)

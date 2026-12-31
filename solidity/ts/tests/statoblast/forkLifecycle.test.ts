@@ -20,12 +20,8 @@ describe('Security pool fork schedules and incoming branch stages', () => {
 		const schedule = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [id] })
 		const status = (id: bigint) => owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [id] })
 		const expectStage = async (id: bigint, stage: bigint) => {
-			const branch = await owner.readContract({ ...coordinator, functionName: 'branches', args: [id] })
-			const clock = await owner.readContract({ ...coordinator, functionName: 'clocks', args: [id] })
 			expect((await status(id)).stage).toBe(stage)
-			expect(branch.prepared).toBe(id !== root && stage >= 1n)
-			expect(branch.started).toBe(id !== root && stage >= 2n)
-			expect(clock.ready).toBe(stage === 3n)
+			expect(await owner.readContract({ ...coordinator, functionName: 'isReady', args: [id] })).toBe(stage === 3n)
 		}
 		const yes = getChildUniverseId(root, YES)
 		const no = getChildUniverseId(root, NO)

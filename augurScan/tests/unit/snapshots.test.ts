@@ -18,7 +18,7 @@ for (const [entityType, contractKind] of [
 		const mismatches: string[] = []
 		const outputValues: Readonly<Record<string, readonly unknown[]>> = {
 			getOutcomeBalancesAttoRep: [[1n, 2n, 3n]],
-			clearing: [2n, 200n, 400n, 800n, true],
+			clearing: [4n, 200n],
 			hasReachedNonDecision: [false],
 			isEscalationResolved: [false],
 			isPriceValid: [false],
@@ -84,14 +84,14 @@ test('samples a complete auction state through tagged reads', async () => {
 	const values: Readonly<Record<string, unknown>> = {
 		closesAt: 200n,
 		lotRawCollateral: 2n,
-		targetLots: 250n,
+		targetLots: 200n,
 		inventoryAttoRep: 1_000n,
 		maximumBidAttoRepPerLot: 100n,
 		repGrid: 1n,
 		depositedRawCollateral: 400n,
 		bidCount: 3n,
 		finalized: true,
-		clearing: [2n, 200n, 400n, 800n, true],
+		clearing: [4n, 200n],
 	}
 	const read: StateRead = async (_address, _abi, functionName) => {
 		const value = values[functionName]
@@ -104,14 +104,14 @@ test('samples a complete auction state through tagged reads', async () => {
 		sourceMethod: 'augurscan.auction-state.v1',
 		readResult: {
 			closesAt: '200',
-			clearing: { attoRepPerLot: '2', filledLots: '200', raisedRawCollateral: '400', soldAttoRep: '800', raiseLimitReached: true },
+			clearing: { attoRepPerLot: '4', filledLots: '200', raisedRawCollateral: '400', soldAttoRep: '800', raiseLimitReached: true },
 		},
 	})
 })
 
 test('records the auction collateral token metadata so attoEth amounts use its decimals', async () => {
 	const token = getAddress('0x5555555555555555555555555555555555555555')
-	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, finalized: false, clearing: [0n, 0n, 0n, 0n, false] }
+	const metadata: Readonly<Record<string, unknown>> = { collateralToken: token, symbol: 'USDC', decimals: 6n, finalized: false, clearing: [0n, 0n] }
 	const read: StateRead = async (_address, _abi, functionName) => metadata[functionName] ?? 1n
 	const snapshot = await sampleEntityStateWithRead({ entityType: 'auction', entityIdentity: pool.toLowerCase(), address: pool }, read)
 	expect(snapshot.readStatus).toBe('success')
