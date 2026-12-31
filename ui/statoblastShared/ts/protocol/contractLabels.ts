@@ -1,5 +1,6 @@
 import * as deploymentCopy from '../copy/deployment.js'
 import {
+	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed,
 	statoblast_questions_QuestionForker_QuestionForker,
 	statoblast_questions_QuestionLedger_QuestionLedger,
@@ -18,6 +19,7 @@ const CONTRACT_LABEL_BY_ABI = new Map<readonly unknown[], string>([
 	[statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed.abi, deploymentCopy.priceFeed],
 	[statoblast_questions_QuestionForker_QuestionForker.abi, deploymentCopy.forkContract],
 	[statoblast_questions_QuestionLedger_QuestionLedger.abi, deploymentCopy.questionContract],
+	[statoblast_escalation_EscalationGame_EscalationGame.abi, deploymentCopy.reportingGameContract],
 	[statoblast_factories_SecurityPoolFactory_SecurityPoolFactory.abi, deploymentCopy.poolDeploymentContract],
 	[statoblast_openOracle_OpenOracle_OpenOracle.abi, 'OpenOracle'],
 	[statoblast_tokens_ShareToken_ShareToken.abi, deploymentCopy.shareToken],

@@ -13,7 +13,6 @@ import {
 } from '../../types/contractArtifact'
 import { collateralBalance } from './burnEvidence'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
-import { submitDepositClaims } from '../../testSupport/simulator/utils/contracts/questionLedger'
 
 describe('Security pool question transaction rollback', () => {
 	const fixture = useSecurityPoolFixture()

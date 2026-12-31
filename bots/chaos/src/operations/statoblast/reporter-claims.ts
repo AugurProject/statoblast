@@ -27,7 +27,17 @@ function buildEscalationWithdrawalPlan(snapshot: EcosystemSnapshot, candidate: R
 		priority: 'urgent',
 		risk: 'low',
 		snapshot,
-		steps: [encodeStep({ abi: escalationGameAbi, args: [candidate.deposits.map(deposit => amount(deposit.depositId))], evidence: [eventEvidence(candidate.pool.escalationGame, CLAIM_DEPOSIT_SIGNATURE)], functionName: 'claimDeposits', id: 'withdraw-escalation', label: 'Withdraw resolved escalation deposits', to: candidate.pool.escalationGame })],
+		steps: [
+			encodeStep({
+				abi: escalationGameAbi,
+				args: [candidate.deposits.map(deposit => amount(deposit.depositId))],
+				evidence: [eventEvidence(candidate.pool.escalationGame, CLAIM_DEPOSIT_SIGNATURE)],
+				functionName: 'claimDeposits',
+				id: 'withdraw-escalation',
+				label: 'Withdraw resolved escalation deposits',
+				to: candidate.pool.escalationGame,
+			}),
+		],
 	})
 }
 

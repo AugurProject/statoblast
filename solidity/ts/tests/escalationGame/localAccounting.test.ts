@@ -17,20 +17,8 @@ import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: local accounting', () => {
 	const fixture = useEscalationGameFixture()
-	const {
-		readGame,
-		reportBond,
-		recursiveResolutionTargetCost,
-		deployEscalationGameTestQuestionLedger,
-		advanceForkContinuationPastStart,
-		depositOnOutcome,
-		assertEscrowAccounting,
-		assertLocalYesAccountingModel,
-		claimCarriedDeposit,
-		claimLocalDeposit,
-		getEscalationReplayLogs,
-		deployForkContinuationEscalationGame,
-	} = fixture
+	const { readGame, reportBond, recursiveResolutionTargetCost, deployEscalationGameTestQuestionLedger, advanceForkContinuationPastStart, depositOnOutcome, assertEscrowAccounting, assertLocalYesAccountingModel, claimCarriedDeposit, claimLocalDeposit, getEscalationReplayLogs, deployForkContinuationEscalationGame } =
+		fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
 

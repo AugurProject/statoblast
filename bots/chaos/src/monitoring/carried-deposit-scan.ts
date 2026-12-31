@@ -132,10 +132,7 @@ export async function scanCarriedDeposits(context: {
 			claimTerms = drainConcurrent([client.readContract({ abi: escalationGameAbi, address: candidate.game, blockNumber, functionName: 'getBindingCapitalAttoRep' }), client.readContract({ abi: escalationGameAbi, address: candidate.game, blockNumber, functionName: 'winnerHaircutPaidByFork' })])
 			claimTermsByGame.set(key, claimTerms)
 		}
-		const [[bindingCapital, haircutPaidByFork], simulation] = await drainConcurrent([
-			claimTerms,
-			client.simulateContract({ abi: escalationGameAbi, address: candidate.game, account: context.wallet, args: [[BigInt(candidate.depositId)]], blockNumber, functionName: 'claimDeposits' }),
-		])
+		const [[bindingCapital, haircutPaidByFork], simulation] = await drainConcurrent([claimTerms, client.simulateContract({ abi: escalationGameAbi, address: candidate.game, account: context.wallet, args: [[BigInt(candidate.depositId)]], blockNumber, functionName: 'claimDeposits' })])
 		const economics = getWinningEscalationDepositClaim({
 			bindingCapitalAttoRep: bindingCapital,
 			cumulativeAmountAttoRep: candidate.cumulativeAmountAttoRep,

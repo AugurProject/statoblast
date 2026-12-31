@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact, statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../../types/contractArtifact'
+import { statoblast_questions_QuestionForker_QuestionForker as forkerArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
 import { BRANCH_GAS, createE2E, INVALID, secondLargest, NO, NONE, YES } from '../forkLifecycleHarness'

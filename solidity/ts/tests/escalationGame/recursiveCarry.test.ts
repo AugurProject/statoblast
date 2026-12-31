@@ -17,19 +17,7 @@ type GameDeployment = { escalationGameAddress: Address; testQuestionLedgerAddres
 
 describe('Escalation Game: chained fork continuations', () => {
 	const fixture = useEscalationGameFixture()
-	const {
-		readGame,
-		reportBond,
-		recursiveResolutionTargetCost,
-		advanceForkContinuationPastStart,
-		resumeEscalationFromFork,
-		depositOnOutcome,
-		claimCarriedDeposit,
-		claimLocalDeposit,
-		assertOutcomeCarryTotalsMatchComponents,
-		deployEscalationGameTestQuestionLedger,
-		deployForkContinuationEscalationGame,
-	} = fixture
+	const { readGame, reportBond, recursiveResolutionTargetCost, advanceForkContinuationPastStart, resumeEscalationFromFork, depositOnOutcome, claimCarriedDeposit, claimLocalDeposit, assertOutcomeCarryTotalsMatchComponents, deployEscalationGameTestQuestionLedger, deployForkContinuationEscalationGame } = fixture
 	let client: WriteClient
 
 	beforeEach(() => {

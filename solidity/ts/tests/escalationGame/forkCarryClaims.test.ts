@@ -185,7 +185,8 @@ describe('Escalation Game: deposit lists and carried claims', () => {
 		const claims = [0n, { originGame: root.escalationGameAddress, depositIndex: 0n }, { originGame: child.escalationGameAddress, depositIndex: 0n }]
 		const owners = [localOwner, rootOwner, childOwner]
 		const { yes, no } = await getBalances(client, last.escalationGameAddress)
-		assert.deepStrictEqual([yes, no], [6n * reportBond, 2n * reportBond])
+		// The game accepted one attoREP less on No, which would otherwise have tied Yes.
+		assert.deepStrictEqual([yes, no], [6n * reportBond, 2n * reportBond - 1n])
 		const expected = [
 			[6n * reportBond, reportBond],
 			[2n * reportBond, 2n * reportBond],

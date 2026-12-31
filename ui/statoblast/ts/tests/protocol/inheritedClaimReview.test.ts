@@ -14,7 +14,7 @@ const rep = 10n ** 18n
 test('inherited claim review rechecks the selected claims and wallet balance in a single simulation', async () => {
 	const originGame = '0x00000000000000000000000000000000000000f1' satisfies Address
 	const depositId = escalationDepositId(originGame, 'yes', 2n)
-	const claim = { depositor: owner, depositId }
+	const claim: { depositor: Address; depositId: bigint } = { depositor: owner, depositId }
 	let step: TransactionPlanStep | undefined
 	let wallet = 12n * rep
 	let consumed = false

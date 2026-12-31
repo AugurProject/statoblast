@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: '4983d4223d2cc297bb93c7b39855ef38b1b8197d879d471085d9d4307d084dcc',
+	compiledAbiFingerprint: '79589a4f743832f66016e68f8c1f5c4a9315202ed45bf2df4a5ee332b1838edb',
 	name: 'QuestionLedger',
 	moduleSections: [
 		{

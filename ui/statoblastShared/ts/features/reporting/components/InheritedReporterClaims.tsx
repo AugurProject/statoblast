@@ -257,7 +257,10 @@ export function InheritedReporterClaims({ actionDataReadAt, parameters, accountS
 					await verifyForkCarriedEscalationClaims(read, pool, account, claims)
 					context.assertActive()
 					assertSelection()
-					const batch = claims.length === 1 ? undefined : await sizeInheritedClaimBatch(
+					const batch =
+						claims.length === 1
+							? undefined
+							: await sizeInheritedClaimBatch(
 									read,
 									identity.escalationGame,
 									account,

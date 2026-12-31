@@ -1,7 +1,7 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const forkEscalationContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '82cb651f6b80ac4ee6db91b4b4ff7c89730c4a9bd7401416cc24b620dc0a1c53',
+		compiledAbiFingerprint: 'a1c399ef28b94a611e135bd1b31f353c29e12a53bcb0653e2a274a23f39a046f',
 		name: 'EscalationGame',
 		purpose: 'Escrows outcome REP, raises the running resolution cost, detects [non-decision](./glossary.html#non-decision-threshold), and settles local or carried deposits.',
 		readAbiFingerprint: '815a8665e2a943e36f8de3c05bf825cedc5d491788982e19dfd1c23145249dea',
@@ -173,7 +173,8 @@ export const forkEscalationContractReferences: ContractReference[] = [
 					'Pays each named winning deposit to its recorded depositor, whoever calls, and returns the payouts in order. The ids may name deposits of several depositors. An id names a deposit of this game or, in a continuation, of an ancestor game it carries. For a carried deposit the call follows `sourceGame` links to that ancestor and reads the deposit there. It marks the id consumed in this game, spends the payout and burn from the winner reserve, and burns the positive escalation haircut unless the fork already paid it. The first claim or settlement fixes that reserve and retires all losing deposits together; terminal surplus waits for an explicit `settleGame()` call. Sibling continuations of one source keep separate consumption records. Any failing id reverts the whole call.',
 				preconditions:
 					'Game final (`Question not final`); on the first claim, game REP covers the winner reserve (`Winner reserve underfunded`). Every id names the final outcome (`Not winning outcome`); its game is this one, or `sourceGame` or a game reached by following `sourceGame` links, including the first game that was not carried (`Not a carried game`); the index exists there (`Bad deposit index`); the deposit is not yet consumed in this game (`Deposit settled`); a carried amount is within the outcome’s unclaimed inherited principal (`Carried source low`).',
-				signals: '`GameSettlementInitialized` on the first claim or settlement; `ClaimDeposit` per deposit with the burn of that claim; `WinningHaircutPrepaid` with the assessed haircut when the fork already paid it; `VaultEscrowUpdated` for a deposit of this game. REP payout `Transfer` and escalation-haircut burn signals occur only when positive.',
+				signals:
+					'`GameSettlementInitialized` on the first claim or settlement; `ClaimDeposit` per deposit with the burn of that claim; `WinningHaircutPrepaid` with the assessed haircut when the fork already paid it; `VaultEscrowUpdated` for a deposit of this game. REP payout `Transfer` and escalation-haircut burn signals occur only when positive.',
 			},
 			{
 				call: '`settleGame()`',
