@@ -33,7 +33,7 @@ export const CANCEL_AUTHORIZATION_TYPES = {
 
 export const tokenDomain = (verifyingContract: Address, name: string, chainId = 1) => ({ chainId, name, version: '1', verifyingContract })
 
-export function splitSignature(signature: string): SplitSignature {
+function splitSignature(signature: string): SplitSignature {
 	if (!isHex(signature) || signature.length !== 132) throw new Error('Expected a 65-byte signature')
 	return {
 		r: `0x${signature.slice(2, 66)}`,
