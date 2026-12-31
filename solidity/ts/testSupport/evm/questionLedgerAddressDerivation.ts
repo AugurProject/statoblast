@@ -8,7 +8,7 @@ type QuestionLedgerCoreAddresses = {
 }
 
 type QuestionLedgerAddressConfig = {
-	getEscalationGameInitCode: (questionLedger: Address, repToken: Address) => Hex
+	getEscalationGameInitCode: (questionLedger: Address) => Hex
 	getInfraContracts: () => QuestionLedgerCoreAddresses
 	getPriceFeedAddress: (securityPool: Address, universeId: bigint) => Address
 	getRepTokenAddress: (universeId: bigint) => Address
@@ -48,7 +48,7 @@ export function createQuestionLedgerAddressHelper(config: QuestionLedgerAddressC
 			salt: keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'uint256' }], [securityPool, questionId, universeId])),
 		})
 		const escalationGame = getCreate2Address({
-			bytecode: config.getEscalationGameInitCode(questionLedger, repToken),
+			bytecode: config.getEscalationGameInitCode(questionLedger),
 			from: infraContracts.escalationGameFactory,
 			salt: toHex(0, { size: 32 }),
 		})

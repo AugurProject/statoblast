@@ -12,7 +12,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 	const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 	const e2e = createE2E(fixture)
 
-	test('#1661 early pool preparation reserves genesis admission before remaining capacity is consumed', async () => {
+	test('#1661 an early freeze reserves genesis admission before remaining capacity is consumed', async () => {
 		await fixture.prepare()
 		await fixture.mint(10n * unit)
 		const owner = fixture.owner()
@@ -22,7 +22,7 @@ describe('Statoblast: a fixed outcome through another fork after delayed branch 
 		await overrideGenesisTheoreticalSupply(fixture.base.mockWindow, owner, getRepTokenAddress(universe), 10_000n * unit)
 		const fork = await e2e.forkOn(reporter, universe, fixture.base.questionId)
 		const coordinator = { abi: coordinatorArtifact.abi, address: await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' }) }
-		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareSourceMigration', args: [universe] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'freeze', args: [universe] }))
 		const remaining = await owner.readContract({ abi: zoltarArtifact.abi, address: getZoltarAddress(), functionName: 'getUniverseTheoreticalSupplyAttoRep', args: [universe] })
 		await approveToken(reporter, getRepTokenAddress(universe), getZoltarAddress())
 		await addRepToMigrationBalance(reporter, universe, remaining)

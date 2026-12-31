@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { NonDecisionState, OutcomeState, ESCALATION_DURATION, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
+import { OutcomeState, ESCALATION_DURATION, Deposit, OutcomeStateView, depositIdOf, MAX_DEPOSITS_PER_OUTCOME } from './EscalationGameTypes.sol';
 import { BinaryOutcomes } from '../libraries/BinaryOutcomes.sol';
 import { Constants } from '../../Constants.sol';
-import { ReputationToken } from '../../ReputationToken.sol';
 import { IQuestionLedger } from '../interfaces/IQuestionLedger.sol';
 import { IEscalationGameEvents, IEscalationGameCarrySource } from '../interfaces/IEscalationGame.sol';
 import { EscalationGameRepCustody } from './EscalationGameRepCustody.sol';
@@ -26,10 +25,6 @@ contract EscalationGame is IEscalationGameEvents {
 	uint256 public nonDecisionThresholdAttoRep;
 	uint256 public startBondAttoRep;
 	uint256 internal lnRatioScaled;
-	uint256 public nonDecisionTime;
-	bool public forkContinuation;
-	// A continuation takes deposits and has a deadline only once its ledger resumes it.
-	bool public forkResumed;
 	// The game this fork continuation continues, fixed when it starts; always zero in an ordinary game.
 	// Carried deposits are read from games along this chain.
 	address public sourceGame;
@@ -43,12 +38,10 @@ contract EscalationGame is IEscalationGameEvents {
 	// The game's REP is held by the reporter ledger (`getDisputeBackingAttoRep`); the game keeps no second escrow total.
 	bool public winnerHaircutPaidByFork;
 	BinaryOutcomes.BinaryOutcome public fixedQuestionOutcome;
-	NonDecisionState public nonDecisionState;
 	bool public settlementInitialized;
 	BinaryOutcomes.BinaryOutcome internal settlementOutcome;
 	uint256 public winningReserveAttoRep;
 	// The curve second at which the current binding capital is crossed; the deadline is `startTime` plus it.
-	uint256 internal cachedBindingCapitalAttoRep;
 	uint256 internal cachedFinalityElapsed;
 
 	function _escrowedRepOfDepositor(address depositor) internal view returns (uint256 amountAttoRep) {
@@ -62,8 +55,8 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	// Bindings, authorization, and REP custody
-	/// @dev Each game is a clone of one implementation that binds its question ledger and REP token as ABI words.
-	uint256 private constant BINDING_WORDS = 2;
+	/// @dev Each game is a clone of one implementation that binds its question ledger as its only ABI word.
+	uint256 private constant BINDING_WORDS = 1;
 	/// @dev The factory that created the implementation; every clone shares this immutable.
 	address internal immutable owner;
 
@@ -91,8 +84,9 @@ contract EscalationGame is IEscalationGameEvents {
 		return IQuestionLedger(payable(SecurityPoolBoundClones.boundAddress(0, BINDING_WORDS)));
 	}
 
-	function repToken() public view returns (ReputationToken) {
-		return ReputationToken(SecurityPoolBoundClones.boundAddress(1, BINDING_WORDS));
+	/// @notice Whether this game continues `sourceGame` in a fork child.
+	function forkContinuation() public view returns (bool) {
+		return sourceGame != address(0);
 	}
 
 	function disputeStakedRepByVaultAttoRep(address vault) public view returns (uint256 amountAttoRep) {
@@ -106,14 +100,6 @@ contract EscalationGame is IEscalationGameEvents {
 
 	function _transferRep(address receiver, uint256 amountAttoRep) internal {
 		EscalationGameRepCustody.transfer(address(questionLedger()), receiver, amountAttoRep);
-	}
-
-	/// @dev Moves `amountAttoRep` from reporter custody to the question ledger, which burns it.
-	function _burnRep(uint256 amountAttoRep) internal {
-		if (amountAttoRep == 0) return;
-		IQuestionLedger ledger = questionLedger();
-		EscalationGameRepCustody.transfer(address(ledger), address(ledger), amountAttoRep);
-		ledger.burnEscalationWinnerHaircut(amountAttoRep);
 	}
 
 	/// @notice Actual game inventory, distinct from mutually exclusive nominal reporter principal.
@@ -133,12 +119,13 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @notice The security pool time after which the question is final: the game's only deadline. None exists
-	/// (`type(uint256).max`) before start or before a fork continuation resumes.
+	/// (`type(uint256).max`) before start. An undecided game never becomes final, so read `hasReachedNonDecision` first.
 	function finalAfter() public view returns (uint256) {
 		return _finalAfter(ISecurityPoolForkCoordinator(address(0)), 0);
 	}
 
 	/// @notice Display only: the native time at which `finalAfter` is reached if the universe does not fork first.
+	/// It means nothing once `hasReachedNonDecision` is true.
 	function getEscalationGameEndDate() external view returns (uint256) {
 		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint256 deadline = _finalAfter(clock, universe);
@@ -149,14 +136,11 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @dev `clock` is zero when the caller has not resolved it; only a fixed continuation reads it.
 	function _finalAfter(ISecurityPoolForkCoordinator clock, uint256 universe) internal view returns (uint256) {
 		if (startBondAttoRep == 0) return type(uint256).max;
-		if (nonDecisionState == NonDecisionState.Local) return nonDecisionTime;
-		if (forkContinuation) {
-			if (!forkResumed) return type(uint256).max;
-			// The fork coordinator keeps the fork question's deadline; materialization must never restart it.
-			if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None) {
-				if (address(clock) == address(0)) (clock, universe) = _clock();
-				return clock.fixedQuestionFinalAfter(universe, questionLedger().questionId());
-			}
+		// Only a continuation has a fixed outcome. The fork coordinator keeps the fork question's deadline;
+		// materialization must never restart it.
+		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None) {
+			if (address(clock) == address(0)) (clock, universe) = _clock();
+			return clock.fixedQuestionFinalAfter(universe, questionLedger().questionId());
 		}
 		// The forward curve crossing binding capital is the only deadline: a leader change adds no time.
 		return startTime + cachedFinalityElapsed;
@@ -170,7 +154,7 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @notice Exact last-open curve second for the current balances, independent of cached state.
-	/// @dev `_refreshCurveCrossing` uses this when binding capital changes, including the threshold plateau.
+	/// @dev Refreshes the cached crossing when binding capital changes, including the threshold plateau.
 	function computeCurveFinalityElapsed() public view returns (uint256) {
 		uint256 bindingCapital = getBindingCapitalAttoRep();
 		if (bindingCapital < startBondAttoRep) return 0;
@@ -244,8 +228,7 @@ contract EscalationGame is IEscalationGameEvents {
 
 	/// @notice Whether the game permits its own fork in a universe that has yet to fork.
 	function canTriggerOwnFork() public view returns (bool) {
-		bool eligible = nonDecisionState == NonDecisionState.Local || (nonDecisionState == NonDecisionState.InheritedThresholdTie && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None);
-		return eligible && _getUniverseForkTime() == 0;
+		return fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None && hasReachedNonDecision() && _getUniverseForkTime() == 0;
 	}
 
 	function getBindingCapitalAttoRep() public view returns (uint256) {
@@ -372,8 +355,7 @@ contract EscalationGame is IEscalationGameEvents {
 		ISecurityPoolReporterLedger custody = settlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveWinnings(ledger);
 		amount = EscalationGameRepCustody.balance(custody) - winningReserveAttoRep;
 		if (amount == 0) return 0;
-		EscalationGameRepCustody.transfer(custody, ledger, amount);
-		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
+		EscalationGameRepCustody.burn(custody, amount);
 		emit ResidualRepBurned(amount);
 	}
 
@@ -388,15 +370,11 @@ contract EscalationGame is IEscalationGameEvents {
 			state.balanceAttoRep = resolutionBalancesAttoRep[index];
 			state.inheritedUnresolvedTotalAttoRep = carryTotalsAttoRep[index];
 		}
-		// The refreshed cache is the inherited binding capital; two balances reach the threshold exactly when it does.
-		_refreshCurveCrossing();
-		if (cachedBindingCapitalAttoRep >= nonDecisionThresholdAttoRep) {
-			nonDecisionState = NonDecisionState.InheritedThresholdTie;
-			emit InheritedThresholdTie(source);
-		}
+		cachedFinalityElapsed = computeCurveFinalityElapsed();
+		if (hasReachedNonDecision()) emit InheritedThresholdTie(source);
 	}
 
-	/// @dev The question ledger has transferred the REP and previewed this exact deposit in the same call,
+	/// @dev The question ledger has transferred the REP to reporter custody and previewed this exact deposit in the same call,
 	/// enforcing the open game, opening minimum, remaining room and tie trim. Records it and returns its id.
 	function _recordDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeRepAmountAttoRep) internal returns (uint256 depositId) {
 		address ledger = address(questionLedger());
@@ -411,24 +389,18 @@ contract EscalationGame is IEscalationGameEvents {
 		// deadline, is never before now. The reporter ledger still rejects an elapsed deadline.
 		uint48 reporterFinalAfter = _reporterFinalAfter(finalAfter());
 		if (firstOrdinaryDeposit) ISecurityPool(authority).registerReporterGame(address(this));
-		EscalationGameRepCustody.receiveDeposit(authority, address(repToken()), amountAttoRep, reporterFinalAfter);
-		// No token transfer or surplus burn runs until the new principal is credited.
+		EscalationGameRepCustody.receiveDeposit(authority, amountAttoRep, reporterFinalAfter);
+		// No surplus burn runs until the new principal is credited.
 		_accrueOrdinarySurplus(ledger, minimumBefore);
 		ISecurityPool(authority).onQuestionFinalityChanged(reporterFinalAfter);
-	}
-
-	function _refreshCurveCrossing() private {
-		uint256 binding = getBindingCapitalAttoRep();
-		if (binding == cachedBindingCapitalAttoRep) return;
-		cachedBindingCapitalAttoRep = binding;
-		cachedFinalityElapsed = computeCurveFinalityElapsed();
 	}
 
 	function _appendDeposit(address depositor, BinaryOutcomes.BinaryOutcome outcome, uint256 amountAttoRep, uint256 expectedCumulativeRepAmountAttoRep) private returns (uint256 depositId) {
 		uint8 outcomeIndex = uint8(outcome);
 		OutcomeState storage selectedOutcomeState = outcomeState[outcomeIndex];
+		uint256 bindingCapitalBefore = getBindingCapitalAttoRep();
 		selectedOutcomeState.balanceAttoRep = expectedCumulativeRepAmountAttoRep;
-		_refreshCurveCrossing();
+		if (getBindingCapitalAttoRep() != bindingCapitalBefore) cachedFinalityElapsed = computeCurveFinalityElapsed();
 		localUnresolvedPrincipalByDepositor[depositor][outcomeIndex] += amountAttoRep;
 
 		uint256 depositIndex = selectedOutcomeState.deposits.length;
@@ -438,28 +410,22 @@ contract EscalationGame is IEscalationGameEvents {
 		selectedOutcomeState.localUnresolvedTotalAttoRep += amountAttoRep;
 
 		emit DepositOnOutcome(depositor, outcome, amountAttoRep, depositIndex, expectedCumulativeRepAmountAttoRep, _escrowedRepOfDepositor(depositor));
-		// The cache was refreshed after this balance write, so it is the current binding capital.
-		if (cachedBindingCapitalAttoRep >= nonDecisionThresholdAttoRep) {
-			nonDecisionState = NonDecisionState.Local;
-			nonDecisionTime = EscalationGameRepCustody.securityPoolTime(address(questionLedger()));
-			emit NonDecisionReached(nonDecisionTime);
-		}
+		if (hasReachedNonDecision()) emit NonDecisionReached(EscalationGameRepCustody.securityPoolTime(address(questionLedger())));
 	}
 
 	/// @dev The minimum balance is lost whichever outcome wins. Ordinary balances only rise, so burn each increase once (#1824).
 	/// Continuations skip this: a fork-fixed outcome can win at the minimum, and the other outcomes repay principal burned in the parent.
 	function _accrueOrdinarySurplus(address ledger, uint256 minimumBefore) private {
-		if (forkContinuation) return;
+		if (forkContinuation()) return;
 		uint256 minimumBalance = _minimumOutcomeBalance();
 		uint256 amount = minimumBalance - minimumBefore;
 		if (amount == 0) return;
-		EscalationGameRepCustody.transfer(ledger, ledger, amount);
-		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
+		EscalationGameRepCustody.burn(ledger, amount);
 		emit EscalationSurplusBurned(amount, minimumBalance);
 	}
 
 	function _isFirstOrdinaryDeposit() private view returns (bool) {
-		return !forkContinuation && !_hasLocalDeposits();
+		return !forkContinuation() && !_hasLocalDeposits();
 	}
 
 	function _hasLocalDeposits() private view returns (bool) {
@@ -472,12 +438,10 @@ contract EscalationGame is IEscalationGameEvents {
 		if (outcomeState[2].balanceAttoRep < minimumBalance) minimumBalance = outcomeState[2].balanceAttoRep;
 	}
 
-	/// @dev The forker installs carry and resumes the continuation atomically, so inherited backing remains in custody.
-	/// Its ledger must be in an operational branch whose clock continues the source timeline.
-	function _resumeFromFork() internal {
-		require(forkContinuation, 'No fork mode');
-		require(!forkResumed, 'Fork resumed');
-		forkResumed = true;
+	/// @notice Schedules this continuation's inherited deadline in the reporter ledger and refreshes the pool's fees.
+	/// @dev The forker creates the continuation, registers it with the reporter ledger and activates its question ledger
+	/// in one transaction. That ledger makes this call once, in an operational branch whose clock continues the source timeline.
+	function resumeFromFork() external onlyQuestionLedger {
 		address ledger = address(questionLedger());
 		(ISecurityPoolForkCoordinator clock, uint256 universe) = _clock();
 		uint48 current = clock.securityPoolTime(universe);
@@ -491,10 +455,10 @@ contract EscalationGame is IEscalationGameEvents {
 	}
 
 	/// @dev The reporter deadline is the game's `finalAfter`, passed in by callers that already read it, once a
-	/// fixed outcome or a strict local leader can win; otherwise none is scheduled.
+	/// fixed outcome or a strict stake leader can win; otherwise, as in an undecided game, none is scheduled.
 	function _reporterFinalAfter(uint256 gameFinalAfter) private view returns (uint48) {
 		uint256 deadline;
-		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None || (nonDecisionState == NonDecisionState.None && _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None)) deadline = gameFinalAfter;
+		if (fixedQuestionOutcome != BinaryOutcomes.BinaryOutcome.None || _strictStakeLeader() != BinaryOutcomes.BinaryOutcome.None) deadline = gameFinalAfter;
 		require(deadline <= type(uint48).max, 'Reporter finality time too high');
 		return uint48(deadline);
 	}
@@ -516,7 +480,6 @@ contract EscalationGame is IEscalationGameEvents {
 	/// @notice Pays this game's own winning deposit. Settlement retired the losing deposits together, so claiming one
 	/// changes nothing and returns a zero payout every time.
 	function claimLocalDeposit(uint256 depositIndex, BinaryOutcomes.BinaryOutcome outcome) external onlyQuestionLedger returns (address depositor, uint256 amountToWithdrawAttoRep, uint256 originalDepositAmountAttoRep) {
-		require(nonDecisionState == NonDecisionState.None, 'Non-decision done');
 		if (_settledOutcome() != outcome) {
 			Deposit[] storage deposits = outcomeState[uint8(outcome)].deposits;
 			require(depositIndex < deposits.length, 'Bad deposit index');
@@ -544,7 +507,7 @@ contract EscalationGame is IEscalationGameEvents {
 			burnAmountAttoRep = 0;
 		}
 		winningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
-		_burnRep(burnAmountAttoRep);
+		EscalationGameRepCustody.burn(address(questionLedger()), burnAmountAttoRep);
 		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep, true);
 		_transferRep(depositor, amountToWithdrawAttoRep);
 	}
@@ -572,17 +535,12 @@ contract EscalationGame is IEscalationGameEvents {
 	function startFromFork(uint256 _startBondAttoRep, uint256 _nonDecisionThresholdAttoRep, BinaryOutcomes.BinaryOutcome _fixedQuestionOutcome, bool _winnerHaircutPaidByFork, address source) external {
 		_initializeStartParams(_startBondAttoRep, _nonDecisionThresholdAttoRep);
 		require(source != address(0) && source != address(this), 'Bad source game');
-		forkContinuation = true;
 		startTime = EscalationGame(source).startTime();
 		fixedQuestionOutcome = _fixedQuestionOutcome;
 		winnerHaircutPaidByFork = _winnerHaircutPaidByFork;
 		sourceGame = source;
 		emit GameContinuedFromFork(startBondAttoRep, nonDecisionThresholdAttoRep, startTime);
 		_installForkCarry();
-	}
-
-	function resumeFromFork() external onlyQuestionLedger {
-		_resumeFromFork();
 	}
 
 	/// @dev Only a new game's first report has a minimum: it starts the clock and must buy its reporter time to reply.
@@ -599,7 +557,7 @@ contract EscalationGame is IEscalationGameEvents {
 		// One reason covers every rejection: the question ledger runs this preview inside its deposit after
 		// reporting its own 'Forked' and 'Pool inactive' failures.
 		// Deposits close once the curve passes binding capital and a provisional leader exists.
-		require((!forkContinuation || (forkResumed && fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None)) && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && nonDecisionState == NonDecisionState.None && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
+		require(fixedQuestionOutcome == BinaryOutcomes.BinaryOutcome.None && _getUniverseForkTime() == 0 && outcome != BinaryOutcomes.BinaryOutcome.None && !hasReachedNonDecision() && getQuestionResolution() == BinaryOutcomes.BinaryOutcome.None, 'Invalid deposit preview');
 		require(amountAttoRep != 0 && (!_isFirstOrdinaryDeposit() || amountAttoRep >= _openingMinimumAttoRep()), 'Invalid deposit preview');
 		// A full outcome has no room and a one-attoREP tie is trimmed away: the math accepts nothing and the check below rejects both.
 		(acceptedAmountAttoRep, resultingCumulativeAmountAttoRep) = EscalationGameMath.computeAcceptedDepositAmount(uint256(outcome), amountAttoRep, nonDecisionThresholdAttoRep, getOutcomeBalancesAttoRep());

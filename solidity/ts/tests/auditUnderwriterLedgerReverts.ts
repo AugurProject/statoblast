@@ -42,7 +42,6 @@ export const KNOWN_REVERTS = [
 	'Auction bid does not exist',
 	'Claim repair auction bids before choosing',
 	'Fork choice unavailable',
-	'Fork backing release unavailable',
 	'Commitment imports are open',
 	'Capital imports are not complete',
 	'Unknown commitment position',

@@ -3,7 +3,7 @@ import { leftoverRepOf, sharedLeftoverRep } from '../../testSupport/leftoverRep'
 import { readOwnerCollateral, writeForkChoice } from '../../testSupport/capitalLens'
 import { collateralBalance } from './burnEvidence'
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, parseAbi, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeDeployData, zeroAddress, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkHarness as rootArtifact,
 	test_statoblast_SecurityPoolForkHarness_SecurityPoolForkZoltarMock as zoltarArtifact,
@@ -278,16 +278,12 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(await owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, child] })).toBe(backing)
 	})
 
-	test('#1661 source migration preparation is available before fork choices close', async () => {
-		await writeContractAndWait(owner, () =>
-			owner.writeContract({
-				abi: parseAbi(['function prepareSourceMigration(uint256 source)']),
-				address: forks,
-				functionName: 'prepareSourceMigration',
-				args: [0n],
-			}),
-		)
-		expect((await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })).migrationPrepared).toBe(true)
+	test('#1661 the freeze hands the pledged REP over before fork choices close', async () => {
+		await writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'freeze', args: [0n] }))
+		const { frozen, pledgedAttoRep } = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
+		expect(frozen).toBe(true)
+		expect(pledgedAttoRep).toBeGreaterThan(0n)
+		expect(await owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, 0n] })).toBe(pledgedAttoRep)
 		await choose(alice, 1n)
 		await choose(bob, 2n)
 		await moveTo(forkTime + 9n * week)
@@ -295,16 +291,16 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		await finalize(await childId(1n))
 	})
 
-	test('frozen source backing is released once even when the ledger holds other REP', async () => {
+	test('frozen source backing is handed over once even when the ledger holds other REP', async () => {
 		const token = await owner.readContract({ ...zoltarTarget(), functionName: 'getRepToken', args: [0n] })
-		// The underwriter ledger releases on every call, so this spare REP would fund a second release.
+		// This spare REP would fund a second hand-over if the freeze ran twice.
 		await writeContractAndWait(owner, () => owner.writeContract({ ...zoltarTarget(), functionName: 'mint', args: [0n, buyer.account.address, 1_000n * E] }))
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'transfer', args: [capital, 1_000n * E] }))
 		const capitalRep = () => owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [capital] })
 		const migrationRep = () => owner.readContract({ ...zoltarTarget(), functionName: 'getMigrationRepBalanceAttoRep', args: [forks, 0n] })
-		const prepare = () => writeContractAndWait(owner, () => owner.writeContract({ abi: parseAbi(['function prepareSourceMigration(uint256 source)']), address: forks, functionName: 'prepareSourceMigration', args: [0n] }))
+		const freeze = () => writeContractAndWait(owner, () => owner.writeContract({ ...forkTarget(), functionName: 'freeze', args: [0n] }))
 		const before = await capitalRep()
-		await prepare()
+		await freeze()
 		const { pledgedAttoRep } = await owner.readContract({ ...forkTarget(), functionName: 'forks', args: [0n] })
 		expect(pledgedAttoRep).toBeGreaterThan(0n)
 		const released = await capitalRep()
@@ -312,7 +308,7 @@ describe('Statoblast: composed shared fork capital and collateral', () => {
 		expect(released).toBeGreaterThanOrEqual(pledgedAttoRep)
 		const migrating = await migrationRep()
 		expect(migrating).toBe(pledgedAttoRep)
-		await prepare()
+		await freeze()
 		expect([await capitalRep(), await migrationRep()]).toEqual([released, migrating])
 		await choose(alice, 1n)
 		await choose(bob, 2n)

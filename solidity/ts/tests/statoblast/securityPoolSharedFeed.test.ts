@@ -650,8 +650,8 @@ describe('Statoblast: central capital shared price feed', () => {
 		expect(await fixture.owner().readContract({ abi: feedArtifact.abi, address: await feed(), functionName: 'securityPool' })).toBe(fixture.securityPool)
 		const implementation = getInfraContractAddresses().sharedPoolPriceFeedImplementation
 		for (const address of [secondFeed, await feed()]) expect((await fixture.owner().getCode({ address }))?.slice(22, 62).toLowerCase()).toBe(implementation.slice(2).toLowerCase())
-		await expect(fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.other().account.address, fixture.base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
-		await expect(fixture.owner().simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, 123456789n], account: fixture.securityPool })).rejects.toThrow('REP token missing')
+		await expect(fixture.other().writeContract({ ...factory, functionName: 'ensurePriceFeed', args: [fixture.base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
+		await expect(fixture.owner().simulateContract({ ...factory, functionName: 'ensurePriceFeed', args: [123456789n], account: fixture.securityPool })).rejects.toThrow('REP token missing')
 		const ownNamespace = await fixture.other().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.other().account.address, fixture.base.genesisUniverse] })
 		expect(ownNamespace).toBe(zeroAddress)
 		expect(await fixture.owner().readContract({ ...factory, functionName: 'sharedPriceFeeds', args: [fixture.securityPool, fixture.base.genesisUniverse] })).toBe(await feed())

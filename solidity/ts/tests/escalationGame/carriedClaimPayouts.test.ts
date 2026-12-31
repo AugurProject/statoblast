@@ -160,7 +160,6 @@ describe('Escalation Game: carried claim payouts', () => {
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		assert.strictEqual(await readCarryTotal(client, child.escalationGameAddress, QuestionOutcome.Yes), sourceCarryTotal)
 		assert.strictEqual(await readDepositCount(child.escalationGameAddress, QuestionOutcome.Yes), 0n, 'carried deposits stay in the source game')
-		assert.ok(await readGame(child.escalationGameAddress, 'forkResumed'), 'continuation should resume in one call regardless of reporter count')
 	})
 
 	test('an inherited commitment preserves child-local reporting capacity', async () => {
@@ -172,7 +171,6 @@ describe('Escalation Game: carried claim payouts', () => {
 
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { source: source.escalationGameAddress })
-		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, 67n * reportBond)
 

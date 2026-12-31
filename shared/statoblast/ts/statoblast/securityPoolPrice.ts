@@ -35,7 +35,6 @@ const abi = parseAbi([
 	'function settlementTime() view returns (uint48)',
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
-	'function ensurePriceFeed(address securityPool,uint256 universeId) returns (address)',
 	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
 	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',

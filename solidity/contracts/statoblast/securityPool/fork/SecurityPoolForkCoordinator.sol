@@ -65,7 +65,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		uint256 units;
 		uint256 chosenPledgedAttoRep;
 		bool frozen;
-		bool migrationPrepared;
 	}
 
 	struct Branch {
@@ -201,32 +200,21 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return universeClocks[universeId].stage == BranchStage.Active && zoltar().getForkTime(universeId) == 0;
 	}
 
-	// Before activation a native deadline maps to inherited time. A fork that
-	// already happened must instead seal at the first active second.
-	bool private constant USE_FIRST_ACTIVE_SECOND = true;
-	bool private constant USE_INHERITED_TIME = false;
-
 	/// @notice The security pool clock used for settlement, reporting and finality.
 	function securityPoolTime(uint256 universeId) public view returns (uint48) {
 		(uint256 forkTime, , , , ) = zoltar().universes(universeId);
-		return _securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp), USE_FIRST_ACTIVE_SECOND);
+		return _securityPoolTimeAt(universeId, forkTime == 0 ? block.timestamp : Math.min(forkTime, block.timestamp));
 	}
 
 	/// @notice The clock's value at this universe's native fork, where it stops.
 	function forkSecurityPoolTime(uint256 universeId) external view returns (uint48) {
 		uint256 forkTime = zoltar().getForkTime(universeId);
 		require(forkTime != 0, 'Universe has not forked');
-		return _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND);
-	}
-
-	/// @notice Converts a native timestamp the protocol records in native time (price validity, fee checkpoints).
-	/// A native time before a branch's activation maps to its inherited time.
-	function securityPoolTimeForNative(uint256 universeId, uint48 timestamp) external view returns (uint48) {
-		return _securityPoolTimeAt(universeId, timestamp, USE_INHERITED_TIME);
+		return _securityPoolTimeAt(universeId, forkTime);
 	}
 
 	/// @notice Display only: the native time at which an operational, unforked universe's clock reaches
-	/// `timestamp`, the inverse of `securityPoolTimeForNative`. An active branch maps linearly, so a time before its
+	/// `timestamp`. An active branch maps linearly, so a time before its
 	/// inherited time, such as an inherited game's start, maps to the matching earlier native time. A branch still in
 	/// preparation reads its inherited time until its earliest activation, so earlier times map there.
 	/// Protocol decisions never read this.
@@ -241,14 +229,14 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return uint48(wall);
 	}
 
-	/// @dev `useFirstActiveSecond` reads a native time before an operational branch's activation (a native fork that
-	/// preceded it) as its first second; otherwise such a time maps to the inherited time.
-	function _securityPoolTimeAt(uint256 universeId, uint256 wall, bool useFirstActiveSecond) private view returns (uint48) {
+	/// @dev A branch reads its inherited time until it is active. A native fork that preceded its activation then reads
+	/// as its first active second.
+	function _securityPoolTimeAt(uint256 universeId, uint256 wall) private view returns (uint48) {
 		UniverseClock memory clock = _knownClock(universeId);
 		uint256 time;
 		if (universeId == originUniverseId()) {
 			time = wall;
-		} else if (clock.stage != BranchStage.Active || (wall < clock.activatedAt && !useFirstActiveSecond)) {
+		} else if (clock.stage != BranchStage.Active) {
 			time = clock.inheritedTime;
 		} else {
 			time = clock.inheritedTime + 1 + (wall > clock.activatedAt ? wall - clock.activatedAt : 0);
@@ -290,7 +278,8 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		require(universeClocks[universeId].stage == BranchStage.Active, 'Prepare source branch first');
 		SecurityPoolUnderwriterLedger capital = securityPool().underwriterLedger(universeId);
 		(fork.pledgedAttoRep, fork.commitment) = capital.freeze();
-		(fork.cash, fork.units) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime, USE_FIRST_ACTIVE_SECOND));
+		_addToMigrationBalance(universeId, fork.pledgedAttoRep);
+		(fork.cash, fork.units) = securityPool().collateralCustody().sealUniverse(universeId, _securityPoolTimeAt(universeId, forkTime));
 		capital.reduceDemandTo(fork.cash);
 		securityPool().reporters().freezeFork(universeId);
 		fork.frozen = true;
@@ -341,7 +330,7 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		Branch storage branch = branchData[child];
 		if (universeClocks[child].stage != BranchStage.Unprepared) return child;
 		// Every caller froze the parent first, so its fork schedule exists; the child's preparation clock reads it.
-		universeClocks[child].inheritedTime = _securityPoolTimeAt(parent, zoltar().getForkTime(parent), USE_FIRST_ACTIVE_SECOND);
+		universeClocks[child].inheritedTime = _securityPoolTimeAt(parent, zoltar().getForkTime(parent));
 		branch.parent = parent;
 		branch.outcome = outcome;
 		universeClocks[child].stage = BranchStage.Prepared;
@@ -369,12 +358,6 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		return _prepareBranch(parent, outcome);
 	}
 
-	/// @notice Reserve frozen source REP admission while owners are still choosing branches.
-	function prepareSourceMigration(uint256 source) external nonReentrant {
-		_freeze(source);
-		_prepareSourceMigration(source, forks[source]);
-	}
-
 	function startBranch(uint256 parent, uint256 outcome) external nonReentrant returns (uint256 child) {
 		_freeze(parent);
 		child = _prepareBranch(parent, outcome);
@@ -387,10 +370,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		Branch storage branch = branchData[child];
 		if (universeClocks[child].stage >= BranchStage.Started) return;
 		_afterChoice(branch.parent);
-		Fork storage fork = forks[branch.parent];
 		universeClocks[child].stage = BranchStage.Started;
 		SecurityPoolUnderwriterLedger childCapital = securityPool().underwriterLedger(child);
-		uint256 migratingPrincipalAttoRep = _prepareSourceMigration(branch.parent, fork);
+		uint256 migratingPrincipalAttoRep = forks[branch.parent].pledgedAttoRep;
 		if (migratingPrincipalAttoRep != 0) {
 			uint256[] memory outcomes = new uint256[](1);
 			outcomes[0] = branch.outcome;
@@ -404,13 +386,9 @@ contract SecurityPoolForkCoordinator is ISecurityPoolForkCoordinator {
 		emit BranchStarted(child, _collateralFromParent(branch));
 	}
 
-	/// @dev Release parent custody once. Every child splits the same migration credit.
-	function _prepareSourceMigration(uint256 source, Fork storage fork) private returns (uint256 pledgedAttoRep) {
-		pledgedAttoRep = fork.pledgedAttoRep;
-		if (fork.migrationPrepared) return pledgedAttoRep;
-		fork.migrationPrepared = true;
-		securityPool().underwriterLedger(source).releaseForkBacking(pledgedAttoRep);
-		if (pledgedAttoRep == 0) return 0;
+	/// @dev Hands the pledged REP to Zoltar once, at the freeze. Every child splits the same migration credit.
+	function _addToMigrationBalance(uint256 source, uint256 pledgedAttoRep) private {
+		if (pledgedAttoRep == 0) return;
 		IERC20 sourceToken = IERC20(address(zoltar().getRepToken(source)));
 		if (address(sourceToken) == address(zoltar().genesisReputationToken())) sourceToken.safeApprove(address(zoltar()), pledgedAttoRep);
 		zoltar().addRepToMigrationBalance(source, pledgedAttoRep);

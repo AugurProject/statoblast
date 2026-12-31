@@ -43,14 +43,9 @@ library SecurityPoolFrozenHistory {
 		self.nodes[id] = Node({ timestamp: timestamp, size: size, left: left, right: right, next: next, value: value });
 	}
 
-	/// @notice The earliest checkpoint at or after a question's finality deadline.
+	/// @notice The earliest checkpoint at or after a question's finality deadline, or zero.
 	function ceiling(Store storage self, uint64 head, uint48 timestamp) internal view returns (uint256 value) {
-		(, value) = findCeiling(self, head, timestamp);
-	}
-
-	/// @dev A checkpoint can contain any universe ID, including zero and uint256.max.
-	function findCeiling(Store storage self, uint64 head, uint48 timestamp) internal view returns (bool found, uint256 value) {
-		if (head == 0 || self.nodes[head].timestamp < timestamp) return (false, 0);
+		if (head == 0 || self.nodes[head].timestamp < timestamp) return 0;
 		while (self.nodes[head].next != 0 && self.nodes[self.nodes[head].next].timestamp >= timestamp) head = self.nodes[head].next;
 		while (true) {
 			Node storage node = self.nodes[head];
@@ -59,7 +54,7 @@ library SecurityPoolFrozenHistory {
 			} else if (node.left != 0 && self.nodes[node.left].timestamp >= timestamp) {
 				head = node.left;
 			} else {
-				return (true, node.value);
+				return node.value;
 			}
 		}
 	}

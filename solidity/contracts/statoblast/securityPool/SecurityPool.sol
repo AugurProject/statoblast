@@ -199,7 +199,7 @@ contract SecurityPool is ISecurityPool {
 		collateralCustody.initialize(claimLedger, origin.universeId, CheckedCast.toUint48(block.timestamp));
 		reporters.initialize(origin.universeId);
 		_createCapital(origin.universeId);
-		factory.ensurePriceFeed(address(this), origin.universeId);
+		factory.ensurePriceFeed(origin.universeId);
 		forkController.activateOrigin();
 	}
 
@@ -300,7 +300,7 @@ contract SecurityPool is ISecurityPool {
 	}
 
 	function activateForkChild(uint256 child) external onlyForkController {
-		factory.ensurePriceFeed(address(this), child);
+		factory.ensurePriceFeed(child);
 		if (zoltar.getForkTime(child) == 0) collateralCustody.activateFees(child);
 	}
 

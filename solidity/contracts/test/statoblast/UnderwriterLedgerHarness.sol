@@ -187,7 +187,7 @@ contract UnderwriterLedgerHarness {
 		owedCapitalFees += msg.value;
 		ledger.fundDeferredResolutionFees(msg.value);
 	}
-	/// @dev Plays the fork coordinator, which keeps the frozen backing and migrates it once.
+	/// @dev Plays the fork coordinator, which receives the frozen backing and migrates it once.
 	function setFork(uint256 timestamp) external {
 		zoltar.setFork(timestamp);
 		(frozenBackingAttoRep, frozenCommitmentRawCollateral) = ledger.freeze();
@@ -197,11 +197,6 @@ contract UnderwriterLedgerHarness {
 	}
 	function exportChoice(address owner) external {
 		ledger.exportChoice(owner);
-	}
-	/// @dev Like the ledger, this releases on every call; only the real coordinator's
-	/// `migrationPrepared` flag makes the release single-use.
-	function releaseForkBacking() external {
-		ledger.releaseForkBacking(frozenBackingAttoRep);
 	}
 	function importChoice(address owner, SecurityPoolUnderwriterLedger.ChoicePosition calldata position, uint256 target) external {
 		ledger.importChoice(owner, position, target);

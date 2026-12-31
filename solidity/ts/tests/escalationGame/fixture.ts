@@ -1,6 +1,6 @@
 import assert from '../../testSupport/simulator/utils/assert'
 import { beforeAll, beforeEach } from 'bun:test'
-import { decodeEventLog, encodeDeployData, type Address, type ContractFunctionParameters } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeDeployData, type Address, type ContractFunctionParameters, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
 import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnvilNode'
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
@@ -10,7 +10,7 @@ import { QuestionOutcome } from '../../testSupport/simulator/types/types'
 import { deployStandaloneEscalationGame, depositIdOf, getDisputeBacking, getEscrowedRepByVault, getStartTime, readCarryTotal, readIsDepositConsumed, readTimeSinceStartFromAttritionCost, toGameNativeTime } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { ensureZoltarDeployed, getRepTokenAddress, getZoltarAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { ensureInfraDeployed } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
-import { statoblast_escalation_EscalationGame_EscalationGame, ReputationToken_ReputationToken, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact, test_statoblast_FalseReturningERC20_FalseReturningERC20 } from '../../types/contractArtifact'
+import { statoblast_escalation_EscalationGame_EscalationGame, ReputationToken_ReputationToken, test_statoblast_EscalationGameProofTestQuestionLedger_EscalationGameProofTestQuestionLedger as escalationGameProofTestPoolArtifact } from '../../types/contractArtifact'
 import { isIgnorableLogDecodeError } from '../logDecodeErrors'
 import { FRESH_FORK_RESPONSE_PERIOD, NO_FORK_CARRY, requireContractAddress, type ForkCarry, type LocalAccountingDeposit, createEscalationGameCarryHelpers } from './carryHelpers'
 
@@ -36,7 +36,7 @@ export function useEscalationGameFixture() {
 		return deployment
 	}
 
-	async function deployEscalationGameWithProofPool(repTokenAddress: Address = getRepTokenAddress(0n)) {
+	async function deployEscalationGameWithProofPool() {
 		const testQuestionLedgerAddress = await deployProofTestQuestionLedger()
 		await writeContractAndWait(
 			client,
@@ -48,7 +48,7 @@ export function useEscalationGameFixture() {
 					args: [testQuestionLedgerAddress, MAX_UINT256],
 				}),
 		)
-		const escalationGameAddress = await deployStandaloneEscalationGame(client, testQuestionLedgerAddress, repTokenAddress)
+		const escalationGameAddress = await deployStandaloneEscalationGame(client, testQuestionLedgerAddress)
 		questionLedgerByEscalationGame.set(escalationGameAddress, testQuestionLedgerAddress)
 		await writeContractAndWait(
 			client,
@@ -74,17 +74,6 @@ export function useEscalationGameFixture() {
 		})
 		const testQuestionLedgerDeploymentReceipt = await client.waitForTransactionReceipt({ hash: testQuestionLedgerDeploymentHash })
 		return requireContractAddress(testQuestionLedgerDeploymentReceipt.contractAddress, 'proof test question ledger deployment address')
-	}
-
-	async function deployFalseReturningToken() {
-		const tokenDeploymentHash = await client.sendTransaction({
-			data: encodeDeployData({
-				abi: test_statoblast_FalseReturningERC20_FalseReturningERC20.abi,
-				bytecode: `0x${test_statoblast_FalseReturningERC20_FalseReturningERC20.evm.bytecode.object}`,
-			}),
-		})
-		const tokenDeploymentReceipt = await client.waitForTransactionReceipt({ hash: tokenDeploymentHash })
-		return requireContractAddress(tokenDeploymentReceipt.contractAddress, 'false-returning token deployment address')
 	}
 
 	/** Reads one view of an escalation game. */
@@ -165,7 +154,8 @@ export function useEscalationGameFixture() {
 
 	/** Resumes the continuation if needed and moves past the curve time at which it costs `targetAttritionCost`. */
 	const advanceForkContinuationPastStart = async (escalationGameAddress: Address, targetAttritionCost = reportBond + 1n) => {
-		if (!(await readGame(escalationGameAddress, 'forkResumed'))) await resumeEscalationFromFork(escalationGameAddress)
+		const harnessResumedAt = await client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: requireQuestionLedger(escalationGameAddress), functionName: 'resumedAt' })
+		if (BigInt(harnessResumedAt) === 0n) await resumeEscalationFromFork(escalationGameAddress)
 		const elapsedAtTargetCost = await readTimeSinceStartFromAttritionCost(client, escalationGameAddress, targetAttritionCost)
 		const elapsedAtResume = await client.readContract({ abi: escalationGameProofTestPoolArtifact.abi, address: requireQuestionLedger(escalationGameAddress), functionName: 'continuationElapsed' })
 		const resumedAt = await readContinuationResumedAt(escalationGameAddress)
@@ -239,6 +229,21 @@ export function useEscalationGameFixture() {
 				}),
 		)
 
+	/** The names of the events `game` emitted in transaction `hash`, in order. */
+	const readGameEventNames = async (hash: Hash, game: Address) => {
+		const receipt = await client.waitForTransactionReceipt({ hash })
+		return receipt.logs
+			.filter(log => log.address.toLowerCase() === game.toLowerCase())
+			.flatMap(log => {
+				try {
+					return [decodeEventLog({ abi: gameAbi, data: log.data, topics: log.topics }).eventName]
+				} catch (error) {
+					if (!isIgnorableLogDecodeError(error)) throw error
+					return []
+				}
+			})
+	}
+
 	const claimWinningDepositAndReadClaimLog = async (testQuestionLedgerAddress: Address, depositIndex: bigint, outcome: QuestionOutcome) => {
 		const claimHash = await writeContractAndWait(
 			client,
@@ -297,7 +302,6 @@ export function useEscalationGameFixture() {
 		deployEscalationGameTestQuestionLedger,
 		deployEscalationGameWithProofPool,
 		deployProofTestQuestionLedger,
-		deployFalseReturningToken,
 		startEscalation,
 		startEscalationFromFork,
 		resumeEscalationFromFork,
@@ -306,6 +310,7 @@ export function useEscalationGameFixture() {
 		advanceForkContinuationPastStart,
 		readContinuationResumedAt,
 		depositOnOutcome,
+		readGameEventNames,
 		assertEscrowAccounting,
 		assertLocalYesAccountingModel,
 		claimCarriedDepositViaTestQuestionLedger,

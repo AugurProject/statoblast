@@ -14,7 +14,7 @@ async function deployClockHarness(ethereum: Parameters<typeof setupTestAccounts>
 	await setupTestAccounts(ethereum)
 	await ensureZoltarDeployed(owner)
 	const pool = await deployContract(owner, encodeDeployData({ abi: poolArtifact.abi, bytecode: `0x${poolArtifact.evm.bytecode.object}`, args: [getZoltarAddress(), activatedAt, INHERITED_TIME] }))
-	const game = await deployStandaloneEscalationGame(owner, pool, getRepTokenAddress(0n))
+	const game = await deployStandaloneEscalationGame(owner, pool)
 	await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'setEscalationGame', args: [game] }))
 	return { game, pool }
 }
@@ -43,7 +43,6 @@ describe('Statoblast: fixed security pool reporter clock', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: gameArtifact.abi, address: game, functionName: 'startFromFork', args: [1n, 1_000n, 1, false, pool] }))
 		await ethereum.setTime(activatedAt + 5n * 86_400n)
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: poolArtifact.abi, address: pool, functionName: 'resumeEscalationGameFromFork' }))
-		expect(await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'forkResumed' })).toBe(true)
 		// The fork question is final from the branch's inherited time: a resume five days later cannot move its cutoff,
 		// which reads as the second before activation.
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: game, functionName: 'finalAfter' })).toBe(INHERITED_TIME)

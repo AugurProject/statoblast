@@ -202,15 +202,12 @@ contract SecurityPoolFactory is ISecurityPoolFactory {
 		return abi.encode(config);
 	}
 
-	/// @notice Creates `securityPool`'s shared price feed for `universeId` if it does not exist yet, and returns it.
-	/// @dev The security pool itself may create a feed for any universe whose REP exists: its origin during setup
-	/// and each fork child as the branch activates. Anyone else may create one only for a universe the pool's fork
-	/// coordinator already knows, which the clock lookup checks; that lets a preparing branch be priced early.
-	/// The feed's address and bindings depend only on the pool and universe, so who creates it changes nothing.
-	function ensurePriceFeed(address securityPool, uint256 universeId) external returns (address) {
-		require(isSecurityPool[securityPool], 'Security pool is not canonical');
-		if (msg.sender != securityPool) ISecurityPool(securityPool).forkController().securityPoolTime(universeId);
-		return address(_getOrCreateSharedPriceFeed(securityPool, universeId));
+	/// @notice Security pool only: creates the caller's shared price feed for `universeId` if it does not exist yet, and returns it.
+	/// @dev The pool calls this for its origin during setup and for each fork child as the branch activates.
+	/// The feed's address and bindings depend only on the pool and universe.
+	function ensurePriceFeed(uint256 universeId) external returns (address) {
+		require(isSecurityPool[msg.sender], 'Security pool is not canonical');
+		return address(_getOrCreateSharedPriceFeed(msg.sender, universeId));
 	}
 
 	function _getOrCreateSharedPriceFeed(address securityPool, uint256 universeId) private returns (SharedPoolPriceFeed feed) {

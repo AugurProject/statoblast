@@ -168,7 +168,6 @@ test('only an open game with one leading outcome warns about a thin lead', async
 		'non-decision': contest(rep(100n), rep(100n), { hasReachedNonDecision: true }),
 		'forked parent': contest(...thin, { settlementState: 'migration-required' }),
 		resolved: contest(...thin, { settlementState: 'resolved', questionOutcome: 'yes' }),
-		'waiting for a fork continuation to resume': contest(...thin, { activationTime: undefined }),
 	}
 	for (const [state, selected] of Object.entries(silent)) expect([state, (await renderReplyWarning(selected)).warnings.length]).toEqual([state, 0])
 	const live = contest(...thin)

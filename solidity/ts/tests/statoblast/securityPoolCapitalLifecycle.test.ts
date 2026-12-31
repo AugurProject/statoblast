@@ -49,7 +49,7 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		await writeContractAndWait(sender, () => sender.sendTransaction({ to: foreign, data: setTarget }))
 		expect(await sender.readContract({ ...fixture.capital, functionName: 'ownerAccount', args: [owner] })).toEqual(before)
 	})
-	test('fork backing release leaves free principal and already released cash separately withdrawable', async () => {
+	test('the freeze leaves free principal and already released cash separately withdrawable', async () => {
 		const sender = fixture.client()
 		await fixture.fundOwners()
 		await fixture.deposit(0, 210n * E)
@@ -65,7 +65,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 		// A completed exit credits its owner at once, without a claim.
 		expect((await fixture.owner(2)).freeAttoRep).toBe(315n * E)
 		await writeContractAndWait(sender, async () => sender.writeContract({ ...fixture.harness, functionName: 'setFork', args: [(await sender.getBlock()).timestamp] }))
-		await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'releaseForkBacking' }))
 		expect(await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.harness.address] })).toBe(210n * E)
 		expect(await sender.readContract({ ...fixture.token, functionName: 'balanceOf', args: [fixture.capital.address] })).toBe(420n * E)
 		for (const owner of [0, 1, 2]) await writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'exportChoice', args: [fixture.client(owner).account.address] }))
@@ -296,7 +295,6 @@ describe('Statoblast: composed capital economics and fork intent', () => {
 					}),
 				)
 			}
-			await action('release exact frozen backing', () => writeContractAndWait(sender, () => sender.writeContract({ ...fixture.harness, functionName: 'releaseForkBacking' })))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'mint', args: [child.ledger, principal] }))
 			await writeContractAndWait(sender, () => sender.writeContract({ ...childHarness, functionName: 'finishImport', args: [250n * U] }))
 			for (let i = 0; i < expected.length; i++) {

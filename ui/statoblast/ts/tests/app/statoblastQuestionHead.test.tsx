@@ -37,14 +37,14 @@ test('saved holdings display amounts in the collateral token’s decimals', asyn
 	expect([...view.container.querySelectorAll('dd')].map(item => item.textContent)).toEqual(['1.25', '2.50', '3.75'])
 })
 
-test('the fork step follows an undecided deadline read from chain', async () => {
+test('an undecided dispute shows no end date, because its game keeps returning one', async () => {
 	installStatoblastRouting()
 	const reporting = testDouble<ActiveReportingDetails>({ ...reportingCurve, status: 'active', settlementState: 'locked', hasReachedNonDecision: true, escalationEndTime: 3_700n, sides: [] })
 	const view = lifecycle.trackRendered(await renderIntoDocument(<StatoblastQuestionHead page={{ kind: 'question', pool, questionId: 1n, tab: 'reporting' }} question={{ ...question, questionOutcome: 'none', universeHasForked: false }} reporting={reporting} now={4_000n} hasShares={false} presentationOnly />))
 	expect(view.container.querySelector('.statoblast-question-details')?.textContent).toMatch(/Minimum first report.*1\.43/)
 	const end = view.container.querySelector('.statoblast-question-progress li[data-danger=true]')
 	expect(end?.textContent).toContain('Ended undecided')
-	expect(end?.querySelector('time')?.getAttribute('datetime')).toBe('1970-01-01T01:01:40.000Z')
+	expect(end?.querySelector('time')).toBeNull()
 	expect(view.container.querySelector('.statoblast-question-progress [aria-current=step]')?.textContent).toContain('ForkWaiting for a trigger')
 })
 

@@ -112,16 +112,19 @@ const { getDeploymentStatusReaderAddress } = createDeploymentStatusReaderAddress
 	zeroSalt: ZERO_SALT,
 })
 
+/** The address of `securityPool`'s price feed in `universeId`, known before the pool creates the feed. */
+export const getPriceFeedAddress = (securityPool: Address, universeId: bigint) => {
+	const infra = getInfraContractAddresses()
+	const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
+	const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, universeId]))
+	return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
+}
+
 export const { getQuestionLedgerAddresses } = createQuestionLedgerAddressHelper({
-	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger and REP.
-	getEscalationGameInitCode: (questionLedger, repToken) => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }, { type: 'address' }], [questionLedger, repToken])),
+	// Every game is a clone of the implementation the escalation game factory's constructor created, binding its ledger.
+	getEscalationGameInitCode: questionLedger => boundCloneInitCode(getCreateAddress({ from: getInfraContractAddresses().escalationGameFactory, nonce: 1n }), encodeAbiParameters([{ type: 'address' }], [questionLedger])),
 	getInfraContracts: () => getInfraContractAddresses(),
-	getPriceFeedAddress: (securityPool, universeId) => {
-		const infra = getInfraContractAddresses()
-		const bindings = priceFeedCloneBindings({ securityPool, universeId, repToken: getRepTokenAddress(universeId) })
-		const salt = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [securityPool, universeId]))
-		return getCreate2Address({ from: infra.securityPoolFactory, bytecode: boundCloneInitCode(infra.sharedPoolPriceFeedImplementation, bindings), salt })
-	},
+	getPriceFeedAddress,
 	getRepTokenAddress,
 	getBoundCloneInitCode: boundCloneInitCode,
 	getShareTokenInitCode: (securityPoolFactory, zoltarAddress, questionId) =>

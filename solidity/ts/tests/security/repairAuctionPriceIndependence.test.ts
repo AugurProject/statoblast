@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'bun:test'
+import { zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	ReputationToken_ReputationToken as tokenArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as poolArtifact,
-	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as ledgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as forkArtifact,
 	statoblast_securityPool_repair_SecurityPoolRepairAuction_SecurityPoolRepairAuction as auctionArtifact,
 } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { DAY } from '../../testSupport/simulator/utils/constants'
-import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
 import { YES } from '../forkLifecycleHarness'
 import { prepareSecurityPoolCollateralRepairAuction, repairAuctionControls } from '../statoblast/securityPoolCollateralRepairAuctionFixture'
@@ -60,20 +59,19 @@ describe('no price report can change a collateral repair auction', () => {
 	})
 
 	test('a branch accepts no price report from its first choice until it activates', async () => {
-		const prepareFeed = async (child: bigint) => {
+		const expectNoFeed = async (child: bigint) => {
 			const owner = fixture.owner()
-			await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child] }))
+			expect(await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'priceFeed', args: [child] })).toBe(zeroAddress)
 			const forks = await owner.readContract({ abi: poolArtifact.abi, address: fixture.securityPool, functionName: 'forkController' })
 			expect(await owner.readContract({ abi: forkArtifact.abi, address: forks, functionName: 'isPriceReportingOpen', args: [child] })).toBe(false)
 		}
-		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, undefined, undefined, prepareFeed)
+		const context = await prepareSecurityPoolCollateralRepairAuction(fixture, undefined, undefined, expectNoFeed)
 		const ledger = { abi: ledgerArtifact.abi, address: context.capital }
 		const open = () => context.owner.readContract({ abi: forkArtifact.abi, address: context.forks, functionName: 'isPriceReportingOpen', args: [context.child] })
 		// While bidding is open, in its last seconds, and after it closed but before anyone activates the branch.
 		for (const time of [undefined, context.deadline - 100n, context.deadline + DAY]) {
 			if (time !== undefined) await context.mock.setTime(time)
-			expect(await open()).toBe(false)
-			await expect(context.report()).rejects.toThrow('Security pool reporting window closed')
+			await expectNoFeed(context.child)
 		}
 		await context.finalize(context.deadline + 2n * DAY)
 		// The branch opens without a valid price; the first report provides one.

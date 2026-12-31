@@ -51,7 +51,6 @@ interface ISecurityPoolForkCoordinator {
 	function isPriceReportingOpen(uint256 universeId) external view returns (bool);
 	function securityPoolTime(uint256 universeId) external view returns (uint48);
 	function forkSecurityPoolTime(uint256 universeId) external view returns (uint48);
-	function securityPoolTimeForNative(uint256 universeId, uint48 timestamp) external view returns (uint48);
 	function nativeTimeForSecurityPoolTime(uint256 universeId, uint48 timestamp) external view returns (uint48);
 	function inheritedFixedOutcome(uint256 universeId, uint256 questionId) external view returns (bool fixedOutcome, uint256 outcome, uint48 finalAfter);
 	function fixedQuestionFinalAfter(uint256 universeId, uint256 questionId) external view returns (uint48);

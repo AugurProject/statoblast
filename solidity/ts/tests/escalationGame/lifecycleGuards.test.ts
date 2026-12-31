@@ -44,12 +44,10 @@ describe('Escalation Game: lifecycle and guards', () => {
 		assert.strictEqual(await registrations(), 1n)
 	})
 
-	test('#1669 the deposit preview rejects an unresumed continuation and opens after resume', async () => {
+	test('#1669 the deposit preview is open in a resumed continuation', async () => {
 		const child = await deployForkContinuationEscalationGame()
-		const preview = () => readGame(child.escalationGameAddress, 'previewDepositOnOutcome', [QuestionOutcome.Yes, reportBond])
-		await assert.rejects(preview(), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
-		assert.deepStrictEqual(await preview(), [reportBond, reportBond])
+		assert.deepStrictEqual(await readGame(child.escalationGameAddress, 'previewDepositOnOutcome', [QuestionOutcome.Yes, reportBond]), [reportBond, reportBond])
 	})
 
 	test('a minimum opening stake leaves a day at activation without restarting the clock', async () => {
@@ -128,7 +126,6 @@ describe('Escalation Game: lifecycle and guards', () => {
 
 		const alreadyStarted = await deployEscalationGameTestQuestionLedger()
 		await assert.rejects(startEscalation(alreadyStarted.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep), /Invalid game start/)
-		await assert.rejects(resumeEscalationFromFork(alreadyStarted.escalationGameAddress), /No fork mode/)
 
 		const fork = await deployForkContinuationEscalationGame()
 		await assert.rejects(
@@ -140,8 +137,6 @@ describe('Escalation Game: lifecycle and guards', () => {
 			}),
 			/Only question ledger/,
 		)
-		await resumeEscalationFromFork(fork.escalationGameAddress)
-		await assert.rejects(resumeEscalationFromFork(fork.escalationGameAddress), /Fork resumed/)
 	})
 
 	test('a continuation installs its carry as it starts, from a real source only', async () => {

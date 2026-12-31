@@ -2,7 +2,7 @@ import { getSettlementRawCollateral } from '../../testSupport/simulator/utils/co
 import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { expectedWinningClaim } from '../forkLifecycleHarness'
 import { describe, expect, test } from 'bun:test'
-import { encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeAbiParameters, parseAbiParameters, encodeFunctionData, isHex, type Address, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { MAX_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
 import { getQuestionId } from '@zoltar/zoltar-shared/questions/questionId'
 import {
@@ -220,8 +220,13 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		}
 		const source = await owner.readContract({ abi: poolArtifact.abi, address: pool(), functionName: 'escalationGame' })
 		const forkTime = (await getUniverseData(owner, fixture.base.genesisUniverse)).forkTime
-		const completion = await owner.readContract({ abi: gameArtifact.abi, address: source, functionName: 'getEscalationGameEndDate' })
-		expect(forkTime === completion).toBe(sameBlock)
+		const undecidedAt = (await owner.getLogs({ address: source, fromBlock: 0n })).flatMap(log => {
+			const event = decodeEventLog({ abi: gameArtifact.abi, data: log.data, topics: log.topics })
+			return event.eventName === 'NonDecisionReached' ? [event.args.nonDecisionTime] : []
+		})
+		// The origin universe's security pool time is the native time.
+		expect(undecidedAt).toHaveLength(1)
+		expect(forkTime === undecidedAt[0]).toBe(sameBlock)
 		if (migrationDivisor !== 0n) {
 			for (const account of TEST_ADDRESSES) {
 				const sender = createWriteClient(fixture.base.mockWindow, account)

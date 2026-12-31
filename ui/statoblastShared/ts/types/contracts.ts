@@ -256,17 +256,16 @@ export type ActiveReportingDetails = ReportingDetailsBase & {
 	reportingQuestionId?: bigint
 	bindingCapital: bigint
 	currentRequiredBond: bigint
+	/** Meaningless once `hasReachedNonDecision` is true: an undecided dispute has no end date. */
 	escalationEndTime: bigint
 	latestEscalationEndTime?: bigint | undefined
 	escalationGameAddress: Address
 	hasReachedNonDecision: boolean
 	sides: EscalationSide[]
-	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. Undefined while
-	 * the game has no deadline: a fork continuation not yet resumed. */
-	activationTime: bigint | undefined
+	/** Native time the attrition curve starts; a continuation's lies on its branch's native timeline. */
+	activationTime: bigint
 	requiredSupportAttoRep: bigint
 	forkContinuation?: boolean | undefined
-	forkResumed?: boolean | undefined
 }
 
 export type ReportingDetails =

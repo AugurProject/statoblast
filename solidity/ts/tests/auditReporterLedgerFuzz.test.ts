@@ -85,7 +85,7 @@ const freeze = (universe: string, book: ModelBook, timestamp: number): string | 
 	if (timestamp === 0 || timestamp <= book.minimumFinalAfter) return undefined
 	let matured = 0n
 	for (const state of book.questions.values()) if (state.finalIn === undefined && state.finalAfter !== 0 && state.finalAfter <= timestamp - 1) matured += state.balance
-	if (matured === 0n) return undefined
+	// A question without REP is final too once its deadline passed, whether or not other REP matured with it.
 	if (matured > book.live) throw new Error(`MODEL: matured ${matured} exceeds live ${book.live}`)
 	book.live -= matured
 	book.final += matured
@@ -525,7 +525,7 @@ describe('audit fuzz: reporter ledger against an explicit per-question reference
 			const id = await universeId(path)
 			const [chain, custody, ...questions] = await Promise.all([client.readContract({ ...target, functionName: 'books', args: [id] }), balanceOf(path, ledger), ...QUESTION_SLOTS.map(slot => client.readContract({ ...target, functionName: 'question', args: [id, questionId(slot)] }))])
 			const where = `universe '${path}'`
-			const [live, final, , , , timestamp, exists, isSealed, minimumFinalAfter] = chain
+			const [live, final, , , timestamp, exists, isSealed, minimumFinalAfter] = chain
 			if (!exists) return `${where}: book missing`
 			if (live !== expected.live) return `${where}: live ${live} != model ${expected.live}`
 			if (final !== expected.final) return `${where}: final ${final} != model ${expected.final}`

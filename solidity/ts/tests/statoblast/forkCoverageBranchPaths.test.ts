@@ -214,7 +214,7 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 		await base.mockWindow.request({ method: 'anvil_setCode', params: [spoof, code] })
 		// Without either inherited deadline the cutoff is the branch anchor, and an unready branch
 		// clock stays at its anchor, so the fixed outcome is not yet final.
-		const anchor = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'securityPoolTimeForNative', args: [yes, 0] })
+		const [anchor] = await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'clocks', args: [yes] })
 		expect(await owner.readContract({ ...(await forkCoordinatorOf(owner, e2e.securityPool().address)), functionName: 'securityPoolTime', args: [yes] })).toBe(anchor)
 		expect(await owner.readContract({ ...e2e.forker(), functionName: 'getQuestionOutcome', args: [spoof] })).toBe(NONE)
 		await base.mockWindow.setTime((await base.mockWindow.getTime()) + 4n * DAY)

@@ -1,17 +1,14 @@
 import assert from '../../testSupport/simulator/utils/assert'
 import { beforeEach, describe, test } from 'bun:test'
-import { decodeEventLog } from '@zoltar/core-shared/evm/ethereum'
 import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindowEthereum'
 import type { WriteClient } from '../../testSupport/simulator/utils/clients'
 import { BURN_ADDRESS } from '../../testSupport/simulator/utils/constants'
 import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { getERC20Balance } from '../../testSupport/simulator/utils/utilities'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { getEscalationGameOutcomeState, getQuestionResolution, readHasReachedNonDecision, readNonDecisionState, readCanTriggerOwnFork, readNonDecisionTimestamp, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { getEscalationGameOutcomeState, getQuestionResolution, readHasReachedNonDecision, readCanTriggerOwnFork, readCarryTotal } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { getRepTokenAddress } from '../../testSupport/simulator/utils/contracts/zoltar'
-import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
-import { isIgnorableLogDecodeError } from '../logDecodeErrors'
-import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION, NON_DECISION_STATE_NONE, NON_DECISION_STATE_LOCAL, NON_DECISION_STATE_INHERITED_THRESHOLD_TIE } from './carryHelpers'
+import { FRESH_FORK_RESPONSE_PERIOD, ESCALATION_DURATION } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: fork continuation funding and inherited ties', () => {
@@ -27,6 +24,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		fundEscalationGame,
 		advanceForkContinuationPastStart,
 		depositOnOutcome,
+		readGameEventNames,
 		claimCarriedDepositViaTestQuestionLedger,
 		deployEscalationGameTestQuestionLedger,
 	} = fixture
@@ -47,7 +45,6 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		const child = await deployEscalationGameWithProofPool()
 		await fundEscalationGame(child.escalationGameAddress, parentCarryTotal)
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, -FRESH_FORK_RESPONSE_PERIOD, QuestionOutcome.None, { carryTotals: [0n, parentCarryTotal, 0n], resolutionBalances: [0n, 0n, 0n] })
-		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
 		await resumeEscalationFromFork(child.escalationGameAddress)
 		await depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond)
 		assert.strictEqual(await readGame(child.escalationGameAddress, 'getDisputeBackingAttoRep'), parentCarryTotal + reportBond, 'one-to-one aggregate REP should back the carry without a vault record')
@@ -63,7 +60,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		assert.strictEqual((await getEscalationGameOutcomeState(client, child.escalationGameAddress, QuestionOutcome.No)).balanceAttoRep, tiedBalance, 'the no balance should match the tied parent')
 		assert.deepStrictEqual(await readGame(child.escalationGameAddress, 'getCarryTotalsAttoRep'), [0n, tiedBalance, tiedBalance])
 		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.None, 'the inherited tie should remain unresolved')
-		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_NONE, 'a below-threshold inherited tie should remain an ordinary live continuation')
+		assert.strictEqual(await readHasReachedNonDecision(client, child.escalationGameAddress), false, 'a below-threshold inherited tie should remain an ordinary live continuation')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), false, 'a below-threshold inherited tie should not authorize a fork')
 	})
 
@@ -73,22 +70,11 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 
 		assert.strictEqual(await getQuestionResolution(client, child.escalationGameAddress), QuestionOutcome.None, 'threshold-tied carried non-decision states should remain unresolved')
 		assert.strictEqual(await readHasReachedNonDecision(client, child.escalationGameAddress), true, 'the inherited balances should satisfy the structural threshold predicate')
-		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE, 'the lifecycle state should identify an inherited threshold tie')
-		assert.strictEqual(await readNonDecisionTimestamp(client, child.escalationGameAddress), 0n, 'carry installation should not fabricate a local non-decision timestamp')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), true, 'an inherited threshold tie without a fixed outcome should authorize its own fork')
 		await assert.rejects(readGame(child.escalationGameAddress, 'previewDepositOnOutcome', [QuestionOutcome.Invalid, reportBond]), /Invalid deposit preview/, 'an inherited threshold tie should close the deposit path without requiring a synthetic local deposit')
-		const carryReceipt = await client.getTransactionReceipt({ hash: carryHash })
-		const carryEventNames = carryReceipt.logs
-			.filter(log => log.address.toLowerCase() === child.escalationGameAddress.toLowerCase())
-			.flatMap(log => {
-				try {
-					return [decodeEventLog({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, data: log.data, topics: log.topics }).eventName]
-				} catch (error) {
-					if (!isIgnorableLogDecodeError(error)) throw error
-					return []
-				}
-			})
+		const carryEventNames = await readGameEventNames(carryHash, child.escalationGameAddress)
 		assert.strictEqual(carryEventNames.filter(eventName => eventName === 'InheritedThresholdTie').length, 1, 'carry installation should emit one inherited-threshold-tie lifecycle event')
+		assert.strictEqual(carryEventNames.includes('NonDecisionReached'), false, 'carry installation should not report a local non-decision')
 	})
 
 	for (const donation of [0n, 1n, 1_000n * reportBond]) {
@@ -96,9 +82,8 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 			const child = await deployEscalationGameWithProofPool()
 			await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, ESCALATION_DURATION, QuestionOutcome.None, { carryTotals: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep], resolutionBalances: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep] })
 			if (donation !== 0n) await fundEscalationGame(child.escalationGameAddress, donation)
-			assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE)
+			assert.strictEqual(await readHasReachedNonDecision(client, child.escalationGameAddress), true)
 			assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), true)
-			assert.strictEqual(await readNonDecisionTimestamp(client, child.escalationGameAddress), 0n)
 			for (const outcome of [QuestionOutcome.Yes, QuestionOutcome.No]) {
 				const state = await getEscalationGameOutcomeState(client, child.escalationGameAddress, outcome)
 				assert.strictEqual(state.balanceAttoRep, nonDecisionThresholdAttoRep)
@@ -119,11 +104,11 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 			descendant = await deployEscalationGameWithProofPool()
 			await startEscalationFromFork(descendant.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n, generation === 1 ? QuestionOutcome.Yes : QuestionOutcome.None, { source: source })
 			await resumeEscalationFromFork(descendant.escalationGameAddress)
-			assert.strictEqual(await readNonDecisionState(client, descendant.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE)
+			assert.strictEqual(await readHasReachedNonDecision(client, descendant.escalationGameAddress), true)
 			assert.strictEqual(await readCanTriggerOwnFork(client, descendant.escalationGameAddress), generation === 0)
 			source = descendant.escalationGameAddress
 		}
-		assert.strictEqual(await readNonDecisionState(client, parent.escalationGameAddress), NON_DECISION_STATE_LOCAL, 'descendant continuations must preserve the original local transition')
+		assert.strictEqual(await readHasReachedNonDecision(client, parent.escalationGameAddress), true, 'descendant continuations must leave the original game undecided')
 		await assert.rejects(depositOnOutcome(descendant.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/)
 		const endDate = await readGame(descendant.escalationGameAddress, 'getEscalationGameEndDate')
 		await mockWindow.setTime(endDate + 1n)
@@ -147,7 +132,7 @@ describe('Escalation Game: fork continuation funding and inherited ties', () => 
 		const child = await deployEscalationGameWithProofPool()
 		await startEscalationFromFork(child.escalationGameAddress, reportBond, nonDecisionThresholdAttoRep, 0n, QuestionOutcome.Yes, { carryTotals: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep], resolutionBalances: [0n, nonDecisionThresholdAttoRep, nonDecisionThresholdAttoRep] })
 
-		assert.strictEqual(await readNonDecisionState(client, child.escalationGameAddress), NON_DECISION_STATE_INHERITED_THRESHOLD_TIE, 'the fixed child should retain the inherited threshold-tie lifecycle state')
+		assert.strictEqual(await readHasReachedNonDecision(client, child.escalationGameAddress), true, 'the fixed child should retain the inherited threshold tie')
 		await assert.rejects(depositOnOutcome(child.testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond), /Invalid deposit preview/, 'a fixed-outcome continuation must not reopen reporting')
 		assert.strictEqual(await readCanTriggerOwnFork(client, child.escalationGameAddress), false, 'a fixed child should continue to its selected outcome instead of forking again')
 		await resumeEscalationFromFork(child.escalationGameAddress)

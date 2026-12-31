@@ -105,7 +105,6 @@ test('a fork at the exact game end carries ordinary deposits to the children', (
 	const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (universe === undefined) throw new Error('Missing universe fixture')
 	pool.escalationGameEndTime = '100'
-	pool.escalationNonDecisionState = 0
 	pool.escalationHasReachedNonDecision = false
 	universe.forkTime = '100'
 	expect(escalationWithdrawalSafe(snapshot, pool)).toBe(false)
@@ -122,7 +121,6 @@ test('a question the chain reports final stays claimable after a fork before its
 	const universe = snapshot.universes.find(candidate => candidate.id === pool.universeId)
 	if (universe === undefined) throw new Error('Missing universe fixture')
 	pool.escalationGameEndTime = '100'
-	pool.escalationNonDecisionState = 0
 	pool.escalationHasReachedNonDecision = false
 	universe.forkTime = '50'
 	pool.questionOutcome = 1

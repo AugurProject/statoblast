@@ -37,7 +37,7 @@
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns. See the <a href="../contracts/securitypoolfactory.html#module-authority">security pool module boundaries</a> for capital, settlement, and reporter custody.</p>
 				<!-- Validated read ABI fingerprint: 132f60fad079ac721f6f42db1ce69a0df4edd2465f173c105494d40953a6e225 -->
-				<!-- Validated complete compiled ABI fingerprint: 9abfe9fc02bb76c041e37e239e992bccc9694517d698fa127f018a9ff6891a28 -->
+				<!-- Validated complete compiled ABI fingerprint: 49787de334f896f82bbaefcb0a674883899f5e5b8b896d1c28515857fa1017a0 -->
 				<table>
 					<thead>
 						<tr>
@@ -71,13 +71,6 @@
 							<td><code>QuestionAccountingCheckpoint</code> with reason Accrual, even if nothing changed.</td>
 						</tr>
 						<tr>
-							<td><code>burnEscalationWinnerHaircut(amountAttoRep)</code></td>
-							<td>The active escalation game</td>
-							<td>Caller matches the configured game; REP has already been transferred.</td>
-							<td>Burns the winning settlement haircut, ordinary surplus and terminal residual REP through Zoltar.</td>
-							<td>Relevant share, reporting or central accounting events; no standalone vault accounting.</td>
-						</tr>
-						<tr>
 							<td><code>applyCompleteSetMint(cash, minted, snapshot)</code><wbr /></td>
 							<td>The bound settlement module</td>
 							<td>Operational unforked universe with at least 100 REP of theoretical supply, reporting not started, question not ended and no inherited fork outcome. Settlement has updated backing and refreshed holding fees.</td>
@@ -109,7 +102,7 @@
 							<td><code>depositWalletRepToEscalationGame(outcome, maximumDepositAttoRep)</code><wbr /></td>
 							<td>Any reporter</td>
 							<td>No inherited fixed outcome and universe unforked (<code>Forked</code>); question ledger operational (<code>Pool inactive</code>); without a game, the question has ended (<code>Question active</code>); the game is ordinary or a resumed continuation without a fixed outcome, its provisional resolution is <code>None</code>, the outcome is not <code>None</code>, the first offer in an ordinary game covers 1.3 times the effective start bond (rounded up to the nearest attoREP and capped at the non-decision threshold), every other offer, including any into a resumed continuation, is positive, and the preview accepts a positive amount within the remaining threshold room, which may be one attoREP short to avoid a tie (<code>Invalid deposit preview</code>); the caller balance and allowance to this question ledger cover the accepted REP.</td>
-							<td>Transfers the accepted wallet REP from the caller into the escalation game, which moves it into separate reporter custody and appends its nominal deposit on the chosen outcome without minting reporter backing units; deploys and starts the game on the first deposit. This is the only wallet entry point into a game. Ordinary games burn each increase in the minimum outcome balance as it accrues; continuations do not.</td>
+							<td>Transfers the accepted wallet REP from the caller into separate reporter custody, and the escalation game appends its nominal deposit on the chosen outcome without minting reporter backing units; deploys and starts the game on the first deposit. This is the only wallet entry point into a game. Ordinary games burn each increase in the minimum outcome balance as it accrues; continuations do not.</td>
 							<td><code>EscalationGameSet</code> when the game is created, then REP <code>Transfer</code>, <code>DepositOnOutcome</code>, <code>EscalationSurplusBurned</code> when the ordinary minimum increases, and <code>NonDecisionReached</code> when the deposit reaches non-decision. <code>QuestionAccountingCheckpoint</code> with reason Accrual comes last.</td>
 						</tr>
 						<tr>

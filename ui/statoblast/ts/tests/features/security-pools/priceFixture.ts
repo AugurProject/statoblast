@@ -17,7 +17,7 @@ export const priceReportCallback = getAddress('0x0000000000000000000000000000000
 export function priceFixture(account = capitalSnapshot({ forkTime: 100n })) {
 	const source = capitalClient(account)
 	const values: Record<string, unknown> = {
-		forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 10n * unit, true, true],
+		forks: [100n * unit, 20n * unit, 10n * unit, 10n * unit, 10n * unit, true],
 		choices: [1n, true],
 		getChildUniverseId: 42n,
 		branches: [0n, 1n, 0n, 0n, 0n, true, true, zeroAddress, 0n],

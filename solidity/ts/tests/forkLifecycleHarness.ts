@@ -100,7 +100,7 @@ export function createE2E(fixture: Fixture) {
 	const game = (address: Address) => ({ abi: gameArtifact.abi, address })
 	const ledgerQuestion = async (universe: bigint, questionId: bigint) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'question', args: [universe, questionId] })
 	const ledgerState = async (universe: bigint) => {
-		const [liveAttoRep, finalAttoRep, , , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
+		const [liveAttoRep, finalAttoRep, , , , exists, isSealed] = await owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'books', args: [universe] })
 		return { liveAttoRep, finalAttoRep, exists, isSealed }
 	}
 	const gameBalance = async (address: Address) => owner().readContract({ abi: reporterArtifact.abi, address: await reporterLedger(), functionName: 'balanceOfGame', args: [address] })

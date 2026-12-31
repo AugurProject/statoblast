@@ -1,6 +1,6 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const questionLedgerContractReference: ContractReference = {
-	compiledAbiFingerprint: '9abfe9fc02bb76c041e37e239e992bccc9694517d698fa127f018a9ff6891a28',
+	compiledAbiFingerprint: '49787de334f896f82bbaefcb0a674883899f5e5b8b896d1c28515857fa1017a0',
 	name: 'QuestionLedger',
 	moduleSections: [
 		{
@@ -152,18 +152,6 @@ export const questionLedgerContractReference: ContractReference = {
 			signals: '`QuestionAccountingCheckpoint` with reason Accrual, even if nothing changed.',
 		},
 		{
-			call: '`burnEscalationWinnerHaircut(amountAttoRep)`',
-			caller: 'The active escalation game',
-			effect: 'Burns the winning settlement haircut, ordinary surplus and terminal residual REP through Zoltar.',
-			declarations: [
-				{
-					name: 'burnEscalationWinnerHaircut',
-				},
-			],
-			preconditions: 'Caller matches the configured game; REP has already been transferred.',
-			signals: 'Relevant share, reporting or central accounting events; no standalone vault accounting.',
-		},
-		{
 			call: '`applyCompleteSetMint(cash, minted, snapshot)`',
 			caller: 'The bound settlement module',
 			effect: 'Checks that the question is still open for minting and emits the funded mint’s final `outcomeSupplyAttoShares`, `questionCash` and `poolTime` from the `QuestionSnapshot` tuple.',
@@ -207,7 +195,7 @@ export const questionLedgerContractReference: ContractReference = {
 			call: '`depositWalletRepToEscalationGame(outcome, maximumDepositAttoRep)`',
 			caller: 'Any reporter',
 			effect:
-				'Transfers the accepted wallet REP from the caller into the escalation game, which moves it into separate reporter custody and appends its nominal deposit on the chosen outcome without minting reporter backing units; deploys and starts the game on the first deposit. This is the only wallet entry point into a game. Ordinary games burn each increase in the minimum outcome balance as it accrues; continuations do not.',
+				'Transfers the accepted wallet REP from the caller into separate reporter custody, and the escalation game appends its nominal deposit on the chosen outcome without minting reporter backing units; deploys and starts the game on the first deposit. This is the only wallet entry point into a game. Ordinary games burn each increase in the minimum outcome balance as it accrues; continuations do not.',
 			declarations: [
 				{
 					name: 'depositWalletRepToEscalationGame',

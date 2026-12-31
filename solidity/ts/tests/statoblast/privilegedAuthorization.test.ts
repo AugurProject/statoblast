@@ -18,6 +18,8 @@ import {
 	statoblast_escalation_EscalationGame_EscalationGame,
 	statoblast_questions_QuestionLedger_QuestionLedger,
 	statoblast_tokens_ShareToken_ShareToken,
+	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
+	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 } from '../../types/contractArtifact'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
@@ -149,8 +151,13 @@ describe('Statoblast: privileged authorization matrix', () => {
 	test('escalation accounting rejects direct callers without changing capital', async () => {
 		await securityPool.prepare()
 		const attacker = securityPool.other()
-		for (const functionName of ['burnEscalationWinnerHaircut'] as const) {
-			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: statoblast_questions_QuestionLedger_QuestionLedger.abi, address: questionLedger, functionName, args: [1n] }), /Only escalation game/)
+		const reporters = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'reporters' })
+		for (const [claimedGame, reason] of [
+			[attacker.account.address, /Reporter game is not registered/],
+			[questionLedger, /Only canonical reporter game/],
+		] as const) {
+			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'burnFromGame', args: [claimedGame, 1n] }), reason)
+			await assertRejectsWithoutStateChange(readPoolSnapshot, () => attacker.writeContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'transferFromGame', args: [claimedGame, attacker.account.address, 1n] }), reason)
 		}
 	})
 

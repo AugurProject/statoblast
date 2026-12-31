@@ -13,7 +13,6 @@ import {
 	statoblast_securityPool_settlement_SecurityPoolClaimLedger_SecurityPoolClaimLedger as claimLedgerArtifact,
 	statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator as coordinatorArtifact,
 	statoblast_questions_QuestionForker_QuestionForker as forkerArtifact,
-	statoblast_factories_SecurityPoolFactory_SecurityPoolFactory as factoryArtifact,
 	statoblast_tokens_ShareToken_ShareToken as shareArtifact,
 	statoblast_securityPool_reporting_SecurityPoolReporterLedger_SecurityPoolReporterLedger as reporterArtifact,
 	ReputationToken_ReputationToken as tokenArtifact,
@@ -299,7 +298,6 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const child = getChildUniverseId(genesisUniverse, 1)
 		await mockWindow.setTime(forkTime + 56n * DAY)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'startBranch', args: [genesisUniverse, 1n] }))
-		const priceFeedHash = await writeContractAndWait(owner, () => owner.writeContract({ abi: factoryArtifact.abi, address: getInfraContractAddresses().securityPoolFactory, functionName: 'ensurePriceFeed', args: [fixture.securityPool, child], gas: 200_000n }))
 		await mockWindow.setTime(forkTime + 63n * DAY)
 		const activateHash = await writeContractAndWait(owner, () => owner.writeContract({ ...forks, functionName: 'activateBranch', args: [child], gas: 4_000_000n }))
 		const childCollateralStateId = await collateralStateId(child)
@@ -339,12 +337,11 @@ describe('Statoblast: native finalized security pool redemptions', () => {
 		const [, frozenChildClaim] = await owner.readContract({ ...claimLedger, functionName: 'scaledQuestion', args: [childCollateralStateId, reportTarget] })
 		expect(frozenChildClaim).not.toBe(0n)
 		if (process.env['COMMITMENT_REPORT_GAS'] === '1') {
-			const [purchase, refresh, freeze, priceFeed, activate, report, dispute, finalize] = await Promise.all([purchaseHash, refreshHash, freezeHash, priceFeedHash, activateHash, reportHash, disputeHash, finalizeHash].map(hash => owner.getTransactionReceipt({ hash })))
+			const [purchase, refresh, freeze, activate, report, dispute, finalize] = await Promise.all([purchaseHash, refreshHash, freezeHash, activateHash, reportHash, disputeHash, finalizeHash].map(hash => owner.getTransactionReceipt({ hash })))
 			console.log({
 				combinedPurchaseGas: purchase?.gasUsed,
 				combinedFeeRefreshGas: refresh?.gasUsed,
 				combinedForkFreezeGas: freeze?.gasUsed,
-				combinedPriceFeedGas: priceFeed?.gasUsed,
 				combinedBranchActivationGas: activate?.gasUsed,
 				combinedChildReportGas: report?.gasUsed,
 				combinedChildDisputeGas: dispute?.gasUsed,

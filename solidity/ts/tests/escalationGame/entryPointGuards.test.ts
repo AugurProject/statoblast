@@ -4,14 +4,14 @@ import type { AnvilWindowEthereum } from '../../testSupport/simulator/AnvilWindo
 import type { WriteClient } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { QuestionOutcome } from '../../testSupport/simulator/types/types'
-import { getActivationTime, getBalances, getEscalationGameDeposits, getQuestionResolution, readHasReachedNonDecision, readNonDecisionState, readCanTriggerOwnFork, readEscalationGameEndDate, readFinalQuestionResolution, readNonDecisionTimestamp } from '../../testSupport/simulator/utils/contracts/escalationGame'
+import { getActivationTime, getBalances, getEscalationGameDeposits, getQuestionResolution, readHasReachedNonDecision, readCanTriggerOwnFork, readEscalationGameEndDate, readFinalQuestionResolution } from '../../testSupport/simulator/utils/contracts/escalationGame'
 import { statoblast_escalation_EscalationGame_EscalationGame } from '../../types/contractArtifact'
-import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD, NON_DECISION_STATE_LOCAL } from './carryHelpers'
+import { ESCALATION_DURATION, FRESH_FORK_RESPONSE_PERIOD } from './carryHelpers'
 import { useEscalationGameFixture } from './fixture'
 
 describe('Escalation Game: deposits and entry-point guards', () => {
 	const fixture = useEscalationGameFixture()
-	const { readGame, reportBond, nonDecisionThresholdAttoRep, deployEscalationGameTestQuestionLedger, deployEscalationGameWithProofPool, deployFalseReturningToken, startEscalationFromFork, resumeEscalationFromFork, depositOnOutcome, claimLocalDepositViaTestQuestionLedger, startEscalation } = fixture
+	const { readGame, reportBond, nonDecisionThresholdAttoRep, deployEscalationGameTestQuestionLedger, deployEscalationGameWithProofPool, startEscalationFromFork, resumeEscalationFromFork, depositOnOutcome, readGameEventNames, claimLocalDepositViaTestQuestionLedger, startEscalation } = fixture
 	let mockWindow: AnvilWindowEthereum
 	let client: WriteClient
 
@@ -93,11 +93,10 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 	test('non-decision keeps question resolution at None even after the nominal timeout window', async () => {
 		const { escalationGameAddress: escalationGame, testQuestionLedgerAddress } = await deployEscalationGameTestQuestionLedger()
 		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, nonDecisionThresholdAttoRep)
-		await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, nonDecisionThresholdAttoRep)
+		const crossingHash = await depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.No, nonDecisionThresholdAttoRep)
 		assert.strictEqual(await readHasReachedNonDecision(client, escalationGame), true, 'two threshold-reaching outcomes should trigger non-decision')
-		assert.strictEqual(await readNonDecisionState(client, escalationGame), NON_DECISION_STATE_LOCAL, 'a local threshold-crossing deposit should record local non-decision')
+		assert.strictEqual((await readGameEventNames(crossingHash, escalationGame)).filter(name => name === 'NonDecisionReached').length, 1, 'the threshold-crossing deposit should report the non-decision once')
 		assert.strictEqual(await readCanTriggerOwnFork(client, escalationGame), true, 'a local non-decision should authorize the own-fork path')
-		assert.ok((await readNonDecisionTimestamp(client, escalationGame)) > 0n, 'a local non-decision should record its event time')
 		assert.strictEqual(await getQuestionResolution(client, escalationGame), QuestionOutcome.None, 'non-decision should leave the question unresolved')
 
 		const activationTime = await getActivationTime(client, escalationGame)
@@ -184,12 +183,5 @@ describe('Escalation Game: deposits and entry-point guards', () => {
 		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.None), /array out-of-bounds access/)
 		await claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes)
 		await assert.rejects(claimLocalDepositViaTestQuestionLedger(testQuestionLedgerAddress, 0n, QuestionOutcome.Yes), /Deposit settled/)
-	})
-
-	test('reporter custody deposits reject false-returning REP transfers', async () => {
-		const falseReturningRepToken = await deployFalseReturningToken()
-		const { escalationGameAddress, testQuestionLedgerAddress } = await deployEscalationGameWithProofPool(falseReturningRepToken)
-		await startEscalation(escalationGameAddress, reportBond, nonDecisionThresholdAttoRep)
-		await assert.rejects(depositOnOutcome(testQuestionLedgerAddress, client.account.address, QuestionOutcome.Yes, reportBond * 2n), /SafeERC20Ops token returned false from ERC20 call/)
 	})
 })

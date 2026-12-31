@@ -73,7 +73,7 @@ describe('only security pools the factory deployed are canonical', () => {
 		const securityPoolsBefore = await securityPoolCount()
 		const poolsBefore = await poolCount()
 		const stranger = fixture.other()
-		await expect(stranger.writeContract({ ...factory(), functionName: 'ensurePriceFeed', args: [stranger.account.address, base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
+		await expect(stranger.writeContract({ ...factory(), functionName: 'ensurePriceFeed', args: [base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
 		await expect(stranger.writeContract({ ...factory(), functionName: 'deploySecurityPoolQuestionLedger', args: [base.genesisUniverse, base.questionId] })).rejects.toThrow('Security pool is not canonical')
 
 		// Genuine security pool code with the pinned implementations is still not canonical when the factory did not create it.
@@ -86,7 +86,7 @@ describe('only security pools the factory deployed are canonical', () => {
 		expect(getAddress(await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: outsider, functionName: 'factory' }))).toBe(getAddress(fixture.owner().account.address))
 		await expect(fixture.register(base.questionId, outsider)).rejects.toThrow('execution reverted')
 		const asOutsider = await impersonate(outsider)
-		await expect(asOutsider.writeContract({ ...factory(), functionName: 'ensurePriceFeed', args: [outsider, base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
+		await expect(asOutsider.writeContract({ ...factory(), functionName: 'ensurePriceFeed', args: [base.genesisUniverse] })).rejects.toThrow('Security pool is not canonical')
 		await expect(asOutsider.writeContract({ ...factory(), functionName: 'deploySecurityPoolQuestionLedger', args: [base.genesisUniverse, fixture.secondQuestionId] })).rejects.toThrow('Security pool is not canonical')
 
 		// A creator-chosen capital implementation still constructs and clones. It stays outside the factory's record.

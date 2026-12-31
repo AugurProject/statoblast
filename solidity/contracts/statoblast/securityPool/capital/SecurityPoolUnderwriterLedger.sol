@@ -484,15 +484,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return abi.decode(_invokeOperations(operation), (uint96));
 	}
 
-	// Fork freeze, position migration and backing release
-	/// @notice Freeze weights at the fork once. Returns the pledged backing and commitment that
-	/// owners then divide among the branches; the fork coordinator keeps them.
+	// Fork freeze and position migration
+	/// @notice Freeze weights at the fork once. Sends the pledged backing to the fork coordinator, which migrates it,
+	/// and returns it with the commitment that owners then divide among the branches.
 	function freeze() external onlyForkAuthority returns (uint256 backingAttoRep, uint256 commitmentRawCollateral) {
 		require(zoltar().getForkTime(universeId()) != 0, 'Universe has not forked');
 		require(!frozen, 'Capital already frozen');
 		_checkpoint(MaturedClaims.KeepPending);
 		(backingAttoRep, commitmentRawCollateral) = commitmentIndex.totals();
 		frozen = true;
+		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
 	}
 
 	/// @notice Export one owner's active backing and reduction intent exactly once.
@@ -541,12 +542,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		commitmentIndex.sealImports(unclaimedAuctionPosition.positionId, unclaimedAuctionPosition.commitmentPerLot);
 		importing = false;
 		demandRawCollateral = fundedDemand;
-	}
-
-	/// @notice Send the frozen pledged backing to the fork coordinator, which migrates it once.
-	function releaseForkBacking(uint256 backingAttoRep) external onlyForkAuthority {
-		require(frozen, 'Fork backing release unavailable');
-		if (backingAttoRep != 0) repToken().safeTransfer(msg.sender, backingAttoRep);
 	}
 
 	/// @notice When the reward clock of an open liquidation started, or zero. For clients only.

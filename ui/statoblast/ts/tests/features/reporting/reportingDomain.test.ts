@@ -118,10 +118,6 @@ describe('reportingDomain', () => {
 	test('getEscalationPhase stays pending at the activation timestamp because the contract clock starts after it', () => {
 		expect(getEscalationPhase(createReportingDetails({ activationTime: 200n, currentTime: 200n }))).toBe('Pending Start')
 		expect(getEscalationPhase(createReportingDetails({ activationTime: 200n, currentTime: 201n }))).toBe('Active')
-		// A continuation that has not resumed has no curve start and no deadline yet.
-		const unresumed = createReportingDetails({ activationTime: undefined, forkContinuation: true, forkResumed: false, escalationEndTime: 2n ** 256n - 1n, currentTime: 201n })
-		expect(getEscalationPhase(unresumed)).toBe('Pending Start')
-		expect(previewReportingDeadline(unresumed, 'yes', rep(10n))).toBeUndefined()
 	})
 
 	test('getReportingMinimumOutcomeChangeContribution returns the smallest strict lead', () => {
@@ -457,7 +453,7 @@ describe('time to reply after a last-second overtake', () => {
 		const window = reportingReplyWindow(details, 'yes')
 		if (window?.twoDays === undefined) throw new Error('Expected a two-day preset')
 		const deadline = previewReportingDeadline(details, 'yes', window.twoDays)?.deadline
-		const afterFlip = curveStart(details) + computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, rep(5n) + window.twoDays)
+		const afterFlip = details.activationTime + computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, rep(5n) + window.twoDays)
 		expect(deadline).toBe(afterFlip - 172800n)
 		expect(window.preview(window.twoDays)?.seconds).toBe(172800n)
 		expect(window.preview(rep(3n))).toBeUndefined()
@@ -482,9 +478,9 @@ describe('deposit deadline preview', () => {
 	test('uses projected binding capital, including deposits that leave the timer unchanged', () => {
 		const details = createReportingDetails({ currentRequiredBond: rep(3n) })
 		const elapsed = (amount: bigint) => computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, amount)
-		details.escalationEndTime = curveStart(details) + elapsed(rep(5n))
+		details.escalationEndTime = details.activationTime + elapsed(rep(5n))
 		expect(previewReportingDeadline(details, 'no', rep(10n))).toEqual({ deadline: details.escalationEndTime, extension: 0n, reachesNonDecision: false })
-		expect(previewReportingDeadline(details, 'yes', rep(10n))).toEqual({ deadline: curveStart(details) + elapsed(rep(8n)), extension: elapsed(rep(8n)) - elapsed(rep(5n)), reachesNonDecision: false })
+		expect(previewReportingDeadline(details, 'yes', rep(10n))).toEqual({ deadline: details.activationTime + elapsed(rep(8n)), extension: elapsed(rep(8n)) - elapsed(rep(5n)), reachesNonDecision: false })
 	})
 	test('shows the initial response window and handles a fork instead of inventing a deadline', () => {
 		const initial = createNotStartedReportingDetails()
@@ -496,7 +492,7 @@ describe('deposit deadline preview', () => {
 	test('preserves pending activation time in a resumed reporting deadline preview', () => {
 		const pending = 2n * 86400n
 		// Resumed at 100 with the source's activation still `pending`: the curve starts at 100 + pending.
-		const details = createReportingDetails({ forkContinuation: true, forkResumed: true, activationTime: 100n + pending, currentRequiredBond: rep(3n), escalationEndTime: 259300n })
+		const details = createReportingDetails({ forkContinuation: true, activationTime: 100n + pending, currentRequiredBond: rep(3n), escalationEndTime: 259300n })
 		const curve = computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, rep(8n))
 		const deadline = 100n + pending + curve
 		expect(previewReportingDeadline(details, 'yes', rep(10n))).toEqual({ deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false })
@@ -507,7 +503,7 @@ describe('deposit deadline preview', () => {
 		const elapsed = (value: bigint) => computeEscalationFinalityElapsed(base.startBondAttoRep, base.nonDecisionThresholdAttoRep, rep(value))
 		const inheritedElapsed = elapsed(5n) - 100n
 		// Resumed at 100 with `inheritedElapsed` already on the curve: the curve started at 100 - inheritedElapsed.
-		const details = createReportingDetails({ forkContinuation: true, forkResumed: true, activationTime: 100n - inheritedElapsed, currentRequiredBond: rep(3n), escalationEndTime: 200n })
+		const details = createReportingDetails({ forkContinuation: true, activationTime: 100n - inheritedElapsed, currentRequiredBond: rep(3n), escalationEndTime: 200n })
 		const deadline = 100n + elapsed(8n) - inheritedElapsed
 		expect(previewReportingDeadline(details, 'yes', rep(10n))).toEqual({ deadline, extension: deadline - 200n, reachesNonDecision: false })
 	})
@@ -516,21 +512,16 @@ describe('deposit deadline preview', () => {
 		const details = createLateDetails({ sides: [side('invalid', rep(1n)), side('yes', rep(5n)), side('no', rep(6n))] })
 		const elapsed = (amount: bigint) => computeEscalationFinalityElapsed(details.startBondAttoRep, details.nonDecisionThresholdAttoRep, amount)
 		// Yes 5 -> 9 overtakes No 6; binding capital becomes No's 6 REP, and nothing restarts a three-day period.
-		const deadline = curveStart(details) + elapsed(rep(6n))
+		const deadline = details.activationTime + elapsed(rep(6n))
 		expect(previewReportingDeadline(details, 'yes', rep(4n))).toEqual({ deadline, extension: deadline - details.escalationEndTime, reachesNonDecision: false })
 		expect(deadline).toBeLessThan(details.currentTime + 3n * 86400n)
 	})
 })
 
-function curveStart(details: Pick<ActiveReportingDetails, 'activationTime'>) {
-	if (details.activationTime === undefined) throw new Error('Expected a started curve')
-	return details.activationTime
-}
-
 /** Ten seconds before the curve passes the 5 REP binding capital (by default No leads Yes 8 to 5). */
 function createLateDetails(overrides: Partial<ActiveReportingDetails> = {}) {
 	const base = createReportingDetails()
-	const escalationEndTime = curveStart(base) + computeEscalationFinalityElapsed(base.startBondAttoRep, base.nonDecisionThresholdAttoRep, rep(5n))
+	const escalationEndTime = base.activationTime + computeEscalationFinalityElapsed(base.startBondAttoRep, base.nonDecisionThresholdAttoRep, rep(5n))
 	return createReportingDetails({ currentTime: escalationEndTime - 10n, escalationEndTime, ...overrides })
 }
 
