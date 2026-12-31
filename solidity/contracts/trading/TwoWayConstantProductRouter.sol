@@ -245,7 +245,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		context.request.questionLedger.redeemCompleteSet(context.request.completeSetShares, context.request.minRawCollateralOut, context.request.deadline);
 		uint256 collateralOut = collateral.balanceOf(address(this)) - collateralBefore;
 		require(collateralOut >= context.request.minRawCollateralOut && collateralOut > 0, 'Minimum collateral output');
-		if (address(collateral) == address(context.request.questionLedger.priceFeed().weth())) {
+		if (address(collateral) == address(_weth(context.request.questionLedger))) {
 			expectedEthSender = address(collateral);
 			IWeth9(address(collateral)).withdraw(collateralOut);
 			expectedEthSender = address(0);
@@ -356,7 +356,7 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		if (msg.value == 0) {
 			Collateral.pull(collateral, msg.sender, address(this), spent);
 		} else {
-			require(address(collateral) == address(questionLedger.priceFeed().weth()), 'Send no ETH for non-WETH collateral');
+			require(address(collateral) == address(_weth(questionLedger)), 'Send no ETH for non-WETH collateral');
 			IWeth9(address(collateral)).deposit{ value: spent }();
 		}
 		collateral.safeApprove(address(securityPool.collateralCustody()), spent);
@@ -364,6 +364,11 @@ contract TwoWayConstantProductRouter is IERC1155Receiver {
 		ShareBalances memory afterBalances = _balances();
 		minted = afterBalances.invalidShares - beforeBalances.invalidShares;
 		require(minted > 0 && minted == afterBalances.yesShares - beforeBalances.yesShares && minted == afterBalances.noShares - beforeBalances.noShares, 'Unequal complete set');
+	}
+
+	/// @dev Every feed of the factory is a proxy of one implementation, which fixes the WETH address.
+	function _weth(IQuestionLedger questionLedger) private view returns (IWeth9) {
+		return questionLedger.securityPoolFactory().sharedPriceFeedImplementation().weth();
 	}
 
 	function _refundBudget(uint256 spent, uint256 budget) private {

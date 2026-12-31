@@ -86,7 +86,7 @@ describe('Statoblast: lazy child outcome supply', () => {
 			expect(await getShareTokenSupplyAttoShares(owner(), childPool)).toBe(0n)
 			return
 		}
-		const oracle = await owner().readContract({ abi: poolArtifact.abi, address: childPool, functionName: 'priceFeed' })
+		const oracle = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'priceFeed', args: [child] })
 		await manipulatePriceOracle(owner(), base.mockWindow, oracle, unit, 100n * unit)
 		const newcomer = createWriteClient(base.mockWindow, TEST_ADDRESSES[2])
 		const collateral = await owner().readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralToken' })

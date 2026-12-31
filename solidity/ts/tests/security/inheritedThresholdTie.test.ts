@@ -30,7 +30,7 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 		const ledger = await e2e.reporterLedger()
 		const engine = await e2e.settlement()
 		const coordinator = (await e2e.coordinator()).address
-		const sealedCash = await e2e.cash(engine)
+		const sealedCash = (await e2e.cash(engine)) - (await e2e.owedFees(U0))
 		await base.mockWindow.setTime(base.questionData.endTime + 1n)
 		const N = await getZoltarNonDecisionThreshold(owner, U0)
 		const burnDivisor = await owner.readContract({ ...e2e.zoltar(), functionName: 'forkBurnDivisor' })
@@ -179,7 +179,8 @@ describe('an inherited threshold tie resolves through a second-generation own fo
 			cashTable.push({ grandchild: ['Invalid', 'Yes', 'No'][outcome], cash: got.cash })
 		}
 		expect(cashOut).toBe(sealedCash)
-		expect(await e2e.cash(engine)).toBe(0n)
+		// Only the origin's fees stay in custody, for its underwriters.
+		expect(await e2e.cash(engine)).toBe(await e2e.owedFees(U0))
 		expect(await e2e.cash(coordinator)).toBe(0n)
 	})
 })

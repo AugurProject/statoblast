@@ -122,11 +122,9 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 			securityPool: zeroAddress,
 			parent: zeroAddress,
 			shareToken: zeroAddress,
-			priceFeed: zeroAddress,
 			repToken: getRepTokenAddress(base.genesisUniverse),
 			universeId: base.genesisUniverse,
 			questionId: base.questionId,
-			statoblastSecurityMultiplierBps: base.statoblastSecurityMultiplierBps,
 		})
 		const ledger = { abi: poolArtifact.abi, address: await deployContract(owner, boundCloneInitCode(implementation, bindings)) }
 		await expect(owner.simulateContract({ ...ledger, functionName: 'initialize' })).rejects.toThrow('Only security pool factory')
@@ -149,11 +147,9 @@ describe('Statoblast: lazily reached fork branch paths', () => {
 			securityPool: fixture.securityPool,
 			parent: zeroAddress,
 			shareToken: canonical.shareToken,
-			priceFeed: canonical.priceFeed,
 			repToken: getRepTokenAddress(U0),
 			universeId: U0,
 			questionId: base.questionId,
-			statoblastSecurityMultiplierBps: base.statoblastSecurityMultiplierBps,
 		})
 		const clone = await deployContract(owner, boundCloneInitCode(implementation, bindings))
 		const ledger = { abi: poolArtifact.abi, address: clone }

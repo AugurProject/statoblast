@@ -39,13 +39,17 @@ describe('Security pool fork and exit gas', () => {
 		// has no assignable funds. Check actual token custody outside gas samples.
 		const settlement = { abi: custody.abi, address: await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'collateralCustody' }) }
 		const claimLedger = { abi: claimLedgerArtifact.abi, address: await owner.readContract({ ...settlement, functionName: 'claimLedger' }) }
+		// The purchase fees stay in custody for the first universe's underwriters until they claim them.
+		const purchaseFees = BigInt(questions) * (await owner.readContract({ abi: root.abi, address: securityPool, functionName: 'minimumPurchaseFeeRawCollateral' }))
+		const feesOwedIn = (universe: bigint) => (universe === base.genesisUniverse ? purchaseFees : 0n)
 		const assertBacking = async (active: bigint, expected: bigint) => {
 			const [id, available, owed] = await owner.readContract({ ...settlement, functionName: 'universes', args: [active] })
 			const [cash, , escrow, , sealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [id] })
 			expect(sealed).toBe(false)
-			expect(available + owed + escrow).toBe(0n)
+			expect(available + escrow).toBe(0n)
+			expect(owed).toBe(feesOwedIn(active))
 			expect(cash).toBe(expected)
-			expect(await collateralBalance(owner, securityPool, settlement.address)).toBe(expected)
+			expect(await collateralBalance(owner, securityPool, settlement.address)).toBe(expected + purchaseFees)
 		}
 		let remaining = BigInt(questions + 2) * unit
 		await assertBacking(source, remaining)
@@ -68,7 +72,8 @@ describe('Security pool fork and exit gas', () => {
 			const [historicalCash, , , , sealed] = await owner.readContract({ ...claimLedger, functionName: 'totals', args: [sourceCollateralStateId] })
 			expect(sealed).toBe(true)
 			expect(historicalCash).toBe(remaining)
-			expect(available + owed).toBe(0n)
+			expect(available).toBe(0n)
+			expect(owed).toBe(feesOwedIn(source))
 			await assertBacking(child, remaining)
 			const materialize = await gas(writeContractAndWait(trader, () => trader.writeContract({ ...chain.forker(), functionName: 'materialize', args: [pool, child, true], gas: 3_000_000n })))
 			pool = await chain.poolOf(base.questionId, child)

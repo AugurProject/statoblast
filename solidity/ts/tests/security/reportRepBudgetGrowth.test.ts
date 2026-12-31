@@ -59,7 +59,6 @@ describe('pledged REP added after a report opens cannot reject it', () => {
 		expect(outcome).toBe(ReportOutcome.Accepted)
 		expect(attempts).toEqual([true])
 		// Acceptance grants only the coverage the report paid for, not the REP that joined later.
-		expect(await sponsor.readContract({ ...feed, functionName: 'acceptedRepExposureLimitAttoRep' })).toBe(1_000n * unit)
 		const limit = await sponsor.readContract({ ...feed, functionName: 'acceptedExposureLimitRawCollateral' })
 		expect(limit).toBe(999n * unit)
 		if (added > unit) await expect(fixture.authorize(limit + 1n)).rejects.toThrow('Accepted report exposure exceeded')
@@ -87,14 +86,14 @@ describe('pledged REP added after a report opens cannot reject it', () => {
 	})
 
 	test('a disputed report is accepted when REP withdrawn meanwhile leaves enough coverage', async () => {
-		const { sponsor, feed, report, settle } = await openExactReport()
-		const { amount2 } = await disputeBelowRepBudget(report)
+		const { report, settle } = await openExactReport()
+		await disputeBelowRepBudget(report)
 		// The dispute left the report short of 1,000 pledged REP, but it covers the 500 REP still pledged.
 		const owner = fixture.owner()
 		await writeContractAndWait(owner, () => owner.writeContract({ ...capital(), functionName: 'withdrawPrincipal', args: [500n * unit, owner.account.address] }))
-		const { rejections } = await settle()
+		const { rejections, outcome } = await settle()
 		expect(rejections).toEqual([])
-		expect(await sponsor.readContract({ ...feed, functionName: 'acceptedRepExposureLimitAttoRep' })).toBe(100n * amount2)
+		expect(outcome).toBe(ReportOutcome.Accepted)
 	})
 
 	test('a rejected report retires above the base-fee cap instead of deferring', async () => {

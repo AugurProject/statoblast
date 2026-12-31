@@ -34,7 +34,7 @@ export async function loadSecurityPoolReportTakeover(client: Pick<ReadClient, 'r
 			{ ...ledger, functionName: 'securityMultiplierBps' },
 			{ ...ledger, functionName: 'minimumCommitmentRawCollateral' },
 			{ ...index, functionName: 'healthyCommitment', args: [prices.conservativePrice] },
-			{ ...ledger, functionName: 'conservativePrice' },
+			{ ...index, functionName: 'repairPrice' },
 		] as const,
 		blockNumber,
 	)

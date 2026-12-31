@@ -219,6 +219,7 @@ export function accountingModel(origin: bigint, purchaseFee: bigint, economics?:
 		}
 		return { burned: 0n }
 	}
+	/** Settlement holds both `settlement`, the cash that backs claims plus accrued holding fees, and `fees`, the purchase fees not yet paid to owners. */
 	const custody = () => {
 		let settlement = holdingFees
 		for (const [id, current] of collateralStates) settlement += locked.get(id) ?? current.cash

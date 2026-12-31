@@ -22,6 +22,7 @@ import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { createE2E, YES } from '../forkLifecycleHarness'
 import { backedAsk, prepareSecurityPoolCollateralRepairAuction } from './securityPoolCollateralRepairAuctionFixture'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
+import { readLedgerPrice } from '../../testSupport/ledgerPrices'
 
 const requestAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const removedDonationAbi = parseAbi(['function topUp(uint256 universeId,uint256 maximumCash) returns (uint256)'])
@@ -107,7 +108,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			if (target === undefined) throw new Error('Missing takeover target')
 			const quoted = securityPoolTakeoverSource(snapshot, target)
 			expect(quoted).toMatchObject({ healthy: true, maximumTakeoverReward: 0n })
-			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const epoch = await readLedgerPrice(admin, capital.address, 'epoch')
 			await expect(writeContractAndWait(keeper, async () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 1_000n * unit, bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))] }))).rejects.toThrow(
 				'Backing already covers demand',
 			)
@@ -156,7 +157,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			const demand = () => admin.readContract({ ...capital, functionName: 'demandRawCollateral' })
 			const backing = async () => {
 				const index = await admin.readContract({ ...capital, functionName: 'commitmentIndex' })
-				return await admin.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [await admin.readContract({ ...capital, functionName: 'conservativePrice' })] })
+				return await admin.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitment', args: [await readLedgerPrice(admin, capital.address, 'conservative')] })
 			}
 			// The pool is short when the price lands, and the question is final and the reward vested 60 days later.
 			expect(await demand()).toBeGreaterThan(await backing())
@@ -164,7 +165,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			expect(await demand()).toBeGreaterThan(await backing())
 
 			const before = await principalOf(capital, victim)
-			const epoch = await admin.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const epoch = await readLedgerPrice(admin, capital.address, 'epoch')
 			const terms = bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))
 			const request = { commitment: before.commitment, minimumReward: 0n, maximumOwnAttoRep: 1_000n * unit, bounds: terms }
 			if (path === 'takeover' || path === 'batch takeover') {
@@ -268,7 +269,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 				await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: context.token, functionName: 'transfer', args: [keeper.account.address, 150n * unit] }))
 				await approveToken(keeper, context.token, context.capital)
 				await writeContractAndWait(keeper, () => keeper.writeContract({ ...capital, functionName: 'deposit', args: [60n * unit] }))
-				const epoch = reported ? 0n : await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+				const epoch = reported ? 0n : await readLedgerPrice(owner, capital.address, 'epoch')
 				const data = byBid
 					? encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverRepairAuctionBid', args: [winner.id, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
 					: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'takeOverWithBounds', args: [positionId, 3n * unit, 0n, MAX_UINT256, bounds(epoch, liquidationEpoch)] })
@@ -338,7 +339,7 @@ describe('Statoblast: demand excludes matured claims', () => {
 			const { pool } = await e2e.materialize(fixture.poolFor(fixture.base.questionId).questionLedger, context.child)
 			await context.mock.advanceTime(3_601n)
 			const keeper = e2e.account(2)
-			const epoch = await owner.readContract({ ...capital, functionName: 'acceptedPriceEpoch' })
+			const epoch = await readLedgerPrice(owner, capital.address, 'epoch')
 			await expect(writeContractAndWait(keeper, async () => keeper.writeContract({ ...capital, functionName: 'takeOverWithBounds', args: [before.positionId, before.commitment, 0n, 0n, bounds(epoch, await liquidationEpochOf(keeper, capital.address, before.positionId))] }))).rejects.toThrow(
 				'Backing already covers demand',
 			)

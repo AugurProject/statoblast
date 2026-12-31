@@ -80,7 +80,7 @@ describe('Shared security pool child fee clock', () => {
 		await refresh()
 		if (own) expect(await cash()).toBe(frozenCash)
 		else expect(await cash()).toBeLessThan(beforePrice)
-		const oracle = await owner.readContract({ ...pool, functionName: 'priceFeed' })
+		const oracle = await owner.readContract({ ...securityPool, functionName: 'priceFeed', args: [child] })
 		await manipulatePriceOracle(owner, base.mockWindow, oracle, unit, 100n * unit)
 		await refresh()
 		const liveCash = await cash()

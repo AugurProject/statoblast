@@ -96,8 +96,7 @@ const settledClaimSnapshot = async (pool: Address, securityPool: Address, shareS
 }
 
 // The claim ledger's figures for one question, as of its pool's last fee checkpoint in this universe.
-const questionSnapshot = async (questionLedger: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
-	const securityPool = getAddress(String(await read(questionLedger, poolAbi, 'securityPool')))
+const questionSnapshot = async (questionLedger: Address, securityPool: Address, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const settlement = getAddress(String(await read(securityPool, snapshotAbi('securityPool'), 'collateralCustody')))
 	const snapshot = await read(settlement, snapshotAbi('securityPoolCollateralCustody'), 'snapshotQuestion', [questionLedger])
 	if (!isPlainRecord(snapshot)) throw new Error('snapshotQuestion returned an invalid snapshot')
@@ -106,7 +105,8 @@ const questionSnapshot = async (questionLedger: Address, read: StateRead): Promi
 
 const poolSnapshot = async (target: StateSnapshotTarget, read: StateRead): Promise<Readonly<Record<string, unknown>>> => {
 	const address = target.address
-	const values = await Promise.all([questionSnapshot(address, read), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(address, poolAbi, 'statoblastSecurityMultiplierBps')])
+	const boundSecurityPool = getAddress(String(await read(address, poolAbi, 'securityPool')))
+	const values = await Promise.all([questionSnapshot(address, boundSecurityPool, read), read(address, poolAbi, 'systemState'), read(address, poolAbi, 'isEscalationResolved'), read(boundSecurityPool, snapshotAbi('securityPool'), 'statoblastSecurityMultiplierBps')])
 	const supply = exact(values[0]['outcomeSupplyAttoShares'], 'snapshotQuestion.outcomeSupplyAttoShares')
 	const settlement = exact(await read(address, poolAbi, 'attoSharesToRawCollateral', [BigInt(supply)]), 'attoSharesToRawCollateral(supply)')
 	const result: Record<string, unknown> = {

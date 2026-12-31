@@ -16,6 +16,8 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 	let address: Address
 	let harness: Address
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
+	// The index previews at its latest report. The harness previews at any price and restores the recorded one.
+	const previewReduction = async (id: bigint, price: bigint, demand: bigint) => (await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [id, price, demand] })).result
 	const eligible = (price: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'healthyCommitment', args: [price] })
 	const totals = async () => [...(await client.readContract({ abi: artifact.abi, address, functionName: 'totals' }))]
 	const validate = () => client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'validateAll' })
@@ -51,7 +53,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		})
 		let hash
 		for (const entry of pending) {
-			const preview = await client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [entry.id, acceptedPrice(price), demand] })
+			const preview = await previewReduction(entry.id, acceptedPrice(price), demand)
 			if (preview.status === 5n) hash = await tryExecutePositionReduction(entry.id, price, demand)
 		}
 		if (hash !== undefined) return hash
@@ -185,7 +187,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await requestPartial(id, 40n)
 		// At twice the initial price, 50 of 100 units remain backed. The
 		// requested reduction removes 60 nominal units and 10 backed units.
-		const preview = (demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, acceptedPrice(2n * unit), demand] })
+		const preview = (demand: bigint) => previewReduction(id, acceptedPrice(2n * unit), demand)
 		expect(await preview(41n)).toMatchObject({ status: 4n, healthyCommitment: 50n, spareCommitment: 9n, commitmentReduction: 60n })
 		expect(await preview(40n)).toMatchObject({ status: 5n, healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 60n })
 		expect(await account(id)).toMatchObject({ commitment: 100n, targetCommitment: 40n })
@@ -1053,7 +1055,7 @@ describe('Statoblast: exact shared commitment and reduction index', () => {
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'claim', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'recordObservation', args: [0n, 0n, zeroAddress, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'updatePosition', args: [1n, 10n, 10n, 10n] }))).rejects.toThrow('Only underwriter ledger')
-		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [10n, 0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
+		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'tryExecuteReduction', args: [0n, 1n, 0n] }))).rejects.toThrow('Only underwriter ledger')
 		await expect(writeContractAndWait(client, () => client.writeContract({ abi: artifact.abi, address, functionName: 'creditProportionalFees', args: [1n] }))).rejects.toThrow('Only underwriter ledger')
 	})
 

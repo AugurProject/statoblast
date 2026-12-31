@@ -189,7 +189,9 @@ describe('ERC20 security pool collateral', () => {
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'setBlocked', args: [owner.account.address, true] }))
 		const claimTo = (recipient: `0x${string}`) => writeContractAndWait(owner, () => owner.writeContract({ abi: capitalArtifact.abi, address: capital, functionName: 'claimEarnings', args: [recipient] }))
 		await expect(claimTo(owner.account.address)).rejects.toThrow('SafeERC20Ops token call reverted')
-		await expect(claimTo(zeroAddress)).rejects.toThrow('Invalid earnings recipient')
+		// Settlement holds the fee cash, so paying it to settlement or to the ledger would strand it.
+		const settlement = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
+		for (const recipient of [zeroAddress, capital, settlement]) await expect(claimTo(recipient)).rejects.toThrow('Invalid earnings recipient')
 		const before = await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [other.account.address] })
 		await claimTo(other.account.address)
 		expect(await owner.readContract({ abi: tokenArtifact.abi, address: token, functionName: 'balanceOf', args: [other.account.address] })).toBeGreaterThan(before)
@@ -293,7 +295,6 @@ describe('ERC20 security pool collateral', () => {
 				const event = decodeEventLog({ abi: tokenArtifact.abi, data: log.data, topics: log.topics })
 				return event.eventName === 'Transfer' ? [event.args] : []
 			})
-		expect(transfers.some(transfer => transfer.from === buyer.account.address && transfer.to === settlement && transfer.amount === cash)).toBe(true)
 		const services = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'collateralCustody' })
 		const capital = await buyer.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
 		const streams = await buyer.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'feeStreams' })
@@ -314,9 +315,8 @@ describe('ERC20 security pool collateral', () => {
 		} finally {
 			await fixture.base.mockWindow.anvilRevert(earningsSnapshot)
 		}
-		// The fee goes straight to capital; only purchase cash enters settlement.
-		expect(transfers.some(transfer => transfer.from === buyer.account.address && transfer.to === capital && transfer.amount === quote)).toBe(true)
-		expect(transfers.filter(transfer => transfer.to === settlement)).toHaveLength(1)
+		// One transfer brings purchase cash and fee into settlement, which owes the fee to underwriters.
+		expect(transfers).toEqual([{ from: buyer.account.address, to: settlement, amount: cash + quote }])
 		expect(before - (await balance())).toBe(cash + quote)
 		const pool = fixture.poolFor(fixture.base.questionId, undefined, undefined, securityPool).questionLedger
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: tokenArtifact.abi, address: token, functionName: 'setFee', args: [100n] }))

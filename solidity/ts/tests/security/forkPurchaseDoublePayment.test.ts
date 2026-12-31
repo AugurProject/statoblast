@@ -80,7 +80,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		}
 		const held = await collect(holder)
 		const bought = latePurchase === 0n ? 0n : await collect(buyer)
-		return { held, bought, spent, locked, carried, target, preparingExposure, activeExposure, retained: await e2e.cash(await e2e.settlement()) }
+		return { held, bought, spent, locked, carried, target, preparingExposure, activeExposure, retained: (await e2e.cash(await e2e.settlement())) - (await e2e.owedFees(source)) }
 	}
 
 	test('repay the late buyer at most its price when the repair auction is fully funded', async () => {

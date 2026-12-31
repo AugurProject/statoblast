@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 pragma solidity 0.8.39;
 
-import { HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
+import { PURCHASE_FEE_SCHEDULE, RESOLUTION_FEE_SCHEDULE, HoldingFeeCheckpoint, MaturedClaims } from '../../statoblast/interfaces/ICapitalAccounting.sol';
 
 import { SecurityPoolUnderwriterLedger } from '../../statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol';
 import { SecurityPoolCapitalState } from '../../statoblast/securityPool/capital/SecurityPoolCapitalState.sol';
@@ -42,7 +42,7 @@ contract UnderwriterLedgerSeededDemand is SecurityPoolUnderwriterLedger {
 	function seedDemand(uint256 demand) external {
 		require(msg.sender == securityPool(), 'Only security pool');
 		_requireOpen();
-		require(demand <= demandRawCollateral || demand <= commitmentIndex.healthyCommitmentForNewDemand(conservativePrice), 'Seeded demand exceeds backing');
+		require(demand <= demandRawCollateral || demand <= commitmentIndex.healthyCommitmentForNewDemand(commitmentIndex.repairPrice()), 'Seeded demand exceeds backing');
 		demandRawCollateral = demand;
 	}
 }
@@ -84,14 +84,12 @@ contract UnderwriterLedgerTestComponents {
 
 contract UnderwriterLedgerHarness {
 	WETH9 public collateralToken;
-	uint256 private targetPriceErrorForDispute;
 	address private reporter;
 	uint256 private reporterBudgetAttoRep;
-	uint256 public acceptedEpoch;
 	SecurityPoolUnderwriterLedger public immutable ledger;
 	UnderwriterLedgerZoltarMock public immutable zoltar;
 	ReputationToken public immutable token;
-	/// @dev Resolution and timed fees a real settlement would hold, owed to the ledger.
+	/// @dev Purchase, resolution and timed fees a real settlement would hold, owed to the ledger.
 	uint256 internal owedCapitalFees;
 	uint256 public frozenBackingAttoRep;
 	uint256 public frozenCommitmentRawCollateral;
@@ -110,12 +108,10 @@ contract UnderwriterLedgerHarness {
 	function collateralCustody() external view returns (address) {
 		return address(this);
 	}
-	function withdrawCapitalFees(uint256) external {
-		uint256 amount = owedCapitalFees;
-		if (amount == 0) return;
+	function payCapitalFees(uint256, address recipient, uint256 amount) external {
 		require(msg.sender == address(ledger), 'Only universe underwriter ledger');
-		owedCapitalFees = 0;
-		require(collateralToken.transfer(msg.sender, amount), 'Capital fee transfer failed');
+		owedCapitalFees -= amount;
+		require(collateralToken.transfer(recipient, amount), 'Capital fee transfer failed');
 	}
 	function mint(address owner, uint256 amount) external {
 		zoltar.mint(owner, amount);
@@ -146,7 +142,6 @@ contract UnderwriterLedgerHarness {
 		reporterBudgetAttoRep = budgetAttoRep;
 	}
 	function setPriceError(uint256 priceError) external {
-		targetPriceErrorForDispute = priceError;
 		UnderwriterLedgerAdjustableErrorIndex(address(ledger.commitmentIndex())).setPriceError(priceError);
 	}
 	function forkController() external pure returns (address) {
@@ -162,11 +157,11 @@ contract UnderwriterLedgerHarness {
 	}
 	/// @dev Applies the canonical feed's acceptance guarantees, which the ledger relies on.
 	function _acceptPrice(uint256 price, uint48 until) private {
-		++acceptedEpoch;
 		require(zoltar.forkTime() == 0, 'Fork price already frozen');
 		require(price > 0 && until > block.timestamp, 'Invalid capital price');
-		ledger.acceptPrice(price, until, acceptedEpoch, targetPriceErrorForDispute, reporter, reporterBudgetAttoRep);
-		require(ledger.liquidationPrice() != 0, 'Liquidation price rounds to zero');
+		ledger.acceptPrice(price, until, reporter, reporterBudgetAttoRep);
+		(, uint256 liquidationPrice) = ledger.commitmentIndex().latestPrices();
+		require(liquidationPrice != 0, 'Liquidation price rounds to zero');
 	}
 	function setDemandForPurchase(uint256 demand) external {
 		ledger.checkpointFromSettlement(HoldingFeeCheckpoint(false, 0, 0));
@@ -179,13 +174,13 @@ contract UnderwriterLedgerHarness {
 	}
 	function fundFees() external payable {
 		collateralToken.deposit{ value: msg.value }();
-		require(collateralToken.transfer(address(ledger), msg.value), 'Purchase fee transfer failed');
-		ledger.fundVestedFees(msg.value);
+		owedCapitalFees += msg.value;
+		ledger.fundFees(PURCHASE_FEE_SCHEDULE, msg.value);
 	}
 	function fundResolutionFees() external payable {
 		collateralToken.deposit{ value: msg.value }();
 		owedCapitalFees += msg.value;
-		ledger.fundDeferredResolutionFees(msg.value);
+		ledger.fundFees(RESOLUTION_FEE_SCHEDULE, msg.value);
 	}
 	/// @dev Plays the fork coordinator, which keeps the frozen backing and migrates it once.
 	function setFork(uint256 timestamp) external {

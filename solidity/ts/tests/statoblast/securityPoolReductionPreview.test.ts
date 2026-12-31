@@ -13,7 +13,7 @@ describe('Statoblast: targeted reduction preview', () => {
 	let client: WriteClient
 	let address: Address
 	let harness: Address
-	const preview = (id: bigint, price: bigint, demand: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'previewReduction', args: [id, price, demand] })
+	const preview = async (id: bigint, price: bigint, demand: bigint) => (await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [id, price, demand] })).result
 	const account = (id: bigint) => client.readContract({ abi: artifact.abi, address, functionName: 'accountOf', args: [id] })
 	const create = async (rep: bigint, commitment: bigint, price: bigint) => {
 		await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(rep + commitment + price), rep, commitment, price] }))

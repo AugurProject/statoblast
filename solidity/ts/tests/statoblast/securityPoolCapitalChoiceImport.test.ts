@@ -76,7 +76,7 @@ describe('Statoblast: funded fork choice imports', () => {
 		await finish()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [120n * E] }))
 		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'reductionOrder', args: [1n] })).toBe(20n)
-		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [1n, E, 120n * E] })).toMatchObject({ status: 5n, queuedAheadCommitment: 40n * E })
+		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [1n, 120n * E] })).toMatchObject({ status: 5n, queuedAheadCommitment: 40n * E })
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [1n] }))
 		expect(await position(1n)).toMatchObject({ commitment: 60n * E, queued: false })
 		expect(await position(2n)).toMatchObject({ commitment: 100n * E, targetCommitment: 60n * E, queued: true })

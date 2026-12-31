@@ -29,7 +29,6 @@ export async function auctionFixture() {
 		liquidationPrice: unit,
 		priceValidUntil: 4_000n,
 		acceptedExposureLimitRawCollateral: 20n * unit,
-		acceptedRepExposureLimitAttoRep: 100n * unit,
 		earlyRefundRawCollateral: 0n,
 		bidderBidCount: 1n,
 		bidderBidId: 1n,

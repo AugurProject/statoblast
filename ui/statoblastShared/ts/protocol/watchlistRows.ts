@@ -126,6 +126,7 @@ export function decodeWatchlistRows(value: unknown): WatchlistRow[] | undefined 
 
 const poolAbi = statoblast_securityPool_SecurityPool_SecurityPool.abi
 const capitalAbi = statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger.abi
+const indexAbi = statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi
 const forkAbi = statoblast_securityPool_fork_SecurityPoolForkCoordinator_SecurityPoolForkCoordinator.abi
 const reportingSides: readonly ReportingOutcomeKey[] = ['invalid', 'yes', 'no']
 
@@ -303,10 +304,10 @@ async function readPoolRow(read: ReadWatchlistBatch, client: ReadClient, block: 
 	}
 	if (index.status !== 'success' || index.result === zeroAddress) return row
 	const [positionReads, healthReads] = await Promise.all([
-		read([{ abi: statoblast_securityPool_commitments_SecurityPoolCommitmentIndex_SecurityPoolCommitmentIndex.abi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
+		read([{ abi: indexAbi, address: index.result, functionName: 'accountOf', args: [account.result.positionId] }]),
 		price.status === 'success' && price.result
 			? read([
-					{ abi: capitalAbi, address: ledger, functionName: 'conservativePrice' },
+					{ abi: indexAbi, address: index.result, functionName: 'repairPrice' },
 					{ abi: capitalAbi, address: ledger, functionName: 'securityMultiplierBps' },
 				])
 			: undefined,

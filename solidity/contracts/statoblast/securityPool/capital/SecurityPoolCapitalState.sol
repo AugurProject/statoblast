@@ -2,9 +2,7 @@
 pragma solidity 0.8.39;
 
 import { SecurityPoolUtils } from '../SecurityPoolUtils.sol';
-import { Collateral } from '../../../Collateral.sol';
-import { ISecurityPool } from '../../interfaces/ISecurityPool.sol';
-import { ICapitalFeeStreams } from '../../interfaces/ICapitalAccounting.sol';
+import { ICapitalFeeStreams, ICapitalSettlementAccounting } from '../../interfaces/ICapitalAccounting.sol';
 import { SecurityPoolCommitmentIndex } from '../commitments/SecurityPoolCommitmentIndex.sol';
 import { SecurityPoolCapitalMath as CapitalMath } from './SecurityPoolCapitalMath.sol';
 import { Math } from '../../openOracle/openzeppelin/contracts/utils/math/Math.sol';
@@ -52,10 +50,7 @@ abstract contract SecurityPoolCapitalState {
 	SecurityPoolCommitmentIndex public commitmentIndex;
 	/// @dev Purchase fees and resolution fees vest over their own periods, in two schedules of one module.
 	ICapitalFeeStreams public feeStreams;
-	uint256 public acceptedPrice;
-	uint256 public conservativePrice;
-	uint256 public liquidationPrice;
-	uint256 public acceptedPriceEpoch;
+	/// @dev The commitment index stores the accepted price and its number.
 	uint48 public priceValidUntil;
 	uint256 public demandRawCollateral;
 	uint256 public pendingBurnCash;
@@ -176,11 +171,9 @@ abstract contract SecurityPoolCapitalState {
 		return owner.targetHealthFactorBps == 0 ? SecurityPoolUtils.BPS_DENOMINATOR : owner.targetHealthFactorBps;
 	}
 
+	/// @dev Settlement holds all fee cash and pays the recipient from what it owes this ledger.
 	function _sendCollateral(address recipient, uint256 amount) internal {
 		if (amount == 0) return;
-		// Earned timed and resolution fees stay in settlement until a payout needs them.
-		ISecurityPool pool = ISecurityPool(securityPool());
-		pool.collateralCustody().withdrawCapitalFees(universeId());
-		Collateral.send(pool.collateralToken(), recipient, amount);
+		ICapitalSettlementAccounting(collateralCustody()).payCapitalFees(universeId(), recipient, amount);
 	}
 }
