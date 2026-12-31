@@ -233,7 +233,7 @@ contract EscalationGameProofTestQuestionLedger {
 		return escalationGame.claimLocalDeposit(depositIndex, outcome);
 	}
 
-	function sweepResidualRepToQuestionLedger() external {
-		escalationGame.sweepResidualRepToQuestionLedger();
+	function settleGame() external returns (uint256 burnedAttoRep) {
+		return escalationGame.settleGame();
 	}
 }

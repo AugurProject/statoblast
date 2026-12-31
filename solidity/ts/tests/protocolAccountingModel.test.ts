@@ -193,7 +193,7 @@ describe('Protocol accounting across Zoltar and Statoblast', () => {
 					[unstarted, [idle.account.address]],
 				]),
 			)
-			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [root] }) })
+			const controls = await repairAuctionControls(fixture, { forks: coordinator.address, parent: root, outcome: YES, deadline: (await owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [root] })).activationDeadline })
 			// All REP that chose No is for sale in the Yes branch.
 			expect(model.unsold(child)).toBe(1000n * unit)
 			expect(await chain.rep(child, coordinator.address)).toBe(model.unsold(child))

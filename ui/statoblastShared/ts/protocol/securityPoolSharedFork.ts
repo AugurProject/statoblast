@@ -13,7 +13,7 @@ const abi = parseAbi([
 	'function reporters() view returns (address)',
 	'function question(uint256 universeId,uint256 questionId) view returns ((uint256 balanceAttoRep,address sourceGame,uint48 finalAfter,bool winnerHaircutPaidByFork) state,bool finalClaim)',
 	'function questionLedger() view returns (address)',
-	'function prepare(address questionLedger,uint256 targetUniverse) returns (address)',
+	'function materialize(address questionLedger,uint256 targetUniverse,bool requireActivation) returns (address)',
 ])
 export async function loadSharedForkOutcome(client: ReadClient, snapshot: SecurityPoolForkSnapshot, outcomeIndex: bigint) {
 	const result = await loadSecurityPoolForkOutcome(client, { zoltar: snapshot.zoltar, universeId: snapshot.universeId, outcomeIndex, blockNumber: snapshot.blockNumber })
@@ -44,6 +44,7 @@ export async function loadForkQuestionSource(client: ReadClient, snapshot: Pick<
 	if ((await client.getBlock({ blockNumber })).hash !== snapshot.blockHash) throw new Error(forkErrors.forkChanged)
 	return { pool, source }
 }
+/** Share migration needs only the question's ledger there. A live question cannot activate in a forked universe, so activation is not required. */
 export function buildForkQuestionPreparationRequest(snapshot: Pick<SecurityPoolForkSnapshot, 'owner' | 'universeId'>, source: Pick<Awaited<ReturnType<typeof loadForkQuestionSource>>, 'source'>) {
-	return { account: snapshot.owner, to: getInfraContractAddresses().questionForker, value: 0n, data: encodeFunctionData({ abi, functionName: 'prepare', args: [source.source, snapshot.universeId] }) }
+	return { account: snapshot.owner, to: getInfraContractAddresses().questionForker, value: 0n, data: encodeFunctionData({ abi, functionName: 'materialize', args: [source.source, snapshot.universeId, false] }) }
 }

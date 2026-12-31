@@ -75,7 +75,7 @@ describe('escalation logarithm precision liveness', () => {
 		assert.ok((await getERC20Balance(client, token, client.account.address)) - walletBeforeClaim > threshold, 'the winning deposit must unlock its principal and reward')
 		await withdrawFromEscalationGame(client, pool, QuestionOutcome.No, [0n])
 		// Settled claims leave only the unclaimable rounding residual, which the sweep burns.
-		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'sweepResidualRepToQuestionLedger' }))
+		await writeContractAndWait(client, () => client.writeContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'settleGame' }))
 		assert.strictEqual(await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: game, functionName: 'getDisputeBackingAttoRep' }), 0n, 'both reports and the residual sweep must leave reporter custody empty')
 	})
 

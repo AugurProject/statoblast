@@ -85,3 +85,15 @@ export async function discoverEscalationDepositQuotes(
 	)
 	return quotes
 }
+
+/** The REP that settling the game would burn now, or zero when it cannot settle. Settlement also succeeds with nothing left to burn. */
+export async function escalationSettlementBurnAttoRep(client: ChaosReadClient, wallet: Address, escalationGame: Address, blockNumber: bigint) {
+	try {
+		const { result: burnedAttoRep } = await client.simulateContract({ abi: escalationGameAbi, account: wallet, address: escalationGame, blockNumber, functionName: 'settleGame' })
+		return burnedAttoRep
+	} catch (error) {
+		if (!contractSimulationReverted(error)) throw error
+		// Finality and winner-reserve guards fail closed.
+		return 0n
+	}
+}

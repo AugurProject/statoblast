@@ -157,14 +157,7 @@ describe('Escalation Game Fork Threshold Test', () => {
 		const victimWalletAfterSecondSettlement = await getERC20Balance(client, addressString(GENESIS_REPUTATION_TOKEN), client.account.address)
 		assert.strictEqual(victimWalletAfterSecondSettlement - victimWalletBeforeSecondSettlement, secondDeposit, 'a remaining finalized winner settled after unrelated migration must receive the same frozen principal')
 		assert.strictEqual(await reporterBalance(), 0n, 'late migration must not leave confiscated winner principal in the escalation game')
-		await assert.rejects(
-			client.writeContract({
-				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,
-				address: questionLedgerAddresses.escalationGame,
-				functionName: 'sweepResidualRepToQuestionLedger',
-			}),
-			/No sweepable REP/,
-		)
+		assert.strictEqual((await client.simulateContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: questionLedgerAddresses.escalationGame, functionName: 'settleGame' })).result, 0n)
 		await writeContractAndWait(client, () =>
 			client.writeContract({
 				abi: statoblast_escalation_EscalationGame_EscalationGame.abi,

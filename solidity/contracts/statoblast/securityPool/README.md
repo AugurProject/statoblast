@@ -30,9 +30,9 @@ QuestionLedger.redeemCompleteSet
 | Mature and unsealed | New reserve | Price the entire question first, then price the burn against the rounded reserve. An underfunded basket releases it at the impaired rate. |
 | Frozen here | Existing reserve | Use its remaining cash and weight. A bulk reserve can cover several questions. |
 | Frozen in an ancestor | Ancestor only | Child quotes return zero and child execution reverts. |
-| Active in a sealed source | Child only | The source's historical quote can still show value. Execution there reverts. |
+| Active in a sealed source | Child only | `questionClaim` on the source can still show cash. `previewRedemptionNow` returns zero and execution there reverts. |
 
-Use `redemptionValueAtCheckpoint` for the last checkpoint. For execution, `previewRedemptionNow` on **settlement** passes the current pool time to the claim ledger's `previewRedemption`, which decides maturity and charges fees through that time, as a redemption does.
+`questionClaim` on the claim ledger gives a question's whole supply and its cash at the last checkpoint. For execution, `previewRedemptionNow` on **settlement** passes the current pool time to the claim ledger's `previewRedemption`, which decides maturity and charges fees through that time, as a redemption does.
 
 ## Reconcile one universe’s collateral
 

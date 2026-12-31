@@ -238,7 +238,7 @@ describe('Statoblast: security pool namespaces and own-fork claims', () => {
 		const escrow = () => owner.readContract({ abi: reporterArtifact.abi, address: reporters, functionName: 'balanceOfGame', args: [childGame] })
 		const originalEscrow = await escrow()
 		// The fork fixed this question in the child, so its game ends when the branch activates and reporters are paid at once.
-		const [, activatedAt] = await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'clocks', args: [child] })
+		const { activatedAt } = await owner.readContract({ ...(await forkCoordinatorOf(owner, securityPool().address)), functionName: 'getBranchStatus', args: [child] })
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getEscalationGameEndDate' })).toBe(BigInt(activatedAt) - 1n)
 		expect(await owner.readContract({ abi: gameArtifact.abi, address: childGame, functionName: 'getFinalQuestionResolution' })).toBe(1n)
 		const capital = await owner.readContract({ ...securityPool(), functionName: 'underwriterLedger', args: [child] })

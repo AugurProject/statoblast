@@ -48,7 +48,7 @@ describe('Statoblast: security pool reporting carry and atomic claims', () => {
 		const controller = await owner.readContract({ ...securityPool(), functionName: 'forkController' })
 		const branch = { abi: forkArtifact.abi, address: controller }
 		const child = getChildUniverseId(universe, outcome)
-		await fixture.base.mockWindow.setTime(await owner.readContract({ ...branch, functionName: 'getForkRecapitalizationDeadline', args: [universe] }))
+		await fixture.base.mockWindow.setTime((await owner.readContract({ ...branch, functionName: 'getForkSchedule', args: [universe] })).activationDeadline)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'startBranch', args: [universe, BigInt(outcome)] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...branch, functionName: 'activateBranch', args: [child] }))
 		await writeContractAndWait(owner, () => owner.writeContract({ ...forker(), functionName: 'materialize', args: [source, child, true] }))

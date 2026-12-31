@@ -72,8 +72,6 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		forkChoiceExported: false,
 		totals: [600n, 60n, 50n],
 		getForkTime: 0n,
-		getForkChoiceDeadline: 0n,
-		getForkRecapitalizationDeadline: 0n,
 		ownerAccount: { freeAttoRep: 0n, feesRawCollateral: 3n, targetHealthFactorBps: 12_000n, positionId: 1n },
 		lens,
 		ownerCollateral: [260n, 20n, 17n],

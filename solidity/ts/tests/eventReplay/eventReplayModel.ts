@@ -122,7 +122,6 @@ export type EscalationClaimReplay = {
 	originalDepositAmountAttoRep: bigint
 	amountToWithdrawAttoRep: bigint
 	burnAmountAttoRep: bigint
-	transferredRep: boolean
 }
 
 export type CoordinatorReportReplay = {
@@ -277,12 +276,6 @@ export function getCanonicalEventIdentity(log: Pick<ReplayLog, 'chainId' | 'bloc
 function requireBigInt(args: Readonly<Record<string, unknown>>, field: string) {
 	const value = args[field]
 	if (typeof value !== 'bigint') throw new Error(`${field} must be a bigint`)
-	return value
-}
-
-function requireBoolean(args: Readonly<Record<string, unknown>>, field: string) {
-	const value = args[field]
-	if (typeof value !== 'boolean') throw new Error(`${field} must be a boolean`)
 	return value
 }
 
@@ -732,7 +725,6 @@ export function reduceEscalationEvent(state: ReplayState, log: ReplayLog) {
 			originalDepositAmountAttoRep: requireBigInt(log.args, 'originalDepositAmountAttoRep'),
 			amountToWithdrawAttoRep: requireBigInt(log.args, 'amountToWithdrawAttoRep'),
 			burnAmountAttoRep: requireBigInt(log.args, 'burnAmountAttoRep'),
-			transferredRep: requireBoolean(log.args, 'transferredRep'),
 		})
 		return
 	}

@@ -76,14 +76,6 @@ contract QuestionForker {
 		_activate(prepared.pool, child, prepared.sourceGame);
 	}
 
-	/// @notice Deploys `questionLedger`'s question in an already forked `targetUniverse` without activating it, so its
-	/// shares can migrate; callable by anyone.
-	/// @dev A live universe has no prepare-only state: `materialize` activates the child there in the same call.
-	function prepare(IQuestionLedger questionLedger, uint256 targetUniverse) external returns (IQuestionLedger child) {
-		require(zoltar.getForkTime(targetUniverse) != 0, 'Only a forked universe prepares without activation');
-		child = _deploy(questionLedger, targetUniverse).child;
-	}
-
 	/// @dev Returns the target's ledger, deploying it from its derived parent when missing; `operational` reports an
 	/// existing ledger already in operation, which callers return unchanged.
 	function _deploy(IQuestionLedger questionLedger, uint256 targetUniverse) private returns (PreparedQuestion memory prepared) {

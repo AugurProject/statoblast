@@ -34,8 +34,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		const ledger = await fixture.owner().readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'reporters' })
 		const balance = () => fixture.owner().readContract({ abi: reporterArtifact.abi, address: ledger, functionName: 'balanceOfGame', args: [game.address] })
 		const settle = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'settleGame' }))
-		const sweep = () => writeContractAndWait(fixture.owner(), () => fixture.owner().writeContract({ ...game, functionName: 'sweepResidualRepToQuestionLedger' }))
-		return { game, balance, settle, sweep }
+		return { game, balance, settle }
 	}
 
 	test('preserves every winner liability after surplus has left reporter custody', async () => {
@@ -74,12 +73,14 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		expect(await balance()).toBe(500n * unit)
 	})
 
-	test('sweeping burns the rounding residual and leaves exactly the winner reserve', async () => {
+	test('settling burns the rounding residual and leaves exactly the winner reserve', async () => {
 		// The reward and burn shares of the binding capital round down separately, so a binding
 		// capital that is not a multiple of the payout denominator leaves one atto-REP unreserved.
-		const { game, balance, sweep } = await prepare(false, 200n * unit + 1n)
+		const { game, balance, settle } = await prepare(false, 200n * unit + 1n)
 		expect(await balance()).toBe(500n * unit + 1n)
-		const receipt = await fixture.owner().getTransactionReceipt({ hash: await sweep() })
+		const quote = () => fixture.owner().simulateContract({ ...game, functionName: 'settleGame' })
+		expect((await quote()).result).toBe(1n)
+		const receipt = await fixture.owner().getTransactionReceipt({ hash: await settle() })
 		const burned = receipt.logs
 			.filter(log => log.address.toLowerCase() === game.address.toLowerCase())
 			.map(log => decodeEventLog({ abi: gameArtifact.abi, data: log.data, topics: log.topics }))
@@ -87,7 +88,7 @@ describe('Statoblast: ordinary settlement with security pool reporter custody', 
 		expect(burned.map(event => event.args)).toEqual([{ amountAttoRep: 1n }])
 		expect(await fixture.owner().readContract({ ...game, functionName: 'winningReserveAttoRep' })).toBe(500n * unit)
 		expect(await balance()).toBe(500n * unit)
-		await expect(sweep()).rejects.toThrow('No sweepable REP')
+		expect((await quote()).result).toBe(0n)
 		const before = await getERC20Balance(fixture.owner(), token(), fixture.other().account.address)
 		await withdraw(QuestionOutcome.Yes, 0n)
 		expect((await getERC20Balance(fixture.owner(), token(), fixture.other().account.address)) - before).toBe(420n * unit)

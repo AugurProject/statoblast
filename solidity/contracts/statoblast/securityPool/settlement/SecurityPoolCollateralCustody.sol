@@ -424,14 +424,13 @@ contract SecurityPoolCollateralCustody {
 	// Fork funding
 
 	/// @dev Capital.freeze checkpoints every fee through the fork time before sealing, so none remain.
-	function sealUniverse(uint256 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash, uint256 units) {
+	function sealUniverse(uint256 universeId, uint48 timestamp) external onlyForkAuthority custodyLock returns (uint256 rawCash) {
 		uint64 collateralStateId = _collateralStateId(universeId);
 		claimLedger.sealForFork(collateralStateId, timestamp);
 		// Collecting fees changes only the fee escrow, never the collateral state's cash.
 		uint256 uncollectedFees;
 		(uncollectedFees, rawCash, ) = _reserveCapitalFees(universeId, collateralStateId);
 		require(uncollectedFees == 0, 'Uncollected settlement fees');
-		units = claimLedger.scaledUnits(collateralStateId);
 		universes[universeId].availableForkCash = rawCash;
 	}
 

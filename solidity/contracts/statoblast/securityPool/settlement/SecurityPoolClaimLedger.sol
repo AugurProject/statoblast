@@ -267,11 +267,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 		emit CollateralStateCreated(collateralStateId, sourceStateId, fundedCash, SettlementMath.wholeUnits(source.units));
 	}
 
-	/// @notice Full-precision claim weights for fork auctions and conservation checks.
-	function scaledUnits(uint64 collateralStateId) external view returns (uint256) {
-		return _collateralState(collateralStateId).units;
-	}
-
 	/// @notice Whether sealing at the fork clock keeps this question a live source liability, whose shares migrate to children.
 	/// @dev Units can be zero, so supply determines whether live shares exist.
 	function isLiveAtFork(uint64 collateralStateId, uint256 questionId, uint48 forkTimestamp) external view returns (bool) {
@@ -286,7 +281,7 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	}
 
 	/// @notice Display totals round claim weight up once across the active collateral state.
-	/// Use scaledUnits for exact accounting and never sum rounded question values.
+	/// Use `collateralStates` for exact accounting and never sum rounded question values.
 	function totals(uint64 collateralStateId) external view returns (uint256 rawCash, uint256 wholeUnits, uint256 escrowedFees, uint48 securityPoolTimestamp, bool isSealed, bool feesEnabled) {
 		UniverseCollateralState storage collateralState = _collateralState(collateralStateId);
 		return (collateralState.rawCash, SettlementMath.wholeUnits(collateralState.units), collateralState.escrowedFees, collateralState.securityPoolTimestamp, collateralState.isSealed, collateralState.feesEnabled);
@@ -487,14 +482,6 @@ contract SecurityPoolClaimLedger is SecurityPoolFeeClock, SecurityPoolFinality {
 	function freezeMatured(uint64 collateralStateId, uint48 securityPoolTimestamp) external onlySettlement returns (uint64 frozenStateId) {
 		UniverseCollateralState storage collateralState = _activeCollateralState(collateralStateId);
 		return _freezeMatured(collateralStateId, collateralState, securityPoolTimestamp, DustPolicy.CreditToFees);
-	}
-
-	/// @notice Value at the checkpoint, including active claims in sealed sources.
-	function redemptionValueAtCheckpoint(uint64 collateralStateId, uint256 questionId, uint256 shares) external view returns (uint256 rawCash, uint256 wholeUnitsBurned) {
-		(WeightedQuestion memory state, uint64 frozenStateId) = scaledQuestion(collateralStateId, questionId);
-		UniverseCollateralState storage collateralState = collateralStates[collateralStateId];
-		ClaimSource source = _resolveClaim(collateralStateId, collateralState, frozenStateId, state.finalAfter, collateralState.securityPoolTimestamp);
-		return _quote(source, frozenStateId, state, shares, _backing(collateralStateId, collateralState));
 	}
 
 	/// @notice A child carries no local supply or cash for an ancestor's reserve.

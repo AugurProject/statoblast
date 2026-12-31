@@ -53,7 +53,7 @@ describe('complete sets bought just before a fork (#2066)', () => {
 		const { forks, forkTime, child } = await fixture.forkAndStartYesBranch()
 		const coordinator = await e2e.coordinator()
 		const locked = await lockedForkCash(owner, coordinator.address, source, [child])
-		const [, , , , carried, , , auctionAddress] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [child] })
+		const { collateralFromParent: carried, repairAuction: auctionAddress } = await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [child] })
 		const exposure = () => owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'oracleExposure', args: [child] })
 		const preparingExposure = await exposure()
 		const deadline = forkTime + 63n * DAY

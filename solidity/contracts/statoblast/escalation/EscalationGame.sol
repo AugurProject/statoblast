@@ -74,7 +74,7 @@ contract EscalationGame is IEscalationGameEvents {
 	event WinningHaircutPrepaid(BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 assessedHaircutAttoRep);
 	/// @notice A winning deposit was claimed. `depositId` names the game that accepted it, its outcome and its
 	/// index there. burnAmountAttoRep is the REP actually burned by this claim, excluding prepaid haircuts.
-	event ClaimDeposit(address indexed depositor, BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 originalDepositAmountAttoRep, uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep, bool transferredRep);
+	event ClaimDeposit(address indexed depositor, BinaryOutcomes.BinaryOutcome indexed outcome, uint256 indexed depositId, uint256 originalDepositAmountAttoRep, uint256 amountToWithdrawAttoRep, uint256 burnAmountAttoRep);
 	event VaultEscrowUpdated(address indexed vault, uint256 disputeStakedRepByVaultAttoRep);
 
 	modifier onlyQuestionLedger() {
@@ -366,17 +366,6 @@ contract EscalationGame is IEscalationGameEvents {
 		emit GameSettlementInitialized(outcome, winningPrincipal, winningReserveAttoRep);
 	}
 
-	/// @dev Burns everything in custody above the winners' reserve, without waiting for any claim.
-	function _settleGame() private returns (uint256 amount) {
-		address ledger = address(questionLedger());
-		ISecurityPoolReporterLedger custody = settlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveWinnings(ledger);
-		amount = EscalationGameRepCustody.balance(custody) - winningReserveAttoRep;
-		if (amount == 0) return 0;
-		EscalationGameRepCustody.transfer(custody, ledger, amount);
-		IQuestionLedger(ledger).burnEscalationWinnerHaircut(amount);
-		emit ResidualRepBurned(amount);
-	}
-
 	/// @dev Copies per-outcome carry and resolution balances from the source named by the forker's reporter ledger lookup.
 	/// The source and its ancestors are frozen by their universe forks; claims read deposits from those games.
 	function _installForkCarry() internal {
@@ -545,18 +534,20 @@ contract EscalationGame is IEscalationGameEvents {
 		}
 		winningReserveAttoRep -= amountToWithdrawAttoRep + burnAmountAttoRep;
 		_burnRep(burnAmountAttoRep);
-		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep, true);
+		emit ClaimDeposit(depositor, outcome, depositId, originalDepositAmountAttoRep, amountToWithdrawAttoRep, burnAmountAttoRep);
 		_transferRep(depositor, amountToWithdrawAttoRep);
 	}
 
-	/// @notice Reserves the winners' REP once the question is final and burns the rest. Succeeds when nothing is left to burn.
-	function settleGame() external {
-		_settleGame();
-	}
-
-	/// @notice `settleGame`, but reverts when there is nothing to burn.
-	function sweepResidualRepToQuestionLedger() external {
-		require(_settleGame() > 0, 'No sweepable REP');
+	/// @notice Reserves the winners' REP once the question is final and burns everything in custody above it, without waiting
+	/// for any claim. Returns the burned amount, zero when nothing is left to burn.
+	function settleGame() external returns (uint256 burnedAttoRep) {
+		address ledger = address(questionLedger());
+		ISecurityPoolReporterLedger custody = settlementInitialized ? EscalationGameRepCustody.ledger(ledger) : _reserveWinnings(ledger);
+		burnedAttoRep = EscalationGameRepCustody.balance(custody) - winningReserveAttoRep;
+		if (burnedAttoRep == 0) return 0;
+		EscalationGameRepCustody.transfer(custody, ledger, burnedAttoRep);
+		IQuestionLedger(ledger).burnEscalationWinnerHaircut(burnedAttoRep);
+		emit ResidualRepBurned(burnedAttoRep);
 	}
 
 	// Initialization and deposit entrypoints

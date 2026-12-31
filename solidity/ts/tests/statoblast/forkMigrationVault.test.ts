@@ -41,8 +41,8 @@ describe('Statoblast: shared fork deadlines and fixed outcomes', () => {
 			await forkUniverse(owner, fixture.base.genesisUniverse, getQuestionId(question, fixture.base.outcomes))
 		}
 		const branch = await controller()
-		const choice = await owner.readContract({ ...branch, functionName: 'getForkChoiceDeadline', args: [fixture.base.genesisUniverse] })
-		const recap = await owner.readContract({ ...branch, functionName: 'getForkRecapitalizationDeadline', args: [fixture.base.genesisUniverse] })
+		const choice = (await owner.readContract({ ...branch, functionName: 'getForkSchedule', args: [fixture.base.genesisUniverse] })).choiceDeadline
+		const recap = (await owner.readContract({ ...branch, functionName: 'getForkSchedule', args: [fixture.base.genesisUniverse] })).activationDeadline
 		return { choice, recap, branch }
 	}
 

@@ -100,7 +100,7 @@ describe('Escalation Game: aggregate settlement with tiny deposits', () => {
 		const owed = balances.yes + (balances.no * 3n) / 5n + (balances.no * 2n) / 5n
 		await settle(last)
 		assert.strictEqual(await custody(last), owed, 'only the winner reserve stays')
-		await assert.rejects(client.simulateContract({ abi, address: last.escalationGameAddress, functionName: 'sweepResidualRepToQuestionLedger' }), /No sweepable REP/)
+		assert.strictEqual((await client.simulateContract({ abi, address: last.escalationGameAddress, functionName: 'settleGame' })).result, 0n)
 
 		const carried = (origin: GameDeployment, index: bigint) => () => claimCarriedDepositViaTestQuestionLedger(last.testQuestionLedgerAddress, origin.escalationGameAddress, QuestionOutcome.Yes, index)
 		const local = (index: bigint, outcome = QuestionOutcome.Yes) => claimLocalDepositViaTestQuestionLedger(last.testQuestionLedgerAddress, index, outcome)

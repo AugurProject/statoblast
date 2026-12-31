@@ -159,7 +159,7 @@ describe('Statoblast: inherited activation delay and finality', () => {
 			await base.mockWindow.advanceTime(1n)
 			expect(await cost()).toBeGreaterThan(0n)
 			// Fork the child once the inherited game has run a week past the origin fork's activation deadline.
-			await base.mockWindow.setTime((await owner.readContract({ ...coordinator, functionName: 'getForkRecapitalizationDeadline', args: [base.genesisUniverse] })) + 7n * DAY)
+			await base.mockWindow.setTime((await owner.readContract({ ...coordinator, functionName: 'getForkSchedule', args: [base.genesisUniverse] })).activationDeadline + 7n * DAY)
 		}
 		const shares = { abi: shareArtifact.abi, address: fixture.poolFor(base.questionId).shareToken }
 		await writeContractAndWait(trader, () => trader.writeContract({ ...shares, functionName: 'migrate', args: [base.genesisUniverse, 1, [1n]] }))

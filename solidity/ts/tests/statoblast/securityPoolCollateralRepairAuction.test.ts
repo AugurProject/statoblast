@@ -424,8 +424,8 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		const forks = { abi: forkArtifact.abi, address: context.forks } as const
 		expect(await context.owner.readContract({ ...forks, functionName: 'isReady', args: [context.child] })).toBe(true)
 		// The child fork's choice window starts at activation, so a winner joins it after claiming the lots.
-		const [, activation] = await context.owner.readContract({ ...forks, functionName: 'clocks', args: [context.child] })
-		const choiceDeadline = await context.owner.readContract({ ...forks, functionName: 'getForkChoiceDeadline', args: [context.child] })
+		const { activatedAt: activation } = await context.owner.readContract({ ...forks, functionName: 'getBranchStatus', args: [context.child] })
+		const choiceDeadline = (await context.owner.readContract({ ...forks, functionName: 'getForkSchedule', args: [context.child] })).choiceDeadline
 		expect(choiceDeadline).toBe(BigInt(activation) + 8n * 7n * DAY)
 		await writeContractAndWait(context.other, () => context.other.writeContract({ abi: capitalArtifact.abi, address: context.capital, functionName: 'claimRepairAuctionBids', args: [[first.id, second.id]], gas: 16_777_216n }))
 		await writeContractAndWait(context.other, () => context.other.writeContract({ ...forks, functionName: 'freeze', args: [context.child], gas: 16_777_216n }))
@@ -437,7 +437,7 @@ describe('Statoblast: collateral repair auction winners own their lots', () => {
 		await context.mock.setTime(choiceDeadline + 7n * DAY)
 		await writeContractAndWait(context.owner, () => context.owner.writeContract({ ...forks, functionName: 'activateBranch', args: [grandchild], gas: 16_777_216n }))
 		expect(await context.owner.readContract({ ...forks, functionName: 'isReady', args: [grandchild] })).toBe(true)
-		const [, , chosenPledgedAttoRep] = await context.owner.readContract({ ...forks, functionName: 'branches', args: [grandchild] })
+		const { chosenPledgedAttoRep } = await context.owner.readContract({ ...forks, functionName: 'getBranchStatus', args: [grandchild] })
 		expect(chosenPledgedAttoRep).toBeGreaterThan(0n)
 	})
 

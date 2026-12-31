@@ -58,7 +58,6 @@ contract SharedPoolPriceFeed {
 	uint256 public acceptedExposureLimitRawCollateral;
 	uint256 public acceptedRepExposureLimitAttoRep;
 	uint256 public acceptedEpoch;
-	bool private processingReport;
 	uint8 private constant REPORT_PENDING = 0;
 	uint8 private constant REPORT_ACCEPTED = 1;
 	uint8 private constant REPORT_REJECTED = 2;
@@ -387,7 +386,6 @@ contract SharedPoolPriceFeed {
 	/// returns false. A later recovery at or below the ceiling completes it, and the
 	/// freshness check retires it once its validity window closes.
 	function _completeReport(uint256 reportId, uint256 amount1, uint256 amount2, ReportCandidate memory candidate, address recipient) private returns (bool completed) {
-		require(!processingReport, 'Report processing active');
 		// Both callers loaded the candidate just before, with no write in between.
 		require(candidate.outcome == REPORT_PENDING, 'Report already completed');
 		(PriceReportRejectionReason reason, uint256 priceTimestamp, uint256 price) = _validateSettledReport(reportId, amount1, amount2);
@@ -396,7 +394,6 @@ contract SharedPoolPriceFeed {
 			emit PriceReportDeferred(reportId, block.basefee, candidate.maxSettlementBaseFee);
 			return false;
 		}
-		processingReport = true;
 		// Publish the terminal outcome before calling capital.
 		pendingReportId = 0;
 		if (accepted) {
@@ -408,7 +405,6 @@ contract SharedPoolPriceFeed {
 			reports[reportId].outcome = REPORT_REJECTED;
 			emit PriceReportRejected(reportId, reason, lastPrice, lastSettlementTimestamp);
 		}
-		processingReport = false;
 		_releaseBounty(reportId, candidate, recipient);
 		return true;
 	}

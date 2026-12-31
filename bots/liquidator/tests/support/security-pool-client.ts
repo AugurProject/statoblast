@@ -160,8 +160,6 @@ export function securityPoolClient(overrides: Record<string, unknown> = {}) {
 		ownerCollateral: [0n, 0n, 0n],
 		totals: [snapshot.totalPledgedAttoRep, snapshot.totalCommitmentRawCollateral, 0n],
 		getForkTime: 0n,
-		getForkChoiceDeadline: 0n,
-		getForkRecapitalizationDeadline: 0n,
 		securityPool: snapshot.securityPool,
 		universeId: 0n,
 		getRepToken: snapshot.repToken,

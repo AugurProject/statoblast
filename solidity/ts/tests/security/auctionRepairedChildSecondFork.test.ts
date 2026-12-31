@@ -159,11 +159,11 @@ describe('an auction-repaired child keeps winner rights and conserves assets acr
 		await chooseAs(b4, YES)
 		await writeContractAndWait(owner, () => owner.writeContract({ ...coordinator, functionName: 'prepareBranch', args: [C, BigInt(NO)], gas: BRANCH_GAS }))
 		await chooseAs(b3, NO)
-		await expect(chooseAs(b3, YES)).rejects.toThrow('Fork choice already recorded')
+		await expect(chooseAs(b3, YES)).rejects.toThrow('Fork choice unavailable')
 		const G1 = getChildUniverseId(C, YES)
 		const G2 = getChildUniverseId(C, NO)
 		const branch = async (universe: bigint) => {
-			const [, , chosenPledgedAttoRep, chosenCommitment, collateralFromParent] = await owner.readContract({ ...coordinator, functionName: 'branches', args: [universe] })
+			const { chosenPledgedAttoRep, chosenCommitment, collateralFromParent } = await owner.readContract({ ...coordinator, functionName: 'getBranchStatus', args: [universe] })
 			return { chosenPledgedAttoRep, chosenCommitment, collateralFromParent }
 		}
 		expect(await branch(G1)).toMatchObject({ chosenPledgedAttoRep: 2_000n * unit + unsold + 3n * repPerLot, chosenCommitment: 203n * unit })

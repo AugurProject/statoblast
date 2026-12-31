@@ -33,7 +33,7 @@ describe('Statoblast: settlement cash per claim unit', () => {
 		}
 		// #1827: each dropped tenth of a raw unit joins the fee carry, so the index stays at one.
 		expect((await totals()).slice(0, 3)).toEqual([2n, 2n, 198n])
-		expect(await client.readContract({ ...target(), functionName: 'scaledUnits', args: [1n] })).toBe(2n * scale)
+		expect((await client.readContract({ ...target(), functionName: 'collateralStates', args: [1n] })).units).toBe(2n * scale)
 		await node.setBaselineSnapshot()
 	})
 	test('new cash cannot capture old holders accumulated redemption dust', async () => {

@@ -21,7 +21,7 @@
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns. A call restricted to the owning question ledger reverts with <code>Only question ledger</code> for any other caller, and <code>start</code> and <code>startFromFork</code> revert with <code>Only owner</code> for any caller except the factory that deployed the game. See <a href="../../explanation/escalation-game.html">escalation deadlines and continuations</a>.</p>
 				<!-- Validated read ABI fingerprint: bedf31b385889f7777aea1646531c09df02c0b0a89a4ca0202a0ec2bc29e7cd8 -->
-				<!-- Validated complete compiled ABI fingerprint: 2deb2e2c39bcff7f816b89d406b974cfa3c55a0e551b356d8c2926ebbd697504 -->
+				<!-- Validated complete compiled ABI fingerprint: 1027158c39365766aed9d44e749927dc7f73a80a046cd7fbcf8e0fa931827b82 -->
 				<table>
 					<thead>
 						<tr>
@@ -65,7 +65,7 @@
 							<td><code>claimLocalDeposit(depositIndex, outcome)</code><wbr /></td>
 							<td>Owning <code>QuestionLedger</code> only (<code>Only question ledger</code>)</td>
 							<td>Explicit non-decision state is <code>None</code>; game final; valid local deposit index, unsettled on the winning outcome; on the first claim, game REP covers the winner reserve (<code>Winner reserve underfunded</code>). The calling question ledger requires a non-<code>None</code> supplied outcome (<code>No outcome</code>), which selects the deposit’s side, and a final question outcome, which it reads from the game’s <code>getFinalQuestionResolution()</code>.</td>
-							<td>Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit <code>settleGame()</code> or <code>sweepResidualRepToQuestionLedger()</code> call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.</td>
+							<td>Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit <code>settleGame()</code> call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.</td>
 							<td><code>GameSettlementInitialized</code> on the first claim or settlement. Winners emit <code>VaultEscrowUpdated</code> and <code>ClaimDeposit</code>, whose burn amount records only REP burned by that claim, and positive payout or burn signals. Retired losers emit no per-deposit settlement event.</td>
 						</tr>
 						<tr>
@@ -73,21 +73,14 @@
 							<td>Owning <code>QuestionLedger</code> only (<code>Only question ledger</code>)</td>
 							<td>Game final (<code>Question not final</code>); supplied outcome is the final outcome (<code>Not winning outcome</code>); <code>originGame</code> is <code>sourceGame</code> or a game reached by following <code>sourceGame</code> links, including the first game that was not carried (<code>Not a carried game</code>); the index exists there (<code>Bad deposit index</code>); the deposit is not yet consumed in this game (<code>Deposit settled</code>); its amount is within the outcome’s unclaimed inherited principal (<code>Carried source low</code>); on the first claim, game REP covers the winner reserve (<code>Winner reserve underfunded</code>).</td>
 							<td>Walks from <code>sourceGame</code> through each game’s own <code>sourceGame</code> until it reaches <code>originGame</code>, reads that game’s deposit <code>depositIndex</code> on <code>outcome</code>, marks its deposit id consumed in this game, spends its payout and burn from the winner reserve, which the first claim or settlement fixes, transfers any positive winning payout, and burns the positive escalation haircut unless the fork already paid it. Sibling continuations of one source keep separate consumption records.</td>
-							<td><code>GameSettlementInitialized</code> on the first claim or settlement; <code>ClaimDeposit</code> with <code>transferredRep = true</code> and the actual claim burn; <code>WinningHaircutPrepaid</code> records the assessed haircut when the fork already paid it. REP payout <code>Transfer</code> and escalation-haircut burn signals occur only when positive</td>
+							<td><code>GameSettlementInitialized</code> on the first claim or settlement; <code>ClaimDeposit</code> with the actual claim burn; <code>WinningHaircutPrepaid</code> records the assessed haircut when the fork already paid it. REP payout <code>Transfer</code> and escalation-haircut burn signals occur only when positive</td>
 						</tr>
 						<tr>
 							<td><code>settleGame()</code></td>
 							<td>Anyone</td>
 							<td>A final outcome (<code>Question not final</code>). Game REP must cover the initial winner reserve (<code>Winner reserve underfunded</code>).</td>
-							<td>Freezes the final outcome, reserves the cumulative winning payout and burn liability, except a haircut the fork already paid, and retires all losing escrow without visiting deposits. Local and carried winning deposits partition the winning balance, so a continuation settles in the same constant work as an ordinary game. Each later winning claim subtracts its payout and burn from that reserve. Burns terminal REP above the reserve; the ordinary minimum-outcome surplus was already burned as deposits arrived. A repeated call with no surplus succeeds. See <a href="../invariants.html#i-reporter-claims">reporter liability invariant</a>.</td>
+							<td>Freezes the final outcome, reserves the cumulative winning payout and burn liability, except a haircut the fork already paid, and retires all losing escrow without visiting deposits. Local and carried winning deposits partition the winning balance, so a continuation settles in the same constant work as an ordinary game. Each later winning claim subtracts its payout and burn from that reserve. Burns terminal REP above the reserve; the ordinary minimum-outcome surplus was already burned as deposits arrived. Returns the burned amount, which is zero when there is no surplus, for example on a repeated call. Unclaimed deposits do not block the burn. See <a href="../invariants.html#i-reporter-claims">reporter liability invariant</a>.</td>
 							<td><code>GameSettlementInitialized</code> once; <code>ResidualRepBurned</code> and REP <code>Transfer</code> only when surplus is positive</td>
-						</tr>
-						<tr>
-							<td><code>sweepResidualRepToQuestionLedger()</code></td>
-							<td>Anyone</td>
-							<td>A final outcome (<code>Question not final</code>), game REP that covers the initial winner reserve (<code>Winner reserve underfunded</code>), and surplus above it (<code>No sweepable REP</code>). Unclaimed deposits do not block the sweep.</td>
-							<td>Settles like <code>settleGame()</code>, but only when there is surplus to burn. Sends terminal surplus through the question ledger to burn it, with no credit to capital owners.</td>
-							<td><code>GameSettlementInitialized</code> if it initializes settlement, then <code>ResidualRepBurned</code></td>
 						</tr>
 					</tbody>
 				</table>

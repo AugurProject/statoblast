@@ -1,7 +1,7 @@
 import type { ContractReference } from './contract-reference-metadata.mts'
 export const forkEscalationContractReferences: ContractReference[] = [
 	{
-		compiledAbiFingerprint: '2deb2e2c39bcff7f816b89d406b974cfa3c55a0e551b356d8c2926ebbd697504',
+		compiledAbiFingerprint: '1027158c39365766aed9d44e749927dc7f73a80a046cd7fbcf8e0fa931827b82',
 		name: 'EscalationGame',
 		purpose: 'Escrows outcome REP, raises the running resolution cost, detects [non-decision](./glossary.html#non-decision-threshold), and settles local or carried deposits.',
 		readAbiFingerprint: 'bedf31b385889f7777aea1646531c09df02c0b0a89a4ca0202a0ec2bc29e7cd8',
@@ -182,7 +182,7 @@ export const forkEscalationContractReferences: ContractReference[] = [
 					},
 				],
 				effect:
-					'Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit `settleGame()` or `sweepResidualRepToQuestionLedger()` call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.',
+					'Settles one local deposit after resolution. The first claim, local or carried, freezes the winning liability but leaves terminal surplus for an explicit `settleGame()` call; losers retire together and a valid losing index returns zero repeatedly. A winner consumes its reserved payout and burn and pays the immutable depositor.',
 				preconditions:
 					'Explicit non-decision state is `None`; game final; valid local deposit index, unsettled on the winning outcome; on the first claim, game REP covers the winner reserve (`Winner reserve underfunded`). The calling question ledger requires a non-`None` supplied outcome (`No outcome`), which selects the deposit\u2019s side, and a final question outcome, which it reads from the game\u2019s `getFinalQuestionResolution()`.',
 				signals: '`GameSettlementInitialized` on the first claim or settlement. Winners emit `VaultEscrowUpdated` and `ClaimDeposit`, whose burn amount records only REP burned by that claim, and positive payout or burn signals. Retired losers emit no per-deposit settlement event.',
@@ -199,7 +199,7 @@ export const forkEscalationContractReferences: ContractReference[] = [
 					'Walks from `sourceGame` through each game’s own `sourceGame` until it reaches `originGame`, reads that game’s deposit `depositIndex` on `outcome`, marks its deposit id consumed in this game, spends its payout and burn from the winner reserve, which the first claim or settlement fixes, transfers any positive winning payout, and burns the positive escalation haircut unless the fork already paid it. Sibling continuations of one source keep separate consumption records.',
 				preconditions:
 					'Game final (`Question not final`); supplied outcome is the final outcome (`Not winning outcome`); `originGame` is `sourceGame` or a game reached by following `sourceGame` links, including the first game that was not carried (`Not a carried game`); the index exists there (`Bad deposit index`); the deposit is not yet consumed in this game (`Deposit settled`); its amount is within the outcome’s unclaimed inherited principal (`Carried source low`); on the first claim, game REP covers the winner reserve (`Winner reserve underfunded`).',
-				signals: '`GameSettlementInitialized` on the first claim or settlement; `ClaimDeposit` with `transferredRep = true` and the actual claim burn; `WinningHaircutPrepaid` records the assessed haircut when the fork already paid it. REP payout `Transfer` and escalation-haircut burn signals occur only when positive',
+				signals: '`GameSettlementInitialized` on the first claim or settlement; `ClaimDeposit` with the actual claim burn; `WinningHaircutPrepaid` records the assessed haircut when the fork already paid it. REP payout `Transfer` and escalation-haircut burn signals occur only when positive',
 			},
 			{
 				call: '`settleGame()`',
@@ -210,21 +210,9 @@ export const forkEscalationContractReferences: ContractReference[] = [
 					},
 				],
 				effect:
-					'Freezes the final outcome, reserves the cumulative winning payout and burn liability, except a haircut the fork already paid, and retires all losing escrow without visiting deposits. Local and carried winning deposits partition the winning balance, so a continuation settles in the same constant work as an ordinary game. Each later winning claim subtracts its payout and burn from that reserve. Burns terminal REP above the reserve; the ordinary minimum-outcome surplus was already burned as deposits arrived. A repeated call with no surplus succeeds. See [reporter liability invariant](./invariants.html#i-reporter-claims).',
+					'Freezes the final outcome, reserves the cumulative winning payout and burn liability, except a haircut the fork already paid, and retires all losing escrow without visiting deposits. Local and carried winning deposits partition the winning balance, so a continuation settles in the same constant work as an ordinary game. Each later winning claim subtracts its payout and burn from that reserve. Burns terminal REP above the reserve; the ordinary minimum-outcome surplus was already burned as deposits arrived. Returns the burned amount, which is zero when there is no surplus, for example on a repeated call. Unclaimed deposits do not block the burn. See [reporter liability invariant](./invariants.html#i-reporter-claims).',
 				preconditions: 'A final outcome (`Question not final`). Game REP must cover the initial winner reserve (`Winner reserve underfunded`).',
 				signals: '`GameSettlementInitialized` once; `ResidualRepBurned` and REP `Transfer` only when surplus is positive',
-			},
-			{
-				call: '`sweepResidualRepToQuestionLedger()`',
-				caller: 'Anyone',
-				effect: 'Settles like `settleGame()`, but only when there is surplus to burn. Sends terminal surplus through the question ledger to burn it, with no credit to capital owners.',
-				declarations: [
-					{
-						name: 'sweepResidualRepToQuestionLedger',
-					},
-				],
-				preconditions: 'A final outcome (`Question not final`), game REP that covers the initial winner reserve (`Winner reserve underfunded`), and surplus above it (`No sweepable REP`). Unclaimed deposits do not block the sweep.',
-				signals: '`GameSettlementInitialized` if it initializes settlement, then `ResidualRepBurned`',
 			},
 		],
 	},

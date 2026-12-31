@@ -145,7 +145,7 @@ describe('Statoblast: delayed repeated-fork carry', () => {
 			await resumePool(nextPool.questionLedger)
 			// The branch's inherited time reads as the second before its activation, where the continuation resumes.
 			const controller = await client.readContract({ abi: securityPoolArtifact.abi, address: securityPool.securityPool, functionName: 'forkController' })
-			const [inheritedTime] = await client.readContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'clocks', args: [getChildUniverseId(universe, QuestionOutcome.Yes)] })
+			const { inheritedTime } = await client.readContract({ abi: coordinatorArtifact.abi, address: controller, functionName: 'getBranchStatus', args: [getChildUniverseId(universe, QuestionOutcome.Yes)] })
 			const resumedAt = await toGameNativeTime(client, nextGame, BigInt(inheritedTime))
 			const responseEnd = await client.readContract({ abi: statoblast_escalation_EscalationGame_EscalationGame.abi, address: nextGame, functionName: 'getEscalationGameEndDate' })
 			assert.equal(responseEnd, resumedAt + deadline - forkAt, 'the continuation preserves only its remaining curve time')

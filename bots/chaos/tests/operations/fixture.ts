@@ -76,7 +76,7 @@ export function snapshotFixture(): EcosystemSnapshot {
 				safeEscalationDepositMaximumsAttoRep: ['1000', '1000', '1000'],
 				escalationRepBalanceAttoRep: 0n.toString(),
 				escalationResolved: false,
-				escalationResidualSweepExpectedSuccess: false,
+				escalationResidualBurnAttoRep: 0n.toString(),
 				initialEscalationGameDepositAttoRep: 1000000000000000000n.toString(),
 				escalationStartBondAttoRep: 1_000n.toString(),
 				lastRepPerEthPrice: '1000000000000000000',
