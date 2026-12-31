@@ -104,25 +104,29 @@ test('saved questions and pools share a block-pinned fork read before reading ea
 	expect(decodeWatchlistRows(rows)?.[0]).toMatchObject({ forkChoiceOutcome: 'No', forkChildUniverse: 7n, forkBranchStarted: false })
 })
 
-test.each([false, true])('a saved question has a response end only while its dispute is not undecided (%s)', async undecided => {
+test.each([
+	{ reached: false, outcome: 3, key: 'none', end: 40n },
+	{ reached: true, outcome: 3, key: 'none', end: undefined },
+	{ reached: true, outcome: 1, key: 'yes', end: 40n },
+])('a saved question has a response end unless its dispute is undecided (%o)', async ({ reached, outcome, key, end }) => {
 	const values: Readonly<Record<string, unknown>> = {
 		isSecurityPool: true,
 		getQuestionLedger: ledger,
 		universes: [0n, 0n, 0n, zeroAddress, 0n],
 		escalationGame: otherLedger,
 		questions: ['Saved question', '', 0n, 4n],
-		getQuestionOutcome: 3,
+		getQuestionOutcome: outcome,
 		getEscalationGameEndDate: 40n,
-		forkContinuation: false,
-		hasReachedNonDecision: undecided,
+		forkContinuation: key !== 'none',
+		hasReachedNonDecision: reached,
 	}
 	const client = testDouble<Parameters<typeof loadWatchlistRows>[0]>({
 		getBlock: async () => ({ ...createBlockWithTimestamp(10n), number: 15n, hash }),
 		multicall: createMulticallStub(({ contracts }) => contracts.map(call => ({ status: 'success', result: values[call.functionName] ?? zeroAddress }))),
 	})
 	const [row] = await loadWatchlistRows(client, [{ kind: 'question', id: `${pool}:1`, pool, questionId: 1n }], 0n, undefined, MAINNET_NETWORK_PROFILE)
-	expect(row).toMatchObject({ nonDecision: undecided, question: { questionOutcome: 'none' } })
-	expect(row?.escalationEnd).toBe(undecided ? undefined : 40n)
+	expect(row).toMatchObject({ nonDecision: reached, question: { questionOutcome: key } })
+	expect(row?.escalationEnd).toBe(end)
 })
 
 for (const state of ['fresh', 'stale', 'owner-failed', 'public', 'idle', 'position-failed', 'pool-partial', 'rounding'] as const) {
