@@ -8,7 +8,7 @@ const carol = 2
 // Harness: security multiplier 1.05, minimum commitment 1e15. Price error is
 // in 1e7 units, so 200_000 is 2%: conservative = P / 0.98, liquidation = P / 1.02.
 const MIN = 10n ** 15n
-const READY = 5n
+const READY = 4n
 
 describe('a position between the liquidation and conservative price stays repairable', () => {
 	const f = useCapitalTestFixture(E, { priceDurationSeconds: 100_000n, funded: true })

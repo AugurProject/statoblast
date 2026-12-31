@@ -9,6 +9,7 @@ import { useIsolatedAnvilNode } from '../../testSupport/simulator/useIsolatedAnv
 import { createWriteClient, writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { TEST_ADDRESSES } from '../../testSupport/simulator/utils/constants'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
+import { collateralBalance } from './burnEvidence'
 import { deployUnderwriterLedgerHarness } from './securityPoolCapitalTestComponents'
 
 const E = 10n ** 18n
@@ -58,7 +59,30 @@ describe('Statoblast: funded fork choice imports', () => {
 		await expect(finish()).rejects.toThrow('Fork principal unfunded')
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, 284n * E] }))
 		await finish()
-		await expect(finish()).rejects.toThrow('Commitment imports are sealed')
+	})
+
+	test('until the import finishes an owner can only claim zero earnings', async () => {
+		const imported = { rep: 126n * E, commitment: 100n * E, targetCommitment: 0n, reductionOrder: 0n }
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [buyer.account.address, imported, 12_000n] }))
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [ledger, imported.rep] }))
+		const before = [await account(buyer.account.address), await position(1n)]
+		const target = { abi: artifact.abi, address: ledger } as const
+		for (const attempt of [
+			() => buyer.simulateContract({ ...target, functionName: 'deposit', args: [1n] }),
+			() => buyer.simulateContract({ ...target, functionName: 'withdrawPrincipal', args: [1n, buyer.account.address] }),
+			() => buyer.simulateContract({ ...target, functionName: 'setHealthTarget', args: [13_000n] }),
+			() => buyer.simulateContract({ ...target, functionName: 'setCommitment', args: [0n] }),
+			() => buyer.simulateContract({ ...target, functionName: 'settleFreeCut', args: [1n] }),
+			() => buyer.simulateContract({ ...target, functionName: 'tryExecuteReduction', args: [1n] }),
+		])
+			await expect(attempt()).rejects.toThrow('Capital universe inactive')
+		const collateral = () => collateralBalance(owner, harness, buyer.account.address)
+		const balance = await collateral()
+		await writeContractAndWait(buyer, () => buyer.writeContract({ ...target, functionName: 'claimEarnings', args: [buyer.account.address] }))
+		expect(await collateral()).toBe(balance)
+		expect([await account(buyer.account.address), await position(1n)]).toEqual(before)
+		await finish()
+		expect([await account(buyer.account.address), await position(1n)]).toEqual(before)
 	})
 
 	test('choice import requires authenticated authority without an ETH payment', async () => {
@@ -76,7 +100,7 @@ describe('Statoblast: funded fork choice imports', () => {
 		await finish()
 		await writeContractAndWait(owner, () => owner.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setDemandForPurchase', args: [120n * E] }))
 		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'reductionOrder', args: [1n] })).toBe(20n)
-		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [1n, 120n * E] })).toMatchObject({ status: 5n, queuedAheadCommitment: 40n * E })
+		expect(await owner.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [1n, 120n * E] })).toMatchObject({ status: 4n, queuedAheadCommitment: 40n * E })
 		await writeContractAndWait(buyer, () => buyer.writeContract({ abi: artifact.abi, address: ledger, functionName: 'tryExecuteReduction', args: [1n] }))
 		expect(await position(1n)).toMatchObject({ commitment: 60n * E, queued: false })
 		expect(await position(2n)).toMatchObject({ commitment: 100n * E, targetCommitment: 60n * E, queued: true })

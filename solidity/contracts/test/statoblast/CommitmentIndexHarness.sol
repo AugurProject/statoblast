@@ -151,9 +151,6 @@ contract CommitmentIndexHarness {
 	function validateAll() external view {
 		ICommitmentTreeValidation(address(index)).validate();
 	}
-	function beginImports() external {
-		index.beginImports();
-	}
 	function importPosition(address owner, uint256 rep, uint256 commitment, uint256 price, uint64 order) external {
 		index.importPosition(owner, rep, commitment, price, 0, order);
 	}

@@ -76,7 +76,6 @@ export const reductionPreviewStale = 'A new accepted REP price is required to as
 export const reductionPreviewClosed = 'Universe closed to commitment reductions'
 export const reductionPreviewStatus = {
 	'no-request': 'No pending reduction',
-	'imports-open': 'Branch preparation in progress',
 	'demand-exceeds-healthy': `Exits wait until the pool’s backing could absorb a ${safetyBuffer} fall in REP.`,
 	'earlier-requests': 'Capacity reserved for earlier reductions',
 	'insufficient-spare': `The pool needs enough backing for demand, earlier exits and a ${safetyBuffer} fall in REP before it can release this reduction.`,
