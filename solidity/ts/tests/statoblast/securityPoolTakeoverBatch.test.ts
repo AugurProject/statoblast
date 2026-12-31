@@ -87,6 +87,17 @@ describe('Bounded takeover bundles', () => {
 		expect(await f.owner(2)).toEqual(before)
 		for (const leg of legs) expect((await f.position(leg.positionId)).commitment).toBe(100n * E)
 	})
+	test('#2121 fees earned before a takeover stay with the owners who lost the positions', async () => {
+		const parameters = await prepare()
+		// No position is fully backed at this price, so both owners share the fees equally.
+		await f.fundFees(100n * E)
+		await f.getAnvilWindowEthereum().advanceTime(86_401n)
+		for (const { positionId } of parameters.legs) expect((await f.position(positionId)).feesRawCollateral).toBe(0n)
+		await execute(parameters)
+		await f.checkpoint(0)
+		for (const { positionId } of parameters.legs) expect((await f.position(positionId)).feesRawCollateral).toBe(50n * E)
+		expect((await f.position((await f.owner(2)).positionId)).feesRawCollateral).toBe(0n)
+	})
 	test('one checkpoint costs less than two individual transactions with identical final exposure', async () => {
 		const parameters = await prepare()
 		const ethereum = f.getAnvilWindowEthereum()

@@ -97,6 +97,15 @@ describe('Statoblast: the reward clock follows the shortage it pays for', () => 
 		expect(await started(id)).toBe(deeper - 300n)
 	})
 
+	test('#2121 a report that covers demand exactly ends the shortage, so the next one starts at age zero', async () => {
+		const { id, start } = await prepare(50n * E, 4n * E)
+		expect(await started(id)).toBe(start)
+		const covered = await priceAt(2n * E, start + VESTING)
+		expect(await f.client().readContract({ ...f.commitments, functionName: 'healthyCommitment', args: [2n * E] })).toBe(50n * E)
+		const restarted = await priceAt(4n * E, covered + 600n)
+		expect(await started(id)).toBe(restarted)
+	})
+
 	test('#2119 a position that became short later keeps its own start when the shortage grows a little', async () => {
 		await f.fundOwners()
 		await f.deposit(OWNER, 105n * E)
