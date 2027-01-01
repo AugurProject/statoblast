@@ -3,6 +3,7 @@ import { conditionalYesBps } from '@zoltar/trading-shared/trading/math'
 import { arrangeMarkets, coarseDuration, marketLiquidityCollateralUnits, marketOddsPercent, marketYesTenths, probabilityTenths, type MarketFilter } from '../../lib/marketListing.js'
 import { DEFAULT_MARKET_LIST_OPTIONS, marketTicketHref, readMarketListParams, readMarketViewParam, readTicketParam, withoutRouteStateParams, writeMarketListParams, writeMarketViewParam, writeTicketParam } from '../../lib/routeState.js'
 import type { LiveMarket } from '../../protocol/live.js'
+import { fundedReserves } from '../../protocol/liveMarket.js'
 import { marketsCopy } from '../../copy/markets.js'
 import { probabilityPercent } from '../../features/live/tradeTicketModel.js'
 import { FIXTURE_DAY, FIXTURE_NOW, fixtureAddress as address, listingMarketFixture as market } from '../support/liveMarketFixture.js'
@@ -42,6 +43,13 @@ describe('market odds and liquidity', () => {
 		expect(marketOddsPercent(market({ pool: address('01'), pair: undefined }))).toBeUndefined()
 		expect(marketOddsPercent(market({ pool: address('01'), yesReserve: 0n, noReserve: 0n }))).toBeUndefined()
 		expect(marketOddsPercent(market({ pool: address('01'), loadError: 'unavailable' }))).toBeUndefined()
+	})
+
+	test('shows no odds or liquidity for shares sent before the first liquidity', () => {
+		const gifted = market({ pool: address('01'), ...fundedReserves([300n, 100n], 0n), lpTotalSupply: 0n })
+		expect(marketOddsPercent(gifted)).toBeUndefined()
+		expect(marketLiquidityCollateralUnits(gifted)).toBe(0n)
+		expect(fundedReserves([300n, 100n], 1_000n)).toEqual({ yesReserve: 300n, noReserve: 100n })
 	})
 
 	test('values the reserves at the pair spot price in settlement collateral', () => {

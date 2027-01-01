@@ -4485,7 +4485,6 @@ export const twoWayConstantProductFactoryAbi = [
 	{ type: 'function', name: 'feeBps', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }] },
 	{ type: 'function', name: 'getPair', stateMutability: 'view', inputs: [{ name: '', type: 'address', internalType: 'contract IQuestionLedger' }], outputs: [{ name: '', type: 'address', internalType: 'contract ITwoWayConstantProductPair' }] },
 	{ type: 'function', name: 'isPair', stateMutability: 'view', inputs: [{ name: '', type: 'address', internalType: 'address' }], outputs: [{ name: '', type: 'bool', internalType: 'bool' }] },
-	{ type: 'function', name: 'predeploymentShareSink', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'address' }] },
 	{ type: 'function', name: 'securityPoolFactory', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address', internalType: 'contract ISecurityPoolFactory' }] },
 ] as const
 
@@ -4496,7 +4495,6 @@ export const twoWayConstantProductPairAbi = [
 		inputs: [
 			{ name: '_questionLedger', type: 'address', internalType: 'contract IQuestionLedger' },
 			{ name: '_feeBps', type: 'uint256', internalType: 'uint256' },
-			{ name: 'predeploymentShareSink', type: 'address', internalType: 'address' },
 		],
 	},
 	{
@@ -4543,16 +4541,6 @@ export const twoWayConstantProductPairAbi = [
 			{ name: 'yesAmount', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'noAmount', type: 'uint256', internalType: 'uint256', indexed: false },
 			{ name: 'liquidity', type: 'uint256', internalType: 'uint256', indexed: false },
-		],
-	},
-	{
-		type: 'event',
-		name: 'PredeploymentSharesQuarantined',
-		anonymous: false,
-		inputs: [
-			{ name: 'invalidAmount', type: 'uint256', internalType: 'uint256', indexed: false },
-			{ name: 'yesAmount', type: 'uint256', internalType: 'uint256', indexed: false },
-			{ name: 'noAmount', type: 'uint256', internalType: 'uint256', indexed: false },
 		],
 	},
 	{
@@ -4664,7 +4652,7 @@ export const twoWayConstantProductPairAbi = [
 		name: 'onERC1155BatchReceived',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'operator', type: 'address', internalType: 'address' },
+			{ name: '', type: 'address', internalType: 'address' },
 			{ name: '', type: 'address', internalType: 'address' },
 			{ name: 'ids', type: 'uint256[]', internalType: 'uint256[]' },
 			{ name: '', type: 'uint256[]', internalType: 'uint256[]' },
@@ -4677,7 +4665,7 @@ export const twoWayConstantProductPairAbi = [
 		name: 'onERC1155Received',
 		stateMutability: 'view',
 		inputs: [
-			{ name: 'operator', type: 'address', internalType: 'address' },
+			{ name: '', type: 'address', internalType: 'address' },
 			{ name: '', type: 'address', internalType: 'address' },
 			{ name: 'id', type: 'uint256', internalType: 'uint256' },
 			{ name: '', type: 'uint256', internalType: 'uint256' },
