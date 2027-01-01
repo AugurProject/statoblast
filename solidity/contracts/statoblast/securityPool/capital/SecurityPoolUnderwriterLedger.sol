@@ -43,30 +43,22 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return DelegateCall.invoke(address(underwriterOperationsDelegate()), operation);
 	}
 
-	function _requireInitialized() private view {
-		require(address(commitmentIndex) != address(0), 'Capital not initialized');
-	}
-
 	modifier onlyForkAuthority() {
-		_requireInitialized();
 		require(msg.sender == securityPool() || msg.sender == forkAuthority(), 'Only fork authority');
 		_;
 	}
 
 	modifier onlyDemandAccounting() {
-		_requireInitialized();
 		require(msg.sender == collateralCustody(), 'Only demand accounting');
 		_;
 	}
 
 	modifier onlyPriceFeed() {
-		_requireInitialized();
 		require(msg.sender == ISecurityPool(securityPool()).priceFeed(universeId()), 'Only canonical shared feed');
 		_;
 	}
 
 	modifier nonReentrant() {
-		_requireInitialized();
 		require(!entered, 'Capital operation active');
 		entered = true;
 		_;
@@ -140,7 +132,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	function _deposit(address owner, uint256 amount) private {
 		_requireOpen();
-		require(owner != forkAuthority() && amount > 0, 'Invalid capital deposit');
+		require(amount > 0, 'Invalid capital deposit');
 		_checkpoint(MaturedClaims.KeepPending);
 		_creditOwner(owner);
 		Owner storage account = owners[owner].account;
@@ -360,7 +352,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @dev Always credit the old weights before releasing demand, even on a full exit.
 	function _applySettlement(uint256 earnedFees, uint256 activeCash) private {
-		_requireInitialized();
 		_creditEarnings(earnedFees);
 		_reduceDemandTo(activeCash);
 	}

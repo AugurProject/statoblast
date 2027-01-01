@@ -156,7 +156,6 @@ abstract contract SecurityPoolCapitalState {
 	event RepairAuctionBidClaimed(uint256 indexed bidId, address indexed bidder, uint96 indexed positionId, uint256 principal, uint256 commitment);
 
 	function _creditOwner(address owner) internal {
-		require(owner != address(unclaimedAuctionPosition.adapter), 'Claim an individual repair auction bid');
 		Owner storage account = owners[owner].account;
 		uint96 id = account.positionId;
 		if (id == 0) return;
