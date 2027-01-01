@@ -55,13 +55,13 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 		const now = (await caller.getBlock()).timestamp
 		return writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'setPrice', args: [price, Number(now + seconds)] }))
 	}
-	type Choice = { rep: bigint; commitment: bigint; targetCommitment: bigint; reductionOrder: bigint }
+	type Choice = { rep: bigint; commitment: bigint; targetCommitment: bigint }
 	/** Import a branch choice for `holder` during the import phase, with its custody. */
 	const importChoice = async (holder: Address, choice: Choice, target = 10_000n) => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, choice.rep] }))
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'importChoice', args: [holder, choice, target] }))
 	}
-	const active = (rep: bigint, commitment: bigint): Choice => ({ rep, commitment, targetCommitment: 0n, reductionOrder: 0n })
+	const active = (rep: bigint, commitment: bigint): Choice => ({ rep, commitment, targetCommitment: commitment })
 	const activate = async (demand = 3n * LOT) => {
 		await writeContractAndWait(caller, () => caller.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'mint', args: [capital, 3n * REP] }))
 		await call('installRepairAuction')
@@ -691,7 +691,7 @@ describe('Statoblast: individually owned lazy auction capital', () => {
 	})
 
 	test('lots merged into a queued reduction keep the owner’s requested reduction', async () => {
-		await importChoice(first.account.address, { rep: 4n * REP, commitment: 2n * LOT, targetCommitment: LOT, reductionOrder: 1n })
+		await importChoice(first.account.address, { rep: 4n * REP, commitment: 2n * LOT, targetCommitment: LOT })
 		await activate(0n)
 		const existing = (await owner(first.account.address)).positionId
 		const preview = (id: bigint) => caller.readContract({ abi: indexArtifact.abi, address: index, functionName: 'previewReduction', args: [id, 0n] })

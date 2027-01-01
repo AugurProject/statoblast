@@ -39,7 +39,7 @@ const securityPoolMonitorAbi = [
 	parseAbiItem('function accountOf(uint96 id) view returns ((address owner,bool queued,uint256 rep,uint256 commitment,uint256 maxHealthyPrice,uint256 feesRawCollateral,uint256 targetCommitment) account)'),
 	parseAbiItem('function liquidationTerms(uint96 id) view returns (uint256,uint256,uint256,uint256,uint256,address,uint256,uint64,uint48)'),
 	parseAbiItem('function liquidationStarted(uint96 id) view returns (uint48)'),
-	parseAbiItem('function previewReduction(uint96 id,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 queuedAheadCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
+	parseAbiItem('function previewReduction(uint96 id,uint256 demand) view returns ((uint8 status,uint256 healthyCommitment,uint256 spareCommitment,uint256 commitmentReduction,uint256 releasedRep) preview)'),
 ] as const
 
 export type SecurityPoolScope = SecurityPoolSelection & { nextPositionId: bigint; sweepEnd: bigint; auctionAfterBidId?: bigint; reductionObservations?: { id: bigint; commitment: bigint; since: bigint }[] }
@@ -126,7 +126,7 @@ async function loadSecurityPoolPosition(client: ReadClient, multicallAddress: Ad
 		const preview = record(raw, 'Reduction preview')
 		const status = preview['status']
 		if (typeof status !== 'bigint' && typeof status !== 'number') throw new Error('Invalid reduction preview status')
-		const label = ['No pending reduction', 'Pool lacks its safety buffer', 'Capacity reserved for earlier requests', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
+		const label = ['No pending reduction', 'Pool lacks its safety buffer', 'Waiting for enough spare capacity', 'Enough capacity at this snapshot'][Number(status)]
 		if (label === undefined) throw new Error('Invalid reduction preview status')
 		reductionStatus = snapshot.importing ? 'Child preparation in progress' : label
 	}

@@ -1242,13 +1242,11 @@
 	width: 100%;
 }
 
-.statoblast-marked-meter,
-.statoblast-reduction-queue {
+.statoblast-marked-meter {
 	position: relative;
 }
 
-.statoblast-marked-meter > span,
-.statoblast-reduction-queue > span {
+.statoblast-marked-meter > span {
 	position: absolute;
 	inset-block: 0;
 	inline-size: 2px;
@@ -1284,26 +1282,22 @@
 	text-align: start;
 }
 
-.statoblast-reduction-queue {
+.statoblast-reduction-meter {
 	margin-block: var(--space-2);
 	block-size: 0.75rem;
-	background: var(--accent);
-}
-
-.statoblast-reduction-queue > div {
-	block-size: 100%;
 	background: var(--divider-strong);
 }
 
-.statoblast-queue-totals {
+.statoblast-reduction-meter > div {
+	block-size: 100%;
+	background: var(--accent);
+}
+
+.statoblast-reduction-totals {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: var(--space-2) var(--space-4);
-}
-
-.statoblast-queue-marker-label {
-	text-align: end;
 }
 
 .statoblast-capital-plan {

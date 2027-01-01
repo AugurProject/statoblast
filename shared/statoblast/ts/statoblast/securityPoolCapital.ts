@@ -55,10 +55,9 @@ type SecurityPoolCapitalOwner = {
 	positionId: bigint
 }
 type SecurityPoolReductionPreview = {
-	status: 'no-request' | 'demand-exceeds-healthy' | 'earlier-requests' | 'insufficient-spare' | 'ready'
+	status: 'no-request' | 'demand-exceeds-healthy' | 'insufficient-spare' | 'ready'
 	healthyCommitment: bigint
 	spareCommitment: bigint
-	queuedAheadCommitment: bigint
 	commitmentReduction: bigint
 	releasedRep: bigint
 }
@@ -174,22 +173,19 @@ function reductionStatus(value: unknown): SecurityPoolReductionPreview['status']
 		case 1n:
 			return 'demand-exceeds-healthy'
 		case 2n:
-			return 'earlier-requests'
-		case 3n:
 			return 'insufficient-spare'
-		case 4n:
+		case 3n:
 			return 'ready'
 		default:
 			throw new Error('Invalid commitment reduction preview status.')
 	}
 }
 function reductionPreview(value: unknown): SecurityPoolReductionPreview {
-	const [status, healthy, spare, ahead, reduction, rep] = decodeFields(value, ['status', 'healthyCommitment', 'spareCommitment', 'queuedAheadCommitment', 'commitmentReduction', 'releasedRep'], 'Invalid capital accounting response.')
+	const [status, healthy, spare, reduction, rep] = decodeFields(value, ['status', 'healthyCommitment', 'spareCommitment', 'commitmentReduction', 'releasedRep'], 'Invalid capital accounting response.')
 	return {
 		status: reductionStatus(status),
 		healthyCommitment: decodeUint(healthy, 'Projected backed commitment'),
 		spareCommitment: decodeUint(spare, 'Preview spare commitment'),
-		queuedAheadCommitment: decodeUint(ahead, 'Earlier reserved reductions'),
 		commitmentReduction: decodeUint(reduction, 'Commitment reduction'),
 		releasedRep: decodeUint(rep, 'REP to release'),
 	}

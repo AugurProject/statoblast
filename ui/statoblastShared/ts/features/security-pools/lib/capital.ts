@@ -48,7 +48,9 @@ export function capitalReductionReason(snapshot: SecurityPoolCapitalSnapshot, id
 	const position = snapshot.positions.find(item => item.id === id && item.commitment > 0n)
 	if (position === undefined) return copy.positionInactive
 	if (remaining === undefined || remaining < 0n) return copy.remainingCommitmentRequired
-	if (position.queued) return remaining === position.targetCommitment ? undefined : copy.reductionRequested
+	if (position.queued && remaining === position.targetCommitment) return copy.reductionRequested
+	// Keeping the whole commitment cancels a waiting reduction. An active position has nothing to cancel.
+	if (position.queued && remaining === position.commitment) return undefined
 	if (remaining >= position.commitment) return copy.smallerRemainingCommitmentRequired
 	if (remaining !== 0n && remaining < snapshot.economics.minimumCommitmentRawCollateral) return copy.reductionBelowMinimum
 	return undefined
@@ -60,7 +62,6 @@ export function capitalAuthorizationReason(snapshot: SecurityPoolCapitalSnapshot
 	if (commitment === undefined || commitment === 0n) return copy.positiveCommitmentRequired
 	if (commitment < snapshot.economics.minimumCommitmentRawCollateral) return copy.commitmentBelowMinimum
 	const active = snapshot.positions.find(position => position.commitment > 0n)
-	if (active?.queued === true) return copy.queuedCommitmentLock
 	if (active !== undefined && commitment < active.commitment) return copy.useReduceCommitment
 	const totalCommitment = snapshot.totalCommitmentRawCollateral - snapshot.ownerCommitmentRawCollateral + commitment
 	if (totalCommitment > snapshot.oracleExposureLimitRawCollateral || snapshot.demandRawCollateral > snapshot.oracleExposureLimitRawCollateral) return capital.priceForLargerCommitment

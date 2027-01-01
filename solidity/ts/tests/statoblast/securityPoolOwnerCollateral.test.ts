@@ -67,15 +67,23 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		await expect(withdraw(alice, 1n)).rejects.toThrow('Withdrawal uses safety buffer')
 	})
 
-	test('an owner cannot add commitment while a reduction is pending', async () => {
+	test('a raise ends a pending reduction and needs the same checks as any raise', async () => {
 		await deposit(alice, 210n * E)
 		const id = await authorize(alice, 100n * E)
 		await demand(100n * E)
 		await setCommitment(alice, 0n)
-		expect((await position(id)).queued).toBe(true)
-		// A pending exit is locked until it executes, so a raise cannot replace it.
-		await expect(authorize(alice, 150n * E)).rejects.toThrow('Reduction pending')
-		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 100n * E, targetCommitment: 0n })
+		await price(E)
+		const waiting = await position(id)
+		expect(waiting.queued).toBe(true)
+		await expect(authorize(alice, 201n * E)).rejects.toThrow('Chosen health target unmet')
+		await price(E, 5n)
+		await getAnvilWindowEthereum().advanceTime(6n)
+		await expect(authorize(alice, 150n * E)).rejects.toThrow('Capital price stale')
+		// A refused raise leaves the request in place.
+		expect(await position(id)).toEqual(waiting)
+		await price(E)
+		await authorize(alice, 150n * E)
+		expect(await position(id)).toMatchObject({ rep: 210n * E, commitment: 150n * E, targetCommitment: 0n, queued: false })
 	})
 
 	test('fees stop while a commitment is partly backed and resume immediately on price recovery', async () => {
@@ -164,7 +172,7 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		expect(await liquidationStarted(id)).toBe(0n)
 	})
 
-	test('an existing receiver with a queued reduction cannot assume active obligations or leave its batch', async () => {
+	test('an existing receiver with a queued reduction cannot assume active obligations', async () => {
 		await deposit(alice, 105n * E)
 		await deposit(keeper, 210n * E)
 		const source = await authorize(alice, 100n * E)
@@ -176,7 +184,6 @@ describe('Statoblast: owner-wide deposited collateral', () => {
 		const takeover = async () => takeOver(keeper, source, 50n * E, 0n, 0n)
 		await expect(takeover()).rejects.toThrow('Receiver reduction pending')
 		expect((await position(receiver)).commitment).toBe(100n * E)
-		await expect(setCommitment(keeper, 100n * E)).rejects.toThrow('Reduction pending')
 		await deposit(keeper, 105n * E)
 		await expect(takeover()).rejects.toThrow('Receiver reduction pending')
 		expect((await position(receiver)).queued).toBe(true)

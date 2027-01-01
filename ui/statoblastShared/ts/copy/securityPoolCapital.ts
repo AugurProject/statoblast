@@ -37,27 +37,30 @@ export const setCommitment = 'Set commitment'
 export const increaseCommitment = 'Increase commitment'
 export const commitmentShortfall = (amount: string) => `Add ${amount} to back this commitment.`
 export const reductionLiquidationRisk = 'Any commitment awaiting release stays active and can be liquidated.'
-const reductionTradeoff = `${reductionLiquidationRisk} Reducing lowers your share of future fees.`
+const reductionFeeShare = 'Reducing lowers your share of future fees.'
+const reductionTradeoff = `${reductionLiquidationRisk} ${reductionFeeShare}`
 export const commitmentChanged = 'Your commitment changed. Refresh the position and review the new amount.'
 export const smallCommitmentRisk = 'Below twice the minimum commitment, removing unbacked commitment may not be enough to end liquidation. A severe shortage can still put your entire REP pledge at risk.'
-export const reductionHint = `A reduction can complete right away if there’s enough free capacity. Queued reductions complete in order and can’t be changed. ${reductionTradeoff}`
-export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to queue a reduction.` : `Enter the total you want to back in ${unit}.`)
+const reductionTiming = 'A reduction can complete right away if there’s enough free capacity.'
+export const changeReductionHint = `${reductionTiming} ${reductionFeeShare}`
+export const reductionHint = `${reductionTiming} Otherwise it waits. You can change or cancel it while it waits. ${reductionTradeoff}`
+export const newCommitmentHint = (unit: string, suggestReduction: boolean) => (suggestReduction ? `Enter a lower amount in ${unit} to reduce it.` : `Enter the total you want to back in ${unit}.`)
+export const waitingCommitmentHint = (commitment: string) => `Enter another amount below ${commitment} to change the waiting reduction. Enter ${commitment} to cancel it.`
 export const afterReduction = 'After reduction'
 export const backingShortage = (amount: string) => `The pool needs ${amount} more backing`
-export const backingSummary = (backed: string, demand: string) => `REP backs ${backed} of ${demand} in use. You risk your REP for a share of any future fees. Queued exits may still have to wait.`
+export const backingSummary = (backed: string, demand: string) => `REP backs ${backed} of ${demand} in use. You risk your REP for a share of any future fees. Exits may have to wait.`
 export const suggestedTotal = (amount: string, minimum: boolean) => (minimum ? `The minimum brings your total to ${amount}.` : `Suggested total commitment is ${amount}.`)
 export const useSuggestedTotal = 'Use suggested total'
 export const largerReportRequired = 'The current price report cannot cover this increase. Fund a larger price report first.'
 export const backingChanged = 'The pool’s backing needs changed. Edit the commitment or choose the latest suggestion.'
 export const currentCommitmentPreset = 'Current'
 export const howTargetWorks = 'How the target works'
-export const queuedCommitmentLock = 'This commitment is locked until its reduction clears.'
 export const repToReachTarget = (amount: string) => `Add ${amount} to meet this target at your current commitment.`
 export const depositBeforeCommitment = 'Deposit the extra REP before setting your commitment.'
 export const healthDepositReview = 'Your commitment stays the same. Raising the target for an active position requires enough REP, or both changes revert.'
 export const actionPending = 'Another security pool action is pending.'
 export const targetUnavailable = 'A valid target and current REP price are required.'
-export const reductionRequested = 'A commitment reduction is already in queue.'
+export const reductionRequested = 'This reduction is already waiting.'
 export const minimumCommitment = 'Minimum commitment (collateral)'
 export const minimumCommitmentHint = 'The minimum collateral commitment; fork auction lots may be larger.'
 const unclaimedAuctionBids = (count: bigint) => (count === 1n ? '1 repair auction bid to claim' : `${count} repair auction bids to claim`)
@@ -77,21 +80,22 @@ export const reductionPreviewClosed = 'Universe closed to commitment reductions'
 export const reductionPreviewStatus = {
 	'no-request': 'No pending reduction',
 	'demand-exceeds-healthy': `Exits wait until the pool’s backing could absorb a ${safetyBuffer} fall in REP.`,
-	'earlier-requests': 'Capacity reserved for earlier reductions',
-	'insufficient-spare': `The pool needs enough backing for demand, earlier exits and a ${safetyBuffer} fall in REP before it can release this reduction.`,
+	'insufficient-spare': `The pool needs enough backing for demand and a ${safetyBuffer} fall in REP before it can release this reduction.`,
 	ready: 'Enough free capacity now',
 }
-export const reductionWaits = 'The reduction waits for free capacity in queue order.'
+export const reductionWaits = 'The whole reduction waits until there is enough free capacity for it.'
 export const reductionWithImmediateRemoval = (remaining: string, reachesTarget: boolean) => {
 	const cut = `At the last accepted price, unbacked commitment above ${remaining} can be cut at once.`
-	if (reachesTarget) return `${cut} The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.`
-	return `${cut} The rest waits in queue unless there is enough free capacity.`
+	if (reachesTarget) return `${cut} The reduction can happen at once if there is enough free capacity. Otherwise the rest waits.`
+	return `${cut} The rest waits unless there is enough free capacity.`
 }
-export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, queue: string) => {
+export const requestReductionReview = (positionId: bigint, releasesPledgedRep: boolean, timing: string) => {
 	const consequence = releasesPledgedRep ? 'Your remaining pledged REP is released when your full exit completes.' : 'REP stays pledged to the remaining commitment.'
-	return `Position ${positionId}. ${consequence} ${queue} You can’t change or cancel the queued reduction. Your saved health target stays unchanged. ${reductionTradeoff}`
+	return `Position ${positionId}. ${consequence} ${timing} You can change or cancel the reduction while it waits. Your saved health target stays unchanged. ${reductionTradeoff}`
 }
-export const releaseReductionReview = (owner: string) => `Release the commitment reduction for ${owner}. Earlier reductions keep their place in queue. Free capacity can change before confirmation. An attempt may spend gas without reducing commitment.`
+export const cancelReductionReview = (commitment: string) => `Your commitment stays at ${commitment} and nothing is released. If a takeover cuts your commitment before this confirms, this raises it back instead. That needs a current REP price and enough REP, and can fail.`
+export const raiseEndsReduction = 'This also ends your waiting reduction.'
+export const releaseReductionReview = (owner: string) => `Release the commitment reduction for ${owner}. Free capacity can change before confirmation. An attempt may spend gas without reducing commitment.`
 export const purchaseFeePeriod = 'Purchase fee period (days)'
 export const purchaseFeePeriodHint = 'Each purchase pays the holding fee for this many days up front, or the minimum purchase fee if that is higher. It vests over the same period.'
 export const resolutionFeePeriod = 'Resolution fee period (days)'
@@ -112,19 +116,20 @@ export const fullRecoveryDeposit = 'This deposit restores full backing and ends 
 export const recoveryNeedChanged = 'The REP needed to end liquidation changed. Review the deposit again.'
 export const recoveryPriceExpired = 'The REP price has expired. A new report could require more REP.'
 
-export const resubmitReduction = 'Retry reduction'
 export const preview = 'Preview'
 export const adjustApproval = 'Adjust approval amount'
 export const previewBacking = 'REP needed for target'
 export const previewMaximum = 'Max commitment'
 export const previewBefore = 'Current'
+export const previewWaiting = 'Waiting now'
 export const previewAfter = 'After changes'
-export const queueCommitment = 'Current and queued commitment'
-export const queueAhead = 'Ahead of you'
-export const queueYourReduction = 'Your reduction'
-export const requestReduction = 'Queue reduction'
+export const waitingCommitment = 'Commitment now and after reduction'
+export const waitingReduction = 'Waiting reduction'
+export const changeReduction = 'Change reduction'
+export const cancelReduction = 'Cancel reduction'
+export const cancellingReduction = 'Cancelling reduction…'
 export const readyToRelease = 'Ready to release'
-export const queueFreeNow = (amount: string, total: string | undefined) => (total === undefined ? `${amount} free now` : `${amount} free now, covers all ${total}`)
+export const freeForReduction = (amount: string, coversAll: boolean) => (coversAll ? `${amount} free now, enough for all of it` : `${amount} free now`)
 export const releaseKeeping = (amount: string) => `Release reduction (keep ${amount})`
 export const walletBalanceHint = (amount: string) => `${amount} in your wallet`
 export const maximumWithdrawalHint = (amount: string) => `${amount} available to withdraw`
@@ -133,6 +138,7 @@ export const takeoverThresholdNotice = (threshold: string, reporterShare: string
 
 export const releaseReduction = 'Release reduction'
 export const completedReductionCommitment = 'Commitment when reduction completes'
+export const noReduction = 'No reduction'
 export const retryRelease = 'Retry release'
 
 export const healthChangesClosed = 'This universe is closed to health changes.'
@@ -146,13 +152,13 @@ export const smallerRemainingCommitmentRequired = 'Choose a smaller remaining co
 export const reductionBelowMinimum = 'Keep at least the security pool minimum, or enter zero to release it all.'
 export const positiveCommitmentRequired = 'Enter a positive commitment amount.'
 export const commitmentBelowMinimum = 'Commitment is below this security pool’s minimum.'
-export const useReduceCommitment = 'Queue a reduction to lower an existing commitment.'
+export const useReduceCommitment = 'To lower an existing commitment, use Reduce commitment.'
 export const commitmentBelowHealthTarget = 'Collateral is below your saved health target.'
 export const forkPreventsWithdrawal = 'Pledged REP cannot be withdrawn during fork preparation.'
 export const withdrawalNeedsCurrentPrice = 'A new accepted REP price is required before withdrawing pledged REP.'
 export const amountAboveWithdrawable = `Amount exceeds withdrawable REP. Pledged REP stays while your health target or the ${safetyBuffer} safety buffer needs it.`
 export const liquidatingReduction = 'The latest price and available capacity limit how much unbacked commitment you can remove.'
-export const liquidatingExit = 'You can exit during liquidation. You need a fresh price and enough backing for demand, earlier exits and the pool’s safety buffer.'
+export const liquidatingExit = 'You can exit during liquidation. You need a fresh price and enough backing for demand and the pool’s safety buffer.'
 export const auctionInProgress =
 	'Liquidation is in progress. The reward clock keeps running while the pool remains short of backing. A price report that raises the shortage can reduce the time already counted. If the pool covers demand and a later price report creates a shortage, the clock restarts. Liquidation ends when your position is fully backed.'
 
@@ -173,8 +179,8 @@ export const stressUpdating = 'Updating scenarios for the latest block…'
 export const stressDemand = 'Demand'
 export const stressBacking = 'Backing after drop'
 export const stressGap = 'Uncovered demand'
-export const stressHeadroom = 'Spare after queued exits'
-export const stressLimits = `Spare backing excludes queued reductions. New purchases must also keep the ${safetyBuffer} safety buffer and pass the price report and cash checks.`
+export const stressHeadroom = 'Spare after waiting exits'
+export const stressLimits = `Spare backing excludes waiting reductions. New purchases must also keep the ${safetyBuffer} safety buffer and pass the price report and cash checks.`
 export const stressCovered = 'Backing would cover current demand at this price. Individual positions could still enter liquidation.'
 export const stressPlan = (drop: number) => `One way to cover the gap after a ${drop}% drop`
 export const stressExtraRep = 'Additional REP to deposit'

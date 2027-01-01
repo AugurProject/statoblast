@@ -212,8 +212,7 @@ contract UnderwriterLedgerHarness {
 			uint256 baseRep = 42 ether;
 			if (alternating) baseRep = i % 2 == 0 ? 21 ether : 84 ether;
 			uint256 rep = baseRep + i * 1e12;
-			bool queued = i % 3 != 0;
-			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, queued ? 10 ether : 0, queued ? uint64(i + 1) : 0), 10_000);
+			ledger.importChoice(address(uint160(0x1000 + i)), SecurityPoolCapitalState.ChoicePosition(rep, 20 ether, i % 3 == 0 ? 20 ether : 10 ether), 10_000);
 			principal += rep;
 		}
 		zoltar.mint(address(ledger), principal);

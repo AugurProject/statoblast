@@ -512,7 +512,7 @@ test('a disabled reason both actions share renders once and describes both butto
 })
 
 test.each([
-	['queued', 'Your position has a queued reduction. It must complete before you can take over another position.'],
+	['queued', 'Your position has a waiting reduction. It must complete, or you must cancel it, before you can take over another position.'],
 	['collateral', 'Deposit more REP before taking over this commitment.'],
 	['principal', 'The resulting pledged REP exceeds your limit.'],
 	['commitment', 'Your resulting commitment exceeds the maximum total commitment.'],

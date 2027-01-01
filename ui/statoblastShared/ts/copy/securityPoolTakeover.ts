@@ -38,7 +38,7 @@ export const additionalBacking = 'This position needs more backing or free capac
 export const receiverMinimum = 'Your resulting commitment would be below the security pool minimum.'
 
 export const receiverMissing = 'Your position state is unavailable. Refresh the security pool.'
-export const receiverBatch = 'Your position has a queued reduction. It must complete before you can take over another position.'
+export const receiverBatch = 'Your position has a waiting reduction. It must complete, or you must cancel it, before you can take over another position.'
 export const receiverOwnRepLimit = 'Your own REP limit is too low. Raise it, or take over less.'
 export const receiverCollateral = 'Deposit more REP before taking over this commitment.'
 export const receiverPrincipalBound = 'The resulting pledged REP exceeds your limit.'

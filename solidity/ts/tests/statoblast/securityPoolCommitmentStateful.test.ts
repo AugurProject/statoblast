@@ -8,12 +8,8 @@ import { addressString } from '../../testSupport/simulator/utils/bigint'
 import { setupTestAccounts } from '../../testSupport/simulator/utils/utilities'
 import { deployCommitmentIndexHarness } from './securityPoolCommitmentIndexHarness'
 
-type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; order: bigint; released: bigint; eth: bigint; paidEth: bigint }
+type Position = { id: bigint; rep: bigint; commitment: bigint; price: bigint; queued: boolean; remaining: bigint; released: bigint; eth: bigint; paidEth: bigint }
 const sum = (positions: Position[], value: (position: Position) => bigint) => positions.reduce((total, position) => total + value(position), 0n)
-const priority = (a: Position, b: Position) => {
-	if (a.order < b.order) return -1
-	return a.order > b.order ? 1 : 0
-}
 
 // The oracle is a flat owner list. It has no nodes, rotations, lazy fee tags,
 // subtree aggregates, or production preview calls. Exact divisible fee budgets
@@ -34,7 +30,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 	const configuredSeed = process.env['CAPITAL_MODEL_SEED']
 	const seeds = configuredSeed === undefined ? [19n, 0x1164n, 0xc0ffeen] : [BigInt(configuredSeed)]
 	for (const initialSeed of seeds) {
-		test(`mixed actions preserve independent owner accounting and priority (seed ${initialSeed})`, async () => {
+		test(`mixed actions preserve independent owner accounting and the total of waiting reductions (seed ${initialSeed})`, async () => {
 			let seed = initialSeed
 			const random = (maximum: bigint) => {
 				seed = (seed * 6364136223846793005n + 1442695040888963407n) % (1n << 64n)
@@ -42,7 +38,6 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			}
 			const entries: Position[] = []
 			const trace: string[] = []
-			let lastOrder = 0n
 			let price = 5n
 			let feePrice = 0n
 			let principal = 0n
@@ -53,10 +48,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 			// Exits are measured after REP loses the 20% safety buffer.
 			const bufferedPrice = () => (price * 5n + 3n) / 4n
 			const buffered = () => live().filter(entry => entry.price >= bufferedPrice())
-			const queued = () =>
-				live()
-					.filter(entry => entry.queued)
-					.sort(priority)
+			const queued = () => live().filter(entry => entry.queued)
 			const pick = (values: Position[]) => (values.length === 0 ? undefined : values[Number(random(BigInt(values.length)))])
 			const reduce = (entry: Position, amount: bigint) => {
 				entry.commitment -= amount
@@ -73,15 +65,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				const eligible = sum(buffered(), entry => entry.commitment)
 				if (eligible < demand) return
 				const available = eligible - demand
-				if (target !== undefined) {
-					const ahead = sum(
-						queued().filter(entry => entry.order < target.order),
-						entry => entry.commitment - entry.remaining,
-					)
-					const reduction = target.commitment - target.remaining
-					if (available >= ahead + (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + ahead + reduction) reduce(target, reduction)
-					return
-				}
+				const reduction = target.commitment - target.remaining
+				if (available >= (target.price >= bufferedPrice() ? reduction : 0n) && sum(live(), entry => entry.commitment) >= demand + reduction) reduce(target, reduction)
 			}
 			const check = async () => {
 				const actual = await Promise.all(entries.map(entry => client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'accountOf', args: [entry.id] })))
@@ -97,6 +82,8 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 				const net = sum(healthy(), entry => entry.commitment) - sum(queued(), entry => entry.commitment - entry.remaining)
 				const retained = net > 0n ? net : 0n
 				expect(await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [price] })).toBe(retained)
+				// Everything is backed at price zero, which shows the stored total of waiting reductions.
+				expect(sum(live(), entry => entry.commitment) - (await client.readContract({ abi: indexArtifact.abi, address: index, functionName: 'healthyCommitmentForNewDemand', args: [0n] }))).toBe(sum(queued(), entry => entry.commitment - entry.remaining))
 				expect(sum(entries, entry => entry.rep + entry.released)).toBe(principal)
 				expect(await client.readContract({ abi: harnessArtifact.abi, address: harness, functionName: 'releasedRep' })).toBe(sum(entries, entry => entry.released))
 				expect(sum(entries, entry => entry.eth + entry.paidEth) + unassigned).toBe(fundedEth)
@@ -113,7 +100,7 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						const id = BigInt(entries.length + 1)
 						trace.push(`${step}:create(${id},${rep},${commitment},${threshold})`)
 						await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'create', args: [addressString(0x1000n + id), rep, commitment, threshold] }))
-						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, order: 0n, released: 0n, eth: 0n, paidEth: 0n })
+						entries.push({ id, rep, commitment, price: threshold, queued: false, remaining: 0n, released: 0n, eth: 0n, paidEth: 0n })
 						principal += rep
 					} else if (operation === 1) {
 						price = step % 30 === 1 ? 1n : random(12n) + 1n
@@ -125,41 +112,35 @@ describe('Statoblast: replayable mixed reduction reference model', () => {
 						if (entry !== undefined) {
 							entry.remaining = operation === 2 ? entry.commitment / 2n : 0n
 							entry.queued = true
-							entry.order = ++lastOrder
 							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
 							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
 						}
 					} else if (operation === 4) {
-						const entry = pick(live().filter(entry => !entry.queued && entry.commitment >= 3n))
+						// Change a waiting request, or cancel it by keeping the whole commitment.
+						const entry = pick(queued())
 						if (entry !== undefined) {
-							entry.remaining = entry.commitment / 3n
-							entry.queued = true
-							entry.order = ++lastOrder
-							trace.push(`${step}:request(${entry.id},${entry.remaining})`)
-							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, entry.remaining] }))
+							const target = random(3n) === 0n ? entry.commitment : random(entry.commitment)
+							entry.queued = target !== entry.commitment
+							entry.remaining = entry.queued ? target : 0n
+							trace.push(`${step}:change(${entry.id},${target})`)
+							await writeContractAndWait(client, () => client.writeContract({ abi: harnessArtifact.abi, address: harness, functionName: 'requestPartial', args: [entry.id, target] }))
 						}
 					} else if (operation === 5 || operation === 6) {
 						let demand = random(sum(healthy(), entry => entry.commitment) + 2n)
 						const target = pick(queued())
 						if (target !== undefined) {
 							const eligible = sum(buffered(), entry => entry.commitment)
-							const ahead = sum(
-								queued().filter(entry => entry.order < target.order),
-								entry => entry.commitment - entry.remaining,
-							)
 							const reduction = target.commitment - target.remaining
-							if (operation === 5 && eligible >= ahead + reduction) demand = eligible - ahead - reduction + random(2n)
+							if (operation === 5 && eligible >= reduction) demand = eligible - reduction + random(2n)
 							const spare = eligible > demand ? eligible - demand : 0n
 							trace.push(`${step}:tryExecuteReduction(${price},${demand},${target.id})`)
-							let status = 4n
+							let status = 3n
 							if (eligible < demand) status = 1n
-							else if (spare < ahead) status = 2n
-							else if ((target.price >= bufferedPrice() && spare - ahead < reduction) || sum(live(), entry => entry.commitment) < demand + ahead + reduction) status = 3n
+							else if ((target.price >= bufferedPrice() && spare < reduction) || sum(live(), entry => entry.commitment) < demand + reduction) status = 2n
 							expect((await client.simulateContract({ abi: harnessArtifact.abi, address: harness, functionName: 'previewReductionAt', args: [target.id, price, demand] })).result).toMatchObject({
 								status,
 								healthyCommitment: eligible,
 								spareCommitment: spare,
-								queuedAheadCommitment: ahead,
 								commitmentReduction: reduction,
 								releasedRep: target.remaining === 0n ? target.rep : 0n,
 							})

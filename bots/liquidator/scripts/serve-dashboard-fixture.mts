@@ -271,7 +271,7 @@ const server = startDashboardServer(Number(process.env['DASHBOARD_FIXTURE_PORT']
 				auctionAfterBidId: '33',
 				nextPositionId: '33',
 				positions: [
-					{ id: '12', label: 'Position 12', commitmentEth: '100', distressed: true, reductionStatus: 'Earlier requests reserve available capacity', stalledReduction: true, takeoverStatus: 'Receiver has a pending reduction and cannot accept a takeover' },
+					{ id: '12', label: 'Position 12', commitmentEth: '100', distressed: true, reductionStatus: 'Waiting for enough spare capacity', stalledReduction: true, takeoverStatus: 'Receiver has a pending reduction and cannot accept a takeover' },
 					{
 						id: 'auction:19',
 						label: 'Auction bid 19 · bidder position after claim',

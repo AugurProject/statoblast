@@ -82,7 +82,7 @@ test('stale prices block live-principal withdrawal and authorization while prese
 	expect(hook.state().withdrawReason).toContain('price')
 	await act(() => hook.state().claim())
 	expect(requests).toHaveLength(1)
-	expect(hook.state().serveReason).toBe('No reduction in queue.')
+	expect(hook.state().serveReason).toBe('No reduction is waiting.')
 })
 test('authorizing backed capacity sends zero ETH without a separate funding action', async () => {
 	const { hook, requests } = await setup(capitalSnapshot({ walletAttoEth: 0n }))
@@ -105,16 +105,6 @@ test('raising a saved health target requires present collateral and a fresh pric
 	expect(hook.state().healthReason).toContain('price')
 	await act(() => hook.state().setHealthPercent('100'))
 	expect(hook.state().healthReason).toBeUndefined()
-})
-test('a pending reduction locks the commitment: no cancel, no new request and no raise', async () => {
-	const snapshot = capitalSnapshot()
-	const queued = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
-	const { hook } = await setup(queued)
-	expect(Object.keys(hook.state().positionReasons(1n))).toEqual(['reduceCommitment'])
-	expect('cancelReduction' in hook.state()).toBe(false)
-	expect(hook.state().positionReasons(1n).reduceCommitment).toBe('A commitment reduction is already in queue.')
-	await act(() => hook.state().setCommitmentAmount('11'))
-	expect(hook.state().authorizeReason).toBe('This commitment is locked until its reduction clears.')
 })
 test('commitment starts at its saved amount, and lowering a target never sends authorization', async () => {
 	const { hook, requests } = await setup()
@@ -171,7 +161,7 @@ test('target-sized reduction sends a fixed residual without silently saving an u
 	if (request === undefined) throw new Error('Missing partial reduction request')
 	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [7_142_857_142_857_142_857n] })
 	expect(request.reviewDescription).toContain('saved health target stays unchanged')
-	expect(request.reviewDescription).toContain('change or cancel the queued reduction')
+	expect(request.reviewDescription).toContain('change or cancel the reduction while it waits')
 	expect(request.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 	expect(request.reviewDescription).toContain('Reducing lowers your share of future fees.')
 	await request.validateBeforeSubmit?.()
@@ -186,14 +176,14 @@ test('the reduction review omits the immediate removal for a covered position', 
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
-	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
+	expect(requests[0]?.reviewDescription).toContain('The whole reduction waits until')
 })
 test('the reduction review states the immediate removal for a position underwater', async () => {
 	const { hook, requests } = await setup(underwaterSnapshot())
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	// 30 REP at a 10,500 bps multiplier and a liquidation price of 4 backs 7.142857… WETH, shown rounded down.
-	expect(requests[0]?.reviewDescription).toContain('At the last accepted price, unbacked commitment above 7.1428 WETH can be cut at once. The rest waits in queue unless there is enough free capacity.')
+	expect(requests[0]?.reviewDescription).toContain('At the last accepted price, unbacked commitment above 7.1428 WETH can be cut at once. The rest waits unless there is enough free capacity.')
 	expect(requests[0]?.reviewDescription).toContain('Any commitment awaiting release stays active and can be liquidated.')
 })
 test('the reduction review names the minimum when the REP covers less than that', async () => {
@@ -230,8 +220,8 @@ test('the reduction review claims no queued rest when the kept commitment is at 
 	if (position === undefined) throw new Error('Missing underwater position')
 	await act(() => hook.state().setCommitmentAmount(formatEther(position.commitment - unit)))
 	await act(() => hook.state().reduceCommitment(1n))
-	expect(requests[0]?.reviewDescription).toContain('The reduction can happen at once if there is enough free capacity. Any remainder goes in queue.')
-	expect(requests[0]?.reviewDescription).not.toContain('The rest waits in queue')
+	expect(requests[0]?.reviewDescription).toContain('The reduction can happen at once if there is enough free capacity. Otherwise the rest waits.')
+	expect(requests[0]?.reviewDescription).not.toContain('The rest waits unless')
 })
 test('the reduction review states the immediate removal even at a stale price', async () => {
 	const { hook, requests } = await setup({ ...underwaterSnapshot(), priceValid: false })
@@ -244,7 +234,7 @@ test('the reduction review promises no immediate removal during a shortage', asy
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
-	expect(requests[0]?.reviewDescription).toContain('The reduction waits for free capacity')
+	expect(requests[0]?.reviewDescription).toContain('The whole reduction waits until')
 })
 test('target sizing suggests the exact commitment for a small reduction', async () => {
 	const { hook } = await setup()
@@ -282,7 +272,7 @@ test('personal health and exact commitment consent are rechecked after the revie
 	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('pledged REP changed')
 	const largerCommitment = capitalSnapshot({ ownerCommitmentRawCollateral: 12n * unit })
 	transport.setSnapshot({ ...largerCommitment, positions: largerCommitment.positions.map(position => ({ ...position, commitment: 12n * unit })) })
-	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('Queue a reduction to lower an existing commitment.')
+	await expect(request.validateBeforeSubmit?.()).rejects.toThrow('use Reduce commitment')
 })
 test.each([
 	['an increase', '11', false],
@@ -356,25 +346,25 @@ test('reduction service stays disabled while the owner request lacks capacity', 
 			...position,
 			queued: true,
 			targetCommitment: 5n * unit,
-			reductionPreview: { status: 'insufficient-spare' as const, healthyCommitment: base.healthyCommitmentRawCollateral, spareCommitment: 0n, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'insufficient-spare' as const, healthyCommitment: base.healthyCommitmentRawCollateral, spareCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const { hook, requests } = await setup(snapshot)
-	expect(hook.state().serveReason).toBe('The pool needs enough backing for demand, earlier exits and a 20% fall in REP before it can release this reduction.')
+	expect(hook.state().serveReason).toBe('The pool needs enough backing for demand and a 20% fall in REP before it can release this reduction.')
 	expect(() => act(() => hook.state().serve())).toThrow(hook.state().serveReason)
 	expect(requests).toHaveLength(0)
 })
 
 test('reduction service without an owner request cannot process other owners', async () => {
 	const { hook, requests } = await setup()
-	expect(hook.state().serveReason).toBe('No reduction in queue.')
+	expect(hook.state().serveReason).toBe('No reduction is waiting.')
 	expect(() => act(() => hook.state().serve())).toThrow(hook.state().serveReason)
 	expect(requests).toHaveLength(0)
 })
 
 test('a reduction reviewed as ready is stopped if its capacity disappears before submission', async () => {
 	const base = capitalSnapshot()
-	const preview = { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n }
+	const preview = { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, commitmentReduction: 5n * unit, releasedRep: 0n }
 	const snapshot = { ...base, positions: base.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit, reductionPreview: preview })) }
 	const { hook, requests, transport } = await setup(snapshot)
 	await act(() => hook.state().serve())
@@ -462,7 +452,7 @@ test.each(['0', '5'])('the liquidation reduction review explains REP release for
 	if (target === '0') {
 		expect(description).toContain('when your full exit completes')
 		expect(description).toContain('You can exit during liquidation.')
-		expect(description).toContain('earlier exits')
+		expect(description).not.toContain('earlier exits')
 	} else {
 		expect(description).toContain('REP stays pledged')
 		expect(description).not.toContain('full exit')
@@ -578,18 +568,52 @@ test('a position that enters liquidation during review blocks an already planned
 	await expect(request.validateBeforeSubmit()).rejects.toThrow('liquidating')
 })
 
-test('re-submits the saved pending target while keeping other reduction values locked', async () => {
-	const snapshot = capitalSnapshot()
-	const pending = { ...snapshot, positions: snapshot.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
-	const { hook, requests } = await setup(pending)
-	expect(hook.state().positionReasons(1n, 5n * unit).reduceCommitment).toBeUndefined()
-	expect(hook.state().positionReasons(1n, 4n * unit).reduceCommitment).toBe('A commitment reduction is already in queue.')
-	await act(async () => {
-		await hook.state().reduceCommitment(1n, 5n * unit)
-	})
-	const request = requests[0]
-	if (request === undefined) throw new Error('Missing repeated reduction request')
-	expect(decodeFunctionData({ abi, data: request.data })).toEqual({ functionName: 'setCommitment', args: [5n * unit] })
+test('the owner of a waiting reduction can change it, cancel it or raise the commitment', async () => {
+	const base = capitalSnapshot()
+	const waiting = { ...base, positions: base.positions.map(position => ({ ...position, queued: true, targetCommitment: 5n * unit })) }
+	const { hook, requests, transport } = await setup(waiting)
+	// The form starts from the saved request, which needs no further action.
+	expect(hook.state().commitmentAmount).toBe('5')
+	expect([hook.state().reducing, hook.state().cancelling]).toEqual([false, false])
+	expect(hook.state().positionReasons(1n).reduceCommitment).toBe('This reduction is already waiting.')
+	const last = () => {
+		const request = requests.at(-1)
+		if (request?.validateBeforeSubmit === undefined) throw new Error('Missing commitment request')
+		return { ...request, validateBeforeSubmit: request.validateBeforeSubmit }
+	}
+	for (const [amount, committed] of [
+		['8', 8n * unit],
+		['0', 0n],
+	] as const) {
+		await act(() => hook.state().setCommitmentAmount(amount))
+		expect([hook.state().reducing, hook.state().cancelling]).toEqual([true, false])
+		await act(() => hook.state().reduceCommitment(1n))
+		expect(decodeFunctionData({ abi, data: last().data })).toEqual({ functionName: 'setCommitment', args: [committed] })
+		await last().validateBeforeSubmit()
+		expect(last().readReviewRows?.()).toEqual([{ label: 'Commitment when reduction completes', value: `5 → ${amount} WETH` }])
+	}
+	// Cancelling needs no current price.
+	await hook.setProps({ snapshot: { ...waiting, priceValid: false } })
+	transport.setSnapshot({ ...waiting, priceValid: false })
+	await act(() => hook.state().setCommitmentAmount('10'))
+	expect([hook.state().reducing, hook.state().cancelling]).toEqual([false, true])
+	await act(() => hook.state().reduceCommitment(1n))
+	expect(decodeFunctionData({ abi, data: last().data })).toEqual({ functionName: 'setCommitment', args: [10n * unit] })
+	expect(last().reviewDescription).toContain('Your commitment stays at 10 WETH')
+	await last().validateBeforeSubmit()
+	expect(last().readReviewRows?.()).toEqual([{ label: 'Commitment when reduction completes', value: '5 WETH → No reduction' }])
+	// The same amount would be a raise once the position has shrunk.
+	transport.setSnapshot({ ...waiting, ownerCommitmentRawCollateral: 9n * unit, positions: waiting.positions.map(position => ({ ...position, commitment: 9n * unit })) })
+	await expect(last().validateBeforeSubmit()).rejects.toThrow()
+	await act(() => hook.state().setCommitmentAmount('11'))
+	expect(hook.state().authorizeReason).toContain('price')
+	await hook.setProps({ snapshot: waiting })
+	transport.setSnapshot(waiting)
+	expect(hook.state().authorizeReason).toBeUndefined()
+	await act(() => hook.state().authorize())
+	expect(decodeFunctionData({ abi, data: last().data })).toEqual({ functionName: 'setCommitment', args: [11n * unit] })
+	expect(last().reviewDescription).toContain('ends your waiting reduction')
+	await last().validateBeforeSubmit()
 })
 
 test('#1677 another connected signer can serve a selected owners ready reduction', async () => {
@@ -600,7 +624,7 @@ test('#1677 another connected signer can serve a selected owners ready reduction
 			...position,
 			queued: true,
 			targetCommitment: 5n * unit,
-			reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, queuedAheadCommitment: 0n, commitmentReduction: 5n * unit, releasedRep: 0n },
+			reductionPreview: { status: 'ready' as const, healthyCommitment: 20n * unit, spareCommitment: 10n * unit, commitmentReduction: 5n * unit, releasedRep: 0n },
 		})),
 	}
 	const { hook, requests } = await setup(snapshot)

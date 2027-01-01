@@ -541,7 +541,7 @@ describe('Statoblast: central capital shared price feed', () => {
 								.toString(16)
 								.padStart(40, '0')}`,
 						)
-			const position = { rep, commitment: unit, targetCommitment: 0n, reductionOrder: i % 3 === 0 ? 0n : BigInt(i) }
+			const position = { rep, commitment: unit, targetCommitment: i % 3 === 0 ? unit : 0n }
 			imports.push({ from: fixture.securityPool, to: fixture.underwriterLedger, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'importChoice', args: [holder, position, 10_000n] }) })
 			backing += rep
 		}

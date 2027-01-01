@@ -8,7 +8,7 @@ const carol = 2
 // Harness: security multiplier 1.05, minimum commitment 1e15. Price error is
 // in 1e7 units, so 200_000 is 2%: conservative = P / 0.98, liquidation = P / 1.02.
 const MIN = 10n ** 15n
-const READY = 4n
+const READY = 3n
 
 describe('a position between the liquidation and conservative price stays repairable', () => {
 	const f = useCapitalTestFixture(E, { priceDurationSeconds: 100_000n, funded: true })
@@ -41,8 +41,8 @@ describe('a position between the liquidation and conservative price stays repair
 		const band = await position(malloryId)
 		expect(band.maxHealthyPrice < (await readPrice('conservative'))).toBe(true)
 		expect(band.maxHealthyPrice >= (await readPrice('liquidation'))).toBe(true)
-		await demand(100n * E)
 		await setCommitment(bob, 0n)
+		await demand(100n * E)
 		expect((await position(bobId)).commitment).toBe(100n * E)
 		expect((await preview(malloryId)).status).toBe(READY)
 		// Bob executes Mallory's own ready request; her principal stays hers.

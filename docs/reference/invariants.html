@@ -1338,7 +1338,7 @@
 					<details class="invariant-entry" id="i-kept-commitment">
 						<summary><code>I-KEPT-COMMITMENT</code><span class="invariant-title">Retained commitment</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">queued reductions</a>. They cannot count backing needed for those reductions. Neither a purchase nor a completed reduction can take backing that live demand needs once REP loses the <a href="../explanation/liquidations.html#safety-buffer">safety buffer’s</a> 20%. A withdrawal of pledged REP must leave the owner’s own position fully backed after that loss. Such an action also cannot leave demand short at the accepted conservative price.</div>
+							<div class="invariant-property">New purchases can use backing that will remain after <a href="contracts/securitypoolfactory.html#purchase-capacity">waiting reductions</a>. They cannot count backing needed for those reductions. Neither a purchase nor a completed reduction can take backing that live demand needs once REP loses the <a href="../explanation/liquidations.html#safety-buffer">safety buffer’s</a> 20%. A withdrawal of pledged REP must leave the owner’s own position fully backed after that loss. Such an action also cannot leave demand short at the accepted conservative price.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>
@@ -1387,7 +1387,7 @@
 					<details class="invariant-entry" id="i-reduction-merge">
 						<summary><code>I-REDUCTION-MERGE</code><span class="invariant-title">Reduction request across an auction merge</span></summary>
 						<div class="invariant-details">
-							<div class="invariant-property">Winning lots that a bid claim merges into a position with a pending reduction request never join that request. The queued target commitment grows by the added commitment, so the requested reduction is unchanged.</div>
+							<div class="invariant-property">Winning lots that a bid claim merges into a position with a pending reduction request never join that request. The waiting request’s target commitment grows by the added commitment, so the requested reduction is unchanged.</div>
 							<dl class="invariant-metadata">
 								<div>
 									<dt>Type</dt>

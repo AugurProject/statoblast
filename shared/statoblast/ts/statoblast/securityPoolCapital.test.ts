@@ -79,7 +79,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 		liquidationStarted: 0n,
 		takeoverRewardPaidAttoRep: 0n,
 		liquidationElapsed: 0n,
-		previewReduction: [4n, 50n, 10n, 0n, 13n, 0n],
+		previewReduction: [3n, 50n, 10n, 13n, 0n],
 		unclaimedRepairAuctionBids: 0n,
 		...overrides,
 	}
@@ -262,13 +262,13 @@ describe('personal security pool capital SDK', () => {
 	test('a partial reduction exposes its fixed target without additional history reads', async () => {
 		const { client, calls } = fixture({ accountOf: { owner, queued: true, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, feesRawCollateral: 11n, targetCommitment: 7n } })
 		const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })
-		expect(snapshot.positions[0]).toMatchObject({ queued: true, commitment: 20n, targetCommitment: 7n, reductionPreview: { status: 'ready', healthyCommitment: 50n, spareCommitment: 10n, queuedAheadCommitment: 0n, commitmentReduction: 13n, releasedRep: 0n } })
+		expect(snapshot.positions[0]).toMatchObject({ queued: true, commitment: 20n, targetCommitment: 7n, reductionPreview: { status: 'ready', healthyCommitment: 50n, spareCommitment: 10n, commitmentReduction: 13n, releasedRep: 0n } })
 		expect(calls.some(call => ['accountOf', 'ownerCollateral', 'previewReduction', 'totals'].includes(call.functionName))).toBe(false)
 		expect(calls.some(call => call.functionName === 'previewReduction')).toBe(false)
 	})
 	test('reduction preview rejects an unknown status and does not inspect active or lazily closed history', async () => {
 		const queued = { owner, queued: true, rep: 200n, commitment: 20n, maxHealthyPrice: 20n, feesRawCollateral: 0n, targetCommitment: 7n }
-		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [5n, 50n, 10n, 0n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
+		await expect(loadSecurityPoolCapitalSnapshot({ client: fixture({ accountOf: queued, previewReduction: [4n, 50n, 10n, 13n, 0n] }).client, securityPool, owner })).rejects.toThrow('Invalid commitment reduction preview status')
 		for (const overrides of [{}, { accountOf: { ...queued, commitment: 0n, rep: 0n } }]) {
 			const { client, calls } = fixture(overrides)
 			const snapshot = await loadSecurityPoolCapitalSnapshot({ client, securityPool, owner })

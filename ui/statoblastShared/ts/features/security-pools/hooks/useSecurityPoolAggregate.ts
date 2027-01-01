@@ -29,8 +29,8 @@ import { capitalDepositReason, endsLiquidation, recoveryDepositNotice, capitalAu
 import type { useSecurityPool } from './useSecurityPool.js'
 import type { useSecurityPoolActions } from './useSecurityPoolActions.js'
 
-/** Describe what a reduction can remove at once and the portion that can still queue. */
-function reductionQueueDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
+/** Describe what a reduction can remove at once and the portion that can still wait. */
+function reductionTimingDescription(snapshot: SecurityPoolCapitalSnapshot, position: SecurityPoolCapitalSnapshot['positions'][number] | undefined, targetCommitment: bigint, collateral: Readonly<{ decimals: number; symbol: string }>) {
 	if (position !== undefined && position.liquidationStarted !== 0n) return targetCommitment === 0n ? capitalCopy.liquidatingExit : capitalCopy.liquidatingReduction
 	const kept = position === undefined ? undefined : commitmentAfterFreeCut(snapshot, position)
 	if (kept === undefined) return capitalCopy.reductionWaits
@@ -80,14 +80,16 @@ export function useSecurityPoolAggregate(
 	const sizingRep = (snapshot?.ownerPrincipalAttoRep ?? 0n) + (healthDepositAttoRep ?? 0n)
 	const targetCapacity = snapshot === undefined ? undefined : maximumSecurityPoolCommitment({ ...snapshot, ownerPrincipalAttoRep: sizingRep }, healthBps)
 	const opportunity = model.snapshot === undefined || ownerReason !== undefined || admissionReason !== undefined ? undefined : securityPoolBackingOpportunity(model.snapshot)
-	const displayedCommitment = commitmentAmount.value ?? (snapshot === undefined ? '' : formatUnits(snapshot.ownerCommitmentRawCollateral, snapshot.collateral.decimals))
-	const commitmentRawCollateral = securityPoolAmountOrUndefined(displayedCommitment, snapshot?.collateral.decimals ?? 18)
-	const usingSuggestion = suggested.value
-	const changedSuggestion = usingSuggestion && opportunity?.suggestedCommitmentRawCollateral !== commitmentRawCollateral ? capitalCopy.backingChanged : undefined
 	const livePositions = snapshot?.positions.filter(position => position.commitment > 0n) ?? []
 	const activePosition = livePositions.find(position => position.id === snapshot?.ownerAccount.positionId)
 	const pendingReduction = livePositions.find(position => position.queued)
-	const reducing = pendingReduction === undefined && activePosition !== undefined && commitmentRawCollateral !== undefined && commitmentRawCollateral < activePosition.commitment
+	// A waiting reduction is what the owner asked for last, so the form starts from it.
+	const displayedCommitment = commitmentAmount.value ?? (snapshot === undefined ? '' : formatUnits(pendingReduction?.targetCommitment ?? snapshot.ownerCommitmentRawCollateral, snapshot.collateral.decimals))
+	const commitmentRawCollateral = securityPoolAmountOrUndefined(displayedCommitment, snapshot?.collateral.decimals ?? 18)
+	const usingSuggestion = suggested.value
+	const changedSuggestion = usingSuggestion && opportunity?.suggestedCommitmentRawCollateral !== commitmentRawCollateral ? capitalCopy.backingChanged : undefined
+	const cancelling = pendingReduction !== undefined && commitmentRawCollateral === pendingReduction.commitment
+	const reducing = activePosition !== undefined && commitmentRawCollateral !== undefined && commitmentRawCollateral < activePosition.commitment && commitmentRawCollateral !== pendingReduction?.targetCommitment
 	// Initialize drafts before an interactive render can accept input for the new identity.
 	useLayoutEffect(() => {
 		if (snapshot === undefined) return
@@ -193,6 +195,10 @@ export function useSecurityPoolAggregate(
 			undefined,
 			onConfirmed,
 		)
+	const reductionTitle = (id: bigint, requestedCommitment: bigint | undefined) => {
+		if (pendingReduction?.id !== id) return capitalCopy.reduceCommitment
+		return requestedCommitment === pendingReduction.commitment ? capitalCopy.cancelReduction : capitalCopy.changeReduction
+	}
 	const withRecoveryNotice = (selected: NonNullable<typeof snapshot>, text: string, amount: bigint) => {
 		const notice = recoveryDepositNotice(selected, amount, capitalCopy.partialRecoveryReview)
 		return notice === undefined ? text : `${text} ${notice}`
@@ -250,6 +256,7 @@ export function useSecurityPoolAggregate(
 		activePosition,
 		pendingReduction,
 		reducing,
+		cancelling,
 		targetShortfall,
 		healthDepositAmount: healthDepositAmount.value,
 		setHealthDepositAmount: (value: string) => {
@@ -364,11 +371,11 @@ export function useSecurityPoolAggregate(
 					if (commitmentRawCollateral === undefined) throw new Error(transactionCopy.commitmentRequired)
 					return {
 						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: commitmentRawCollateral }),
-						reviewDescription: transactionCopy.reviewCommitment(
+						reviewDescription: `${transactionCopy.reviewCommitment(
 							`${formatCurrencyBalance(commitmentRawCollateral, selected.collateral.decimals)} ${selected.collateral.symbol}`,
 							formatCurrencyBalance(selected.ownerPrincipalAttoRep),
 							formatCurrencyBalance(selected.ownerAccount.targetHealthFactorBps || minimumSecurityPoolHealthFactorBps, 2),
-						),
+						)}${pendingReduction === undefined ? '' : ` ${capitalCopy.raiseEndsReduction}`}`,
 					}
 				},
 				latest => {
@@ -414,16 +421,19 @@ export function useSecurityPoolAggregate(
 		reduceCommitment: (id: bigint, requestedCommitment = commitmentRawCollateral) =>
 			run(
 				`reduceSecurityPool-${id}`,
-				livePositions.some(position => position.id === id && position.queued) ? capitalCopy.resubmitReduction : capitalCopy.reduceCommitment,
+				reductionTitle(id, requestedCommitment),
 				ownerReason ?? inactiveReason ?? changedSuggestion,
 				selected => {
 					const reason = capitalReductionReason(selected, id, requestedCommitment)
 					if (reason !== undefined || requestedCommitment === undefined) throw new Error(reason ?? transactionCopy.remainingCommitmentRequired)
 					const position = selected.positions.find(item => item.id === id && item.commitment > 0n)
-					const queue = reductionQueueDescription(selected, position, requestedCommitment, selected.collateral)
+					const cancels = position?.queued === true && requestedCommitment === position.commitment
+					const reviewDescription = cancels
+						? capitalCopy.cancelReductionReview(`${formatCurrencyBalance(requestedCommitment, selected.collateral.decimals)} ${selected.collateral.symbol}`)
+						: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, reductionTimingDescription(selected, position, requestedCommitment, selected.collateral))
 					return {
 						...buildSecurityPoolCapitalSetCommitmentRequest({ ...base(selected), commitment: requestedCommitment }),
-						reviewDescription: capitalCopy.requestReductionReview(id, requestedCommitment === 0n, queue),
+						reviewDescription,
 					}
 				},
 				latest => {
@@ -432,7 +442,10 @@ export function useSecurityPoolAggregate(
 				},
 				(latest, collateral) => {
 					const current = latest.positions.find(position => position.id === id)
-					return current === undefined || requestedCommitment === undefined ? [] : [commitmentComparison(collateral, capitalCopy.completedReductionCommitment, current.commitment, requestedCommitment)]
+					if (current === undefined || requestedCommitment === undefined) return []
+					const requested = current.queued ? current.targetCommitment : current.commitment
+					if (current.queued && requestedCommitment === current.commitment) return [{ label: capitalCopy.completedReductionCommitment, value: `${formatCurrencyBalance(requested, collateral.decimals)} ${collateral.symbol} → ${capitalCopy.noReduction}` }]
+					return [commitmentComparison(collateral, capitalCopy.completedReductionCommitment, requested, requestedCommitment)]
 				},
 			),
 	}

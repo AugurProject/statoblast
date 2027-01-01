@@ -48,7 +48,7 @@ test.each([
 	['the reporter’s own position', { sourceOwner: owner }, copy.notTransferable],
 	['a position already open to takeover', { alreadyOpen: true }, copy.alreadyLiquidating],
 	['a price that keeps the position healthy', { position: { ...state().position, liquidationStarted: 0n } }, copy.noLiquidation],
-	['a receiver with a queued reduction', { funder: { ...state().funder, queued: true } }, 'Your position has a queued reduction. It must complete before you can take over another position.'],
+	['a receiver with a queued reduction', { funder: { ...state().funder, queued: true } }, 'Your position has a waiting reduction. It must complete, or you must cancel it, before you can take over another position.'],
 ] satisfies [string, Partial<SecurityPoolReportTakeover>, string][])('explains %s', (_name, overrides, reason) => {
 	expect(quoteReportTakeover(state(overrides), undefined, undefined).reason).toBe(reason)
 })

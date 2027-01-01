@@ -30,11 +30,11 @@ export const mintSharesBelowLimit = 'The quote is below your minimum complete se
 export const mintAmountTooLow = 'This amount would mint no complete sets.'
 export const maximumMintAmountUnavailable = 'Couldn’t check the maximum mint amount. Try again.'
 export const maximumMintAmountNotFunded = 'No mint amount fits the current wallet funds and pool capacity.'
-export const insufficientMintCapacity = 'Not enough capacity at the last accepted REP price after queued exits.'
+export const insufficientMintCapacity = 'Not enough capacity at the last accepted REP price after waiting exits.'
 export const mintFeeChanged = 'Purchase fee changed. Review the amount again.'
 export const mintSharesChanged = 'The shares received changed. Review the mint amount again.'
 export const mintReview = ({ amount, purchaseFee, feeCap, minimum }: { amount: string; purchaseFee: string | undefined; feeCap: string; minimum: string }) =>
-	`Mint with ${amount}. The purchase fee is ${purchaseFee === undefined ? '' : `estimated at ${purchaseFee}, `}capped at ${feeCap}. Receive at least ${minimum} of each outcome. Queued commitment reductions use their reserved capacity.`
+	`Mint with ${amount}. The purchase fee is ${purchaseFee === undefined ? '' : `estimated at ${purchaseFee}, `}capped at ${feeCap}. Receive at least ${minimum} of each outcome. Waiting commitment reductions keep their reserved capacity.`
 
 export const estimatedPurchaseFee = 'Purchase fee'
 export const admissionMode = 'Which questions can be registered'
