@@ -176,7 +176,7 @@ test('the reduction review omits the immediate removal for a covered position', 
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
-	expect(requests[0]?.reviewDescription).toContain('The whole reduction waits until')
+	expect(requests[0]?.reviewDescription).toContain('completes right away if there is enough free capacity for all of it. Otherwise all of it waits.')
 })
 test('the reduction review states the immediate removal for a position underwater', async () => {
 	const { hook, requests } = await setup(underwaterSnapshot())
@@ -234,7 +234,7 @@ test('the reduction review promises no immediate removal during a shortage', asy
 	await act(() => hook.state().setCommitmentAmount('0'))
 	await act(() => hook.state().reduceCommitment(1n))
 	expect(requests[0]?.reviewDescription).not.toContain('at once')
-	expect(requests[0]?.reviewDescription).toContain('The whole reduction waits until')
+	expect(requests[0]?.reviewDescription).toContain('completes right away if there is enough free capacity for all of it. Otherwise all of it waits.')
 })
 test('target sizing suggests the exact commitment for a small reduction', async () => {
 	const { hook } = await setup()

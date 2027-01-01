@@ -83,7 +83,7 @@ export const reductionPreviewStatus = {
 	'insufficient-spare': `The pool needs enough backing for demand and a ${safetyBuffer} fall in REP before it can release this reduction.`,
 	ready: 'Enough free capacity now',
 }
-export const reductionWaits = 'The whole reduction waits until there is enough free capacity for it.'
+export const reductionWaits = 'The reduction completes right away if there is enough free capacity for all of it. Otherwise all of it waits.'
 export const reductionWithImmediateRemoval = (remaining: string, reachesTarget: boolean) => {
 	const cut = `At the last accepted price, unbacked commitment above ${remaining} can be cut at once.`
 	if (reachesTarget) return `${cut} The reduction can happen at once if there is enough free capacity. Otherwise the rest waits.`
