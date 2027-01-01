@@ -45,7 +45,7 @@ test('discovers the shared report contract from its canonical factory registrati
 test('projects shared funding and price acceptance under the feed identity', () => {
 	for (const [name, args] of [
 		['ReportFundingAssigned', { reportId: 7n, sponsor: questionLedger }],
-		['PriceReportRejected', { reportId: 7n, reason: 5, lastPrice: 2000000000000000000n, lastSettlementTimestamp: 1000n }],
+		['PriceReportRejected', { reportId: 7n, reason: 4, lastPrice: 2000000000000000000n, lastSettlementTimestamp: 1000n }],
 	] as const) {
 		expect(projectionsFrom(log(name, args))).toContainEqual(expect.objectContaining({ type: 'domainEvent', domain: 'oracle', entityType: 'price-feed', entityIdentity: feed.toLowerCase(), semanticEventKind: name }))
 	}

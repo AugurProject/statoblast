@@ -143,9 +143,10 @@ function rollbackProvisionalEntry(position: PositionRecord): PositionRecord {
 }
 
 /**
- * Promotes an `open-pending-finality` entry to `open`, with its history record, once the same receipt block has twelve
- * canonical descendants under the read quorum. An entry whose receipt disappeared or moved to another block returns to
- * `pending-entry`, where the normal recovery path re-derives it or expires it after proving non-inclusion.
+ * Promotes an `open-pending-finality` entry to `open`, with its history record and the block of its dispute, once the same
+ * receipt block has twelve canonical descendants under the read quorum. An entry whose receipt disappeared or moved to
+ * another block returns to `pending-entry`, where the normal recovery path re-derives it or expires it after proving
+ * non-inclusion.
  */
 export async function finalizeEntryAfterFinalityWithQuorum(readClients: readonly ReadClient[], config: RecoveryConfiguration, position: PositionRecord, currentBlockNumber: bigint): Promise<PositionRecord> {
 	if (position.status !== 'open-pending-finality') return position
@@ -162,7 +163,7 @@ export async function finalizeEntryAfterFinalityWithQuorum(readClients: readonly
 	}
 	if (executorReceipt.blockNumber !== receiptBlockNumber || executorReceipt.blockHash.toLowerCase() !== position.entryReceiptBlockHash.toLowerCase()) return rollbackProvisionalEntry(position)
 	if (!(await confirmCanonicalReceiptFinality(readClients, endpoints, `entry ${position.reportId}`, { blockHash: position.entryReceiptBlockHash, blockNumber: receiptBlockNumber }, REORG_OVERLAP_BLOCKS, currentBlockNumber, config.rpcQuorum))) return position
-	const finalized = { ...position, entryReceiptBlockHash: undefined, entryReceiptBlockNumber: undefined, status: 'open' as const } satisfies PositionRecord
+	const finalized = { ...position, entryReceiptBlockHash: undefined, entryReceiptBlockNumber: undefined, reportDisputeBlockNumber: receiptBlockNumber.toString(), status: 'open' as const } satisfies PositionRecord
 	return { ...finalized, historyOutbox: executionRecordForConfirmedPosition(finalized, receiptBlockNumber, executorReceipt.transactionHash) }
 }
 

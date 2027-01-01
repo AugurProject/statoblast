@@ -213,7 +213,7 @@ export const renderAddressProfilePage = (deps: AddressProfileDeps, item: RichLis
 		operationRecords(item['report_participation']).map(event => {
 			const reportData = isPlainRecord(event['report_data']) ? event['report_data'] : {}
 			const tracksDisputes = (Number(reportData['flags'] ?? 0) & 2) !== 0
-			const roundLabel = event['round_number'] === '0' && !tracksDisputes ? 'Observed round' : `Round ${String(event['round_number'] ?? '—')}`
+			const roundLabel = event['round_number'] === '0' && !tracksDisputes ? `Observed round ${String(event['observed_round_number'] ?? '—')}` : `Round ${String(event['round_number'] ?? '—')}`
 			return operationRow(
 				`${String(event['event_name'] ?? 'Report')} · report ${String(event['report_id'] ?? '—')}`,
 				`${roundLabel} · canonical reporter evidence`,

@@ -88,7 +88,7 @@ describe('durable OpenOracle position journal', () => {
 			expiredTransactionAttempts: [{ kind: 'lifecycle', nonce: '7', targetBlockNumber: '98', transactionHash: `0x${'44'.repeat(32)}` }],
 			reportAmount1: '1000',
 			reportAmount2: '2000',
-			reportDisputeIndex: '3',
+			reportDisputeBlockNumber: '100',
 			reportFeePercentage: '10000',
 		})
 		await savePositionJournal(path, [position], 1)

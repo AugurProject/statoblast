@@ -140,7 +140,6 @@ describe('Security pool oracle configuration guards', () => {
 				const minimum = await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumToken1ReportRawCollateral' })
 				assert.strictEqual(minimum, await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'minimumReportCollateral' }))
 				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'timeType' }), true)
-				assert.strictEqual(await client.readContract({ abi: feedArtifact.abi, address: feed, functionName: 'trackDisputes' }), true)
 				assert.ok(minimum > 1n)
 				assert.ok(minimum <= (1n << 128n) - 1n)
 			}

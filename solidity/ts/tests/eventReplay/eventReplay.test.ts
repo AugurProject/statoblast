@@ -324,7 +324,7 @@ describe('event-only replay', () => {
 				logIndex: 6,
 				args: {
 					reportId: 1n,
-					reason: 5,
+					reason: 4,
 					lastPrice: 12n,
 					lastSettlementTimestamp: 20n,
 				},
@@ -1133,7 +1133,7 @@ test('#1687 recovery retains a preceding decision and its price or rejection rea
 	const feed = '0x1111111111111111111111111111111111111111'
 	const logs = [
 		createReplayLog({ emitter: feed, logIndex: 0, eventName: 'PriceReported', args: { reportId: 1n, price: 7n, lastSettlementTimestamp: 10n } }),
-		createReplayLog({ emitter: feed, logIndex: 1, eventName: 'PriceReportRejected', args: { reportId: 2n, reason: 5, lastPrice: 7n, lastSettlementTimestamp: 10n } }),
+		createReplayLog({ emitter: feed, logIndex: 1, eventName: 'PriceReportRejected', args: { reportId: 2n, reason: 4, lastPrice: 7n, lastSettlementTimestamp: 10n } }),
 		...[1n, 2n].map((reportId, index) => createReplayLog({ emitter: feed, logIndex: 2 + index, eventName: 'PendingReportRecovered', args: { reportId, settlementTimestamp: 10n, lastPrice: 7n, lastSettlementTimestamp: 10n } })),
 	]
 	const state = replayZoltarEvents(logs)

@@ -1,5 +1,4 @@
 import { beforeEach, describe, test } from 'bun:test'
-import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { decodeEventLog, encodeDeployData, encodeFunctionData, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple, hashOpenOracleStatePreimage, type OpenOracleStatePreimage } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { DEFAULT_ORACLE_INITIAL_REPORT_PRIORITY_FEE_ATTO_ETH_PER_GAS, ORACLE_MAX_SETTLEMENT_BASE_FEE_MULTIPLIER_BPS, ORACLE_FEE_PERCENTAGE, ORACLE_PROTOCOL_FEE } from '@zoltar/statoblast-shared/initialReport/oracleInitialReport'
@@ -46,7 +45,6 @@ import { useSecurityPoolFixture } from './statoblast/securityPoolFixture'
 
 type TransactionReceiptLogs = Awaited<ReturnType<WriteClient['waitForTransactionReceipt']>>['logs']
 const OPEN_ORACLE_GAME_MAPPING_SLOT = 1n
-const MAX_OPEN_ORACLE_REPORT_COUNT = (1n << 24n) - 1n
 const decodeFeedLogs = (logs: TransactionReceiptLogs) =>
 	logs.map(log => {
 		try {
@@ -194,13 +192,6 @@ describe('Shared security pool oracle security regressions', () => {
 			gasPrice: finalReportBaseFeeAttoEthPerGas,
 		})
 		await counterpartyClient.waitForTransactionReceipt({ hash: disputeHash })
-		const finalHistoryRecord = await client.readContract({
-			abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-			functionName: 'disputeHistory',
-			address: openOracle,
-			args: [reportId, 1n],
-		})
-		assert.strictEqual(finalHistoryRecord[2], finalReportBaseFeeAttoEthPerGas, 'OpenOracle should record the final report block base fee')
 
 		const finalReportStatus = await getOpenOracleReportStatus(client, reportId)
 		await mockWindow.setTime(finalReportStatus.reportTimestamp + reportMeta.settlementTime - 1n)
@@ -217,7 +208,7 @@ describe('Shared security pool oracle security regressions', () => {
 		assert.strictEqual(await getIsPriceValid(client, priceOracle), true, 'a sufficiently collateralized final report publishes its price')
 	})
 
-	test('oracle settlement reads the last of multiple dispute-history records', async () => {
+	test('a report disputed twice settles at the last disputed amounts without keeping a dispute history', async () => {
 		const baseFeeAttoEthPerGas = 1n * 10n ** 9n
 		const finalDisputeBaseFeeAttoEthPerGas = 100n * 10n ** 9n
 		const proposedRepPerCollateralPrice = 10n ** 18n
@@ -250,15 +241,12 @@ describe('Shared security pool oracle security regressions', () => {
 				gasPrice: disputeBaseFeeAttoEthPerGas,
 			})
 			await counterpartyClient.waitForTransactionReceipt({ hash: disputeHash })
-			const historyRecord = await client.readContract({
-				abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-				functionName: 'disputeHistory',
-				address: openOracle,
-				args: [reportId, disputeIndex],
-			})
-			assert.strictEqual(historyRecord[0], newAmount1, `history index ${disputeIndex} should preserve the disputed WETH amount`)
-			assert.strictEqual(historyRecord[2], disputeBaseFeeAttoEthPerGas, `history index ${disputeIndex} should record its report-block base fee`)
 		}
+
+		const readOracle = { abi: statoblast_openOracle_OpenOracle_OpenOracle.abi, address: openOracle } as const
+		const storedGame = await client.readContract({ ...readOracle, functionName: 'storedGame', args: [reportId] })
+		assert.strictEqual(storedGame[12], 0n, 'OpenOracle keeps no dispute count for a feed report')
+		for (const round of [0n, 1n, 2n]) assert.deepStrictEqual(await client.readContract({ ...readOracle, functionName: 'disputeHistory', args: [reportId, round] }), [0n, 0n, 0n, 0n], 'OpenOracle keeps no dispute record for a feed report')
 
 		const finalReportStatus = await getOpenOracleReportStatus(client, reportId)
 		await mockWindow.setTime(finalReportStatus.reportTimestamp + reportMeta.settlementTime - 1n)
@@ -271,46 +259,6 @@ describe('Shared security pool oracle security regressions', () => {
 		const accepted = findPriceReportedLog(settlementReceipt.logs)
 		if (accepted === undefined) throw new Error('missing PriceReported log')
 		assert.strictEqual(accepted.args.price, (finalReportStatus.currentAmount2 * 10n ** 18n) / finalReportStatus.currentAmount1, 'the final disputed token amounts determine the accepted price independently of gas cost')
-	})
-
-	test('oracle settlement rejects a saturated dispute-history counter', async () => {
-		const costAttoEth = await getRequestPriceCostAttoEth(client, priceOracle)
-		await requestPriceWithValue(client, priceOracle, costAttoEth)
-		const reportId = await getPendingReportId(client, priceOracle)
-		const reportMeta = await getOpenOracleReportMeta(client, reportId)
-		const eventState = await loadOpenOracleEventState(client, reportId)
-		const saturatedPreimage: OpenOracleStatePreimage = {
-			...eventState.latest,
-			game: {
-				...eventState.latest.game,
-				numReports: MAX_OPEN_ORACLE_REPORT_COUNT,
-			},
-		}
-		const gameSlot = getUintMappingStorageSlot(reportId, OPEN_ORACLE_GAME_MAPPING_SLOT)
-		await mockWindow.addStateOverrides({
-			[getInfraContractAddresses().openOracle]: {
-				stateDiff: {
-					[formatStorageSlot(gameSlot)]: BigInt(hashOpenOracleStatePreimage(saturatedPreimage)),
-				},
-			},
-		})
-
-		await mockWindow.advanceTime(reportMeta.settlementTime + 1n)
-		const settlementHash = await client.writeContract({
-			abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-			address: getInfraContractAddresses().openOracle,
-			functionName: 'settle',
-			args: [reportId, getOpenOracleGameTuple(saturatedPreimage.game), getOpenOracleHelperTuple(saturatedPreimage.helper)],
-		})
-		const settlementReceipt = await client.waitForTransactionReceipt({
-			hash: settlementHash,
-		})
-		const rejectedLog = findPriceReportRejectedLog(settlementReceipt.logs)
-		if (rejectedLog === undefined) throw new Error('missing PriceReportRejected log')
-		assert.strictEqual(priceReportRejectionReason(rejectedLog.args.reason), 'Counter saturated', 'saturation should be distinguishable from an uneconomic final report')
-		assert.strictEqual(findPriceReportedLog(settlementReceipt.logs), undefined, 'a saturated history counter must not publish a price')
-		assert.strictEqual(await getPendingReportId(client, priceOracle), 0n, 'saturated settlement should clear the pending report')
-		assert.strictEqual(await getIsPriceValid(client, priceOracle), false, 'saturated settlement must leave the cached price invalid')
 	})
 
 	test('failed OpenOracle settlement callbacks do not leave the coordinator permanently pending', async () => {
@@ -768,14 +716,7 @@ describe('Shared security pool oracle security regressions', () => {
 
 		const acceptedReportId = await requestAtConfiguredBaseFee()
 		const acceptedReportMeta = await getOpenOracleReportMeta(client, acceptedReportId)
-		const initialHistoryRecord = await client.readContract({
-			abi: statoblast_openOracle_OpenOracle_OpenOracle.abi,
-			functionName: 'disputeHistory',
-			address: getInfraContractAddresses().openOracle,
-			args: [acceptedReportId, 0n],
-		})
-		assert.strictEqual(initialHistoryRecord[0], await configuredMinimum(), 'the initial report should equal the configured collateral floor')
-		assert.strictEqual(initialHistoryRecord[2], requestBaseFeeAttoEthPerGas, 'the exact-floor check should use the initial report block base fee')
+		assert.strictEqual((await getOpenOracleReportStatus(client, acceptedReportId)).currentAmount1, await configuredMinimum(), 'the initial report should equal the configured collateral floor')
 		await mockWindow.advanceTime(BigInt(acceptedReportMeta.settlementTime) + 1n)
 		await setNextBlockBaseFee(expectedSettlementBaseFeeCap)
 		const acceptedHash = await openOracleSettleWithGasPrice(client, acceptedReportId, expectedSettlementBaseFeeCap)
@@ -820,7 +761,7 @@ describe('Shared security pool oracle security regressions', () => {
 	test('report flags and fixed callback budget match the shared-feed settlement contract', async () => {
 		await requestPrice(client, priceOracle)
 		const report = (await loadOpenOracleEventState(client, await getPendingReportId(client, priceOracle))).latest.game
-		assert.strictEqual(report.flags, 7n, 'timestamp clock, dispute history, and stored game are mandatory')
+		assert.strictEqual(report.flags, 5n, 'the timestamp clock and the stored game are mandatory, and no dispute history is kept')
 		assert.strictEqual(report.callbackGasLimit, 4_000_000n, 'callback work is bounded independently of queued user actions')
 		assert.strictEqual(report.feePercentage, BigInt(ORACLE_FEE_PERCENTAGE))
 		assert.strictEqual(report.protocolFee, BigInt(ORACLE_PROTOCOL_FEE))

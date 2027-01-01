@@ -140,7 +140,7 @@ async function maintainDuePosition(parameters: { mode: Configuration['submission
 			chain: mainnet,
 			transport: client.transport,
 		})
-		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeIndex: '0' })
+		const position = openPositionFixture({ account: account.address, lockedToken: '2.5', reportAmount1: amount.toString(), reportAmount2: (2n * amount).toString(), reportDisputeBlockNumber: '90' })
 		const runtime = { client, positions: [position], readClients: [client, reader()], wallet }
 		const state = operatorStateFixture({ paused, positions: [position], status: paused ? 'paused' : 'running' })
 		const saved: PositionRecord[] = []

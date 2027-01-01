@@ -7,7 +7,7 @@ import { parseSettlementSettings } from '#state/settlement-store'
 const wallet = getAddress('0x00000000000000000000000000000000000000aa')
 const coordinator = getAddress('0x00000000000000000000000000000000000000cc')
 const NANO_ETH = 10n ** 9n
-const timedGame = { currentReporter: coordinator, flags: 7n, reportTimestamp: 1_000n, settlementTime: 480n, settlementTimestamp: 0n }
+const timedGame = { currentReporter: coordinator, flags: 5n, reportTimestamp: 1_000n, settlementTime: 480n, settlementTimestamp: 0n }
 
 describe('settlement gas plan', () => {
 	test('carries the callback limit plus the 1/63 slack OpenOracle requires after the callback', () => {
