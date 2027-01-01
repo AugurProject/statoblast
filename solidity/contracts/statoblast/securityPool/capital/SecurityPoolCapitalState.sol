@@ -23,8 +23,6 @@ abstract contract SecurityPoolCapitalState {
 		uint256 expectedAcceptedPriceEpoch;
 	}
 
-	// The three amounts and exposure bounds have the same static ABI layout
-	// after either a uint96 position ID or a full-width auction bid ID.
 	struct TakeoverRequest {
 		uint256 commitment;
 		uint256 minimumReward;
@@ -38,7 +36,7 @@ abstract contract SecurityPoolCapitalState {
 	event PrincipalWithdrawn(address indexed owner, address indexed recipient, uint256 amountAttoRep);
 	event EarningsClaimed(address indexed owner, uint256 amountRawCollateral);
 	event CommitmentAuthorized(address indexed owner, uint96 indexed positionId, uint256 rep, uint256 commitment, uint256 targetHealthFactorBps);
-	/// @dev Claiming a winning auction bid pledged the owner's free REP. Only the owner's own claim, sent directly or as a report's sponsor, does this.
+	/// @dev Claiming a winning auction bid pledged the owner's free REP. Only the owner's own claim does this.
 	event FreePrincipalPledged(address indexed owner, uint96 indexed positionId, uint256 amountAttoRep, uint256 rep, uint256 commitment);
 	event CapitalPriceAccepted(uint256 price, uint48 validUntil);
 	event UnbackedCommitmentRemoved(uint96 indexed positionId, uint256 removedCommitment);

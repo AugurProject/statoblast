@@ -1,9 +1,10 @@
-import { decodeEventLog, encodeFunctionData, keccak256 } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, keccak256, type Hash } from '@zoltar/core-shared/evm/ethereum'
 import { priceReportRejectionReason } from '@zoltar/statoblast-shared/statoblast/priceReportRejection'
 import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact, statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { openOracleSettle, openOracleSettleWithGasPrice, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { unit, type useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 
@@ -31,40 +32,41 @@ export function createPriceReports(fixture: ReturnType<typeof useSecurityPoolFix
 	}
 
 	/**
-	 * Opens a report funded with the exact minimum plus `headroom`. Unless `withOperation` is false, it carries one
-	 * withdrawal of 1 REP by the sponsor.
+	 * Opens a report funded with the exact minimum plus `headroom`. Unless `withTakeover` is false, it carries a
+	 * takeover of the owner's position. That position can supply no takeover, so an accepted report logs one failed attempt.
 	 */
-	const open = async ({ headroom = 0n, bountyMultiple = 3n, withOperation = true } = {}) => {
+	const open = async ({ headroom = 0n, bountyMultiple = 3n, withTakeover = true } = {}) => {
 		const { sponsor, feed, minimum } = await prepare()
 		const funding = minimum + headroom
 		const bounty = bountyMultiple * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		if (withOperation) {
+		if (withTakeover) {
 			const deadline = (await sponsor.getBlock()).timestamp + 2_000n
-			const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-			const batch = { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline, operations }
-			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [candidatePrice, funding, bounty, MAX_UINT256, batch], value: bounty }))
+			const { positionId } = await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })
+			const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: 0n, maximumPrice: MAX_UINT256, deadline })
+			await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [candidatePrice, funding, bounty, MAX_UINT256, takeover], value: bounty }))
 		} else await writeContractAndWait(sponsor, () => sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [candidatePrice, funding, bounty, MAX_UINT256], value: bounty }))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 
 		const outcome = () => sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })
-		const settle = async () => {
-			await fixture.base.mockWindow.advanceTime(481n)
-			const receipt = await sponsor.waitForTransactionReceipt({ hash: await openOracleSettle(fixture.owner(), report) })
+		const results = async (hash: Hash) => {
+			const receipt = await sponsor.waitForTransactionReceipt({ hash })
 			const feedEvents = (signature: string) => receipt.logs.filter(log => log.address.toLowerCase() === feed.address.toLowerCase() && log.topics[0] === keccak256(signature)).map(log => decodeEventLog({ abi: feedArtifact.abi, topics: log.topics, data: log.data }))
 			const rejections = feedEvents('PriceReportRejected(uint256,uint8,uint256,uint256)').map(event => (event.eventName === 'PriceReportRejected' ? priceReportRejectionReason(event.args.reason) : undefined))
 			const attempts = feedEvents('ReportOperationAttempted(uint256,address,uint256,bool)').map(event => (event.eventName === 'ReportOperationAttempted' ? event.args.success : undefined))
 			return { rejections, attempts, outcome: await outcome(), gasUsed: receipt.gasUsed }
+		}
+		const settle = async () => {
+			await fixture.base.mockWindow.advanceTime(481n)
+			return results(await openOracleSettle(fixture.owner(), report))
 		}
 		const settleAboveFeeCap = async () => {
 			const [, feeCap] = await sponsor.readContract({ ...feed, functionName: 'reportCandidates', args: [report] })
 			await fixture.base.mockWindow.advanceTime(481n)
 			const baseFee = feeCap + 1n
 			await fixture.base.mockWindow.request({ method: 'anvil_setNextBlockBaseFeePerGas', params: [`0x${baseFee.toString(16)}`] })
-			await openOracleSettleWithGasPrice(fixture.owner(), report, baseFee)
-			return outcome()
+			return results(await openOracleSettleWithGasPrice(fixture.owner(), report, baseFee))
 		}
-		const sponsorFreeRep = async () => (await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep
-		return { sponsor, feed, report, minimum, settle, settleAboveFeeCap, sponsorFreeRep }
+		return { sponsor, feed, report, minimum, settle, settleAboveFeeCap }
 	}
 
 	return { open }

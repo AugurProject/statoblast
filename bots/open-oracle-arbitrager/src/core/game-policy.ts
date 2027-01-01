@@ -36,7 +36,7 @@ function fieldMismatch(actual: bigint, expected: bigint, name: string) {
 	return actual === expected ? undefined : `${name} differs from the approved coordinator template`
 }
 
-/** A shared-feed report may add its sponsor's operation gas to the template callback gas, and the feed accepts its price like any other. */
+/** A shared-feed report may add gas for its sponsor's takeovers to the template callback gas, and the feed accepts its price like any other. */
 function callbackGasMismatch(actual: bigint, policy: CoordinatorGamePolicy) {
 	if (policy.reportSponsors === undefined) return fieldMismatch(actual, policy.callbackGasLimit, 'Callback gas limit')
 	return actual >= policy.callbackGasLimit && actual <= MAX_SAFE_CALLBACK_GAS_LIMIT ? undefined : 'Callback gas limit is outside the approved shared-feed range'

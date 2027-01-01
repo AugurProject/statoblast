@@ -229,7 +229,7 @@ contract SecurityPoolUnderwriterOperationsDelegate is SecurityPoolCapitalState {
 		totalFreeAttoRep += returnedPrincipalAttoRep + separateFee;
 	}
 
-	/// @dev Check the signed assumptions against the settled receiver. Only sponsored operations can omit the epoch.
+	/// @dev Check the signed assumptions against the settled receiver. Only a report's takeover can omit the epoch.
 	/// The takeover must leave the receiver fully backed, so a liquidating receiver also ends its own liquidation.
 	function _checkedReceiver(Owner storage receiver, TakeoverBounds calldata bounds, bool allowUnspecifiedEpoch) private view returns (SecurityPoolCommitmentIndex.Account memory existing) {
 		require(commitmentIndex.latestObservationEpoch() == bounds.expectedAcceptedPriceEpoch || (bounds.expectedAcceptedPriceEpoch == 0 && allowUnspecifiedEpoch), 'Takeover price epoch changed');
