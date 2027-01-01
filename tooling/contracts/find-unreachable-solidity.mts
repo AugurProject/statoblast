@@ -5,7 +5,7 @@ import { getChangedFiles } from '../repo/changed-files.mts'
 import { generatedArtifacts } from '../repo/generated-artifacts.ts'
 import { repositoryRoot as projectRoot } from '../repo/root.mts'
 import { type AnalyzedSource, analyzeSolidity, child, childList, createLocator, createSourceText, type Report, type SolcNode, text, type UnreachableFinding, walk } from './unreachable-ast.mts'
-import { referencedSelectors, reportIgnoredReturnValues, reportUncalledRestrictedFunctions } from './unreachable-callers.mts'
+import { callbackSelectors, referencedSelectors, reportIgnoredReturnValues, reportUncalledRestrictedFunctions } from './unreachable-callers.mts'
 import { type ArgumentRanges, type CallFacts, reportCallerEstablishedChecks, reportIdenticalBranches, reportRedundantConditions, reportTautologicalComparison } from './unreachable-conditions.mts'
 import { type Analyzer, type Completion, type Completions, type IntegerRange, NORMAL, reportAssemblyDeadCode, reportConstantOperands, sameCompletions, statementCompletions } from './unreachable-control-flow.mts'
 import { directCallSites, findConstantParameters, findParameterRanges, reportConstantParameters, reportDataflow } from './unreachable-dataflow.mts'
@@ -251,7 +251,7 @@ export function findUnreachableCode(sources: readonly AnalyzedSource[], options:
 	reportIgnoredReturnValues(callerContext, options.offChain?.isDeployedByName)
 	if (options.offChain !== undefined) {
 		const { isConsumedByName, isDeployedByName } = options.offChain
-		reportUncalledEntryPoints({ declarations, live, shouldReport, report, isDelegate, selectors: referencedSelectors(callerContext), isCalledByName: isConsumedByName, isNamedAnywhere: isDeployedByName, isTestFile })
+		reportUncalledEntryPoints({ declarations, live, shouldReport, report, isDelegate, selectors: new Set([...referencedSelectors(callerContext), ...callbackSelectors(callerContext)]), isCalledByName: isConsumedByName, isNamedAnywhere: isDeployedByName, isTestFile })
 	}
 	const evidenceContext = { sources, declarations, live, shouldReport, report, lineOf }
 	if (options.offChain !== undefined) {
@@ -260,7 +260,7 @@ export function findUnreachableCode(sources: readonly AnalyzedSource[], options:
 	}
 	if (options.isMentionedInTests !== undefined) reportUntestedReverts(evidenceContext, options.isMentionedInTests, isTestFile)
 	if (options.coverage !== undefined) reportNeverExecuted(evidenceContext, options.coverage)
-	if (options.coverage !== undefined && options.branches !== undefined) reportOneWayBranches(evidenceContext, options.branches, options.coverage, silent)
+	if (options.coverage !== undefined && options.branches !== undefined) reportOneWayBranches(evidenceContext, options.branches, options.coverage, silent, callerContext.sourceText)
 
 	return findings.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line || left.column - right.column)
 }
@@ -324,7 +324,7 @@ const usage = [
 	'  unconsumed-event          emitted events no production TypeScript reads',
 	'  constant-test-read        never-assigned public state that TypeScript tests still read and assert on',
 	'  never-executed            (with --coverage) live code the test suite never runs',
-	'  one-way-branch            (with --coverage) if conditions always true and checks that never fail under tests',
+	'  one-way-branch            (with --coverage) if conditions, checks, and && operands of checks that only go one way',
 	'  untested-revert           (with --revert-evidence) revert messages no TypeScript test mentions',
 	'',
 	'Delegatecall targets (contracts named ...Delegate) have no entry points of their own: their external',

@@ -880,6 +880,35 @@ test('conditions and checks the coverage report saw go only one way are reported
 	])
 })
 
+test('coverage of part of a condition does not stand for the whole condition', () => {
+	const body = [
+		'contract Example {',
+		'uint256 public stored;',
+		'function f(uint256 x) external pure returns (uint256) { return x; }',
+		'function a(uint256 x, uint256 y) external {',
+		'require(x > 0 && y > 0, "zero");',
+		'require(x < 90 || y < 90, "big");',
+		'require(x % y == 0, "multiple");',
+		'require(x != 7 && y != 7, "seven");',
+		'if (this.f(x) == 1) return;',
+		'if (x > 1 && y > 1) return;',
+		'stored = 2; }',
+		'}',
+	].join('\n')
+	const source = `${header}${body}`
+	const branch = (snippet: string, jumped: number, fell: number) => {
+		const [offset, length] = [source.indexOf(snippet), Buffer.byteLength(snippet)]
+		return `BRDA:1,${offset},${length * 2},${jumped}\nBRDA:1,${offset},${length * 2 + 1},${fell}`
+	}
+	const lines = Array.from({ length: 11 }, (_, index) => `DA:${index + headerLines + 1},4`).join('\n')
+	// Only `x > 0` is known to have always held: which way `x < 90` went is unknown, `x % y` has only its zero check, `x != 7`
+	// went both ways, and the calls and operands inside the two `if` conditions do not decide them.
+	const branches = [branch('x > 0 && y > 0', 4, 0), branch('x < 90 || y < 90', 4, 0), branch('x % y', 4, 0), branch('x != 7 && y != 7', 2, 2), branch('this.f(x)', 0, 4), branch('x > 1 && y > 1', 4, 0)]
+	const report = `SF:Example.sol\n${lines}\n${branches.join('\n')}\nend_of_record\n`
+	const findings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', source]])), { coverage: lineCoverageFromLcov(report, '/repo'), branches: branchCoverageFromLcov(report, '/repo') })
+	expect(findings.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([['one-way-branch', 5, 'x > 0 always holds under the test suite, so no test covers this require rejecting it']])
+})
+
 test('TypeScript tests that read never-assigned public state are reported', () => {
 	const files = { 'Example.sol': ['contract Example {', 'uint256 public pending;', 'uint256 public assigned;', 'function set(uint256 v) external { assigned = v; }', '}'].join('\n') }
 	const testReadsOf = createReadSearch([{ file: 'a.test.ts', source: "read({ functionName: 'assigned' })\nexpect(read({ functionName: 'pending' })).toBe(0n)" }])
@@ -996,6 +1025,15 @@ test('checked subtraction and division bound their operands for later conditions
 	])
 })
 
+test('a statement the report missed must have run when a later one in its block did', () => {
+	const source = ['contract Example {', 'uint256 public stored;', 'function a(uint256 v) external {', 'stored = 1;', 'if (v > 1) {', 'stored = 2;', '}', 'stored = 3;', 'if (v > 2) return;', 'stored = 4;', '}', '}'].join('\n')
+	const hits = { 4: 0, 5: 1, 6: 0, 8: 1, 9: 1, 10: 0 }
+	const coverage = new Map([['Example.sol', new Map(Object.entries(hits).map(([line, count]) => [Number(line) + headerLines, count]))]])
+	// Line 4 is followed by lines that ran. Line 6 is only skipped over, and nothing after line 10 shows it ran.
+	const findings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${source}`]])), { coverage })
+	expect(findings.map(finding => finding.message)).toEqual([`2 lines in a never run under the test suite (line ${6 + headerLines}, ${10 + headerLines})`])
+})
+
 test('state writes the next statements overwrite before anything reads them are dead stores', () => {
 	expect(
 		single(
@@ -1090,6 +1128,19 @@ test('external functions no Solidity and no production TypeScript calls are repo
 	expect(scan(files, undefined, { offChain, isTestFile: () => true })).toEqual([['uncalled-entry-point', 6]])
 })
 
+test('a callback only a mock of an outside protocol calls on its caller is an entry point', () => {
+	const callbackFiles = (receiver: string) => ({
+		'Example.sol': 'interface IPool { function mint() external; }\ncontract Example {\nuint256 public paid;\nfunction seed(IPool pool) external { pool.mint(); }\nfunction mintCallback() external { paid = 1; }\n}',
+		'test/Mock.sol': `interface ICallback { function mintCallback() external; }\ncontract Mock {\nfunction mint(address other) external { other; ICallback(${receiver}).mintCallback(); }\n}`,
+	})
+	const production = new Set(['seed', 'paid', 'Example'])
+	const offChain = { isDeployedByName: () => true, isConsumedByName: (name: string) => production.has(name), testReadsOf: () => [] }
+	const options = { offChain, isDeployable: (file: string) => !file.startsWith('test/'), shouldReport: (file: string) => !file.startsWith('test/') }
+	expect(scan(callbackFiles('msg.sender'), undefined, options)).toEqual([])
+	// A test calling the function on any other contract shows nothing about who calls it in production.
+	expect(scan(callbackFiles('other'), undefined, options)).toEqual([['uncalled-entry-point', 5]])
+})
+
 test('state only assigned during construction could be immutable, or constant when only its initializer sets it', () => {
 	expect(
 		single(
@@ -1176,6 +1227,9 @@ test('constructor arguments every creation passes fold, and conditions they deci
 	])
 	const findings = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${pool.join('\n')}`]])), { deployments })
 	expect(findings.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([['constant-condition', 4, 'if branch can never execute because its condition is a constant: _fee is 30 in every deployment plan step (sepolia yes, mainnet yes)']])
+	const checked = ['library Limits { function check(uint256 value) internal pure returns (uint256) { require(value > 0, "zero"); return value; } }', 'contract Pool {', 'uint256 public immutable fee;', 'constructor(uint256 _fee) { fee = Limits.check(_fee); }', '}']
+	const checks = findUnreachableCode(analyzeSolidity(compiler, new Map([['Example.sol', `${header}${checked.join('\n')}`]])), { deployments })
+	expect(checks.map(finding => [finding.kind, finding.line - headerLines, finding.message])).toEqual([['redundant-condition', 1, 'condition is always true here: every caller limits value to [30, 30]: _fee is 30 in every deployment plan step (sepolia yes, mainnet yes)']])
 	// Deployments that disagree fold nothing.
 	expect(
 		scan({ 'Example.sol': pool.join('\n') }, undefined, {

@@ -1,6 +1,7 @@
 import { normalizePath } from '../testing/lcov.mts'
 import { type AnalyzedSource, builtinName, child, childList, integer, type Report, type SolcNode, text, walk } from './unreachable-ast.mts'
 import { type Analyzer, statementCompletions } from './unreachable-control-flow.mts'
+import { checkedCondition, unparenthesized } from './unreachable-facts.mts'
 import type { Declaration } from './unreachable-liveness.mts'
 
 /** Name lookups over the repository's hand-written TypeScript, which deploys contracts and consumes their events. */
@@ -154,6 +155,30 @@ function statementLines(body: SolcNode, lineOf: (node: SolcNode) => number): Set
 	return lines
 }
 
+function containsStatement(node: SolcNode, matches: (statement: SolcNode) => boolean): boolean {
+	let found = false
+	walk(node, inner => {
+		if (statementTypes.has(inner.nodeType) && matches(inner)) found = true
+		return !found && inner.nodeType !== 'InlineAssembly'
+	})
+	return found
+}
+
+/**
+ * Statements the report shows must have run because a later statement of their block did. solc maps no instruction to some
+ * statements, such as a tuple assignment whose work is all in the call it makes, so their own line can show no hits.
+ */
+function passedStatements(body: SolcNode, ran: (node: SolcNode) => boolean): Set<SolcNode> {
+	const passed = new Set<SolcNode>()
+	walk(body, node => {
+		const statements = node.nodeType === 'Block' || node.nodeType === 'UncheckedBlock' ? childList(node, 'statements') : []
+		const last = statements.findLastIndex(statement => containsStatement(statement, ran))
+		for (const statement of statements.slice(0, Math.max(last, 0))) passed.add(statement)
+		return node.nodeType !== 'InlineAssembly'
+	})
+	return passed
+}
+
 /**
  * Reports, per live function or modifier, the statements an LCOV report records as never executed: code that can run
  * but that no test runs. Files the report does not cover are skipped.
@@ -163,11 +188,12 @@ export function reportNeverExecuted({ declarations, live, shouldReport, report, 
 		const lines = coverage.get(declaration.file)
 		const body = child(declaration.node, 'body')
 		if (lines === undefined || body === undefined || !live.has(declaration.id) || !shouldReport(declaration.file) || (declaration.kind !== 'function' && declaration.kind !== 'modifier')) continue
+		const passed = passedStatements(body, node => (lines.get(lineOf(node)) ?? 0) > 0)
 		const missed = new Set<number>()
 		walk(body, node => {
 			if (!statementTypes.has(node.nodeType)) return true
 			const line = lineOf(node)
-			if (lines.get(line) === 0) missed.add(line)
+			if (lines.get(line) === 0 && !passed.has(node)) missed.add(line)
 			return node.nodeType !== 'InlineAssembly'
 		})
 		if (missed.size === 0) continue
@@ -187,42 +213,62 @@ function sourceRange(node: SolcNode): { offset: number; length: number } {
 	return { offset: offset ?? -1, length: length ?? -1 }
 }
 
-function within(record: BranchRecord, range: { offset: number; length: number }): boolean {
-	return record.offset >= range.offset && record.offset + record.length <= range.offset + range.length
+/** Whether all the jumps compiled from exactly one source range went the same way, when the report saw any run. */
+function wentOneWay(records: readonly BranchRecord[], node: SolcNode): boolean | undefined {
+	const range = sourceRange(node)
+	const jumps = records.filter(record => record.offset === range.offset && record.length === range.length && record.jumped + record.fell > 0)
+	if (jumps.length === 0) return undefined
+	return jumps.every(record => record.fell === 0) || jumps.every(record => record.jumped === 0)
+}
+
+/** Conditions whose own source range only the jump that decides them maps to, not a check inside them such as a call's success. */
+const selfDecidingTypes = new Set(['BinaryOperation', 'UnaryOperation', 'Identifier'])
+
+/**
+ * Whether the test suite only ever saw a statement's condition go one way, judged by the jump on its whole result: the one
+ * mapped to the statement, or else to the condition itself. Jumps inside a condition decide only part of it, and the jump
+ * mapped to `a && b` or `a || b` only its left operand, so neither counts.
+ */
+function resultWentOneWay(records: readonly BranchRecord[], statement: SolcNode, condition: SolcNode): boolean {
+	const inner = unparenthesized(condition)
+	const decides = selfDecidingTypes.has(inner.nodeType) && !['&&', '||'].includes(text(inner, 'operator') ?? '')
+	return wentOneWay(records, statement) ?? (decides ? wentOneWay(records, inner) : undefined) ?? false
 }
 
 /**
- * Reports `if` conditions and `require`/`assert` checks in live code that the test suite only ever saw go one way: every
- * conditional jump compiled from the condition (or mapped to the whole statement) jumped, or every one fell through.
+ * The longest leading part of an `&&` chain the test suite never saw fail. Given that the whole condition held at least
+ * once, a short-circuit jump that always went the same way means its left operand always held.
+ */
+function neverFailingOperand(records: readonly BranchRecord[], condition: SolcNode): SolcNode | undefined {
+	const inner = unparenthesized(condition)
+	const left = inner.nodeType === 'BinaryOperation' && text(inner, 'operator') === '&&' ? child(inner, 'leftExpression') : undefined
+	if (left === undefined) return undefined
+	return wentOneWay(records, inner) === true ? left : neverFailingOperand(records, left)
+}
+
+/**
+ * Reports `if` conditions and `require`/`assert` checks in live code that the test suite only ever saw go one way. solc
+ * maps the jump a `require` makes on its result to the whole contract, so for most checks the report only shows the
+ * operands of `&&` before the last, and those that never failed are reported instead.
  * Which way it went comes from statements on other lines that ran, such as the code after an `if` that returns; when
  * that evidence is missing, or shows both ways, nothing is reported.
  */
-export function reportOneWayBranches({ declarations, live, shouldReport, report, lineOf }: EvidenceContext, branches: BranchCoverage, coverage: LineCoverage, analyzer: Analyzer): void {
+export function reportOneWayBranches({ declarations, live, shouldReport, report, lineOf }: EvidenceContext, branches: BranchCoverage, coverage: LineCoverage, analyzer: Analyzer, sourceText: (node: SolcNode) => string): void {
 	for (const declaration of declarations.values()) {
 		const records = branches.get(declaration.file)
 		const lines = coverage.get(declaration.file)
 		const body = child(declaration.node, 'body')
 		if (records === undefined || lines === undefined || body === undefined || !live.has(declaration.id) || !shouldReport(declaration.file) || (declaration.kind !== 'function' && declaration.kind !== 'modifier')) continue
 		/** Whether a statement in `node` that starts on a line other than `excluded` ran. */
-		const ranElsewhere = (node: SolcNode | undefined, excluded: number) => {
-			let hit = false
-			if (node !== undefined)
-				walk(node, inner => {
-					const line = lineOf(inner)
-					if (statementTypes.has(inner.nodeType) && line !== excluded && (lines.get(line) ?? 0) > 0) hit = true
-					return !hit
-				})
-			return hit
-		}
-		const oneWay = (condition: SolcNode, statement: SolcNode) => {
-			const conditionRange = sourceRange(condition)
-			const statementRange = sourceRange(statement)
-			const jumps = records.filter(record => within(record, conditionRange) || (record.offset === statementRange.offset && record.length === statementRange.length))
-			return jumps.length > 0 && jumps.every(record => record.jumped + record.fell > 0) && (jumps.every(record => record.fell === 0) || jumps.every(record => record.jumped === 0))
-		}
+		const ranElsewhere = (node: SolcNode | undefined, excluded: number) =>
+			node !== undefined &&
+			containsStatement(node, statement => {
+				const line = lineOf(statement)
+				return line !== excluded && (lines.get(line) ?? 0) > 0
+			})
 		walk(body, node => {
 			const condition = node.nodeType === 'IfStatement' ? child(node, 'condition') : undefined
-			if (condition !== undefined && oneWay(condition, node)) {
+			if (condition !== undefined && resultWentOneWay(records, node, condition)) {
 				const line = lineOf(condition)
 				const trueBody = child(node, 'trueBody')
 				const falseBody = child(node, 'falseBody')
@@ -237,8 +283,11 @@ export function reportOneWayBranches({ declarations, live, shouldReport, report,
 			}
 			const expression = node.nodeType === 'ExpressionStatement' ? child(node, 'expression') : undefined
 			const builtin = expression?.nodeType === 'FunctionCall' ? builtinName(child(expression, 'expression')) : undefined
-			if (expression !== undefined && (builtin === 'require' || builtin === 'assert') && oneWay(expression, node) && nextRan(node, body, statement => ranElsewhere(statement, lineOf(node)))) {
-				report(expression, 'one-way-branch', `${builtin} never fails under the test suite, so no test covers its revert`)
+			const checked = checkedCondition(node)
+			if (expression !== undefined && checked !== undefined && nextRan(node, body, statement => ranElsewhere(statement, lineOf(node)))) {
+				const operand = neverFailingOperand(records, checked)
+				if (wentOneWay(records, expression) ?? resultWentOneWay(records, node, checked)) report(expression, 'one-way-branch', `${builtin} never fails under the test suite, so no test covers its revert`)
+				else if (operand !== undefined) report(operand, 'one-way-branch', `${sourceText(operand)} always holds under the test suite, so no test covers this ${builtin} rejecting it`)
 			}
 			return true
 		})

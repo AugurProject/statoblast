@@ -7,7 +7,7 @@ export type EntryPointContext = {
 	shouldReport: (file: string) => boolean
 	report: Report
 	isDelegate: (contract: Declaration) => boolean
-	/** Selectors live Solidity refers to, through a declaration or a hashed canonical signature. */
+	/** Selectors live Solidity refers to, through a declaration or a hashed canonical signature, and outside protocols' callbacks. */
 	selectors: ReadonlySet<string>
 	/** Whether production TypeScript names it, as a UI, bot, or script calling it must. */
 	isCalledByName: (name: string) => boolean

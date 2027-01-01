@@ -17,7 +17,8 @@ const RETURN: Completions = new Set(['return'])
  */
 export type ConstantLookup = (declaration: number) => SolcNode | undefined
 
-export type IntegerRange = { minimum: bigint; maximum: bigint }
+/** The values an integer can hold, with the `origin` notes of any outside values the bounds rest on. */
+export type IntegerRange = { minimum: bigint; maximum: bigint; origins?: readonly string[] }
 
 /**
  * A synthetic value standing for a declaration's zero default, which a constant lookup returns for state nothing ever
@@ -38,7 +39,7 @@ export function literalNode(value: boolean | bigint): SolcNode {
  * Where the outside values a folded expression reads come from, such as the constructor argument every deployment passes:
  * the `origin` notes of the constants it reads, directly or through other constants.
  */
-function constantOrigins(expression: SolcNode | undefined, constantValue: ConstantLookup, depth = 0): string[] {
+export function constantOrigins(expression: SolcNode | undefined, constantValue: ConstantLookup, depth = 0): string[] {
 	const notes = new Set<string>()
 	if (expression === undefined || depth > 4) return []
 	walk(expression, node => {
