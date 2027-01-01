@@ -57,7 +57,7 @@ export const entrypointSignaturesBySource: Record<string, Record<string, string[
 	},
 	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': {
 		requestSecurityPoolPrice: ['external(uint256,uint256,uint256,uint256)'],
-		requestSecurityPoolPriceWithOperations: ['external(uint256,uint256,uint256,uint256,IReportOperations.Batch)'],
+		requestSecurityPoolPriceWithTakeover: ['external(uint256,uint256,uint256,uint256,ReportTakeover)'],
 		settle: ['external(uint256,OpenOracle.OracleGame,OpenOracle.PreimageHelper)'],
 		settleReport: ['external(uint256,uint256,uint256)'],
 		recoverReport: ['external(uint256)'],
@@ -82,7 +82,7 @@ export const stateChangingAbiFingerprintBySource: Record<string, string> = {
 	'solidity/contracts/ReputationToken.sol': '16cd8a3b434da6181c28509a63a0bb1d7243502af59921c1b3e665839ff3f349',
 	'solidity/contracts/Zoltar.sol': '3a1eba1ef3de562991eae76d5f90091e85098a15e372a4177bb6ad76dc3393d0',
 	'solidity/contracts/ZoltarQuestionData.sol': '904b4369195f070fa3b04bbcbc1acba529810ffa2da4667569cd9168ac568d65',
-	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': 'eeede197094a66df6f292e9ead02a96ccc16fb7c3415056d1a7e2fe6651d6298',
+	'solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol': '8953d6fc32a6b4b908259ab3f927c537e67116fe9e572924a82875dda041c59a',
 	'solidity/contracts/statoblast/questions/QuestionLedger.sol': '62f6f1a881046d9a4bb0f477af86942eb5972a29a2860fbd3b60294e756cd515',
 	'solidity/contracts/statoblast/questions/QuestionForker.sol': '693947eb78d15b2f176960c6f286a1550d39a7e968b08e18d888bf8d2e115c68',
 	'solidity/contracts/statoblast/factories/SecurityPoolFactory.sol': '366af35e2713a9ff0eb2fc8eb9c6040f0e34d4712215931b3d9a02bafa7b6549',

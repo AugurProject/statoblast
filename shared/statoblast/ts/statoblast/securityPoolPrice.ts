@@ -1,6 +1,5 @@
-import { toFunctionSelector } from '@zoltar/core-shared/evm/ethereum'
 import { calculateOracleSettlementBountyAttoEth } from '../initialReport/oracleInitialReport.js'
-import { encodeFunctionData, isHex, parseAbi, zeroAddress, type AbiValue, type Address, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeFunctionData, parseAbi, zeroAddress, type AbiValue, type Address } from '@zoltar/core-shared/evm/ethereum'
 import type { SecurityPoolReadClient } from './securityPoolRead.js'
 import { decodeAddress, decodeBool, decodeUint } from './securityPoolDecoding.js'
 
@@ -36,7 +35,6 @@ const abi = parseAbi([
 	'function balanceOf(address owner) view returns (uint256)',
 	'function allowance(address owner,address spender) view returns (uint256)',
 	'function requestSecurityPoolPrice(uint256 proposedRepPerCollateralPrice,uint256 requestedInitialRawCollateral,uint256 bountyAttoEth,uint256 inclusionDeadline) payable returns (uint256)',
-	'function requestSecurityPoolPriceWithOperations(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)',
 	'function approve(address spender,uint256 amount) returns (bool)',
 	'function deposit() payable',
 ])
@@ -166,7 +164,7 @@ export type SecurityPoolPriceSnapshot = Awaited<ReturnType<typeof loadSecurityPo
 
 /** Reports without a requested size carry 5% more than the current minimum, a margin for exposure growth the minimum does not cover. */
 const SECURITY_POOL_REPORT_FUNDING_HEADROOM_DIVISOR = 20n
-export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral = 0n, operationsGas = 0n) {
+export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral = 0n, takeoverCallbackGas = 0n) {
 	const observation = snapshot.observation
 	if (observation === undefined) throw new Error('Prepare the branch price feed first.')
 	if (observation.minimumRawCollateral === undefined || observation.minimumRepAttoRep === undefined) throw new Error('The branch price reporting window is closed.')
@@ -186,11 +184,11 @@ export function quoteSecurityPoolPriceFunding(snapshot: SecurityPoolPriceSnapsho
 	const wrap = observation.collateralToken === observation.wrappedNative && amountRawCollateral > observation.balanceRawCollateral ? amountRawCollateral - observation.balanceRawCollateral : 0n
 	const coveredExposureRawCollateral = amountRawCollateral > observation.minimumReportCollateral ? (amountRawCollateral - observation.minimumReportCollateral) * 100n : 0n
 	const growthHeadroomRawCollateral = coveredExposureRawCollateral > observation.currentExposureRawCollateral ? coveredExposureRawCollateral - observation.currentExposureRawCollateral : 0n
-	const callbackGas = SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS + decodeUint(operationsGas, 'Operations gas', 32)
+	const callbackGas = SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS + decodeUint(takeoverCallbackGas, 'Takeover gas', 32)
 	if (callbackGas > MAXIMUM_SECURITY_POOL_REPORT_CALLBACK_GAS) throw new Error('Report settlement gas exceeds the limit.')
 	const paddedGas = (callback: bigint) => ((callback + callback / 63n + 310_000n) * 12_000n + 9_999n) / 10_000n + 20_000n
 	const baseGas = paddedGas(SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS)
-	const bounty = operationsGas === 0n ? observation.nextBlockBounty : ((observation.nextBlockBounty - 101n) * paddedGas(callbackGas) + baseGas - 1n) / baseGas + 101n
+	const bounty = takeoverCallbackGas === 0n ? observation.nextBlockBounty : ((observation.nextBlockBounty - 101n) * paddedGas(callbackGas) + baseGas - 1n) / baseGas + 101n
 	decodeUint(bounty, 'Settlement bounty', 96)
 	return { price, amountRawCollateral, minimumRawCollateral: required, rep, wrap, bounty, requiredEth: wrap + bounty, coveredExposureRawCollateral, growthHeadroomRawCollateral }
 }
@@ -211,47 +209,7 @@ export function buildSecurityPoolPriceWrapRequest(snapshot: SecurityPoolPriceSna
 	return { account: snapshot.owner, to: snapshot.observation.collateralToken, value: amount, data: encodeFunctionData({ abi, functionName: 'deposit' }) }
 }
 
-/** Gas the feed's own settlement callback needs; the sponsor's operation gas is added to it. */
+/** Gas the feed's own settlement callback needs; an attached takeover's gas is added to it. */
 const SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS = 4_000_000n
 /** The feed caps a report's whole callback gas so every report settles in one transaction. */
 const MAXIMUM_SECURITY_POOL_REPORT_CALLBACK_GAS = 10_000_000n
-
-/** @public Calldata and gas allowance for an external sponsor operation. */
-export type SecurityPoolReportOperation = { gasLimit: bigint; data: Hex }
-export type SecurityPoolReportOperations = { gasLimit: bigint; minimumPrice: bigint; maximumPrice: bigint; deadline: bigint; operations: readonly SecurityPoolReportOperation[] }
-
-/** @public Existing ledger entrypoints encoded in sponsor order, with no fixed count cap. */
-export function buildSecurityPoolPriceOperationsRequest(snapshot: SecurityPoolPriceSnapshot, proposedRepPerCollateral: bigint, requestedRawCollateral: bigint, batch: SecurityPoolReportOperations) {
-	const request = buildSecurityPoolPriceRequest(snapshot, proposedRepPerCollateral, requestedRawCollateral)
-	const funding = quoteSecurityPoolPriceFunding(snapshot, proposedRepPerCollateral, requestedRawCollateral, batch.gasLimit)
-	if (decodeUint(batch.gasLimit, 'Operations gas') + SECURITY_POOL_REPORT_SETTLEMENT_CALLBACK_GAS > MAXIMUM_SECURITY_POOL_REPORT_CALLBACK_GAS) throw new Error('Report settlement gas exceeds the limit.')
-	decodeUint(batch.minimumPrice, 'Minimum operation price')
-	decodeUint(batch.maximumPrice, 'Maximum operation price')
-	decodeUint(batch.deadline, 'Operations deadline', 48)
-	if (snapshot.observation !== undefined && batch.deadline < snapshot.timestamp + snapshot.observation.settlementSeconds) throw new Error('Report operations expire before settlement.')
-	if (batch.deadline <= snapshot.timestamp || batch.minimumPrice > batch.maximumPrice || batch.maximumPrice === 0n || batch.operations.length === 0) throw new Error('Invalid report operation batch.')
-	const supportedSelectors = new Set<string>(
-		parseAbi([
-			'function deposit(uint256 amount)',
-			'function depositAndSetHealthTarget(uint256 amount,uint256 targetHealthFactorBps)',
-			'function withdrawPrincipal(uint256 amount,address recipient)',
-			'function setHealthTarget(uint256 targetHealthFactorBps)',
-			'function setCommitment(uint256 commitment) returns (uint96)',
-			'function tryExecuteReduction(uint96 id)',
-			'function claimEarnings(address recipient)',
-			'function takeOverWithBounds(uint96 id,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) returns (uint96)',
-			'function claimRepairAuctionBids(uint256[] bidIds)',
-			'function takeOverRepairAuctionBid(uint256 bidId,uint256 commitment,uint256 minimumTakeoverReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds)',
-		]).map(item => toFunctionSelector(item)),
-	)
-	let requiredGas = 0n
-	for (const operation of batch.operations) {
-		if (decodeUint(operation.gasLimit, 'Operation gas', 32) === 0n || !isHex(operation.data) || operation.data.length < 10 || operation.data.length % 2 !== 0) throw new Error('Invalid report operation.')
-		if (!supportedSelectors.has(operation.data.slice(0, 10).toLowerCase())) throw new Error('Unsupported report operation.')
-		if ((operation.data.length - 2) / 2 > 512) throw new Error('Operation data cannot exceed 512 bytes.')
-		requiredGas += operation.gasLimit + 100_000n
-	}
-	if (requiredGas > batch.gasLimit) throw new Error('Operation gas budget insufficient.')
-	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for operation settlement bounty.')
-	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithOperations', args: [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS, batch] }) }
-}

@@ -16,13 +16,13 @@
 					<p class="lede">Canonical REP/collateral reporting and price source for every question in one security pool and universe. <a href="https://github.com/AugurProject/statoblast/blob/main/solidity/contracts/statoblast/oracle/SharedPoolPriceFeed.sol">SharedPoolPriceFeed source contract</a></p>
 				</header>
 				<h2 id="read-surface">Read surface</h2>
-				<p>Accepted price and freshness: <code>lastPrice</code>, <code>lastSettlementTimestamp</code>, <code>priceValidUntil</code> and <code>isPriceValid</code>. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. <code>reportCandidates</code> also returns the bounty the feed still holds, and <code>settlementPayment</code> previews what completing the report would pay now. Every report names <code>reportCallback</code> as its OpenOracle callback. Configuration, exposure and report getters: <code>reportCandidates</code>, <code>settlementPayment</code>, <code>reportOutcome</code>, <code>universeId</code>, <code>reputationToken</code>, <code>aggregateExposureRawCollateral</code>, <code>validateExposure</code>, <code>conservativePrice</code>, <code>liquidationPrice</code>, <code>minimumToken1ReportRawCollateral</code>, <code>minimumToken2ReportAttoRep</code>, <code>minimumToken1ReportRawCollateralForPrice</code>, <code>getSettlementCallbackGasLimit</code>, <code>getRequestPriceCostAttoEth</code>, <code>priceValidityWindowSeconds</code>, <code>timeType</code>, <code>trackDisputes</code>, <code>OPEN_INTEREST_DIVIDER</code>, <code>REPORT_OPERATION_GAS_OVERHEAD</code>, <code>MAXIMUM_REPORT_OPERATION_DATA_BYTES</code>, <code>FEED_SETTLEMENT_GAS_OVERHEAD</code>, <code>securityPool</code>, <code>openOracle</code>, <code>collateralToken</code>, <code>minimumReportCollateral</code>, <code>weth</code>, <code>initialReportPriorityFeeAttoEthPerGas</code>, <code>maximumReportPriorityFeeAttoEthPerGas</code>, <code>targetPriceErrorForDispute</code>, <code>settlementTime</code>, <code>disputeDelay</code>, <code>protocolFee</code>, <code>feePercentage</code>, <code>multiplier</code>, <code>protocolFeeRecipient</code>, <code>escalationHaltMultiplierBps</code>, <code>maxSettlementBaseFeeMultiplierBps</code>, <code>pendingReportId</code>, <code>acceptedExposureLimitRawCollateral</code>, <code>acceptedEpoch</code>, <code>sponsorOperationReport</code>.</p>
+				<p>Accepted price and freshness: <code>lastPrice</code>, <code>lastSettlementTimestamp</code>, <code>priceValidUntil</code> and <code>isPriceValid</code>. Pending reports do not extend freshness. Each report sponsor is its OpenOracle reporter and withdraws returned funding from OpenOracle. <code>reportCandidates</code> also returns the bounty the feed still holds, and <code>settlementPayment</code> previews what completing the report would pay now. Every report names <code>reportCallback</code> as its OpenOracle callback. Configuration, exposure and report getters: <code>reportCandidates</code>, <code>settlementPayment</code>, <code>reportOutcome</code>, <code>universeId</code>, <code>reputationToken</code>, <code>aggregateExposureRawCollateral</code>, <code>validateExposure</code>, <code>conservativePrice</code>, <code>liquidationPrice</code>, <code>minimumToken1ReportRawCollateral</code>, <code>minimumToken2ReportAttoRep</code>, <code>minimumToken1ReportRawCollateralForPrice</code>, <code>getSettlementCallbackGasLimit</code>, <code>getRequestPriceCostAttoEth</code>, <code>priceValidityWindowSeconds</code>, <code>timeType</code>, <code>trackDisputes</code>, <code>OPEN_INTEREST_DIVIDER</code>, <code>REPORT_OPERATION_GAS_OVERHEAD</code>, <code>FEED_SETTLEMENT_GAS_OVERHEAD</code>, <code>securityPool</code>, <code>openOracle</code>, <code>collateralToken</code>, <code>minimumReportCollateral</code>, <code>weth</code>, <code>initialReportPriorityFeeAttoEthPerGas</code>, <code>maximumReportPriorityFeeAttoEthPerGas</code>, <code>targetPriceErrorForDispute</code>, <code>settlementTime</code>, <code>disputeDelay</code>, <code>protocolFee</code>, <code>feePercentage</code>, <code>multiplier</code>, <code>protocolFeeRecipient</code>, <code>escalationHaltMultiplierBps</code>, <code>maxSettlementBaseFeeMultiplierBps</code>, <code>pendingReportId</code>, <code>acceptedExposureLimitRawCollateral</code>, <code>acceptedEpoch</code>, <code>sponsorOperationReport</code>.</p>
 				<h2 id="security-assumptions">Security assumptions</h2>
 				<p>Timely settlement needs <a href="../security-model.html#a-submission">A-SUBMISSION</a>, <a href="../security-model.html#a-inclusion">A-INCLUSION</a> and a <a href="../security-model.html#a-dispute-limit">round without another dispute</a>. Assess <a href="../security-model.html#correction-test">correction capability and price accuracy</a> separately.</p>
 				<h2 id="interactions">State-changing interactions</h2>
 				<p>The <a href="../contracts.html#table-columns">contract index</a> defines the columns.</p>
-				<!-- Validated read ABI fingerprint: 12b1f1245a55212476b071ec01501235cdffdb8ba284438e72d7034d0440dfac -->
-				<!-- Validated complete compiled ABI fingerprint: a8eade53a46ee46659d03f4c5220a4973aeab36f558ca478408bd3f7c64ec01c -->
+				<!-- Validated read ABI fingerprint: c0ebbc2444ef2f5c00695ba3d480e15c84f2be7aa49ad1d1081658a0cf5ff931 -->
+				<!-- Validated complete compiled ABI fingerprint: 0f3ed80f6c92e5962850da4bc0adb5f0acccf764bb29e24d7f71e7e7704eff29 -->
 				<table>
 					<thead>
 						<tr>
@@ -42,10 +42,10 @@
 							<td><code>PriceRequested</code>, <code>ReportFundingAssigned</code></td>
 						</tr>
 						<tr>
-							<td><code>requestSecurityPoolPriceWithOperations(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, batch)</code><wbr /></td>
+							<td><code>requestSecurityPoolPriceWithTakeover(proposedRepPerCollateralPrice, requestedInitialRawCollateral, bountyAttoEth, inclusionDeadline, takeover)</code><wbr /></td>
 							<td>Anyone</td>
-							<td>Same funding, inclusion and pending-report checks. The batch deadline must allow time for settlement. Supply price bounds and sufficient callback gas.</td>
-							<td>Opens a report and retains the caller as sponsor for ordered bounded capital operations after acceptance.</td>
+							<td>Same funding, inclusion and pending-report checks. The takeover names a claimed position, accepted price bounds, a deadline that allows time for settlement and a gas limit of at most 5,900,000.</td>
+							<td>Opens a report with one <a href="../open-oracle.html#sponsor-takeover">attached takeover</a>, which runs for the caller if the price is accepted.</td>
 							<td><code>PriceRequested</code>, <code>ReportFundingAssigned</code>, <code>ReportOperationAttempted</code></td>
 						</tr>
 						<tr>
@@ -59,7 +59,7 @@
 							<td><code>settleReport(reportId, amount1, amount2)</code><wbr /></td>
 							<td>This feed’s <code>reportCallback</code> only, for a report this feed created</td>
 							<td>The pending report; relayed by <code>SharedPoolReportCallback</code> after its settlement gas check.</td>
-							<td>Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before sponsor operations use it.</td>
+							<td>Validates report economics, freshness, base-fee ceiling and exposure. An acceptance records the price before an attached takeover uses it.</td>
 							<td><code>PriceReported</code>, <code>PriceReportRejected</code>, <code>PriceReportDeferred</code>, <code>ReportOperationAttempted</code>, <code>SettlementBountyPaid</code></td>
 						</tr>
 						<tr>

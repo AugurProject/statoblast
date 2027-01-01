@@ -26,7 +26,6 @@
 	],
 	"functions": {
 		"FEED_SETTLEMENT_GAS_OVERHEAD": "view",
-		"MAXIMUM_REPORT_OPERATION_DATA_BYTES": "view",
 		"OPEN_INTEREST_DIVIDER": "view",
 		"REPORT_OPERATION_GAS_OVERHEAD": "view",
 		"acceptedEpoch": "view",
@@ -63,7 +62,7 @@
 		"reportOutcome": "view",
 		"reputationToken": "view",
 		"requestSecurityPoolPrice": "payable",
-		"requestSecurityPoolPriceWithOperations": "payable",
+		"requestSecurityPoolPriceWithTakeover": "payable",
 		"securityPool": "view",
 		"settle": "nonpayable",
 		"settleReport": "nonpayable",
@@ -79,7 +78,6 @@
 	},
 	"functionSignatures": {
 		"FEED_SETTLEMENT_GAS_OVERHEAD": "FEED_SETTLEMENT_GAS_OVERHEAD()",
-		"MAXIMUM_REPORT_OPERATION_DATA_BYTES": "MAXIMUM_REPORT_OPERATION_DATA_BYTES()",
 		"OPEN_INTEREST_DIVIDER": "OPEN_INTEREST_DIVIDER()",
 		"REPORT_OPERATION_GAS_OVERHEAD": "REPORT_OPERATION_GAS_OVERHEAD()",
 		"acceptedEpoch": "acceptedEpoch()",
@@ -116,7 +114,7 @@
 		"reportOutcome": "reportOutcome(uint256)",
 		"reputationToken": "reputationToken()",
 		"requestSecurityPoolPrice": "requestSecurityPoolPrice(uint256,uint256,uint256,uint256)",
-		"requestSecurityPoolPriceWithOperations": "requestSecurityPoolPriceWithOperations(uint256,uint256,uint256,uint256,tuple)",
+		"requestSecurityPoolPriceWithTakeover": "requestSecurityPoolPriceWithTakeover(uint256,uint256,uint256,uint256,tuple)",
 		"securityPool": "securityPool()",
 		"settle": "settle(uint256,tuple,tuple)",
 		"settleReport": "settleReport(uint256,uint256,uint256)",
@@ -138,7 +136,7 @@
 		"PriceReported": "PriceReported(uint256 indexed reportId, uint256 price, uint256 lastSettlementTimestamp)",
 		"PriceRequested": "PriceRequested(uint256 indexed reportId, uint256 pendingReportMaxSettlementBaseFeeAttoEthPerGas)",
 		"ReportFundingAssigned": "ReportFundingAssigned(uint256 indexed reportId, address indexed sponsor)",
-		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, uint256 indexed operationIndex, bool success)",
+		"ReportOperationAttempted": "ReportOperationAttempted(uint256 indexed reportId, address indexed sponsor, bool success)",
 		"SettlementBountyPaid": "SettlementBountyPaid(uint256 indexed reportId, address indexed settler, uint256 paidAttoEth, uint256 refundedAttoEth)"
 	},
 	"enumValues": {

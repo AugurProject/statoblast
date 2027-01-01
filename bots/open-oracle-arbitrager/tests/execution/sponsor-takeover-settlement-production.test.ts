@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { erc20Abi, openOracleAbi, sharedPoolPriceFeedAbi } from '@zoltar/bot-shared/contracts/abi'
 import { createPublicClient, createWalletClient, formatUnits, privateKeyToAccount, zeroAddress, type Address, type Hex } from '@zoltar/bot-shared/ethereum'
 import { http } from '@zoltar/bot-shared/ethereum/rpc-transport'
-import { encodeDeployData, mainnet, parseAbi } from '@zoltar/core-shared/evm/ethereum'
+import { encodeDeployData, mainnet } from '@zoltar/core-shared/evm/ethereum'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { loadConfiguration } from '#config/configuration'
 import { parseOperatorSettings, saveOperatorSettings } from '#config/settings-store'
@@ -22,6 +22,7 @@ import { deployContract } from '../../../../solidity/ts/testSupport/deployContra
 import { createWriteClient, writeContractAndWait } from '../../../../solidity/ts/testSupport/simulator/utils/clients'
 import { getInfraContractAddresses } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/deployStatoblast'
 import { getPendingReportId, loadOpenOracleEventState, requestPriceWithValue, wrapWeth } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/statoblast'
+import { reportTakeover } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/takeover'
 import { getRepTokenAddress } from '../../../../solidity/ts/testSupport/simulator/utils/contracts/zoltar'
 import { approveToken } from '../../../../solidity/ts/testSupport/simulator/utils/utilities'
 import { useSecurityPoolFixture } from '../../../../solidity/ts/tests/statoblast/securityPoolFixture'
@@ -29,7 +30,6 @@ import { routerArtifact } from '../contracts/harness-artifacts.generated.ts'
 import { openPositionFixture } from '../support/position-record.ts'
 
 const unit = 10n ** 18n
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 const fixture = useSecurityPoolFixture({ annualFeeBps: 0n })
 
 /** Serves the fixture chain to the bot's own HTTP transports. */
@@ -55,8 +55,8 @@ function serveChain() {
 	})
 }
 
-// A sponsor picks the batch gas: 600,000 is a small batch and 6,000,000 the largest a shared feed accepts.
-test.each([{ batchGas: 600_000n }, { batchGas: 6_000_000n }])('#2035: the bot corrects, settles and recovers a report that carries a $batchGas gas sponsor batch', async ({ batchGas }) => {
+// A sponsor picks the gas of its attached takeover: 500,000 is small and 5,900,000 the largest a shared feed accepts.
+test.each([{ gasLimit: 500_000n }, { gasLimit: 5_900_000n }])('#2035: the bot corrects, settles and recovers a report that carries a $gasLimit gas sponsor takeover', async ({ gasLimit }) => {
 	const sponsor = fixture.owner()
 	const ethereum = fixture.base.mockWindow
 	const { openOracle } = getInfraContractAddresses()
@@ -69,7 +69,7 @@ test.each([{ batchGas: 600_000n }, { batchGas: 6_000_000n }])('#2035: the bot co
 	await ethereum.setBalance(account.address, 1_000n * unit)
 	const bot = createWriteClient(ethereum, BigInt(account.address))
 
-	const directory = await mkdtemp(join(tmpdir(), 'sponsor-batch-settlement-'))
+	const directory = await mkdtemp(join(tmpdir(), 'sponsor-takeover-settlement-'))
 	const server = serveChain()
 	try {
 		const endpoint = `http://127.0.0.1:${server.port}`
@@ -91,24 +91,24 @@ test.each([{ batchGas: 600_000n }, { batchGas: 6_000_000n }])('#2035: the bot co
 			await writeContractAndWait(bot, () => bot.writeContract({ abi: openOracleAbi, address: openOracle, functionName: 'approveInternal', args: [executor, token, 2n ** 256n - 1n] }))
 		}
 
-		// The sponsor reports 1.5 REP per WETH and attaches a batch, which raises the callback limit.
+		// The sponsor reports 1.5 REP per WETH and attaches a takeover, which raises the callback limit.
 		const bounty = unit / 2n
 		const timestamp = (await sponsor.getBlock()).timestamp
 		const inclusionDeadline = timestamp + 120n
 		const deadline = timestamp + 100_000n
 		await writeContractAndWait(sponsor, () =>
 			sponsor.writeContract({
-				abi: batchAbi,
+				abi: sharedPoolPriceFeedAbi,
 				address: priceFeed,
-				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [(3n * unit) / 2n, unit, bounty, inclusionDeadline, { gasLimit: batchGas, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline, operations: [{ gasLimit: 1n, data: '0x00000000' }] }],
+				functionName: 'requestSecurityPoolPriceWithTakeover',
+				args: [(3n * unit) / 2n, unit, bounty, inclusionDeadline, reportTakeover({ positionId: 1n, commitment: unit, minimumPrice: 1n, maximumPrice: 2n ** 200n, deadline }, { gasLimit })],
 				value: bounty,
 				gas: 9_000_000n,
 			}),
 		)
 		const reportId = await getPendingReportId(sponsor, priceFeed)
 		const report = (await loadOpenOracleEventState(sponsor, reportId)).latest
-		expect(report.game.callbackGasLimit).toBe(4_000_000n + batchGas)
+		expect(report.game.callbackGasLimit).toBe(4_100_000n + gasLimit)
 		expect(requiresIndependentSettlement(report.game.callbackGasLimit)).toBeFalse()
 
 		// Correct: hedge the mispriced REP and replace the report at the true price.

@@ -771,9 +771,9 @@ for (const venue of ['uniswap-v2', 'uniswap-v4'] as const) {
 	})
 }
 
-test('#2035: a sponsor operation batch does not switch off live disputes', async () => {
+test('#2035: an attached takeover does not switch off live disputes', async () => {
 	const reader = independentClient('uniswap-v3')
-	// A shared feed allows 4 million gas plus the batch, up to 10 million in total.
+	// A shared feed allows 4 million gas plus the takeover's allowance, up to 10 million in total.
 	for (const callbackGasLimit of [4_000_000n, 4_000_001n, 4_600_000n, 10_000_000n]) expect((await inspectFunded(reader.client, { ...report.game, callbackGasLimit }, [pool]))?.candidate).toBeDefined()
 })
 

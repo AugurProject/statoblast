@@ -61,7 +61,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('QuestionLedger', 'activate', 'role-restricted', undefined, 'Only QuestionForker activates fork children and resumes their continuation games.'),
 
 	entry('SharedPoolPriceFeed', 'requestSecurityPoolPrice', 'excluded-dangerous', undefined, 'Direct security pool sponsorship requires authenticated branch selection and explicit report funding outside the question-level random workflow.'),
-	entry('SharedPoolPriceFeed', 'requestSecurityPoolPriceWithOperations', 'excluded-dangerous', undefined, 'Owner-operation batches require explicit sponsor intent, authenticated capital targets and individual gas/funding bounds outside randomized question reporting.'),
+	entry('SharedPoolPriceFeed', 'requestSecurityPoolPriceWithTakeover', 'excluded-dangerous', undefined, 'An attached takeover requires explicit sponsor intent, an authenticated target position and its own gas and funding bounds outside randomized question reporting.'),
 	entry('SharedPoolPriceFeed', 'settle', 'excluded-dangerous', undefined, 'Due reports are settled through OpenOracle.settle, which completes them the same way and refunds the bounty to the sponsor.'),
 	entry('SharedPoolPriceFeed', 'settleReport', 'role-restricted', undefined, 'Only the feed implementation’s settlement callback relay can deliver a report this feed created.'),
 	entry('SharedPoolReportCallback', 'openOracleCallback', 'role-restricted', undefined, 'Only OpenOracle can deliver a settlement, which the relay routes to the feed that created the report.'),
@@ -131,7 +131,7 @@ export const MUTATING_CONTRACT_SURFACE: readonly ContractMethodClassification[] 
 	entry('SecurityPoolCapitalFeeStreams', 'addStream', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCapitalFeeStreams', 'checkpoint', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolCapitalFeeStreams', 'initialize', 'role-restricted', undefined, 'Only the bound underwriter ledger initializes the vesting clock, atomically with clone creation.'),
-	entry('SecurityPoolUnderwriterLedger', 'executeReportOperation', 'role-restricted', undefined, 'Only the canonical shared price feed may execute an authorized sponsor operation during settlement.'),
+	entry('SecurityPoolUnderwriterLedger', 'executeReportTakeover', 'role-restricted', undefined, 'Only the canonical shared price feed may run the sponsor takeover during settlement.'),
 	entry('SecurityPoolUnderwriterLedger', 'acceptPrice', 'role-restricted', undefined, 'Only the canonical shared price feed may deliver an accepted price.'),
 	entry('SecurityPoolUnderwriterLedger', 'beginForkImport', 'role-restricted', undefined, 'Only the bound protocol accounting, security pool, fork, or auction authority may invoke this component callback.'),
 	entry('SecurityPoolUnderwriterLedger', 'checkpoint', 'excluded-dangerous', undefined, 'Capital mutations already checkpoint accounting; no independent randomized funding action is needed.'),

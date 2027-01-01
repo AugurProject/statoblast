@@ -1,16 +1,20 @@
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
-import type { Hex } from '@zoltar/core-shared/evm/ethereum'
-import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolPriceOperationsRequest, type SecurityPoolPriceSnapshot } from './securityPoolPrice.js'
+import { encodeFunctionData, parseAbi } from '@zoltar/core-shared/evm/ethereum'
+import { encodeTakeoverLeg, type SecurityPoolTakeoverLeg } from './securityPoolCapital.js'
+import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolPriceRequest, quoteSecurityPoolPriceFunding, type SecurityPoolPriceSnapshot } from './securityPoolPrice.js'
 import type { SecurityPoolReporterBudget } from './securityPoolTakeover.js'
 
 const UNIT = 10n ** 18n
 const BPS = 10_000n
 const ORACLE_PERCENTAGE_PRECISION = 10_000_000n
 
-/** The feed's dispatch overhead for one attached operation. */
-const OPERATION_DISPATCH_GAS = 100_000n
-/** Gas budget of a report with one takeover. The takeover gas regression measures it at 512 owners. */
-export const SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS = 3_500_000n + OPERATION_DISPATCH_GAS
+const abi = parseAbi([
+	'function requestSecurityPoolPriceWithTakeover(uint256 price,uint256 amountRawCollateral,uint256 bounty,uint256 inclusionDeadline,(uint96 positionId,uint32 gasLimit,uint48 deadline,uint256 minimumPrice,uint256 maximumPrice,(uint256 commitment,uint256 minimumReward,uint256 maximumOwnAttoRep,(uint256 maximumOwnerPrincipal,uint256 maximumOwnerCommitment,uint256 expectedTargetHealthFactorBps,uint256 expectedAcceptedPriceEpoch) bounds) request) takeover) payable returns (uint256)',
+])
+/** Callback gas the feed adds to the attached takeover's own limit. */
+const TAKEOVER_DISPATCH_GAS = 100_000n
+/** Callback gas that an attached takeover adds to a report. The takeover gas regression measures it at 512 owners. */
+export const SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS = 3_500_000n + TAKEOVER_DISPATCH_GAS
 // Holding fees keep lowering the reward while the report waits. The default floor allows a little of that.
 export const SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS = 100n
 
@@ -57,16 +61,23 @@ export function securityPoolReportedPosition<T extends { rep: bigint; commitment
 	return { ...position, liquidationStarted: settlementTimestamp, liquidationElapsed: 0n, takeoverRewardPaidAttoRep: 0n, reporterBudget, liquidationTerms: [liquidationPrice, conservativePrice, allowance] as const }
 }
 
-/** Open a report that runs one encoded takeover when it settles, unless disputes move the price outside the tolerance. */
-export function buildSecurityPoolPriceTakeoverRequest(snapshot: SecurityPoolPriceSnapshot, price: bigint, amountRawCollateral: bigint, uncertainty: bigint, takeover: Hex, batchGas: bigint) {
+/** Open a report that runs one takeover when it settles, unless disputes move the price outside the tolerance. */
+export function buildSecurityPoolPriceTakeoverRequest(snapshot: SecurityPoolPriceSnapshot, price: bigint, amountRawCollateral: bigint, uncertainty: bigint, takeover: SecurityPoolTakeoverLeg) {
 	const { observation } = snapshot
 	if (observation === undefined) throw new Error('Prepare the branch price feed first.')
-	return buildSecurityPoolPriceOperationsRequest(snapshot, price, amountRawCollateral, {
-		gasLimit: batchGas,
+	const request = buildSecurityPoolPriceRequest(snapshot, price, amountRawCollateral)
+	const funding = quoteSecurityPoolPriceFunding(snapshot, price, amountRawCollateral, SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS)
+	if (snapshot.ethBalanceAttoEth < funding.bounty) throw new Error('Insufficient ETH for the settlement bounty.')
+	const [positionId, terms] = encodeTakeoverLeg(takeover)
+	const attached = [
+		positionId,
+		SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS - TAKEOVER_DISPATCH_GAS,
+		snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS + observation.settlementSeconds + observation.validitySeconds,
 		// Disputes can move the final price. Outside the dispute tolerance the decision is no longer the one evaluated here.
-		minimumPrice: (price * (ORACLE_PERCENTAGE_PRECISION - uncertainty)) / ORACLE_PERCENTAGE_PRECISION,
-		maximumPrice: ceilDiv(price * (ORACLE_PERCENTAGE_PRECISION + uncertainty), ORACLE_PERCENTAGE_PRECISION),
-		deadline: snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS + observation.settlementSeconds + observation.validitySeconds,
-		operations: [{ gasLimit: batchGas - OPERATION_DISPATCH_GAS, data: takeover }],
-	})
+		(funding.price * (ORACLE_PERCENTAGE_PRECISION - uncertainty)) / ORACLE_PERCENTAGE_PRECISION,
+		ceilDiv(funding.price * (ORACLE_PERCENTAGE_PRECISION + uncertainty), ORACLE_PERCENTAGE_PRECISION),
+		terms,
+	] as const
+	const args = [funding.price, funding.amountRawCollateral, funding.bounty, snapshot.timestamp + SECURITY_POOL_REPORT_INCLUSION_SECONDS, attached] as const
+	return { ...request, value: funding.bounty, data: encodeFunctionData({ abi, functionName: 'requestSecurityPoolPriceWithTakeover', args }) }
 }

@@ -1,16 +1,17 @@
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { expect, test } from 'bun:test'
-import { decodeEventLog, encodeFunctionData, parseAbiItem, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
-import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, ReputationToken_ReputationToken as repArtifact, statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact } from '../../types/contractArtifact'
+import { decodeEventLog, parseAbiItem, toEventSelector } from '@zoltar/core-shared/evm/ethereum'
+import { statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact, ReputationToken_ReputationToken as repArtifact } from '../../types/contractArtifact'
 import { writeContractAndWait } from '../../testSupport/simulator/utils/clients'
 import { fundCoordinatorInitialReport, getRequestPriceCostAttoEth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { reportTakeover } from '../../testSupport/simulator/utils/contracts/takeover'
 import { unit, useSecurityPoolFixture } from './securityPoolFixture'
 
 const fixture = useSecurityPoolFixture()
 const transfer = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)')
 const transferTopic = toEventSelector(transfer)
 
-test.each(['plain', 'operations'] as const)('I-REPORT-FUNDING %s request transfers rounded REP for supplied collateral above minimum', async route => {
+test.each(['plain', 'takeover'] as const)('I-REPORT-FUNDING %s request transfers rounded REP for supplied collateral above minimum', async route => {
 	await fixture.prepare()
 	const sponsor = fixture.owner()
 	const address = fixture.poolFor(fixture.base.questionId).priceFeed
@@ -26,17 +27,11 @@ test.each(['plain', 'operations'] as const)('I-REPORT-FUNDING %s request transfe
 
 	const bounty = 3n * (await getRequestPriceCostAttoEth(sponsor, address))
 	const deadline = (await sponsor.getBlock()).timestamp + 5_000n
-	const batch = {
-		gasLimit: 600_000,
-		minimumPrice: unit,
-		maximumPrice: 2n * unit,
-		deadline: Number(deadline),
-		operations: [{ gasLimit: 500_000, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }],
-	}
+	const takeover = reportTakeover({ positionId: 1n, commitment: unit, minimumPrice: unit, maximumPrice: 2n * unit, deadline })
 	const hash = await writeContractAndWait(sponsor, () =>
 		route === 'plain'
 			? sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPrice', args: [price, supplied, bounty, MAX_UINT256], value: bounty })
-			: sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithOperations', args: [price, supplied, bounty, MAX_UINT256, batch], value: bounty }),
+			: sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeover', args: [price, supplied, bounty, MAX_UINT256, takeover], value: bounty }),
 	)
 	const receipt = await sponsor.getTransactionReceipt({ hash })
 	expect(receipt.status).toBe('success')

@@ -342,7 +342,7 @@ describe('state projections', () => {
 
 	test('classifies the remaining events of indexed contracts and ignores the unemitted ERC-1155 URI', () => {
 		const cases = [
-			['ReportOperationAttempted', { reportId: '7', sponsor: vault, operationIndex: '0', success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
+			['ReportOperationAttempted', { reportId: '7', sponsor: vault, success: true }, 'oracle', 'price-feed', pool.toLowerCase()],
 			['SecurityPoolDeployed', { securityPool: vault, creator: pool }, 'risk', 'security-pool', vault.toLowerCase()],
 			['RepairAuctionOpened', { closesAt: '9', lotRawCollateral: atomic(1n), targetLots: '2', inventoryAttoRep: atomic(4n), maximumBidAttoRepPerLot: atomic(3n) }, 'auction', 'auction', pool.toLowerCase()],
 		] as const

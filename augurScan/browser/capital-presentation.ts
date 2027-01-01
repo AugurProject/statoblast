@@ -122,13 +122,13 @@ export const capitalEventPresentation = (item: Readonly<Record<string, unknown>>
 const liquidationTitles: Readonly<Record<string, string>> = {
 	CommitmentTakenOver: 'Commitment take-over',
 	UnbackedCommitmentRemoved: 'Unbacked commitment removal',
-	ReportOperationAttempted: 'Report operation',
+	ReportOperationAttempted: 'Report take-over',
 }
 
 export const liquidationTitle = (item: Readonly<Record<string, unknown>>): string => liquidationTitles[String(item['event_name'] ?? '')] ?? String(item['event_name'] ?? 'Capital event')
 
 /**
- * A take-over, removal of unbacked commitment or report operation with the attribution the chain supports: the universe of its ledger
+ * A take-over, removal of unbacked commitment or report take-over with the attribution the chain supports: the universe of its ledger
  * and the owners of the positions it names. None of them belongs to a single question pool.
  */
 export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { universe: showUniverse = true }: { readonly universe?: boolean } = {}): string => {
@@ -149,7 +149,7 @@ export const liquidationSummary = (item: Readonly<Record<string, unknown>>, { un
 			parts = [owner(data['positionId'], item['source_owner']), `${amount(data['removedCommitment'], collateral.decimals, collateral.symbol)} commitment removed`]
 			break
 		case 'ReportOperationAttempted':
-			parts = [`report ${integer(data['reportId']) ?? '—'} operation ${integer(data['operationIndex']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed']
+			parts = [`report ${integer(data['reportId']) ?? '—'}`, `sponsor ${account(data['sponsor']) ?? 'unknown'}`, data['success'] === true ? 'succeeded' : 'failed']
 			break
 		default:
 			parts = []
