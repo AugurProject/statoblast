@@ -239,7 +239,8 @@ export function buildSecurityPoolCapitalClaimEarningsRequest(parameters: Capital
 }
 type TakeoverTerms = { commitment: bigint; minimumTakeoverReward: bigint; maximumOwnAttoRep: bigint; bounds: SecurityPoolTakeoverBounds }
 
-type TakeoverLeg = TakeoverTerms & { positionId: bigint }
+/** One position and the signed limits for taking it over. */
+export type SecurityPoolTakeoverLeg = TakeoverTerms & { positionId: bigint }
 
 function takeoverTerms(parameters: TakeoverTerms) {
 	const bounds = parameters.bounds
@@ -252,8 +253,13 @@ function takeoverTerms(parameters: TakeoverTerms) {
 	] as const
 }
 
+/** Validated position ID and `TakeoverRequest` tuple of one leg. */
+export function encodeTakeoverLeg(leg: SecurityPoolTakeoverLeg) {
+	return [positive(leg.positionId, 'Position ID', 96), takeoverTerms(leg)] as const
+}
+
 /** Bind an automated acquisition to its quoted price epoch, owner policy and final exposure. */
-export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: CapitalRequest & TakeoverLeg) {
+export function buildSecurityPoolCapitalTakeOverWithBoundsRequest(parameters: CapitalRequest & SecurityPoolTakeoverLeg) {
 	return request(parameters, 'takeOverWithBounds', [positive(parameters.positionId, 'Position ID', 96), ...takeoverTerms(parameters)])
 }
 
@@ -263,10 +269,9 @@ export function buildSecurityPoolCapitalTakeOverRepairAuctionBidRequest(paramete
 }
 
 /** Simulate the full transaction before signing. Each leg runs against the prior leg's updated state. */
-export function buildSecurityPoolCapitalTakeOverBatchRequest(parameters: CapitalRequest & { legs: readonly TakeoverLeg[] }) {
+export function buildSecurityPoolCapitalTakeOverBatchRequest(parameters: CapitalRequest & { legs: readonly SecurityPoolTakeoverLeg[] }) {
 	if (parameters.legs.length === 0 || parameters.legs.length > 8) throw new Error('A takeover batch requires one to eight positions.')
-	const legs = parameters.legs.map(leg => [positive(leg.positionId, 'Position ID', 96), takeoverTerms(leg)])
-	return request(parameters, 'takeOverBatch', [legs])
+	return request(parameters, 'takeOverBatch', [parameters.legs.map(encodeTakeoverLeg)])
 }
 
 /** Apply a fully restorative cut without acquiring any commitment. */

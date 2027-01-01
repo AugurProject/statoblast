@@ -172,11 +172,9 @@ export {
 	loadSecurityPoolForkSnapshot,
 	type SecurityPoolForkSnapshot,
 } from './securityPoolFork.js'
-/** @public Schemas for external clients that attach owner operations to price reports. */
-export type { SecurityPoolReportOperation, SecurityPoolReportOperations } from './securityPoolPrice.js'
 export {
 	SECURITY_POOL_REPORT_REWARD_TOLERANCE_BPS,
-	SECURITY_POOL_REPORT_TAKEOVER_BATCH_GAS,
+	SECURITY_POOL_REPORT_TAKEOVER_CALLBACK_GAS,
 	buildSecurityPoolPriceTakeoverRequest,
 	securityPoolReportedPosition,
 	securityPoolReportedPrices,
@@ -187,8 +185,6 @@ export {
 	SECURITY_POOL_REPORT_INCLUSION_SECONDS,
 	loadSecurityPoolPriceSnapshot,
 	quoteSecurityPoolPriceFunding,
-	/** @internal Production callers attach takeovers. Tests also send other operation batches. */
-	buildSecurityPoolPriceOperationsRequest,
 	buildSecurityPoolPriceRequest,
 	buildSecurityPoolPriceApprovalRequest,
 	buildSecurityPoolPriceWrapRequest,

@@ -122,12 +122,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function depositAndSetHealthTarget(uint256 amount, uint256 targetHealthFactorBps) external nonReentrant {
-		_depositAndSetHealthTarget(msg.sender, amount, targetHealthFactorBps);
-	}
-
-	function _depositAndSetHealthTarget(address owner, uint256 amount, uint256 targetHealthFactorBps) private {
-		_deposit(owner, amount);
-		_setHealthTarget(owner, targetHealthFactorBps);
+		_deposit(msg.sender, amount);
+		_setHealthTarget(msg.sender, targetHealthFactorBps);
 	}
 
 	function _deposit(address owner, uint256 amount) private {
@@ -150,24 +146,16 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function withdrawPrincipal(uint256 amount, address recipient) external nonReentrant {
-		_withdrawPrincipal(msg.sender, amount, recipient);
-	}
-
-	function _withdrawPrincipal(address owner, uint256 amount, address recipient) private {
 		// Free REP stays withdrawable after a fork, where sealing reserves final claims instead.
 		bool unforked = zoltar().getForkTime(universeId()) == 0;
 		_checkpoint(unforked ? MaturedClaims.Reserve : MaturedClaims.KeepPending);
-		if (unforked) _tryExecuteReduction(owners[owner].account.positionId);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (owner, amount, recipient)));
+		if (unforked) _tryExecuteReduction(owners[msg.sender].account.positionId);
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.withdrawPrincipal, (msg.sender, amount, recipient)));
 	}
 
 	function setHealthTarget(uint256 targetHealthFactorBps) external nonReentrant {
-		_changeHealthTarget(msg.sender, targetHealthFactorBps);
-	}
-
-	function _changeHealthTarget(address owner, uint256 targetHealthFactorBps) private {
-		_prepareOwnerOperation(owner);
-		_setHealthTarget(owner, targetHealthFactorBps);
+		_prepareOwnerOperation(msg.sender);
+		_setHealthTarget(msg.sender, targetHealthFactorBps);
 	}
 
 	/// @dev Keep operation preparation ordered: validate openness, allocate old income,
@@ -196,18 +184,14 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// commitment at once, as `settleFreeCut` does, and queues the rest. A pending
 	/// request accepts only its saved value.
 	function setCommitment(uint256 commitment) external nonReentrant returns (uint96 id) {
-		return _setCommitment(msg.sender, commitment);
-	}
-
-	function _setCommitment(address owner, uint256 commitment) private returns (uint96 id) {
-		_prepareOwnerOperation(owner);
-		id = owners[owner].account.positionId;
+		_prepareOwnerOperation(msg.sender);
+		id = owners[msg.sender].account.positionId;
 		SecurityPoolCommitmentIndex.Account memory position = commitmentIndex.accountOf(id);
 		bool pending = position.queued;
 		require(!pending || commitment == position.targetCommitment, 'Reduction pending');
 		if (commitment >= position.commitment) {
 			_requireFreshPrice();
-			return _authorizeCommitment(owner, commitment, position);
+			return _authorizeCommitment(msg.sender, commitment, position);
 		}
 		_reduceCommitment(id, position.commitment, commitment, pending);
 	}
@@ -232,10 +216,6 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// it; an owner cannot keep an ineligible request reserving spare it does not supply.
 	/// A stale price or a request that is not ready can leave the position unchanged.
 	function tryExecuteReduction(uint96 id) external nonReentrant {
-		_tryExecuteOwnerReduction(id);
-	}
-
-	function _tryExecuteOwnerReduction(uint96 id) private {
 		_requireOpen();
 		// An exiter can release all mature demand in one aggregate checkpoint.
 		// Execution still requires a fresh price, even if demand has reached zero.
@@ -281,7 +261,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 
 	/// @notice Adopt the canonical feed's newly accepted price. The feed calls only after it
 	/// has required open reporting, a fresh report and a nonzero liquidation price, outside any
-	/// report operation, and passes the report's sponsor and that sponsor's fee budget.
+	/// takeover, and passes the report's sponsor and that sponsor's fee budget.
 	/// @dev Reserve final claims before determining whether a shortage starts; see `MaturedClaims`.
 	function acceptPrice(uint256 price, uint48 validUntil, address reporter, uint256 reporterBudgetAttoRep) external onlyPriceFeed {
 		_checkpoint(MaturedClaims.Reserve);
@@ -367,12 +347,8 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	}
 
 	function claimEarnings(address recipient) external nonReentrant {
-		_claimEarnings(msg.sender, recipient);
-	}
-
-	function _claimEarnings(address owner, address recipient) private {
 		_checkpoint(MaturedClaims.KeepPending);
-		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimEarnings, (owner, recipient)));
+		_invokeOperations(abi.encodeCall(SecurityPoolUnderwriterOperationsDelegate.claimEarnings, (msg.sender, recipient)));
 	}
 
 	enum EpochPolicy {
@@ -380,7 +356,7 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		AllowUnspecified
 	}
 
-	// Takeovers and report operations
+	// Takeovers
 	/// @notice Keeper-owned acquisition with signed owner exposure and quote bounds.
 	function takeOverWithBounds(uint96 id, uint256 commitment, uint256 minimumTakeoverReward, uint256 maximumOwnAttoRep, TakeoverBounds calldata bounds) external nonReentrant returns (uint96 receiverId) {
 		_prepareOpenOperation();
@@ -410,52 +386,10 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 		return _takeOver(msg.sender, EpochPolicy.Exact, id, TakeoverRequest({ commitment: commitment, minimumReward: minimumTakeoverReward, maximumOwnAttoRep: maximumOwnAttoRep, bounds: bounds }));
 	}
 
-	/// @notice Execute one listed operation as its funding sponsor, authenticated by the feed.
-	/// @dev The feed isolates each attempt. Shared operations receive the owner explicitly.
-	function executeReportOperation(address sponsor, bytes calldata data) external onlyPriceFeed nonReentrant {
-		require(sponsor != address(0), 'Invalid report sponsor');
-		require(data.length >= 4, 'Not a report operation');
-		bytes4 selector = bytes4(data);
-		bytes calldata arguments = data[4:];
-		if (selector == this.deposit.selector) {
-			_deposit(sponsor, abi.decode(arguments, (uint256)));
-		} else if (selector == this.depositAndSetHealthTarget.selector) {
-			(uint256 amount, uint256 target) = abi.decode(arguments, (uint256, uint256));
-			_depositAndSetHealthTarget(sponsor, amount, target);
-		} else if (selector == this.withdrawPrincipal.selector) {
-			(uint256 amount, address recipient) = abi.decode(arguments, (uint256, address));
-			_withdrawPrincipal(sponsor, amount, recipient);
-		} else if (selector == this.setHealthTarget.selector) {
-			_changeHealthTarget(sponsor, abi.decode(arguments, (uint256)));
-		} else if (selector == this.setCommitment.selector) {
-			_setCommitment(sponsor, abi.decode(arguments, (uint256)));
-		} else if (selector == this.claimEarnings.selector) {
-			_claimEarnings(sponsor, abi.decode(arguments, (address)));
-		} else if (selector == this.tryExecuteReduction.selector) {
-			_tryExecuteOwnerReduction(abi.decode(arguments, (uint96)));
-		} else if (selector == this.claimRepairAuctionBids.selector) {
-			_claimRepairAuctionBids(sponsor, abi.decode(arguments, (uint256[])));
-		} else if (selector == this.takeOverWithBounds.selector || selector == this.takeOverRepairAuctionBid.selector) {
-			_executeReportTakeover(sponsor, selector, arguments);
-		} else {
-			revert('Not a report operation');
-		}
-	}
-
-	/// @dev Only a feed-authenticated sponsor can omit the epoch. Claim auction
-	/// lots before the takeover so the source is an individual owner position.
-	/// @dev Auction bid IDs use a full word. Direct position IDs must decode as uint96.
-	function _executeReportTakeover(address sponsor, bytes4 selector, bytes calldata arguments) private {
+	/// @notice Take over one position for the sponsor of a settling report, authenticated by the feed.
+	/// @dev The feed isolates the attempt. Only a report's sponsor can leave the price epoch unspecified.
+	function executeReportTakeover(address sponsor, uint96 id, TakeoverRequest calldata request) external onlyPriceFeed nonReentrant {
 		_prepareOpenOperation();
-		uint96 id;
-		TakeoverRequest memory request;
-		if (selector == this.takeOverRepairAuctionBid.selector) {
-			uint256 bidId;
-			(bidId, request) = abi.decode(arguments, (uint256, TakeoverRequest));
-			id = _claimRepairAuctionBid(sponsor, bidId);
-		} else {
-			(id, request) = abi.decode(arguments, (uint96, TakeoverRequest));
-		}
 		_takeOver(sponsor, EpochPolicy.AllowUnspecified, id, request);
 	}
 
@@ -553,13 +487,9 @@ contract SecurityPoolUnderwriterLedger is SecurityPoolCapitalState {
 	/// backed lots, because that can pledge its free REP; anyone may claim the rest.
 	/// Returns each bidder's resulting position identifier.
 	function claimRepairAuctionBids(uint256[] calldata bidIds) external nonReentrant returns (uint96[] memory positionIds) {
-		positionIds = _claimRepairAuctionBids(msg.sender, bidIds);
-	}
-
-	function _claimRepairAuctionBids(address claimant, uint256[] memory bidIds) private returns (uint96[] memory positionIds) {
 		_checkpoint(MaturedClaims.KeepPending);
 		positionIds = new uint96[](bidIds.length);
-		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(claimant, bidIds[slot]);
+		for (uint256 slot = 0; slot < bidIds.length; slot++) positionIds[slot] = _claimRepairAuctionBid(msg.sender, bidIds[slot]);
 	}
 
 	function _installUnclaimedAuctionPosition(address adapter, uint256 lots, uint256 repPerLot, uint256 commitmentPerLot) private {

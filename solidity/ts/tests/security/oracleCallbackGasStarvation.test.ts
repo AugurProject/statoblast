@@ -1,6 +1,7 @@
+import { readOwnerCollateral } from '../../testSupport/capitalLens'
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
-import { encodeFunctionData, parseAbi, zeroAddress, type Hex } from '@zoltar/core-shared/evm/ethereum'
+import { encodeFunctionData, zeroAddress, type Hex } from '@zoltar/core-shared/evm/ethereum'
 import {
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_securityPool_capital_SecurityPoolUnderwriterLedger_SecurityPoolUnderwriterLedger as capitalArtifact,
@@ -10,12 +11,11 @@ import {
 import { writeContractAndWait, type WriteClient } from '../../testSupport/simulator/utils/clients'
 import { approveToken } from '../../testSupport/simulator/utils/utilities'
 import { loadOpenOracleEventState, wrapWeth } from '../../testSupport/simulator/utils/contracts/statoblast'
+import { reportTakeovers } from '../../testSupport/simulator/utils/contracts/takeover'
 import { getOpenOracleGameTuple, getOpenOracleHelperTuple, type OpenOracleGame } from '@zoltar/open-oracle-shared/openOracle/openOracle'
 import { getInfraContractAddresses } from '../../testSupport/simulator/utils/contracts/deployStatoblast'
 import { unit, useSecurityPoolFixture } from '../statoblast/securityPoolFixture'
 import { ReportOutcome } from './priceReports'
-
-const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 
 // OpenOracle.settle only reverts with InvalidGasLimit when little gas is LEFT after
 // the callback. A callback that failed early on a gas-dependent `require` handed its unused gas back, so
@@ -35,7 +35,17 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 		await wrapWeth(sponsor, 10n * unit)
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'weth' }), address)
 		await approveToken(sponsor, await sponsor.readContract({ ...feed, functionName: 'reputationToken' }), address)
-		return { sponsor, feed }
+		const { positionId } = await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [fixture.owner().account.address] })
+		// The owner's 400 REP no longer backs its sold commitment at this price, so the attached takeover succeeds.
+		const price = 4n * unit
+		const requestWithTakeover = async (gasLimit: bigint) => {
+			const bounty = 5n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
+			const deadline = (await sponsor.getBlock()).timestamp + 1_000n
+			const takeover = reportTakeovers({ positionId, commitment: 100n * unit, minimumPrice: price, maximumPrice: price, deadline }, { gasLimit })
+			return sponsor.writeContract({ ...feed, functionName: 'requestSecurityPoolPriceWithTakeovers', args: [price, 10n * unit, bounty, MAX_UINT256, takeover], value: bounty })
+		}
+		const takenOver = async () => (await readOwnerCollateral(sponsor, capital().address, sponsor.account.address)).commitment > 0n
+		return { sponsor, feed, requestWithTakeover, takenOver }
 	}
 	const settleData = async (client: WriteClient, reportId: bigint): Promise<Hex> => {
 		const state = (await loadOpenOracleEventState(client, reportId)).latest
@@ -60,85 +70,29 @@ describe('an under-gassed settlement cannot void a shared-feed report', () => {
 	}
 	const settledAt = async (client: WriteClient, reportId: bigint) => (await client.readContract({ abi: oracleArtifact.abi, address: getInfraContractAddresses().openOracle, functionName: 'storedGame', args: [reportId] }))[4]
 
-	test('batch report: the cheapest settlement that succeeds accepts the price and runs the operations', async () => {
-		const { sponsor, feed } = await prepare()
-		const attacker = fixture.owner()
-		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const timestamp = (await sponsor.getBlock()).timestamp
-		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
-		)
+	test.each([
+		{ label: 'takeover', gasLimit: 1_500_000n, from: 150_000n },
+		// A 5,900,000 gas takeover puts the callback at the 10,000,000 cap; the relay's own reads must not starve it.
+		{ label: 'maximum takeover', gasLimit: 5_900_000n, from: 9_900_000n },
+	])('$label report: the cheapest settlement that succeeds accepts the price and runs the takeover', async ({ gasLimit, from }) => {
+		const { sponsor, feed, requestWithTakeover, takenOver } = await prepare()
+		await writeContractAndWait(sponsor, () => requestWithTakeover(gasLimit))
 		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
 		await fixture.base.mockWindow.advanceTime(481n)
 
-		const { gas } = await settleWithLeastGas(attacker, report, 150_000n, 4_900_000n, 10_000n)
-		// The report's callbackGasLimit is 4,000,000 + 600,000: nothing cheaper settles it.
-		expect(gas).toBeGreaterThanOrEqual(4_600_000n)
+		// The callback limit is 4,000,000 for the feed, the takeover's own gas and 100,000 to call it: nothing cheaper settles it.
+		const callbackGas = 4_100_000n + gasLimit
+		const { gas } = await settleWithLeastGas(fixture.owner(), report, from, callbackGas + 700_000n, 10_000n)
+		expect(gas).toBeGreaterThanOrEqual(callbackGas)
 		expect(await settledAt(sponsor, report)).not.toBe(0)
 		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
 		expect(await sponsor.readContract({ ...feed, functionName: 'isPriceValid' })).toBe(true)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
+		expect(await takenOver()).toBe(true)
 	})
 
-	test('maximum batch report: the cheapest settlement that succeeds still runs the operations', async () => {
-		// A 6,000,000 batch puts the callback at the 10,000,000 cap; the relay's own reads must not starve the operations.
-		const { sponsor, feed } = await prepare()
-		const attacker = fixture.owner()
-		const operations = [{ gasLimit: 5_900_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, sponsor.account.address] }) }]
-		const bounty = 5n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const timestamp = (await sponsor.getBlock()).timestamp
-		await writeContractAndWait(sponsor, () =>
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 6_000_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
-		)
-		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		await fixture.base.mockWindow.advanceTime(481n)
-
-		const { gas } = await settleWithLeastGas(attacker, report, 9_900_000n, 10_700_000n, 10_000n)
-		expect(gas).toBeGreaterThanOrEqual(10_000_000n)
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
-		expect((await sponsor.readContract({ ...capital(), functionName: 'ownerAccount', args: [sponsor.account.address] })).freeAttoRep).toBe(2999n * unit)
-	})
-
-	test('rejects an operation batch whose callback could not be settled in one transaction', async () => {
-		const { sponsor, feed } = await prepare()
-		const operations = [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [sponsor.account.address] }) }]
-		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const timestamp = (await sponsor.getBlock()).timestamp
-		await expect(
-			sponsor.writeContract({ abi: batchAbi, address: feed.address, functionName: 'requestSecurityPoolPriceWithOperations', args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 6_000_001, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations }], value: bounty }),
-		).rejects.toThrow('Callback gas exceeds limit')
-	})
-
-	// Stored operation data is read back from storage inside the callback before the operation runs.
-	// The per-operation overhead does not grow with that data, so 96 kB of ignored zero padding behind
-	// an allowed selector used the whole callback allowance: the settlement stood with the callback
-	// failed at any settler gas, and the price was accepted only if someone recovered the report.
-	test('rejects operation data too long for the per-operation callback overhead to read back', async () => {
-		const { sponsor, feed } = await prepare()
-		// 36 bytes of selector and recipient leave 476 bytes of padding below the 512-byte limit.
-		const claimEarnings = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'claimEarnings', args: [sponsor.account.address] })
-		const bounty = 3n * (await sponsor.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const timestamp = (await sponsor.getBlock()).timestamp
-		const request = (data: Hex) =>
-			sponsor.writeContract({
-				abi: batchAbi,
-				address: feed.address,
-				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [unit, 10n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 1000n, operations: [{ gasLimit: 500_000n, data }] }],
-				value: bounty,
-			})
-		await expect(request(`${claimEarnings}${'00'.repeat(96_000)}`)).rejects.toThrow('Operation data too large')
-		await expect(request(`${claimEarnings}${'00'.repeat(477)}`)).rejects.toThrow('Operation data too large')
-
-		// Padding up to the limit still settles with the callback accepting the price.
-		await writeContractAndWait(sponsor, () => request(`${claimEarnings}${'00'.repeat(476)}`))
-		const report = await sponsor.readContract({ ...feed, functionName: 'pendingReportId' })
-		await fixture.base.mockWindow.advanceTime(481n)
-		const attacker = fixture.owner()
-		const hash = await attacker.sendTransaction({ to: getInfraContractAddresses().openOracle, data: await settleData(attacker, report), gas: 16_000_000n })
-		expect((await attacker.waitForTransactionReceipt({ hash })).status).toBe('success')
-		expect(await sponsor.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(ReportOutcome.Accepted)
+	test('rejects a takeover whose callback could not be settled in one transaction', async () => {
+		const { requestWithTakeover } = await prepare()
+		await expect(requestWithTakeover(5_900_001n)).rejects.toThrow('Callback gas exceeds limit')
 	})
 
 	test('ordinary report: the cheapest settlement that succeeds accepts the price', async () => {

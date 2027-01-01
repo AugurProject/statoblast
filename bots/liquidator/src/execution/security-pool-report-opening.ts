@@ -7,7 +7,7 @@ import { erc20Abi } from '@zoltar/bot-shared/contracts/abi'
 import type { Account, Chain, Transport, WalletClient, createRpcEndpointPool } from '@zoltar/bot-shared/ethereum'
 import { ConnectivityDegradedError } from '@zoltar/bot-shared/monitoring/resilience'
 import { ceilDiv } from '@zoltar/core-shared/math/bigint'
-import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolCapitalTakeOverWithBoundsRequest, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceTakeoverRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
+import { SECURITY_POOL_REPORT_INCLUSION_SECONDS, buildSecurityPoolPriceApprovalRequest, buildSecurityPoolPriceTakeoverRequest } from '@zoltar/statoblast-shared/statoblast/securityPool'
 import { SecurityPoolGasBudgetExceeded, SecurityPoolOpportunityExpired, takeoverFundingStep } from './security-pool-executor.ts'
 import { readSecurityPoolExecutionSnapshot } from './security-pool-execution-snapshot.ts'
 import { submitCall } from './submit-call.ts'
@@ -63,18 +63,15 @@ async function evaluateReport(wallet: Wallet, settings: OperatorSettings, state:
 
 type ReadyReport = Extract<Awaited<ReturnType<typeof evaluateReport>>, { status: 'ready' }>
 
-function reportCall({ observation, conditions, plan }: ReadyReport, settings: OperatorSettings, price: bigint) {
-	const { snapshot } = observation
-	const { priceSnapshot, funding, takeoverBatchGas, uncertainty } = conditions
+function reportCall({ conditions, plan }: ReadyReport, settings: OperatorSettings, price: bigint) {
+	const { priceSnapshot, funding, uncertainty } = conditions
 	const { takeover, position } = plan
-	const { data } = buildSecurityPoolCapitalTakeOverWithBoundsRequest({
-		owner: snapshot.owner,
-		underwriterLedger: snapshot.underwriterLedger,
+	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, {
 		positionId: position.id,
 		commitment: takeover.requestedCommitment ?? takeover.commitment,
 		minimumTakeoverReward: plan.signedMinimumReward,
 		maximumOwnAttoRep: takeover.maximumOwnAttoRep,
-		// Zero accepts the epoch that this report creates. The batch price range bounds the price instead.
+		// Zero accepts the epoch that this report creates. The report's price range bounds the price instead.
 		bounds: {
 			maximumOwnerPrincipal: takeover.maximumOwnerPrincipal,
 			maximumOwnerCommitment: takeover.maximumOwnerCommitment,
@@ -82,7 +79,6 @@ function reportCall({ observation, conditions, plan }: ReadyReport, settings: Op
 			expectedAcceptedPriceEpoch: 0n,
 		},
 	})
-	return buildSecurityPoolPriceTakeoverRequest(priceSnapshot, price, funding.amountRawCollateral, uncertainty, data, takeoverBatchGas)
 }
 
 /** Repeated scans meet the same obstacle, so record each reason once while it remains in the activity log. */

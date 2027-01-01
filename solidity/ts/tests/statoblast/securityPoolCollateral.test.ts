@@ -1,8 +1,9 @@
 import { MAX_UINT256 } from '../../testSupport/simulator/utils/constants'
 import { describe, expect, test } from 'bun:test'
-import { decodeEventLog, encodeDeployData, encodeFunctionData, maxUint256, parseAbi, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
+import { decodeEventLog, encodeDeployData, encodeFunctionData, maxUint256, toEventSelector, zeroAddress } from '@zoltar/core-shared/evm/ethereum'
 import {
 	test_statoblast_CollateralTestToken_CollateralTestToken as tokenArtifact,
+	test_statoblast_OpenOracleAdversarialHarnesses_OpenOracleRejectingETHReceiver as receiverArtifact,
 	statoblast_securityPool_SecurityPool_SecurityPool as securityPoolArtifact,
 	statoblast_oracle_SharedPoolPriceFeed_SharedPoolPriceFeed as feedArtifact,
 	statoblast_questions_QuestionLedger_QuestionLedger as poolArtifact,
@@ -27,6 +28,23 @@ import { openOracleError } from './openOracleErrors'
 
 describe('ERC20 security pool collateral', () => {
 	const fixture = useSecurityPoolFixture()
+	test('collateral earnings do not invoke a native withdrawal reentry hook', async () => {
+		await fixture.prepare(400n * unit, 100n * unit)
+		const owner = fixture.owner()
+		const ledger = { abi: capitalArtifact.abi, address: fixture.underwriterLedger }
+		const receiver = await deployContract(owner, encodeDeployData({ abi: receiverArtifact.abi, bytecode: `0x${receiverArtifact.evm.bytecode.object}` }))
+		const withdrawal = encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'withdrawPrincipal', args: [unit, receiver] })
+		await writeContractAndWait(owner, () => owner.writeContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'setReceiveReentry', args: [ledger.address, withdrawal] }))
+		await fixture.base.mockWindow.advanceTime(86_401n)
+		await fixture.refreshPrice()
+		await fixture.mint(100n * unit)
+		await fixture.base.mockWindow.advanceTime(86_401n)
+		await writeContractAndWait(owner, () => owner.writeContract({ ...ledger, functionName: 'claimEarnings', args: [receiver] }))
+		expect(await owner.readContract({ abi: receiverArtifact.abi, address: receiver, functionName: 'reenterOnReceive' })).toBe(true)
+		const weth = await owner.readContract({ abi: securityPoolArtifact.abi, address: fixture.securityPool, functionName: 'collateralToken' })
+		expect(await owner.readContract({ abi: tokenArtifact.abi, address: weth, functionName: 'balanceOf', args: [receiver] })).toBeGreaterThan(0n)
+	})
+
 	test.each(['callback', 'recovery'] as const)('#1502 blocked sponsor refunds cannot roll back %s acceptance', async mode => {
 		const owner = fixture.owner()
 		const other = fixture.other()
@@ -39,16 +57,13 @@ describe('ERC20 security pool collateral', () => {
 		const rep = getRepTokenAddress(fixture.base.genesisUniverse)
 		await approveToken(owner, token, address)
 		await approveToken(owner, rep, address)
-		const batchAbi = parseAbi(['function requestSecurityPoolPriceWithOperations(uint256 price,uint256 weth,uint256 bounty,uint256 inclusionDeadline,(uint32 gasLimit,uint256 minimumPrice,uint256 maximumPrice,uint48 deadline,(uint32 gasLimit,bytes data)[] operations) batch) payable returns(uint256)'])
 		const bounty = 3n * (await owner.readContract({ ...feed, functionName: 'getRequestPriceCostAttoEth' }))
-		const timestamp = (await owner.getBlock()).timestamp
 		const minimum = await owner.readContract({ ...feed, functionName: 'minimumToken1ReportRawCollateralForPrice', args: [unit] })
 		await writeContractAndWait(owner, () =>
 			owner.writeContract({
-				abi: batchAbi,
-				address,
-				functionName: 'requestSecurityPoolPriceWithOperations',
-				args: [unit, minimum + 100n * unit, bounty, MAX_UINT256, { gasLimit: 600_000n, minimumPrice: unit, maximumPrice: unit, deadline: timestamp + 2_000n, operations: [{ gasLimit: 500_000n, data: encodeFunctionData({ abi: capitalArtifact.abi, functionName: 'setHealthTarget', args: [15_000n] }) }] }],
+				...feed,
+				functionName: 'requestSecurityPoolPrice',
+				args: [unit, minimum + 100n * unit, bounty, MAX_UINT256],
 				value: bounty,
 			}),
 		)
@@ -67,8 +82,6 @@ describe('ERC20 security pool collateral', () => {
 		}
 		expect(await owner.readContract({ ...feed, functionName: 'reportOutcome', args: [report] })).toBe(1n)
 		expect(await owner.readContract({ ...feed, functionName: 'lastPrice' })).toBe(unit)
-		const capital = await owner.readContract({ abi: securityPoolArtifact.abi, address: securityPool, functionName: 'underwriterLedger', args: [fixture.base.genesisUniverse] })
-		expect((await owner.readContract({ abi: capitalArtifact.abi, address: capital, functionName: 'ownerAccount', args: [owner.account.address] })).targetHealthFactorBps).toBe(15_000n)
 		const credit = (asset: typeof token) => owner.readContract({ ...openOracle, functionName: 'tokenHolder', args: [owner.account.address, asset] })
 		const withdraw = (sender: typeof owner, asset: typeof token, recipient: typeof token) => writeContractAndWait(sender, () => sender.writeContract({ ...openOracle, functionName: 'withdrawTo', args: [asset, maxUint256, recipient] }))
 		const balance = (asset: typeof token, holder: typeof token) => owner.readContract({ abi: tokenArtifact.abi, address: asset, functionName: 'balanceOf', args: [holder] })
