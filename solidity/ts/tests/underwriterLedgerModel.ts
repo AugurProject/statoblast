@@ -659,7 +659,6 @@ const materialize = (m: Model, bidId: bigint, caller: number) => {
 	if (m.auctionPositionId === 0n) throw new Error('MODEL: filled auction bid without an installed auction position')
 	requireModel(caller === bid.owner || shortPosition(m.auctionPositionId), 'Only the bidder can claim fully backed lots')
 	settle(m, bid.owner)
-	requireModel(!owner.forkChoiceExported, 'Auction bidder already exported')
 	const source = positionOf(m, m.auctionPositionId)
 	// A new accrual spreads over the remaining lots in the scaled per-lot accumulator.
 	if (source.feesRawCollateral !== 0n) {
