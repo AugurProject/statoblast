@@ -181,7 +181,7 @@ Run `bun run test:launch-invariants` for the six properties below. The [executab
 - **Settlement** checks that claim order preserves individual payouts, burns and residual custody for ordinary and inherited claims.
 - **Repair auctions** reconcile partial fills, refunds and unsold REP with the sale inventory and deposits.
 - **Escalation** checks that settlement and carry preserve winner reserves and prevent repeated withdrawals.
-- **Trading** checks asset conservation, zero Invalid shares in the pair and rounding bounds for exact-input and exact-output quotes.
+- **Trading** checks asset conservation, that the pair accepts no Invalid shares and rounding bounds for exact-input and exact-output quotes.
 
 Run `bun run release:report > /tmp/launch-report.json` from a Git checkout. Check the exit code before publishing the report. The command emits JSON only after all listed suites pass without skips, both benchmarks produce measurements, and the contract size and delegate layout checks pass.
 

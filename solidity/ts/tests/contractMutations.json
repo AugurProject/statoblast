@@ -168,14 +168,6 @@
 		"testName": "six-decimal collateral funds direct reports and round trips (LP recipient is lock: false)"
 	},
 	{
-		"name": "donation before the opening price",
-		"file": "solidity/contracts/trading/TwoWayConstantProductPair.sol",
-		"from": "require(totalSupply() > 0 || operator == address(this), 'Uninitialized donation');",
-		"to": "require(true || totalSupply() > 0 || operator == address(this), 'Uninitialized donation');",
-		"test": "solidity/ts/tests/trading/pairRouter.integration.test.ts",
-		"testName": "a donation cannot change the opening price before initialization"
-	},
-	{
 		"name": "exit share amounts",
 		"file": "solidity/contracts/trading/TwoWayConstantProductRouter.sol",
 		"from": "&& values[1] == context.request.maxLongSharesIn, 'Exit share amounts');",

@@ -141,8 +141,7 @@ describe('trading against authoritative Zoltar contracts', () => {
 
 	test('exits and redeems against the real QuestionLedger with zero operator approval and exact slippage bounds', async () => {
 		const feeBps = await fixture.client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'feeBps' })
-		const predeploymentShareSink = await fixture.client.readContract({ abi: factoryArtifact.abi, address: factory, functionName: 'predeploymentShareSink' })
-		expect(pairAddress(pairArtifact, { factory, questionLedger: native().questionLedger, feeBps, predeploymentShareSink })).toBe(pair)
+		expect(pairAddress(pairArtifact, { factory, questionLedger: native().questionLedger, feeBps })).toBe(pair)
 		expect(await fixture.client.readContract({ abi: pairArtifact.abi, address: pair, functionName: 'factory' })).toBe(factory)
 		const deadline = fixture.questionData.endTime - 1n
 		const shareTokenAddress = native().shareToken

@@ -15,7 +15,7 @@ import { ZoltarQuestionData_ZoltarQuestionData, Zoltar_Zoltar } from '@zoltar/ui
 import type { DeploymentConfiguration } from './config.js'
 import { getActiveBackend } from '@zoltar/ui-core-shared/lib/activeEnvironment.js'
 import { QUESTION_LEDGER_QUESTION_OUTCOME_ABI } from '@zoltar/ui-statoblast-shared/protocol/questionLedgerAbi.js'
-import { shareBalanceScope, type LiveBalances, type LiveMarket } from './liveMarket.js'
+import { fundedReserves, shareBalanceScope, type LiveBalances, type LiveMarket } from './liveMarket.js'
 import { latestBlockIdentity, maximumAfterSlippage, minimumAfterSlippage, requireTransactionSlippageBps, requireTransactionValidityMinutes, retainApprovedMaximum, retainApprovedMinimum, simulateWithDeadline, UI_SLIPPAGE_BPS, type GuardedWalletWrite, type TransactionExpiry } from './tradeQuote.js'
 import { loadTransactionFeeMarket, loadRedemptionPayout, sellHoldingFeeBlocker } from './holdingFees.js'
 import { receiveBasedExitArguments, shareOperationRouter, shareTokenAbi } from './authorization.js'
@@ -214,8 +214,7 @@ export async function loadLiveMarket(client: PublicClient, configuration: Deploy
 			client.readContract({ abi: pair.abi, address: canonicalPair, blockNumber: poolSettings.blockNumber, functionName: 'feeBps' }),
 			client.readContract({ abi: pair.abi, address: canonicalPair, blockNumber: poolSettings.blockNumber, functionName: 'tradingStatus' }),
 		])
-		yesReserve = reserves[0]
-		noReserve = reserves[1]
+		;({ yesReserve, noReserve } = fundedReserves(reserves, supply))
 		lpTotalSupply = supply
 		feeBps = pairFee
 		tradingStatus = bigintToSafeNumber(pairStatus, 'Trading pool status')
