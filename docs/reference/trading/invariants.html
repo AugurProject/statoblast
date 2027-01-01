@@ -19,7 +19,7 @@
 				<h2>Pair custody</h2>
 				<ul>
 					<li>Yes and No reserves are the current ShareToken balances. Donations immediately increase reserves and accrue to existing LPs.</li>
-					<li>The pair's Invalid balance is exactly zero.</li>
+					<li>Once deployed, the pair accepts no Invalid shares. Any sent to its address before deployment stay there and never count as reserves.</li>
 					<li>Transferring LP tokens moves the liquidity claim between holders and preserves total LP supply and pair reserves.</li>
 					<li>An LP withdrawal cannot claim more Yes or No shares than the pair owns. Withdrawal amounts are proportional to current balances and the liquidity burned.</li>
 				</ul>
