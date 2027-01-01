@@ -136,6 +136,22 @@
 		"testName": "takeover leaves 1000000000000000 commitment for 4200000000000000 attoREP near the minimum"
 	},
 	{
+		"name": "shortage clock after exact coverage",
+		"file": "solidity/contracts/statoblast/securityPool/commitments/SecurityPoolCommitmentIndex.sol",
+		"from": "if (epoch == 1 || previouslyBacked >= demandRawCollateral) {",
+		"to": "if (epoch == 1 || previouslyBacked > demandRawCollateral) {",
+		"test": "solidity/ts/tests/statoblast/securityPoolShortageClock.test.ts",
+		"testName": "#2121 a report that covers demand exactly ends the shortage, so the next one starts at age zero"
+	},
+	{
+		"name": "fees earned before a batch takeover",
+		"file": "solidity/contracts/statoblast/securityPool/capital/SecurityPoolUnderwriterLedger.sol",
+		"from": "require(legs.length != 0 && legs.length <= 8, 'Invalid takeover batch size');\n\t\t_prepareOpenOperation();",
+		"to": "require(legs.length != 0 && legs.length <= 8, 'Invalid takeover batch size');\n\t\t_requireOpen();",
+		"test": "solidity/ts/tests/statoblast/securityPoolTakeoverBatch.test.ts",
+		"testName": "#2121 fees earned before a takeover stay with the owners who lost the positions"
+	},
+	{
 		"name": "batch transfer of migrated shares",
 		"file": "solidity/contracts/statoblast/tokens/ShareToken.sol",
 		"from": "for (uint256 i; i < ids.length; i++) _requireTransferable(from, ids[i]);",
